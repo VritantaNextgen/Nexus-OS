@@ -1,0 +1,36 @@
+# NEXUS-CS on a VPS: nginx serves the built site, the Node tutor answers /api/tutor.
+# Copy to /etc/nginx/sites-available/nexus-cs, set server_name and root, then:
+#   ln -s /etc/nginx/sites-available/nexus-cs /etc/nginx/sites-enabled/ && nginx -t && systemctl reload nginx
+#   certbot --nginx -d learn.your-domain.com      # free TLS certificate
+
+server {
+    listen 80;
+    server_name learn.your-domain.com;
+
+    root /var/www/nexus-cs;          # rsync target of the deploy workflow (VPS_PATH)
+    index index.html;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    location ~* \.(?:js|json|png|svg|xml|txt)$ {
+        expires 1h;
+        add_header Cache-Control "public";
+        add_header X-Content-Type-Options nosniff always;
+    }
+
+    location = /api/tutor {
+        proxy_pass http://127.0.0.1:8787;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        client_max_body_size 32k;
+        proxy_read_timeout 60s;
+    }
+
+    gzip on;
+    gzip_types text/css application/javascript text/javascript application/json image/svg+xml application/xml;
+}

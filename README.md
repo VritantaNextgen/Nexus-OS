@@ -1,1 +1,67 @@
-# Nexus-OS
+# Nexus-OS: NEXUS-CS Paper World
+
+A free, illustrated learning atlas for software and systems engineers. Every skill is taught by **showing the machine working**: a paper-craft model you can step through, poke, and break to see what fails and why. Then practice questions, spaced review, timed mock exams, lectures and fresh research lock it in.
+
+![The atlas: eight floating paper islands, one per domain](site/assets/og.png)
+
+## What's inside
+| | |
+|---|---|
+| **Atlas** | Eight floating islands, one per domain. Trees grow as you practise; threads show which islands build on which. |
+| **64 "How it works" lessons** | One per skill: 4–6 illustrated steps, a hands-on control, live captions, and a **Break it** switch tied to a real misconception. |
+| **Skill tree** | 64 skills with prerequisites (an acyclic graph), an aha mental model, 3 common misreadings and telemetry hooks for each. |
+| **Lectures** | 128 YouTube videos from independent creators, a quick explainer and a deep dive for every skill. |
+| **Practice** | 400 verified questions (batch 1 of 5): recall, application, debugging and architecture at 20/30/30/20. Missed ones return on a 1-2-4-8-16 day Leitner rhythm. |
+| **Boss gates** | 7 timed mock exams with flags, section jumps and a radar diagnostic that sends you to your weakest island. |
+| **Kernel Command** | A CPU-scheduling simulator (FCFS, SJF, SRTF, Round Robin, Priority) with sandbox and challenge contracts. |
+| **Tutor** | Claude explains any skill another way, writes fresh questions, and answers what you ask (via `server/tutor.mjs`). |
+| **Research shelf** | The newest arXiv papers for each island, refreshed daily by a GitHub Action. |
+| **Free library** | 48 free resources and 14 open-data APIs. |
+
+Each skill also gets a static, crawlable page (`/skills/<id>/`) with its mental model, misreadings, lectures and a sample question, plus `sitemap.xml` and JSON-LD for search and AI answer engines.
+
+## Quick start
+```bash
+make verify          # graph, question bank (compiles every code snippet), lectures
+make test            # unit tests
+make serve           # build + serve on http://localhost:8787 (tutor works if ANTHROPIC_API_KEY is set)
+```
+Browser tests need Playwright: `pip install playwright && python -m playwright install chromium`, then `make lessons e2e`.
+
+Nothing to `npm install`: the site is plain HTML, CSS and JavaScript, the tools are Python standard library, and the server is Node 18+ with no dependencies.
+
+## Layout
+```
+site/            the app: index.html (template), sched.js (simulation engine), lessons/ (kit + 8 domain files), assets/
+data/            curriculum_graph.json, qbank/*.json, lectures.json, library.json, papers.json, review/ (QA logs)
+tools/           build.py, verify_*.py, check_lessons.py, e2e.py, refresh_papers.py, unit tests
+server/          tutor.mjs: Anthropic proxy for the tutor, optional static server
+deploy/          nginx and systemd examples
+docs/            ARCHITECTURE, DEPLOY, LESSON_CONTRACT, STYLE_BIBLE, BUILD_REPORT, OpenArt manifest
+.github/         CI, daily papers refresh, VPS deploy
+```
+
+## Configuration
+`site.config.json` (each value can be overridden by an environment variable at build time):
+
+| key | env | meaning |
+|---|---|---|
+| `site_url` | `SITE_URL` | Public origin, e.g. `https://learn.example.com`. Enables canonical URLs and `sitemap.xml`. |
+| `base_path` | `BASE_PATH` | Keep `/` unless the site lives under a sub-path. |
+| `tutor_endpoint` | `TUTOR_ENDPOINT` | `/api/tutor` by default; empty hides the tutor. |
+| `provider` | `PROVIDER` | Organisation name in structured data. |
+
+## Quality gates
+Every push runs `.github/workflows/ci.yml`: the DAG check, the question-bank verifier (schema, compiled C/C++/Java/Python/SQL/bash/JS, near-duplicate detection under 0.85 similarity, Bloom mix, answer-key balance, answer-length bias, brand neutrality), the lecture verifier, unit tests, a screenshot audit of every step of every lesson at phone and laptop widths, and a 40+ check end-to-end browser run.
+
+## Content rules
+Brand neutral: no universities, exam boards or certification bodies anywhere, including lectures and the library. Questions are original; lecture and paper entries are links with summaries written in our own words.
+
+## Deploying
+See [docs/DEPLOY.md](docs/DEPLOY.md): nginx + the tutor service on your VPS, with automatic rsync deploys from GitHub Actions.
+
+## Roadmap
+1. Question bank batches 2–5 (1,600 questions) and full 100–120 question mock papers.
+2. Seven more simulations: Heap & Pointer Arena, Algorithm Forge, Query Dungeon, Packet Router Tycoon, Zero-Trust Tower Defense, Pipeline Architect, Macro Factory.
+3. Adversarial review of the database and OS question batches.
+4. Optional OpenArt artwork from `docs/openart_batch_manifest.json`.

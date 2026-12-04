@@ -1,0 +1,175 @@
+"""Build NEXUS-CS.
+
+  python3 tools/build.py                 # website -> dist/ (SEO pages, sitemap, tutor endpoint config)
+  python3 tools/build.py --target artifact   # Claude artifact bundle -> dist-artifact/
+
+Settings come from site.config.json, overridable by env: SITE_URL, BASE_PATH, TUTOR_ENDPOINT, PROVIDER.
+"""
+import argparse
+import glob
+import html
+import json
+import os
+import shutil
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+ap = argparse.ArgumentParser()
+ap.add_argument("--target", choices=["site", "artifact"], default="site")
+a = ap.parse_args()
+
+cfg = json.load(open(os.path.join(ROOT, "site.config.json"), encoding="utf-8"))
+for k, env in (("site_url", "SITE_URL"), ("base_path", "BASE_PATH"), ("tutor_endpoint", "TUTOR_ENDPOINT"), ("provider", "PROVIDER")):
+    if os.environ.get(env) is not None:
+        cfg[k] = os.environ[env]
+SITE = cfg.get("site_url", "").rstrip("/")
+BASE = "/" + cfg.get("base_path", "/").strip("/") + "/" if cfg.get("base_path", "/").strip("/") else "/"
+OUT = os.path.join(ROOT, "dist" if a.target == "site" else "dist-artifact")
+shutil.rmtree(OUT, ignore_errors=True)
+os.makedirs(os.path.join(OUT, "data"))
+os.makedirs(os.path.join(OUT, "lessons"))
+
+E = lambda s: html.escape(str(s), quote=True)
+J = lambda o: json.dumps(o, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+curr = json.load(open(os.path.join(ROOT, "data", "curriculum_graph.json"), encoding="utf-8"))
+DOM = {d["id"]: d for d in curr["domains"]}
+NODE = {n["id"]: n for n in curr["nodes"]}
+SIM = {s["id"]: s for s in curr["sims"]}
+slug = lambda nid: nid.replace(".", "-")
+abs_url = lambda path: (SITE + path) if SITE else path
+
+# ---------- data ----------
+bank = []
+for f in sorted(glob.glob(os.path.join(ROOT, "data", "qbank", "*.json"))):
+    bank.extend(json.load(open(f, encoding="utf-8")))
+keep = ["id", "domain", "subtopic", "bloom_level", "type", "stem", "code_snippet", "code_lang", "options", "correct_index", "explanation", "remediation_sim_id"]
+bank = [{k: q[k] for k in keep} for q in bank]
+with open(os.path.join(OUT, "data", "qbank.json"), "w", encoding="utf-8") as fh:
+    fh.write("[\n" + ",\n".join(json.dumps(q, ensure_ascii=False, separators=(",", ":")) for q in bank) + "\n]\n")
+for name in ("library.json", "papers.json", "lectures.json"):
+    shutil.copy(os.path.join(ROOT, "data", name), os.path.join(OUT, "data", name))
+lectures = {e["node"]: e["videos"] for e in json.load(open(os.path.join(ROOT, "data", "lectures.json"), encoding="utf-8"))}
+
+# ---------- lessons ----------
+shutil.copy(os.path.join(ROOT, "site", "lessons", "kit.js"), os.path.join(OUT, "lessons", "kit.js"))
+for d in DOM:
+    shutil.copy(os.path.join(ROOT, "site", "lessons", d + ".js"), os.path.join(OUT, "lessons", d + ".js"))
+
+# ---------- the app page ----------
+page = open(os.path.join(ROOT, "site", "index.html"), encoding="utf-8").read()
+sched = open(os.path.join(ROOT, "site", "sched.js"), encoding="utf-8").read()
+for marker in ("/*@CURRICULUM@*/null", "/*@SCHED@*/", "<!--@HEAD@-->", "<!--@CONFIG@-->"):
+    assert page.count(marker) == 1, marker
+page = page.replace("/*@CURRICULUM@*/null", J(curr)).replace("/*@SCHED@*/", sched)
+DESC = "Learn computer science by playing with it: 64 illustrated lessons you can step through and break, 400 practice questions, timed mock exams, lectures and a live research shelf."
+if a.target == "artifact":
+    shutil.copy(os.path.join(ROOT, "site", "assets", "og.png"), os.path.join(OUT, "thumb.png"))
+    page = page.replace("<!--@HEAD@-->", '<link rel="artifact-thumbnail" href="thumb.png">').replace("<!--@CONFIG@-->", "")
+else:
+    os.makedirs(os.path.join(OUT, "assets"))
+    shutil.copy(os.path.join(ROOT, "site", "assets", "og.png"), os.path.join(OUT, "assets", "og.png"))
+    ld = {"@context": "https://schema.org", "@type": "Course", "name": "NEXUS-CS Paper World", "description": DESC,
+          "isAccessibleForFree": True, "inLanguage": "en", "provider": {"@type": "Organization", "name": cfg["provider"]},
+          "teaches": [d["full"] for d in curr["domains"]],
+          "hasPart": [{"@type": "LearningResource", "name": n["t"], "url": abs_url(f"{BASE}skills/{slug(n['id'])}/")} for n in curr["nodes"]]}
+    head = (f'<meta name="description" content="{E(DESC)}">\n'
+            + (f'<link rel="canonical" href="{E(SITE + BASE)}">\n' if SITE else "")
+            + f'<meta property="og:type" content="website">\n<meta property="og:title" content="NEXUS-CS Paper World">\n'
+            f'<meta property="og:description" content="{E(DESC)}">\n<meta property="og:image" content="{E(abs_url(BASE + "assets/og.png"))}">\n'
+            '<meta name="twitter:card" content="summary_large_image">\n<meta name="theme-color" content="#7cc3df">\n'
+            f'<script type="application/ld+json">{J(ld)}</script>')
+    conf = {"site": True, "tutorEndpoint": cfg.get("tutor_endpoint", "")}
+    page = page.replace("<!--@HEAD@-->", head).replace("<!--@CONFIG@-->", f"<script>window.NEXUS_CONFIG={J(conf)}</script>")
+    # a crawlable list of every skill, for readers and crawlers without JavaScript
+    noscript = "<noscript><section class=\"band\"><div class=\"wrap\"><h2>All 64 skills</h2>" + "".join(
+        f"<h3>{E(d['name'])}</h3><ul>" + "".join(f'<li><a href="{BASE}skills/{slug(n["id"])}/">{E(n["t"])}</a></li>' for n in curr["nodes"] if n["d"] == d["id"]) + "</ul>"
+        for d in curr["domains"]) + "</div></section></noscript>"
+    page = page.replace('<footer class="band foot">', noscript + '\n<footer class="band foot">')
+open(os.path.join(OUT, "index.html"), "w", encoding="utf-8").write(page)
+
+# ---------- static SEO pages (website only) ----------
+CSS = """:root{color-scheme:light dark;--bg:light-dark(#e4d3b2,#1d1b19);--sheet:light-dark(#fffdf8,#2a2d3a);--ink:light-dark(#2b2420,#f2ede4);--mute:light-dark(#6d6056,#bdb5a8);--line:light-dark(#ddd0b8,#4a4e5f);--shade:light-dark(#c4ad84,#0b0b10);--tint:light-dark(#f4ecdd,#353949);--red:light-dark(#c8202f,#ff6b78)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Nunito",system-ui,sans-serif}
+a{color:inherit}header{background:#7cc3df;padding:12px max(5vw,16px)}header a{font:600 20px "Fredoka",system-ui;text-decoration:none;color:#2b2420}
+main{max-width:860px;margin:28px auto;padding:0 16px}.sheet{background:var(--sheet);border-radius:8px;box-shadow:0 1px 0 var(--line),5px 6px 0 var(--shade);padding:clamp(18px,4vw,34px);border-top:7px solid var(--dc)}
+h1,h2,h3{font-family:"Fredoka",system-ui,sans-serif;font-weight:600;line-height:1.1}h1{font-size:clamp(30px,5vw,44px);margin:6px 0 12px}h2{font-size:22px;margin:28px 0 10px}
+.crumb{font-weight:800;font-size:14px;color:var(--mute)}.aha{font:600 26px/1.2 "Caveat",cursive;background:color-mix(in srgb,var(--dc) 16%,var(--sheet));padding:12px 16px;border-radius:6px}
+.btn{display:inline-block;margin:10px 0;padding:12px 18px;border-radius:10px;background:var(--ink);color:var(--sheet);font-weight:800;text-decoration:none}
+ul{padding-left:22px}li{margin:4px 0}.mis li::marker{color:var(--red)}.vid{display:block;padding:10px 12px;margin:8px 0;border:1.5px solid var(--line);border-radius:8px;background:var(--tint);text-decoration:none}.vid b{display:block}.vid small{color:var(--mute);font-weight:700}
+pre{background:#1f2430;color:#f3efe6;padding:12px;border-radius:6px;overflow-x:auto;font-size:14px}details{margin-top:8px;padding:10px 12px;border-radius:6px;background:var(--tint)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:14px}.card{padding:14px;border-radius:8px;background:var(--sheet);border-left:6px solid var(--dc);text-decoration:none;display:block}
+footer{max-width:860px;margin:30px auto 40px;padding:0 16px;color:var(--mute);font-size:14px}"""
+FONTS = '<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Fredoka:wght@600&family=Nunito:wght@400;700;800&display=swap" rel="stylesheet">'
+
+
+def shell(path, title, desc, body, color, ld):
+    canon = f'<link rel="canonical" href="{E(abs_url(path))}">' if SITE else ""
+    return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<title>{E(title)}</title><meta name="description" content="{E(desc)}">{canon}'
+            f'<meta property="og:title" content="{E(title)}"><meta property="og:description" content="{E(desc)}"><meta property="og:image" content="{E(abs_url(BASE + "assets/og.png"))}">'
+            f'{FONTS}<style>{CSS}</style><script type="application/ld+json">{J(ld)}</script></head>'
+            f'<body style="--dc:{color}"><header><a href="{BASE}">NEXUS-CS Paper World</a></header><main>{body}</main>'
+            f'<footer>Part of NEXUS-CS Paper World, a free, illustrated atlas of computer science. Lecture links point to independent creators on YouTube.</footer></body></html>')
+
+
+def write(path, text):
+    full = os.path.join(OUT, path.strip("/"), "index.html")
+    os.makedirs(os.path.dirname(full), exist_ok=True)
+    open(full, "w", encoding="utf-8").write(text)
+
+
+urls = [BASE]
+if a.target == "site":
+    first_q = {}
+    for q in bank:
+        first_q.setdefault(q["subtopic"], q)
+    kids = {}
+    for n in curr["nodes"]:
+        for p in n["pre"]:
+            kids.setdefault(p, []).append(n["id"])
+    link = lambda nid: f'<a href="{BASE}skills/{slug(nid)}/">{E(NODE[nid]["t"])}</a>'
+    for n in curr["nodes"]:
+        d = DOM[n["d"]]
+        path = f"{BASE}skills/{slug(n['id'])}/"
+        q = first_q.get(n["id"])
+        vids = lectures.get(n["id"], [])
+        body = (f'<div class="sheet"><div class="crumb"><a href="{BASE}domains/{d["id"]}/">{E(d["name"])}</a></div><h1>{E(n["t"])}</h1>'
+                f'<p class="aha">{E(n["aha"])}</p><a class="btn" href="{BASE}#skill-{slug(n["id"])}">Open the interactive lesson</a>'
+                f'<h2>Three common misreadings</h2><ul class="mis">' + "".join(f"<li>{E(m)}</li>" for m in n["mis"]) + "</ul>"
+                + (f'<h2>Watch</h2>' + "".join(f'<a class="vid" href="{E(v["url"])}" rel="noopener"><b>{E(v["title"])}</b><small>{E(v["channel"])}, {"deep dive" if v["kind"] == "lecture" else "quick explainer"}</small><br>{E(v["why"])}</a>' for v in vids) if vids else "")
+                + (f'<h2>Needs first</h2><ul>' + "".join(f"<li>{link(p)}</li>" for p in n["pre"]) + "</ul>" if n["pre"] else "")
+                + (f'<h2>Opens up</h2><ul>' + "".join(f"<li>{link(c)}</li>" for c in kids.get(n["id"], [])) + "</ul>" if kids.get(n["id"]) else "")
+                + (f'<h2>Try a question</h2><p><b>{E(q["stem"])}</b></p>' + (f'<pre><code>{E(q["code_snippet"])}</code></pre>' if q.get("code_snippet") else "")
+                   + "<ol type=\"A\">" + "".join(f"<li>{E(o)}</li>" for o in q["options"]) + "</ol>"
+                   + f'<details><summary>Show the answer</summary><p><b>{"ABCD"[q["correct_index"]]}.</b> {E(q["explanation"])}</p></details>' if q else "")
+                + f'<h2>Play it</h2><p>{E(SIM[d["sim"]]["name"])}: {E(SIM[d["sim"]]["pitch"])}</p></div>')
+        ld = {"@context": "https://schema.org", "@type": "LearningResource", "name": n["t"], "description": n["aha"], "teaches": n["t"],
+              "learningResourceType": "Interactive lesson", "isAccessibleForFree": True, "inLanguage": "en", "url": abs_url(path),
+              "isPartOf": {"@type": "Course", "name": "NEXUS-CS Paper World"}}
+        write(path, shell(path, f"{n['t']}: how it works | NEXUS-CS", n["aha"], body, d["color"], ld))
+        urls.append(path)
+    for d in curr["domains"]:
+        path = f"{BASE}domains/{d['id']}/"
+        ns = [n for n in curr["nodes"] if n["d"] == d["id"]]
+        body = (f'<div class="sheet"><div class="crumb"><a href="{BASE}skills/">All skills</a></div><h1>{E(d["full"])}</h1><p>{E(d["topics"])}.</p>'
+                f'<a class="btn" href="{BASE}#atlas">Visit the {E(d["name"])} island</a><h2>Skills</h2><div class="grid">'
+                + "".join(f'<a class="card" href="{BASE}skills/{slug(n["id"])}/"><b>{E(n["t"])}</b><br>{E(n["aha"])}</a>' for n in ns) + "</div></div>")
+        ld = {"@context": "https://schema.org", "@type": "Course", "name": d["full"], "description": d["topics"], "isAccessibleForFree": True,
+              "provider": {"@type": "Organization", "name": cfg["provider"]}}
+        write(path, shell(path, f"{d['full']} | NEXUS-CS", f"{d['full']}: {d['topics']}.", body, d["color"], ld))
+        urls.append(path)
+    path = f"{BASE}skills/"
+    body = '<div class="sheet"><h1>All 64 skills</h1>' + "".join(
+        f'<h2><a href="{BASE}domains/{d["id"]}/">{E(d["full"])}</a></h2><ul>' + "".join(f"<li>{link(n['id'])}</li>" for n in curr["nodes"] if n["d"] == d["id"]) + "</ul>" for d in curr["domains"]) + "</div>"
+    write(path, shell(path, "All skills | NEXUS-CS", "Every skill in the NEXUS-CS atlas of computer science, grouped by domain.", body, "#5a7ec8",
+                      {"@context": "https://schema.org", "@type": "CollectionPage", "name": "All skills"}))
+    urls.append(path)
+    robots = "User-agent: *\nAllow: /\n" + (f"Sitemap: {SITE}{BASE}sitemap.xml\n" if SITE else "")
+    open(os.path.join(OUT, "robots.txt"), "w").write(robots)
+    if SITE:
+        sm = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + "".join(f"  <url><loc>{E(SITE + u)}</loc></url>\n" for u in urls) + "</urlset>\n"
+        open(os.path.join(OUT, "sitemap.xml"), "w").write(sm)
+    else:
+        print("note: site_url is empty, so no sitemap.xml or canonical URLs were written (set SITE_URL)")
+
+size = sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(OUT) for f in fs)
+print(f"built {a.target} -> {os.path.relpath(OUT, ROOT)}: {len(bank)} questions, {len(curr['nodes'])} skills, {len(urls)} pages, {size // 1024} KB total")
