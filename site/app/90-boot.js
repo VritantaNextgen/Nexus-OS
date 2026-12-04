@@ -1,10 +1,12 @@
 /* ---------- boot ---------- */
 function renderAll(){renderHud();renderToday();renderDock();renderStats();renderWorkshop();renderKernel();renderPapers();renderLibrary();renderHeat();renderReview();renderGates();renderAchievements();applyRoute()}
-function seedReviews(){if(S.seeded||!QB.length)return;['os.threads','sec.crypto','auto.data'].forEach(id=>{const q=qFor(id)[0];if(q){S.box[q.id]=1;S.due[q.id]=today()}});S.seeded=true;saveLocal()}
+function seedReviews(){if(S.seeded||!QB.length)return;['os.threads','sec.crypto','auto.data'].forEach(id=>{const q=qPractice(id)[0];if(q){S.box[q.id]=1;S.due[q.id]=today()}});S.seeded=true;saveLocal()}
 async function loadFiles(){
   const get=async u=>{const r=await fetch(u);if(!r.ok)throw new Error(u);return r.json()};
-  get('data/qbank.json').then(a=>{QB=Array.isArray(a)?a.filter(q=>q&&NODE[q.subtopic]&&Array.isArray(q.options)&&q.options.length===4):[];QIX=Object.fromEntries(QB.map(q=>[q.id,q]));QSTATE='ready';seedReviews();
+  Promise.all([get('data/qbank.json'),get('data/mocks.json').catch(()=>null)]).then(([a,m])=>{
+    MOCKS=m&&Array.isArray(m.exams)&&m.exams.length===7&&m.exams.every(e=>e&&Array.isArray(e.qids))?m:null;HOLD=new Set(MOCKS?MOCKS.exams.flatMap(e=>e.qids):[]);QB=Array.isArray(a)?a.filter(q=>q&&NODE[q.subtopic]&&Array.isArray(q.options)&&q.options.length===4):[];QIX=Object.fromEntries(QB.map(q=>[q.id,q]));QSTATE='ready';seedReviews();
     renderStats();renderHud();renderToday();renderDock();renderDetail();renderReview();renderGates()}).catch(()=>{QSTATE='failed';renderDetail();renderReview();renderGates()});
+  get('data/art-index.json').then(v=>{if(!v||typeof v!=='object'||Array.isArray(v)||!Object.keys(v).length)return;ARTIX=v;applyArtBg();renderWorkshop();renderGates();if(ROUTE==='skill')renderDetail();if($('#isle')&&$('#isle').innerHTML)renderIsland();if(ROUTE==='sim'&&simCur)renderSimSide(simCur)}).catch(()=>{});
   get('data/library.json').then(v=>{LIB=v;renderLibrary()}).catch(()=>{LIB=false;renderLibrary()});
   get('data/lectures.json').then(v=>{if(Array.isArray(v))v.forEach(e=>{if(e&&NODE[e.node]&&Array.isArray(e.videos))LECT[e.node]=e.videos.filter(x=>x&&safeUrl(x.url))});renderDetail()}).catch(()=>{});
   get('data/reading.json').then(v=>{READ=v&&typeof v==='object'&&v.skills?v:false;renderLibrary();renderDetail()}).catch(()=>{READ=false;renderLibrary();renderDetail()});

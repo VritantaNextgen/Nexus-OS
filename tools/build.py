@@ -45,7 +45,9 @@ keep = ["id", "domain", "subtopic", "bloom_level", "type", "stem", "code_snippet
 bank = [{k: q[k] for k in keep} for q in bank]
 with open(os.path.join(OUT, "data", "qbank.json"), "w", encoding="utf-8") as fh:
     fh.write("[\n" + ",\n".join(json.dumps(q, ensure_ascii=False, separators=(",", ":")) for q in bank) + "\n]\n")
-for name in ("library.json", "papers.json", "lectures.json", "reading.json"):
+for name in ("library.json", "papers.json", "lectures.json", "reading.json", "mocks.json"):
+    if not os.path.exists(os.path.join(ROOT, "data", name)):
+        continue
     shutil.copy(os.path.join(ROOT, "data", name), os.path.join(OUT, "data", name))
 lectures = {e["node"]: e["videos"] for e in json.load(open(os.path.join(ROOT, "data", "lectures.json"), encoding="utf-8"))}
 reading = json.load(open(os.path.join(ROOT, "data", "reading.json"), encoding="utf-8")).get("skills", {})
@@ -79,13 +81,30 @@ app = "\n".join(f"// ---- {os.path.basename(m)} ----\n" + open(m, encoding="utf-
 for marker in ("/*@CURRICULUM@*/null", "/*@SCHED@*/", "/*@APP@*/", "<!--@HEAD@-->", "<!--@CONFIG@-->", "<!--@NOSCRIPT@-->"):
     assert page.count(marker) == 1, marker
 page = page.replace("/*@CURRICULUM@*/null", J(curr)).replace("/*@SCHED@*/", sched).replace("/*@APP@*/", app)
-DESC = "Learn computer science by playing with it: 64 illustrated lessons you can step through and break, 400 practice questions, timed mock exams, lectures and a live research shelf."
+DESC = (f"Learn computer science by playing with it: 64 illustrated lessons you can step through and break, eight island games, "
+        f"{len(bank):,} practice and exam questions, seven timed mock exams, a code playground, lectures and a live research shelf.")
+# ---------- OpenArt images (optional: the page draws SVG for any that are missing) ----------
+art_index = {}
+art_src = os.path.join(ROOT, "site", "assets", "art")
+art_alt = {}
+for x in json.load(open(os.path.join(ROOT, "docs", "openart_batch_manifest.json"), encoding="utf-8"))["assets"]:
+    if x["kind"] == "concept_illustration":  # describe the scene; every other image is decoration
+        scene = x["prompt"].split("illustration of an idea: ", 1)[-1].split(", #", 1)[0]
+        art_alt[x["id"]] = "Paper illustration: " + scene
+if os.path.isdir(art_src):
+    os.makedirs(os.path.join(OUT, "assets", "art"), exist_ok=True)
+    for f in sorted(os.listdir(art_src)):
+        if f.endswith(".webp"):
+            shutil.copy(os.path.join(art_src, f), os.path.join(OUT, "assets", "art", f))
+            art_index[f[:-5]] = {"s": "assets/art/" + f, "a": art_alt.get(f[:-5], "")}
+with open(os.path.join(OUT, "data", "art-index.json"), "w", encoding="utf-8") as fh:
+    json.dump(art_index, fh, separators=(",", ":"))
 if a.target == "artifact":
     shutil.copy(os.path.join(ROOT, "site", "assets", "og.png"), os.path.join(OUT, "thumb.png"))
     page = (page.replace("<!--@HEAD@-->", '<link rel="artifact-thumbnail" href="thumb.png">')
             .replace("<!--@CONFIG@-->", "").replace("<!--@NOSCRIPT@-->", ""))
 else:
-    os.makedirs(os.path.join(OUT, "assets"))
+    os.makedirs(os.path.join(OUT, "assets"), exist_ok=True)
     for f in ("og.png", "icon.svg", "icon-192.png", "icon-512.png", "icon-maskable.png", "apple-touch-icon.png"):
         shutil.copy(os.path.join(ROOT, "site", "assets", f), os.path.join(OUT, "assets", f))
     ld = {"@context": "https://schema.org", "@type": "Course", "name": "NEXUS-CS Paper World", "description": DESC,
@@ -208,6 +227,7 @@ if a.target == "site":
     open(os.path.join(OUT, "manifest.webmanifest"), "w", encoding="utf-8").write(json.dumps(man, indent=1, ensure_ascii=False))
     pre = ["./"] + sorted(os.path.relpath(os.path.join(dp, f), OUT).replace(os.sep, "/") for dp, _, fs in os.walk(OUT) for f in fs
                           if not dp.startswith(os.path.join(OUT, "skills")) and not dp.startswith(os.path.join(OUT, "domains"))
+                          and not dp.startswith(os.path.join(OUT, "assets", "art"))
                           and f not in ("index.html", "robots.txt", "sitemap.xml", "og.png"))
     import hashlib
     ver = hashlib.sha1(b"".join(open(os.path.join(OUT, p), "rb").read() for p in pre[1:] + ["index.html"])).hexdigest()[:10]

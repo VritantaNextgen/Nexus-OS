@@ -171,6 +171,20 @@ with sync_playwright() as p:
         pg.click("#exam [data-pick='0']")
         pg.click("#exam [data-e=flag]")
         check(f"{tag} exam flags a question", pg.locator("#exam .qnav button.flag").count() == 1)
+        n_q = int(pg.evaluate("(document.querySelector('#exam .qtop span:last-child')||{}).textContent||''").split(" of ")[-1] or 0)
+        want = 112 if os.path.exists(os.path.join(DIST, "data", "mocks.json")) else 24
+        check(f"{tag} mock paper has {want} questions", n_q == want, n_q)
+        check(f"{tag} exam nav shows one section, not every question", 0 < pg.locator("#exam .qnav button").count() < n_q)
+        pg.click("#exam [data-e=quit]")
+        pg.wait_for_timeout(200)
+        check(f"{tag} leaving keeps the paper: the gate offers Resume", pg.locator("#gates .gate.live [data-exam='0']").inner_text().strip() == "Resume"
+              and pg.locator("#gates [data-exam='1']").count() in (0, 1) and (pg.locator("#gates [data-exam='1']").count() == 0 or pg.locator("#gates [data-exam='1']").is_disabled()))
+        pg.reload()
+        pg.wait_for_function("document.querySelector('#gates .gate.live')!==null", timeout=8000)
+        pg.click("#gates [data-exam='0']")
+        pg.wait_for_selector("#exam .exq")
+        check(f"{tag} resume after a reload keeps the answer and the flag",
+              pg.locator("#exam .opt.pick").count() == 1 and pg.locator("#exam .qnav button.flag").count() == 1)
         pg.click("#exam [data-e=finish]")
         pg.wait_for_selector("#exam .radar")
         check(f"{tag} exam result shows radar and remediation", pg.locator("#exam [data-e=visit]").count() == 2)

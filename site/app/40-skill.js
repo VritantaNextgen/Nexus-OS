@@ -29,7 +29,7 @@ function detailHead(){const n=NODE[S.node],lv=level(n.id),lk=locked(n.id),need=n
 function renderDetail(full){
   if(ROUTE!=='skill')return;
   const n=NODE[S.node],el=$('#detail');el.style.setProperty('--dc',DOM[n.d].color);
-  const cnt=k=>k==='res'?(LECT[n.id]||[]).length+(readFor(n.id).read||[]).length+(readFor(n.id).practise||[]).length:k==='practice'?qFor(n.id).length:k==='notes'&&S.notes[n.id]&&S.notes[n.id].trim()?1:0;
+  const cnt=k=>k==='res'?(LECT[n.id]||[]).length+(readFor(n.id).read||[]).length+(readFor(n.id).practise||[]).length:k==='practice'?qPractice(n.id).length:k==='notes'&&S.notes[n.id]&&S.notes[n.id].trim()?1:0;
   const tabs=`<div class="rtabs" role="tablist" aria-label="Skill tools">${TABS.map(([k,l])=>`<button type="button" role="tab" id="tab-${k}" aria-controls="dBody" aria-selected="${k===RTAB}" data-tab="${k}">${l}${cnt(k)?`<span class="cnt">${k==='notes'?'•':cnt(k)}</span>`:''}</button>`).join('')}</div>`;
   if(full||!$('#dBody')){el.innerHTML=`<div id="dHead">${detailHead()}</div>${tabs}<div id="dBody" role="tabpanel"></div><div id="qa"></div>`}
   else{$('#dHead').innerHTML=detailHead();el.querySelector('.rtabs').outerHTML=tabs}
@@ -40,8 +40,8 @@ function renderTab(){
   b.setAttribute('aria-labelledby','tab-'+RTAB);
   document.querySelectorAll('#detail [data-tab]').forEach(x=>x.setAttribute('aria-selected',String(x.dataset.tab===RTAB)));
   $('#qa').hidden=!(RTAB==='practice'||RTAB==='tutor');
-  const qs=qFor(n.id),left=qs.filter(q=>!S.seen[q.id]).length,lk=locked(n.id);
-  if(RTAB==='learn')b.innerHTML=`<p class="aha">${esc(n.aha)}</p>
+  const qs=qPractice(n.id),left=qs.filter(q=>!S.seen[q.id]).length,lk=locked(n.id);
+  if(RTAB==='learn')b.innerHTML=`<p class="aha">${esc(n.aha)}</p>${ARTIX['concept-'+slugOf(n.id)]?`<figure class="cfig">${artImg('concept-'+slugOf(n.id),'concept')}</figure>`:''}
 <h4>Three common misreadings</h4><ul class="mis">${n.mis.map(m=>`<li>${esc(m)}</li>`).join('')}</ul>
 ${n.pre.length?`<h4>Needs first</h4><div class="skl">${n.pre.map(chipFor).join('')}</div>`:''}
 ${(KIDS[n.id]||[]).length?`<h4>Opens up</h4><div class="skl">${KIDS[n.id].map(chipFor).join('')}</div>`:''}
@@ -67,7 +67,7 @@ $('#detail').addEventListener('click',e=>{
   const pmb=e.target.closest('[data-pm]');if(pmb){PMODE=pmb.dataset.pm;renderTab();return}
   if(e.target.closest('[data-vid]')){S.cnt.videos++;save()}
   const a=e.target.closest('[data-a]');if(!a)return;const n=NODE[S.node];
-  if(a.dataset.a==='practice'){const qs=qFor(n.id).slice().sort((x,y)=>(S.seen[x.id]?1:0)-(S.seen[y.id]?1:0));runQuiz($('#qa'),qs,{title:n.s})}
+  if(a.dataset.a==='practice'){const qs=qPractice(n.id).slice().sort((x,y)=>(S.seen[x.id]?1:0)-(S.seen[y.id]?1:0));runQuiz($('#qa'),qs,{title:n.s})}
   if(a.dataset.a==='explain')tutorExplain(n);
   if(a.dataset.a==='fresh')tutorQuestion(n)});
 $('#detail').addEventListener('submit',e=>{e.preventDefault();const v=$('#askQ').value.trim();if(v)tutorAsk(NODE[S.node],v)});

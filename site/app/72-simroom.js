@@ -26,7 +26,7 @@ function renderSimSide(id){
   const s=SIMDEF[id],d=DOM[s.domain],def=window.NX&&NX.SIMS&&NX.SIMS[id],rec=S.sims[id]||{won:{},best:{}};
   const lv=def?def.engine.levels.map((L,i)=>`<li><button type="button" class="lvbtn" data-simlv="${i}"><b>${i+1}. ${esc(L.title)}</b>${rec.won[i]?`<span class="donepill">cleared${rec.best[i]!=null?` · ${esc(rec.best[i])}`:''}</span>`:''}<small>${esc(L.goal)}</small></button></li>`).join(''):'';
   const sk=def?simSkills(id):[];
-  $('#simSide').innerHTML=`<h2 style="font-size:24px">How to play</h2><p class="muted">${esc(s.pitch)} Start in the sandbox to experiment freely, then take on the challenges.</p>
+  $('#simSide').innerHTML=`${artImg('sim-'+id,'simico')}<h2 style="font-size:24px">How to play</h2><p class="muted">${esc(s.pitch)} Start in the sandbox to experiment freely, then take on the challenges.</p>
     ${lv?`<h3 style="margin-top:18px">Challenges</h3><ol class="lvl">${lv}</ol>`:''}
     ${sk.length?`<h3 style="margin-top:18px">Skills it trains</h3><div class="skl">${sk.map(n=>`<a class="chip" href="#skill-${slugOf(n.id)}" style="--dc:${d.color}">${esc(n.s)}</a>`).join('')}</div><p class="muted small">Clearing a challenge for the first time gives 150 XP and a fold of practice on each skill the run proved.</p>`:''}`;
 }

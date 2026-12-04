@@ -3,12 +3,12 @@ function renderIsland(){
   const from=[...new Set(PAIRS.filter(p=>p[1]===d.id).map(p=>DOM[p[0]].name))],to=[...new Set(PAIRS.filter(p=>p[0]===d.id).map(p=>DOM[p[1]].name))];
   const list=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
   const el=$('#isle');el.style.setProperty('--dc',d.color);
-  el.innerHTML=`<div class="ihead">${miniArt(d.id)}<div><h2>${esc(d.name)}</h2><p class="sub">${esc(d.full)}</p><p class="muted">${esc(d.topics)}.</p></div></div>
+  el.innerHTML=`${artImg('banner-'+d.id,'banner')}<div class="ihead">${artOr('icon-'+d.id,miniArt(d.id),'ico')}<div><h2>${esc(d.name)}</h2><p class="sub">${esc(d.full)}</p><p class="muted">${esc(d.topics)}.</p></div></div>
 <div><div class="big">${pr}<small> of 8</small></div><span class="muted">skills practised, ${Math.round(domPct(d.id)*100)}% mastered, ${ns.filter(n=>S.lessons&&S.lessons[n.id]).length} of 8 lessons finished</span><div class="meter"><i style="width:${domPct(d.id)*100}%"></i></div>
 <div class="skl">${ns.map(n=>`<button class="chip" data-node="${n.id}" title="${esc(LV[level(n.id)])}"><span class="dot" style="--dc:${locked(n.id)?'var(--line)':d.color};opacity:${locked(n.id)?1:.35+level(n.id)*.16}"></span>${esc(n.s)}</button>`).join('')}</div>
 <p class="small muted" style="margin-top:12px">${from.length?`Builds on ${esc(list(from))}. `:'A starting island with no prerequisites. '}${to.length?`Opens the way to ${esc(list(to))}.`:''}</p></div>
 <div class="acts"><button class="btn" data-next="1">${esc(nextLabel(d.id))}</button></div>`;
-  $('#isim').innerHTML=`<div class="simcard" style="--dc:${d.color}"><h3>${esc(sim.name)}</h3><p>${esc(sim.pitch)}</p><p class="status">${sim.status==='playable'?'Playable now':'Being built in the workshop'}</p>${sim.status!=='playable'?'':sim.id==='kernel-command'?'<div class="acts"><button class="btn" data-kplay="1">Play it</button></div>':`<div class="acts"><a class="btn" href="#sim-${esc(sim.id)}">Play it</a></div>`}</div>`;
+  $('#isim').innerHTML=`<div class="simcard" style="--dc:${d.color}">${artImg('sim-'+sim.id,'simico')}<h3>${esc(sim.name)}</h3><p>${esc(sim.pitch)}</p><p class="status">${sim.status==='playable'?'Playable now':'Being built in the workshop'}</p>${sim.status!=='playable'?'':sim.id==='kernel-command'?'<div class="acts"><button class="btn" data-kplay="1">Play it</button></div>':`<div class="acts"><a class="btn" href="#sim-${esc(sim.id)}">Play it</a></div>`}</div>`;
 }
 $('#ipanel').addEventListener('click',e=>{const b=e.target.closest('[data-node]');if(b){go('skill-'+slugOf(b.dataset.node));return}if(e.target.closest('[data-next]')){go('skill-'+slugOf(nextSkill(S.sel)));return}if(e.target.closest('[data-kplay]')){openKernel();return}if(e.target.closest('[data-close]'))go('atlas')});
 
