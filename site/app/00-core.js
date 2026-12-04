@@ -23,7 +23,7 @@ const SHORT={prog:'Programming',dsa:'Algorithms',db:'Databases',os:'OS',net:'Net
 /* ---------- state ---------- */
 const SAMPLE_LV={'prog.types':4,'prog.control':4,'prog.pointers':3,'prog.heap':2,'prog.oop':3,'dsa.complexity':3,'dsa.linear':2,'db.model':4,'db.algebra':2,'os.process':3,'os.sched':2,'os.threads':1,'net.layers':3,'net.addressing':2,'net.cpu':2,'sec.principles':3,'sec.crypto':1,'swe.sdlc':3,'swe.web':2,'auto.scripting':3,'auto.data':1};
 const W0=[{id:'P1',arr:0,burst:8,pri:3},{id:'P2',arr:1,burst:4,pri:1},{id:'P3',arr:2,burst:9,pri:4},{id:'P4',arr:3,burst:5,pri:2},{id:'P5',arr:4,burst:2,pri:5}];
-function fresh(sample){const pts={};N.forEach(n=>pts[n.id]=sample?(SAMPLE_LV[n.id]||0)*2:0);return{v:1,sample,pts,xp:sample?2120:0,streak:sample?6:0,last:sample?addDays(today(),-1):'',seen:{},box:{},due:{},won:{},exams:{},lessons:{},notes:{},cnt:{answers:0,tutor:0,sweeps:0,videos:0},day:{date:'',lessons:0,answers:0,reviews:0},ach:{},broke:{},seeded:!sample,sel:'os',node:'os.sched',k:{algo:'SRTF',q:3,mode:'sandbox',c:0,procs:W0.map(p=>({...p}))},upd:0}}
+function fresh(sample){const pts={};N.forEach(n=>pts[n.id]=sample?(SAMPLE_LV[n.id]||0)*2:0);return{v:1,sample,pts,xp:sample?2120:0,streak:sample?6:0,last:sample?addDays(today(),-1):'',seen:{},box:{},due:{},won:{},exams:{},lessons:{},notes:{},cnt:{answers:0,tutor:0,sweeps:0,videos:0,simwins:0,runs:0},sims:{},code:{},day:{date:'',lessons:0,answers:0,reviews:0},ach:{},broke:{},seeded:!sample,sel:'os',node:'os.sched',k:{algo:'SRTF',q:3,mode:'sandbox',c:0,procs:W0.map(p=>({...p}))},upd:0}}
 const KEY='nexus-paper-world-v1';
 let S=null;try{S=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){S=null}
 if(!S||S.v!==1)S=fresh(false); // a new learner starts with a clean world
@@ -33,7 +33,9 @@ function migrate(){const f=fresh(false);if(!S||typeof S!=='object'||Array.isArra
   for(const k in f){const a=S[k],b=f[k];if(a===undefined||a===null||typeof a!==typeof b||Array.isArray(a)!==Array.isArray(b))S[k]=b}
   N.forEach(n=>{const v=+S.pts[n.id];S.pts[n.id]=isFinite(v)?Math.max(0,Math.min(8,Math.round(v))):0});
   ['xp','streak','upd'].forEach(k=>{if(!isFinite(S[k])||S[k]<0)S[k]=0});
-  ['answers','tutor','sweeps','videos'].forEach(k=>{if(typeof S.cnt[k]!=='number'||!isFinite(S.cnt[k]))S.cnt[k]=0});
+  ['answers','tutor','sweeps','videos','simwins','runs'].forEach(k=>{if(typeof S.cnt[k]!=='number'||!isFinite(S.cnt[k]))S.cnt[k]=0});
+  for(const id in S.code){const c=S.code[id];if(!c||typeof c!=='object')delete S.code[id];else for(const l in c)if(typeof c[l]!=='string')delete c[l]}
+  for(const id in S.sims){const r=S.sims[id];if(!r||typeof r!=='object'||typeof r.won!=='object'||typeof r.best!=='object'||!r.won||!r.best)delete S.sims[id]}
   ['date','lessons','answers','reviews'].forEach(k=>{if(typeof S.day[k]!==typeof f.day[k])S.day[k]=f.day[k]});
   if(!DOM[S.sel])S.sel=f.sel;if(!NODE[S.node])S.node=f.node;
   const k=S.k,okP=p=>p&&typeof p.id==='string'&&[p.arr,p.burst,p.pri].every(x=>Number.isInteger(x)&&x>=0&&x<100)&&p.burst>0;
@@ -60,5 +62,6 @@ let READ=null,FILEDATE='',LECT={},QB=[],QIX={},QSTATE='loading',LIB=null,FILEPAP
 const qFor=id=>QB.filter(q=>q.subtopic===id);
 
 const slugOf=id=>id.replace(/[._]/g,'-');
+const SIMDEF=Object.fromEntries((CURR.sims||[]).map(s=>[s.id,s]));
 const SLUG2=Object.fromEntries(N.map(n=>[slugOf(n.id),n.id]));
 const REDUCED=matchMedia('(prefers-reduced-motion: reduce)').matches;

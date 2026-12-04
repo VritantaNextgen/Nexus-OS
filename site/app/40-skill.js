@@ -21,6 +21,7 @@ function renderRoom(){
   renderLesson();renderDetail(true);
 }
 const TABS=[['learn','Learn'],['res','Resources'],['practice','Practise'],['tutor','Tutor'],['notes','Notes']];
+let PMODE='q';
 const readFor=id=>READ&&READ.skills&&READ.skills[id]||{read:[],practise:[]};
 function chipFor(id){const n=NODE[id],d=DOM[n.d];return`<a class="chip" href="#skill-${slugOf(id)}"><span class="dot" style="--dc:${d.color}"></span>${esc(n.s)}<span class="muted">${n.d!==S.sel?esc(d.name):esc(locked(id)?'locked':LV[level(id)])}</span></a>`}
 function detailHead(){const n=NODE[S.node],lv=level(n.id),lk=locked(n.id),need=n.pre.filter(p=>level(p)<2);
@@ -50,7 +51,9 @@ ${(KIDS[n.id]||[]).length?`<h4>Opens up</h4><div class="skl">${KIDS[n.id].map(ch
     const reads=(rd.read||[]).map(r=>`<li class="rd"><span class="rk ${r.access==='open'?'open':''}">${r.access==='open'?'Open book':'Free book'}</span><b>${lnk(r.url,r.part||r.title)}</b><small>${esc(r.title)}${r.by?`, ${esc(r.by)}`:''}${r.licence?` · ${esc(r.licence)}`:''}${r.level==='deeper'?' · go deeper':''}</small></li>`).join('');
     const prs=(rd.practise||[]).map(r=>`<li class="rd"><span class="rk pr">Practise</span><b>${lnk(r.url,r.title)}</b><small>${esc(r.what||'')}</small></li>`).join('');
     b.innerHTML=`<h4>Watch</h4>${vids}<h4>Read</h4>${reads?`<ul class="rdl">${reads}</ul>`:`<p class="empty">${READ===null?'Loading the reading list…':READ===false?'The reading list didn’t load.':'No chapter picked for this skill yet.'}</p>`}${prs?`<h4>Practise elsewhere</h4><ul class="rdl">${prs}</ul>`:''}<p class="muted small" style="margin-top:10px">Everything here is free to read. “Open book” means an open licence: you may share and adapt it (some only for non-commercial use).</p>`}
-  if(RTAB==='practice')b.innerHTML=`<div class="acts"><button class="btn" data-a="practice" ${qs.length?'':'disabled'}>${QSTATE==='loading'?'Loading questions':QSTATE==='failed'?'Questions didn’t load':qs.length?`Practise ${qs.length} questions${left&&left<qs.length?` (${left} new)`:''}`:'No bank questions yet'}</button><button class="btn ghost tut" data-a="fresh">Fresh question from Claude</button></div>${QSTATE==='failed'?'<p class="muted">The question bank couldn’t be fetched. Check your connection, then reload. The lesson, lectures and notes still work.</p>':''}
+  const pm=`<div class="pills" role="group" aria-label="Practise with" style="margin-top:12px"><button type="button" class="pill" data-pm="q" aria-pressed="${PMODE==='q'}">Questions</button><button type="button" class="pill" data-pm="code" aria-pressed="${PMODE==='code'}">Run code</button></div>`;
+  if(RTAB==='practice'&&PMODE==='code'){b.innerHTML=pm+'<div id="playHost" style="margin-top:12px"><p class="empty">Loading the playground…</p></div>';$('#qa').hidden=true;mountPlay(n.id,$('#playHost'))}
+  else if(RTAB==='practice')b.innerHTML=pm+`<div class="acts"><button class="btn" data-a="practice" ${qs.length?'':'disabled'}>${QSTATE==='loading'?'Loading questions':QSTATE==='failed'?'Questions didn’t load':qs.length?`Practise ${qs.length} questions${left&&left<qs.length?` (${left} new)`:''}`:'No bank questions yet'}</button><button class="btn ghost tut" data-a="fresh">Fresh question from Claude</button></div>${QSTATE==='failed'?'<p class="muted">The question bank couldn’t be fetched. Check your connection, then reload. The lesson, lectures and notes still work.</p>':''}
 ${lk?'<p class="small muted" style="margin-top:8px">This skill is locked: practice still counts for XP, and folds start once its prerequisites are practised.</p>':''}`;
   if(RTAB==='tutor')b.innerHTML=`<p class="muted small tut" style="margin-top:12px">Ask anything about ${esc(n.s.toLowerCase())}. The tutor knows the lesson's mental model and the usual misreadings.</p><div class="acts"><button class="btn ghost tut" data-a="explain">Explain it another way</button></div>
 <form class="ask tut" id="askF"><input id="askQ" type="text" placeholder="Ask the tutor" aria-label="Ask the tutor about ${esc(n.s)}" autocomplete="off"><button class="btn">Ask</button></form><p class="muted tutoff" style="margin-top:12px" hidden>The tutor isn’t switched on for this site yet. The lesson, practice, lectures and notes all work without it.</p>`;
@@ -61,6 +64,7 @@ let noteT=0;
 $('#detail').addEventListener('input',e=>{if(e.target.id!=='noteTA')return;const id=S.node,v=e.target.value.slice(0,5000);clearTimeout(noteT);noteT=setTimeout(()=>{S.notes[id]=v;save();const s=$('#noteSaved');s&&(s.textContent='Saved.')},500)});
 $('#detail').addEventListener('click',e=>{
   const t=e.target.closest('[data-tab]');if(t){RTAB=t.dataset.tab;renderTab();return}
+  const pmb=e.target.closest('[data-pm]');if(pmb){PMODE=pmb.dataset.pm;renderTab();return}
   if(e.target.closest('[data-vid]')){S.cnt.videos++;save()}
   const a=e.target.closest('[data-a]');if(!a)return;const n=NODE[S.node];
   if(a.dataset.a==='practice'){const qs=qFor(n.id).slice().sort((x,y)=>(S.seen[x.id]?1:0)-(S.seen[y.id]?1:0));runQuiz($('#qa'),qs,{title:n.s})}
@@ -68,3 +72,16 @@ $('#detail').addEventListener('click',e=>{
   if(a.dataset.a==='fresh')tutorQuestion(n)});
 $('#detail').addEventListener('submit',e=>{e.preventDefault();const v=$('#askQ').value.trim();if(v)tutorAsk(NODE[S.node],v)});
 $('#detail').addEventListener('keydown',e=>{const t=e.target.closest('[role=tab]');if(!t)return;const i=TABS.findIndex(x=>x[0]===RTAB);if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();RTAB=TABS[(i+(e.key==='ArrowRight'?1:TABS.length-1))%TABS.length][0];renderTab();$('#tab-'+RTAB)?.focus()}});
+
+// ---------- code playground in the skill room (site/play/play.js; starter programs in data/snippets.json) ----------
+let SNIPS=null,SNIPWAIT=null;
+const loadSnips=()=>SNIPS?Promise.resolve(SNIPS):SNIPWAIT||(SNIPWAIT=fetch('data/snippets.json').then(r=>{if(!r.ok)throw new Error('snippets');return r.json()}).then(j=>SNIPS=j).catch(e=>{SNIPWAIT=null;throw e}));
+const loadPlay=lang=>Promise.all([window.NXPlay&&NXPlay.mount?0:loadScript('play/play.js'),lang==='sql'&&!window.PaperSQL?loadScript('play/papersql.js'):0]);
+function playOpts(id,s){return{snippet:s,saved:{...(S.code[id]||{})},
+  onSave:(l,v)=>{const c=S.code[id]||(S.code[id]={});if(v==null)delete c[l];else c[l]=v;if(!Object.keys(c).length)delete S.code[id];save()},
+  onRun:(l,ok)=>{if(ok){S.cnt.runs++;save()}}}}
+function mountPlay(id,host){
+  loadSnips().then(sn=>{const s=sn&&sn[id];if(!s){host.innerHTML='<p class="empty">No starter program for this skill yet.</p>';return}
+    return loadPlay(s.lang).then(()=>{if(S.node!==id||!host.isConnected)return;NXPlay.mount(host,playOpts(id,s))})})
+  .catch(()=>{if(host.isConnected)host.innerHTML='<p class="empty">The playground didn’t load. Check your connection, then reload.</p>'});
+}

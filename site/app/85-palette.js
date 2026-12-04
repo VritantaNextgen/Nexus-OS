@@ -3,6 +3,7 @@ let PAL=[],palSel=0,palLast=null;
 function palIndex(){
   const items=[];
   [['atlas','Atlas','See the whole world'],['journal','Journal','Progress, reviews, achievements and mock exams'],['review','Review queue','Answer the questions that are due'],['workshop','Workshop','Simulations, including Kernel Command'],['research','Research shelf','The newest papers for each island'],['library','Free library','Docs, books, standards and open data']].forEach(([r,t,s])=>items.push({k:'Go to',t,s,r}));
+  CURR.sims.filter(x=>x.status==='playable').forEach(x=>items.push({k:'Game',t:x.name,s:`${DOM[x.domain].name}: ${x.pitch}`,r:'sim-'+x.id,c:DOM[x.domain].color}));
   D.forEach(d=>items.push({k:'Island',t:d.name,s:d.full,r:'island-'+d.id,c:d.color,x:d.topics}));
   N.forEach(n=>items.push({k:'Skill',t:n.t,s:`${DOM[n.d].name}: ${n.aha}`,r:'skill-'+slugOf(n.id),c:DOM[n.d].color,x:n.s+' '+n.mis.join(' ')}));
   Object.entries(LECT).forEach(([id,vs])=>vs.forEach(v=>items.push({k:'Lecture',t:v.title,s:`${v.channel}, for ${NODE[id].s}`,u:v.url,c:DOM[NODE[id].d].color})));
@@ -14,8 +15,8 @@ function palIndex(){
 function palSearch(q){
   const toks=q.toLowerCase().split(/\s+/).filter(Boolean);
   if(!toks.length)return PAL.filter(i=>i.k==='Go to'||i.k==='Island').slice(0,14);
-  const rank={Skill:0,Island:1,'Go to':2,Lecture:3,Paper:4};
-  return PAL.map(i=>{if(!toks.every(t=>i.h.includes(t)))return null;const tl=i.t.toLowerCase();return{i,s:(tl.startsWith(toks[0])?0:tl.includes(toks[0])?1:2)*10+rank[i.k]}}).filter(Boolean).sort((a,b)=>a.s-b.s).slice(0,30).map(x=>x.i);
+  const rank={Skill:0,Island:1,Game:2,'Go to':3,Lecture:4,Chapter:5,GitHub:6,Git:7,Paper:8};
+  return PAL.map(i=>{if(!toks.every(t=>i.h.includes(t)))return null;const tl=i.t.toLowerCase();return{i,s:(tl.startsWith(toks[0])?0:tl.includes(toks[0])?1:2)*10+(rank[i.k]??9)}}).filter(Boolean).sort((a,b)=>a.s-b.s).slice(0,30).map(x=>x.i);
 }
 function palRender(){
   const q=$('#palQ').value,res=palSearch(q);palSel=Math.min(palSel,Math.max(0,res.length-1));

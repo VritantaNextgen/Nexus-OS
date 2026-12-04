@@ -25,6 +25,7 @@ function parseRoute(){
   const h=location.hash.replace(/^#/,'');let m;
   if((m=/^island-([a-z]+)$/.exec(h))&&DOM[m[1]])return{v:'island',d:m[1]};
   if((m=/^skill-(.+)$/.exec(h))&&SLUG2[m[1]])return{v:'skill',id:SLUG2[m[1]]};
+  if((m=/^sim-([a-z0-9-]+)$/.exec(h))&&SIMDEF[m[1]])return SIMDEF[m[1]].id==='kernel-command'?{v:'workshop',kernel:true}:SIMDEF[m[1]].status==='playable'?{v:'sim',id:m[1]}:{v:'workshop'};
   if(h==='review')return{v:'journal',review:true};
   if(VIEWS.includes(h))return{v:h};
   return{v:'atlas'};
@@ -36,7 +37,9 @@ function applyRoute(){
   if(r.v==='island'){S.sel=r.d;renderIsland();renderTree();ip.scrollTop=0}
   if(r.v==='skill'){S.sel=NODE[r.id].d;if(S.node!==r.id){S.node=r.id;RTAB='learn'}renderRoom()}
   if(r.v==='journal'){renderStats();renderHeat();renderReview();renderGates();renderAchievements();if(r.review)setTimeout(startReview,60)}
-  if(r.v==='workshop'){renderWorkshop();renderKernel()}
+  if(r.v==='workshop'){renderWorkshop();renderKernel();renderWsPlay();if(r.kernel)setTimeout(()=>$('#kernel').scrollIntoView({behavior:REDUCED?'auto':'smooth',block:'start'}),80)}
+  if(r.v==='sim')renderSimRoom(r.id);
+  if(r.v!=='sim')closeSim();
   if(r.v==='research')renderPapers();
   if(r.v==='library'){LT=S.sel;renderLibrary()}
   if(r.v!=='skill'&&lessonInst){lessonInst.destroy();lessonInst=null;curLesson=null}
@@ -49,7 +52,7 @@ function applyRoute(){
 addEventListener('hashchange',applyRoute);
 
 function renderDock(){
-  const due=dueIds().length,on=ROUTE==='island'||ROUTE==='skill'?'atlas':ROUTE;
+  const due=dueIds().length,on=ROUTE==='island'||ROUTE==='skill'?'atlas':ROUTE==='sim'?'workshop':ROUTE;
   $('#dock').innerHTML=[['atlas','Atlas'],['journal','Journal'],['workshop','Workshop'],['research','Research'],['library','Library'],['search','Search']].map(([k,l])=>`<button type="button" data-dock="${k}" ${k===on?'aria-current="page"':''}>${ic(k)}<span>${l}</span>${k==='journal'&&due?`<b class="badge" aria-label="${due} reviews due">${due}</b>`:''}</button>`).join('');
 }
 $('#dock').addEventListener('click',e=>{const b=e.target.closest('[data-dock]');if(!b)return;const k=b.dataset.dock;if(k==='search')openPalette();else if(k==='atlas'&&ROUTE==='atlas')flyTo(camHome());else go(k)});
@@ -87,9 +90,12 @@ const ACH=[
   ['century','Century','Answer 100 questions',()=>S.cnt.answers>=100],
   ['seven','Seven suns','Keep a seven-day streak',()=>streakNow()>=7],
   ['contract','Contract signed','Win a Kernel Command contract',()=>Object.keys(S.won).length>0],
+  ['builder','Builder','Clear a challenge level in any island’s game',()=>Object.values(S.sims).some(r=>Object.keys(r.won).length)],
+  ['architect','World architect','Clear a level in every island’s game',()=>CURR.sims.every(x=>x.id==='kernel-command'?Object.keys(S.won).length:S.sims[x.id]&&Object.keys(S.sims[x.id].won).length)],
   ['boss','Boss slayer','Score 75% or more on a mock exam',()=>Object.values(S.exams).some(x=>x&&x.total&&x.score/x.total>=.75)],
   ['margins','Margin notes','Write notes on five skills',()=>Object.values(S.notes).filter(x=>x&&String(x).trim()).length>=5],
   ['scholar','Scholar','Ask the tutor ten times',()=>S.cnt.tutor>=10],
+  ['coder','Hello, world','Run ten programs in the playground',()=>S.cnt.runs>=10],
 ];
 let achReady=false;
 function checkAch(){if(!S||!S.ach)return;ACH.forEach(([k,t,,test])=>{if(!S.ach[k]){let ok=false;try{ok=test()}catch(e){}if(ok){S.ach[k]=today();if(achReady)toast(`Achievement: ${t}`,'ach')}}})}

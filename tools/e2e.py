@@ -27,6 +27,10 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 fails, errs = [], []
 KEY = "nexus-paper-world-v1"
 DOMS = ["prog", "dsa", "db", "os", "net", "sec", "swe", "auto"]
+with open(os.path.join(ROOT, "site", "app", "25-shell.js"), encoding="utf-8") as _f:
+    _sh = _f.read()
+N_ACH = _sh[_sh.index("const ACH=["):].split("\n];")[0].count("\n  ['")
+
 CURR = json.load(open(os.path.join(ROOT, "data", "curriculum_graph.json"), encoding="utf-8"))
 BANK = {q["stem"]: q for q in json.load(open(os.path.join(DIST, "data", "qbank.json"), encoding="utf-8"))}
 slug = lambda nid: nid.replace(".", "-").replace("_", "-")
@@ -159,7 +163,7 @@ with sync_playwright() as p:
         pg.click("#dock [data-dock=journal]")
         pg.wait_for_timeout(250)
         check(f"{tag} dock opens the journal", view_open(pg, "v-journal") and pg.locator("#player").inner_text().strip() != "")
-        check(f"{tag} journal shows 12 achievements, at least one earned", pg.locator("#achs .ach").count() == 12 and pg.locator("#achs .ach.got").count() >= 1)
+        check(f"{tag} journal shows every achievement, at least one earned", pg.locator("#achs .ach").count() == N_ACH >= 15 and pg.locator("#achs .ach.got").count() >= 1)
         check(f"{tag} mastery heat map has 64 squares", pg.locator("#heat [data-cell]").count() == 64)
         # mock exam -> finish -> remediation
         pg.click("#gates [data-exam='0']")
@@ -194,6 +198,51 @@ with sync_playwright() as p:
         check(f"{tag} a kernel win earns Contract signed", "contract" in state(pg)["ach"])
         pg.click("#kernel [data-k=reset]")
         check(f"{tag} kernel challenge resets", pg.locator("#kernel .stamp").count() == 0)
+
+        # ---- every playable game: open its room, play its demo win through the real host, check credit ----
+        sims = [x["id"] for x in CURR["sims"] if x["id"] != "kernel-command" and os.path.exists(os.path.join(DIST, "sims", x["id"] + ".js"))]
+        check(f"{tag} workshop offers a Play link for every built game", pg.locator("#sims a[href^='#sim-']").count() == len(sims), f"{len(sims)} built")
+        for sid in sims:
+            route(pg, "#sim-" + sid)
+            try:
+                pg.wait_for_selector("#simHost .nxs svg > *", state="attached", timeout=8000)
+            except Exception:
+                check(f"{tag} {sid}: room opens", False)
+                continue
+            xp0, w0 = state(pg)["xp"], len(state(pg).get("sims", {}).get(sid, {}).get("won", {}))
+            ph = pg.evaluate("(()=>{const r=document.querySelector('#simHost').__nxsim.playDemo('win');return r&&r.phase})()")
+            pg.wait_for_timeout(250)
+            st = state(pg)
+            check(f"{tag} {sid}: demo win clears a level and pays 150 XP", ph == "won" and st["xp"] == xp0 + (150 if w0 == 0 else 0) and len(st["sims"][sid]["won"]) >= 1, f"{ph}, xp {xp0}->{st['xp']}")
+            check(f"{tag} {sid}: the stamp shows the win", pg.locator("#simHost .nxs-stamp.win").is_visible())
+            ph = pg.evaluate("(()=>{const r=document.querySelector('#simHost').__nxsim.playDemo('loss');return r&&r.phase})()")
+            check(f"{tag} {sid}: demo loss shows a reason", ph == "lost" and "Try again" in pg.locator("#simHost .nxs-stamp").inner_text())
+            check(f"{tag} {sid}: the side panel lists challenges and trained skills", pg.locator("#simSide .lvbtn").count() >= 3 and pg.locator("#simSide .chip").count() >= 1)
+        if sims:
+            check(f"{tag} clearing a game earns Builder", "builder" in state(pg)["ach"])
+            route(pg, "#workshop")
+            check(f"{tag} leaving a game closes it", pg.locator("#simHost .nxs").count() == 0)
+
+        # ---- code playground: a starter program per skill, run for real ----
+        snips = json.load(open(os.path.join(DIST, "data", "snippets.json"), encoding="utf-8")) if os.path.exists(os.path.join(DIST, "data", "snippets.json")) else {}
+        for sk in [k for k in ("dsa-hashing", "os-sched", "db-sql") if k.replace("-", ".", 1) in snips]:
+            nid = sk.replace("-", ".", 1)
+            if snips[nid]["lang"] == "sql" and not os.path.exists(os.path.join(DIST, "play", "papersql.js")):
+                continue
+            route(pg, "#skill-" + sk)
+            pg.wait_for_selector("#lesson .nx-head h3")
+            pg.click("#detail [data-tab=practice]")
+            pg.click("#detail [data-pm=code]")
+            pg.wait_for_selector("#playHost textarea", timeout=8000)
+            pg.click("#playHost [data-x=run]")
+            pg.wait_for_function("(()=>{const s=document.querySelector('#playHost .st');return s&&/^(Ran|Stopped)/.test(s.textContent)})()", timeout=8000)
+            got = pg.inner_text("#playHost .nxp-out").strip()
+            if snips[nid]["lang"] == "sql":
+                check(f"{tag} {nid}: SQL starter runs and shows result tables", pg.locator("#playHost .nxp-out table").count() >= 1 and pg.inner_text("#playHost .st").startswith("Ran"))
+            else:
+                check(f"{tag} {nid}: starter program prints what it was verified to print", got == snips[nid]["expect"].strip(), got[:80])
+        if snips:
+            pg.click("#detail [data-pm=q]")
 
         # ---- shelves ----
         route(pg, "#research")

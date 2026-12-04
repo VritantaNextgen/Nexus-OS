@@ -8,7 +8,7 @@ function renderIsland(){
 <div class="skl">${ns.map(n=>`<button class="chip" data-node="${n.id}" title="${esc(LV[level(n.id)])}"><span class="dot" style="--dc:${locked(n.id)?'var(--line)':d.color};opacity:${locked(n.id)?1:.35+level(n.id)*.16}"></span>${esc(n.s)}</button>`).join('')}</div>
 <p class="small muted" style="margin-top:12px">${from.length?`Builds on ${esc(list(from))}. `:'A starting island with no prerequisites. '}${to.length?`Opens the way to ${esc(list(to))}.`:''}</p></div>
 <div class="acts"><button class="btn" data-next="1">${esc(nextLabel(d.id))}</button></div>`;
-  $('#isim').innerHTML=`<div class="simcard" style="--dc:${d.color}"><h3>${esc(sim.name)}</h3><p>${esc(sim.pitch)}</p><p class="status">${sim.status==='playable'?'Playable now':'Being built in the workshop'}</p>${sim.status==='playable'?'<div class="acts"><button class="btn" data-kplay="1">Play it</button></div>':''}</div>`;
+  $('#isim').innerHTML=`<div class="simcard" style="--dc:${d.color}"><h3>${esc(sim.name)}</h3><p>${esc(sim.pitch)}</p><p class="status">${sim.status==='playable'?'Playable now':'Being built in the workshop'}</p>${sim.status!=='playable'?'':sim.id==='kernel-command'?'<div class="acts"><button class="btn" data-kplay="1">Play it</button></div>':`<div class="acts"><a class="btn" href="#sim-${esc(sim.id)}">Play it</a></div>`}</div>`;
 }
 $('#ipanel').addEventListener('click',e=>{const b=e.target.closest('[data-node]');if(b){go('skill-'+slugOf(b.dataset.node));return}if(e.target.closest('[data-next]')){go('skill-'+slugOf(nextSkill(S.sel)));return}if(e.target.closest('[data-kplay]')){openKernel();return}if(e.target.closest('[data-close]'))go('atlas')});
 

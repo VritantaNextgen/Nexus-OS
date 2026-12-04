@@ -11,6 +11,8 @@ Every skill is taught by **showing the machine working**: a paper-craft model yo
 |---|---|
 | **The world** | Eight floating islands, one per domain. Drag to pan, scroll or pinch to zoom, select an island to fly to it. Trees grow as you practise; threads show which islands build on which. |
 | **Skill rooms** | The lesson stage beside Learn, Watch, Practise, Tutor and Notes tabs. Notes save per skill. |
+| **Games** | A playable simulation for every island (Heap & Pointer Arena, Algorithm Forge, Query Dungeon & Locksmith, Kernel Command, Packet Router Tycoon, Zero-Trust Tower Defense, Pipeline Architect, Macro Factory): an isometric paper-craft scene with a sandbox and graded challenges. |
+| **Code playground** | Run a starter program for every skill, then change it: JavaScript and SQL work offline, Python loads in the browser when online. |
 | **Tools** | A dock (Atlas, Journal, Workshop, Research, Library), a `Ctrl K` palette that finds any skill, lecture or paper, today's three goals, 12 achievements, and keyboard shortcuts. |
 | **64 "How it works" lessons** | One per skill: 4–6 illustrated steps, a hands-on control, live captions, and a **Break it** switch tied to a real misconception. |
 | **Skill tree** | 64 skills with prerequisites (an acyclic graph), an aha mental model, 3 common misreadings and telemetry hooks for each. |

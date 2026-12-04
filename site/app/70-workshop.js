@@ -1,5 +1,6 @@
 /* ---------- workshop + Kernel Command ---------- */
-function renderWorkshop(){$('#sims').innerHTML=CURR.sims.map(s=>{const d=DOM[s.domain];return`<article class="sim sheet" style="--dc:${d.color}">${miniArt(d.id)}<span class="dtag"><span class="dot"></span>${esc(d.name)}</span><h3>${esc(s.name)}</h3><p>${esc(s.pitch)}</p><p class="status" style="color:${s.status==='playable'?'var(--good)':'var(--mute)'}">${s.status==='playable'?'Playable now':'Being built'}</p>${s.status==='playable'?'<button class="btn sm" data-kplay="1">Play</button>':''}</article>`}).join('')}
+function renderWorkshop(){$('#sims').innerHTML=CURR.sims.map(s=>{const d=DOM[s.domain];return`<article class="sim sheet" style="--dc:${d.color}">${miniArt(d.id)}<span class="dtag"><span class="dot"></span>${esc(d.name)}</span><h3>${esc(s.name)}</h3><p>${esc(s.pitch)}</p><p class="status" style="color:${s.status==='playable'?'var(--good)':'var(--mute)'}">${s.status==='playable'?'Playable now':'Being built'}</p>${s.status!=='playable'?'':s.id==='kernel-command'?'<button class="btn sm" data-kplay="1">Play</button>':`<a class="btn sm" href="#sim-${esc(s.id)}">Play</a>${simCleared(s.id)}`}</article>`}).join('')}
+const simCleared=id=>{const r=S.sims[id];const n=r?Object.keys(r.won).length:0;return n?`<span class="donepill">${n} level${n>1?'s':''} cleared</span>`:''};
 const ALG=[['FCFS','First come'],['SJF','Shortest job'],['SRTF','Shortest remaining'],['RR','Round robin'],['Priority','Priority']];
 const ALGN=Object.fromEntries(ALG);
 const PCOL=['#e07a5f','#5a7ec8','#f0b43c','#3a9e98','#c94b5f','#8e6cc2','#e88cb0','#a8794c'];
@@ -62,3 +63,17 @@ $('#kernel').addEventListener('input',e=>{if(e.target.id==='kq'){K().q=+e.target
 $('#kernel').addEventListener('change',e=>{const t=e.target;if(!t.dataset.f)return;const k=K(),p=k.procs[+t.dataset.i];if(!p)return;const lim={arr:[0,50],burst:[1,20],pri:[1,9]}[t.dataset.f];let v=Math.round(+t.value);if(!Number.isFinite(v))v=lim[0];p[t.dataset.f]=Math.min(lim[1],Math.max(lim[0],v));save();renderKernel()});
 
 $('#sims').addEventListener('click',e=>{if(e.target.closest('[data-kplay]'))$('#kernel').scrollIntoView({behavior:REDUCED?'auto':'smooth',block:'start'})});
+
+// ---------- workshop scratchpad: a free playground in any of the three languages ----------
+let WSLANG='js',wsInst=null;
+const WSTPL={
+  js:{title:'Scratchpad',lang:'js',task:'',code:'// JavaScript runs in a sandboxed worker in your browser.\nconst squares = [1, 2, 3, 4, 5].map((n) => n * n);\nconsole.log(`squares: ${squares.join(\', \')}`);\n\n// Promises run before timers: watch the order.\nsetTimeout(() => console.log(\'timer\'), 0);\nPromise.resolve().then(() => console.log(\'promise\'));\nconsole.log(\'sync\');\n'},
+  sql:{title:'Scratchpad',lang:'sql',task:'',code:"CREATE TABLE city (name TEXT PRIMARY KEY, country TEXT, people INTEGER);\nINSERT INTO city VALUES ('Pune', 'IN', 7400000), ('Lyon', 'FR', 520000), ('Kochi', 'IN', 2100000), ('Nice', 'FR', NULL);\n\n-- COUNT(people) skips NULL; COUNT(*) does not.\nSELECT country, COUNT(*) AS cities, COUNT(people) AS known, SUM(people) AS total\nFROM city GROUP BY country ORDER BY country;\n"},
+  py:{title:'Scratchpad',lang:'py',task:'',code:"# Python runs in your browser (the first run downloads it).\nfrom collections import Counter\n\nwords = 'the cat and the hat and the bat'.split()\nfor word, n in Counter(words).most_common(3):\n    print(f'{word}: {n}')\n"},
+};
+function renderWsPlay(){
+  $('#wsLang').innerHTML=[['js','JavaScript'],['sql','SQL'],['py','Python']].map(([k,l])=>`<button type="button" class="pill" data-wsl="${k}" aria-pressed="${k===WSLANG}">${l}</button>`).join('');
+  const host=$('#wsPlay');
+  loadPlay(WSLANG).then(()=>{if(ROUTE!=='workshop')return;wsInst&&wsInst.destroy();wsInst=NXPlay.mount(host,playOpts('_ws_'+WSLANG,WSTPL[WSLANG]))}).catch(()=>{host.innerHTML='<p class="empty">The playground didn’t load. Check your connection, then reload.</p>'});
+}
+$('#wsLang').addEventListener('click',e=>{const b=e.target.closest('[data-wsl]');if(b){WSLANG=b.dataset.wsl;renderWsPlay()}});

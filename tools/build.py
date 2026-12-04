@@ -52,6 +52,21 @@ reading = json.load(open(os.path.join(ROOT, "data", "reading.json"), encoding="u
 
 # ---------- lessons ----------
 shutil.copy(os.path.join(ROOT, "site", "lessons", "kit.js"), os.path.join(OUT, "lessons", "kit.js"))
+# ---------- code playground: the runner, the SQL engine and a starter program per skill ----------
+os.makedirs(os.path.join(OUT, "play"), exist_ok=True)
+for f in ("play.js", "papersql.js"):
+    if os.path.exists(os.path.join(ROOT, "site", "play", f)):
+        shutil.copy(os.path.join(ROOT, "site", "play", f), os.path.join(OUT, "play", f))
+if os.path.exists(os.path.join(ROOT, "data", "snippets.json")):
+    shutil.copy(os.path.join(ROOT, "data", "snippets.json"), os.path.join(OUT, "data", "snippets.json"))
+# ---------- simulations: every site/sims/<id>.js named in the curriculum ships and is marked playable ----------
+os.makedirs(os.path.join(OUT, "sims"), exist_ok=True)
+shutil.copy(os.path.join(ROOT, "site", "sims", "simkit.js"), os.path.join(OUT, "sims", "simkit.js"))
+for sim in curr["sims"]:
+    f = os.path.join(ROOT, "site", "sims", sim["id"] + ".js")
+    if os.path.exists(f):
+        shutil.copy(f, os.path.join(OUT, "sims", sim["id"] + ".js"))
+        sim["status"] = "playable"
 for d in DOM:
     shutil.copy(os.path.join(ROOT, "site", "lessons", d + ".js"), os.path.join(OUT, "lessons", d + ".js"))
 
@@ -151,7 +166,7 @@ if a.target == "site":
                 + (f'<h2>Try a question</h2><p><b>{E(q["stem"])}</b></p>' + (f'<pre><code>{E(q["code_snippet"])}</code></pre>' if q.get("code_snippet") else "")
                    + "<ol type=\"A\">" + "".join(f"<li>{E(o)}</li>" for o in q["options"]) + "</ol>"
                    + f'<details><summary>Show the answer</summary><p><b>{"ABCD"[q["correct_index"]]}.</b> {E(q["explanation"])}</p></details>' if q else "")
-                + f'<h2>Play it</h2><p>{E(SIM[d["sim"]]["name"])}: {E(SIM[d["sim"]]["pitch"])}</p></div>')
+                + f'<h2>Play it</h2><p><a href="{BASE}#sim-{E(d["sim"])}">{E(SIM[d["sim"]]["name"])}</a>: {E(SIM[d["sim"]]["pitch"])}</p></div>')
         ld = {"@context": "https://schema.org", "@type": "LearningResource", "name": n["t"], "description": n["aha"], "teaches": n["t"],
               "learningResourceType": "Interactive lesson", "isAccessibleForFree": True, "inLanguage": "en", "url": abs_url(path),
               "isPartOf": {"@type": "Course", "name": "NEXUS-CS Paper World"}}

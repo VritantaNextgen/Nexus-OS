@@ -37,11 +37,14 @@ The page itself never scrolls. It is one full-screen world with tools laid over 
 | `40-skill.js` | the skill room: lesson loading, tabs, notes |
 | `50-practice.js` | practice quiz, the review queue, the tutor |
 | `60-journal.js` | journal, mastery map, boss gates and timed exams |
-| `70-workshop.js` | simulations and Kernel Command |
+| `70-workshop.js` | the Workshop: game cards, Kernel Command, the code scratchpad |
+| `72-simroom.js` | game rooms (`#sim-<id>`): lazy-loads `sims/simkit.js` and the game, pays XP and practice credit from telemetry |
 | `80-shelves.js` | research shelf and library |
 | `85-palette.js` | the search palette and global keys |
 | `90-boot.js` | loading data files, connecting the artifact capabilities or the tutor endpoint, start-up |
 
+- **Games:** `site/sims/<id>.js`, one file per island game: a pure, deterministic engine (tested headless by `tools/test_sims.mjs`: win, loss, reset, determinism, purity, a seeded fuzz, telemetry) and an isometric paper-craft view hosted by `site/sims/simkit.js` (checked in a browser by `tools/check_sims.py`). The contract is `docs/SIM_CONTRACT.md`; `site/sims/_example.js` is a complete small example. Winning a challenge for the first time gives 150 XP and a fold of practice to every skill whose telemetry hooks the run proved.
+- **Code playground:** `site/play/play.js` runs JavaScript in a throwaway Web Worker with a time limit, SQL in `site/play/papersql.js` (a small engine checked against SQLite by `tools/test_papersql.py`) and Python through Pyodide 0.27.7 from the jsDelivr CDN (online; an unchanged starter program falls back to the output it was verified to print). `data/snippets.json` holds a starter program for every skill, verified by `tools/verify_snippets.py`.
 - `sched.js` is the deterministic scheduling engine behind Kernel Command, kept separate from the view and unit-tested in `tools/test_sched.mjs`.
 - `lessons/kit.js` holds the paper drawing helpers and the lesson player (steps, Break it, captions, controls, tweens that respect reduced motion, and a debug audit for text that overlaps or leaves the stage). Lessons switch to their side-by-side layout at `NX.WIDE` (980 px of stage). Each `lessons/<domain>.js` registers 8 lessons and is loaded on demand. The contract is in `docs/LESSON_CONTRACT.md`.
 - **State:** progress (folds, XP, streak, Leitner boxes, exam bests, finished lessons, notes, breaks, daily goals, achievements) lives in `localStorage` on the website. In the Claude artifact build it syncs to the artifact's per-user database. A new learner starts with a clean world.
