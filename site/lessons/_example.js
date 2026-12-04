@@ -32,7 +32,7 @@ NX.register({
     }
 
     function paint() {
-      const W = ctx.w, s = ctx.step, wide = W >= 720, pad = wide ? 28 : 14, m = size();
+      const W = ctx.w, s = ctx.step, wide = W >= NX.WIDE, pad = wide ? 28 : 14, m = size();
       const shown = s >= 2 ? keys : [focus];
       const buckets = Array.from({ length: m }, () => []);
       shown.forEach((k) => buckets[hash(k) % m].push(k));

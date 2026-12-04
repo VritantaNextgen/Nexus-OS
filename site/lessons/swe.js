@@ -46,7 +46,7 @@
         : `<ellipse cx="${f1(x + 3)}" cy="${f1(y + 4)}" rx="${rx}" ry="12" fill="var(--shade)"/><ellipse cx="${f1(x)}" cy="${f1(y)}" rx="${rx}" ry="12" fill="${KRAFT}"/><path d="M${f1(x - rx * 0.6)},${f1(y - 2)} Q${f1(x)},${f1(y - 30)} ${f1(x + rx * 0.6)},${f1(y - 2)} Z" fill="#5f9d5f"/><path d="M${f1(x + 3)},${f1(y - 14)} v-18" stroke="var(--ink)" stroke-width="2"/><path d="M${f1(x + 3)},${f1(y - 32)} l13,5 l-13,5 Z" fill="${ctx.color}"/>`;
 
       function paint() {
-        const W = ctx.w, s = ctx.step, br = ctx.broken, wide = W >= 720, pad = wide ? 24 : 12, now = prog * T, k = KS[ki], done = prog >= 1, z = wide ? 14 : 13;
+        const W = ctx.w, s = ctx.step, br = ctx.broken, wide = W >= NX.WIDE, pad = wide ? 24 : 12, now = prog * T, k = KS[ki], done = prog >= 1, z = wide ? 14 : 13;
         const boats = [];
         if (s >= 1) boats.push({ n: 'Waterfall', col: BLUE, cs: [0] });
         if (s >= 2 || br) boats.push({ n: 'Agile', col: ctx.color, cs: br ? [0] : every(k), plan: every(k) });
@@ -151,7 +151,7 @@
       const fmtT = (v) => (v < 1 ? Math.round(v * 1000) + ' ms' : (v < 10 ? v.toFixed(1) : Math.round(v)) + ' s');
 
       function paint() {
-        const W = ctx.w, s = ctx.step, br = ctx.broken, wide = W >= 720, pad = wide ? 24 : 12;
+        const W = ctx.w, s = ctx.step, br = ctx.broken, wide = W >= NX.WIDE, pad = wide ? 24 : 12;
         const act = TS.filter((t, i) => (br ? t.k > 0 : s === 0 ? i === 0 : t.k <= s - 1));
         const B = s >= 4 || br ? BUGS[bug] : null, fails = (t) => !!B && hits(t, B);
         const counts = [0, 1, 2].map((k) => act.filter((t) => t.k === k).length);
@@ -267,7 +267,7 @@
       const blob = (s) => hx('blob ' + s);
 
       function paint() {
-        const W = ctx.w, wide = W >= 720, pad = wide ? 24 : 12, br = ctx.broken, G = graph(), { C, list, lab, e } = G;
+        const W = ctx.w, wide = W >= NX.WIDE, pad = wide ? 24 : 12, br = ctx.broken, G = graph(), { C, list, lab, e } = G;
         const cols = Math.max(...list.map((c) => c.col)) + 1, lanes = list.some((c) => c.lane === 2) ? 3 : list.some((c) => c.lane === 1) ? 2 : 1;
         const cardW = wide ? 360 : W - 2 * pad;
         let pos, o = '';
@@ -368,7 +368,7 @@
 
       function paint() {
         vis();
-        const W = ctx.w, s = ctx.step, br = ctx.broken, wide = W >= 720, pad = wide ? 24 : 12, win = winner(), btnCol = win >= 0 ? RULES[win].col : '#dcdcdc';
+        const W = ctx.w, s = ctx.step, br = ctx.broken, wide = W >= NX.WIDE, pad = wide ? 24 : 12, win = winner(), btnCol = win >= 0 ? RULES[win].col : '#dcdcdc';
         const F = sim(), fr = br ? { stack: ['script', 'while loop: 3000 ms'], mic: [], tsk: Array(3 + busyClicks).fill('click'), out: ['A'], paint: 0, line: 1 } : F[NX.clamp(tick, 0, F.length - 1)];
         const loop = s >= 3 || br;
         let o = '';
@@ -517,7 +517,7 @@
       ctx.button('Retry last', () => { const all = scn().concat(extra), last = all[all.length - 1]; if (last) send({ ...last, lost: 0, retry: 1 }); }, { primary: true });
 
       function paint() {
-        const W = ctx.w, s = ctx.step, br = ctx.broken, wide = W >= 720, pad = wide ? 24 : 12, { db, log } = run(), ex = log[log.length - 1];
+        const W = ctx.w, s = ctx.step, br = ctx.broken, wide = W >= NX.WIDE, pad = wide ? 24 : 12, { db, log } = run(), ex = log[log.length - 1];
         const ids = Object.keys(db).filter((k) => k !== 'next').map(Number).sort((a, b) => a - b);
         let o = '';
         const slipLines = (r) => [r.key ? 'Idempotency-Key:' : r.b ? 'body' : r.m === 'GET' ? 'Accept: application/json' : '', r.key ? r.key : r.b ? JSON.stringify({ item: r.b[0], qty: r.b[1] }) : ''].filter(Boolean);
@@ -613,7 +613,7 @@
       }
       function paint() {
         show(bAuto, ctx.step >= 3 && !ctx.broken); show(sShare, ctx.step >= 3 || ctx.broken); show(bBad, !ctx.broken);
-        const W = ctx.w, s = ctx.step, wide = W >= 720, pad = wide ? 24 : 12, p = plan(), pos = prog * (p.stop + 0.5) - 0.5, end = prog >= 1;
+        const W = ctx.w, s = ctx.step, wide = W >= NX.WIDE, pad = wide ? 24 : 12, p = plan(), pos = prog * (p.stop + 0.5) - 0.5, end = prog >= 1;
         const state = (i) => (p.skip(i) ? 'skip' : i > p.stop || i > pos + 0.5 ? 'idle' : i === p.fail && end ? 'fail' : i === 4 && p.wait && end ? 'wait' : i <= pos ? 'pass' : 'idle');
         const SC = { pass: GOOD, fail: RED, wait: GOLD, skip: MUTE, idle: LINE };
         let o = '';
@@ -706,7 +706,7 @@
       const cyl = (x, y, w, h, fill, stroke) => `<path d="M${x},${y + 10} v${h - 20} a${w / 2},10 0 0 0 ${w},0 v-${h - 20}" fill="${fill}" stroke="${stroke}" stroke-width="2"/><ellipse cx="${x + w / 2}" cy="${y + 10}" rx="${w / 2}" ry="10" fill="${fill}" stroke="${stroke}" stroke-width="2"/>`;
       function paint() {
         show(sN, ctx.step >= 1 || ctx.broken); show(sH, ctx.step >= 3 && !ctx.broken);
-        const W = ctx.w, s = ctx.step, wide = W >= 720, pad = wide ? 24 : 12, m = model();
+        const W = ctx.w, s = ctx.step, wide = W >= NX.WIDE, pad = wide ? 24 : 12, m = model();
         const col = (r) => (r >= 1 ? RED : r >= 0.8 ? GOLD : GOOD);
         let o = '';
         const tierMeter = (x, y, w, label, r) => L(x, y, label, SM) + L(x + w, y, r >= 1 ? `${pct(r)} · overflowing` : pct(r), { anchor: 'end', size: 13, fill: r >= 1 ? RED : INK, halo: false }) + meter(x, y + 8, w, r);
@@ -864,7 +864,7 @@
         return q;
       }
       function paint() {
-        const W = ctx.w, s = ctx.step, br = ctx.broken, wide = W >= 720, pad = wide ? 24 : 12, d = br ? 9 : deg, ml = s >= 3 || br;
+        const W = ctx.w, s = ctx.step, br = ctx.broken, wide = W >= NX.WIDE, pad = wide ? 24 : 12, d = br ? 9 : deg, ml = s >= 3 || br;
         mb.forEach((b) => show(b, wide || !ml)); show(sD, wide || ml);
         let o = '', H;
         if (wide) {

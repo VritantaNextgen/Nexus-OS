@@ -57,7 +57,7 @@ Colours: always theme variables so dark mode works: `var(--ink)`, `var(--sheet)`
 7. **Words:** narration is plain and short (2-3 sentences per step), written in your own words, sentence case, no jargon without explanation, no emoji, no exclamation marks.
 
 ## Layout rules (the audit enforces some of these)
-- Must work from a **358px** stage (phone) to **1068px** (laptop). Branch on `ctx.w`: a wide layout (>= 720) and a narrow one (< 720, usually vertical). Stage heights roughly 220-640px; no huge empty areas.
+- Must work from a **358px** stage (phone) to **1068px** (laptop). Branch on `ctx.w` with the shared threshold: a wide layout when `ctx.w >= NX.WIDE` (980) and a narrow one below it (usually vertical). The narrow layout must read well from 358px up to 979px, because the skill room gives the stage about 750px on a laptop beside its side panel. `tools/check_lessons.py` audits 1100, 1012, 780, 560 and 390 px viewports. Stage heights roughly 220-640px; no huge empty areas.
 - Text **>= 13px** at real size, never overlapping other text, never leaving the stage. Long labels: shorten or wrap with `NX.wrap`.
 - No external anything: no images, fonts, fetch, storage, globals (keep state inside `mount`), timers that run forever. Animations only through `ctx.tween`.
 - Must never throw; a lesson that errors shows a "snag" caption.

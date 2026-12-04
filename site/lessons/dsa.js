@@ -47,7 +47,7 @@ NX.register({
     }
 
     function paint() {
-      const W = ctx.w, s = ctx.step, wide = W >= 720, pad = wide ? 28 : 14, m = size();
+      const W = ctx.w, s = ctx.step, wide = W >= NX.WIDE, pad = wide ? 28 : 14, m = size();
       const shown = s >= 2 ? keys : [focus];
       const buckets = Array.from({ length: m }, () => []);
       shown.forEach((k) => buckets[hash(k) % m].push(k));
@@ -198,7 +198,7 @@ NX.register({
     }
 
     function paint() {
-      const W = ctx.w, s = ctx.step, wide = W >= 720, pad = wide ? 28 : 14, half = n / 2;
+      const W = ctx.w, s = ctx.step, wide = W >= NX.WIDE, pad = wide ? 28 : 14, half = n / 2;
       const K = kinds(), P = K.slice(0, s === 0 ? 1 : s === 1 ? 2 : 3), showChart = s >= 2;
       const ratio = (p) => (cost(p, half) > 0 ? '×' + fmt1(cost(p, n) / cost(p, half)) : '');
       let o = '';
@@ -297,7 +297,7 @@ NX.register({
     }
 
     function paint() {
-      const W = ctx.w, s = ctx.step, wide = W >= 720, pad = wide ? 28 : 14, V = vals(), len = V.length, i = Math.min(idx, len - 1);
+      const W = ctx.w, s = ctx.step, wide = W >= NX.WIDE, pad = wide ? 28 : 14, V = vals(), len = V.length, i = Math.min(idx, len - 1);
       const br = ctx.broken, reach = br ? Math.min(len, CUT + 1) : len;
       let o = '';
       /* ---- the array: seats in one block ---- */
@@ -420,7 +420,7 @@ NX.register({
     ctx.button('Reset', () => { user = []; focus = 40; ctx.redraw(); });
 
     function paint() {
-      const W = ctx.w, s = ctx.step, wide = W >= 720, pad = wide ? 28 : 14, br = ctx.broken;
+      const W = ctx.w, s = ctx.step, wide = W >= NX.WIDE, pad = wide ? 28 : 14, br = ctx.broken;
       const ks = keys(), sorted = ks.slice().sort((a, b) => a - b), nK = ks.length;
       const order = br || s === 4 ? sorted : ks, bal = !br && s >= 3;
       const { t, log } = build(order, bal), { P, E } = layout(t), height = H(t);
@@ -520,7 +520,7 @@ NX.register({
     ctx.button('Reset', () => { user = []; frame = 1; ctx.redraw(); });
 
     function paint() {
-      const W = ctx.w, s = ctx.step, wide = W >= 720, pad = wide ? 28 : 14, br = ctx.broken;
+      const W = ctx.w, s = ctx.step, wide = W >= NX.WIDE, pad = wide ? 28 : 14, br = ctx.broken;
       const { a: fin, last } = run();
       const anim = last && last.fr && frame < 1 && last.fr.length > 1, fi = anim ? Math.min(last.fr.length - 1, Math.floor(frame * last.fr.length)) : -1;
       const a = anim ? last.fr[fi] : fin, n = a.length, levels = n ? Math.floor(Math.log2(n)) + 1 : 1;
@@ -632,7 +632,7 @@ NX.register({
     const card = (x, y, w, h, v, o = {}) => NX.box(x, y, w, h, String(v), { size: w < 30 ? 13 : 15, fill: o.fill || 'var(--sheet)', stroke: o.stroke || 'var(--line)', sw: o.sw || 1.5, r: 4, op: o.op });
 
     function paint() {
-      const W = ctx.w, s = ctx.step, wide = W >= 720, pad = wide ? 28 : 14, br = ctx.broken;
+      const W = ctx.w, s = ctx.step, wide = W >= NX.WIDE, pad = wide ? 28 : 14, br = ctx.broken;
       const d = deck(), M = merge(d), Q = quick(d, br), fl = Math.ceil(Array.from({ length: n }, (_, i) => Math.log2(i + 1)).reduce((a, b) => a + b, 0));
       const both = wide && s >= 2, showM = s <= 1 || both, showQ = s >= 2;
       const rowH = wide ? 40 : 36, ch = wide ? 30 : 28;
@@ -769,7 +769,7 @@ NX.register({
     }
 
     function paint() {
-      const W = ctx.w, s = ctx.step, wide = W >= 720, pad = wide ? 28 : 14, br = ctx.broken, kd = kind();
+      const W = ctx.w, s = ctx.step, wide = W >= NX.WIDE, pad = wide ? 28 : 14, br = ctx.broken, kd = kind();
       const kmax = animK != null ? Math.floor(animK) : k, R = search(kd, br, kmax), full = search(kd, br, 99), T = br ? truth() : null;
       const mw = wide ? W - 2 * pad - 310 : W - 2 * pad, mh = wide ? 370 : 440, mx = pad, my = 6, sc = wide ? 1 : 0.85;
       /* wide: landscape map; narrow: the same map turned on its side so it fits a phone */
@@ -913,7 +913,7 @@ NX.register({
     const coin = (x, y, c, r) => chip(x, y, r, String(c), COL[c], { size: r > 15 ? 15 : 13 });
 
     function paint() {
-      const W = ctx.w, s = ctx.step, wide = W >= 720, pad = wide ? 28 : 14, br = ctx.broken, cs = coins();
+      const W = ctx.w, s = ctx.step, wide = W >= NX.WIDE, pad = wide ? 28 : 14, br = ctx.broken, cs = coins();
       const g = greedy(amt, cs), D = dp(amt, cs), cr = wide ? 18 : 14, step = cr * 2 + 6;
       let o = '', y = 0;
       /* purse and price */

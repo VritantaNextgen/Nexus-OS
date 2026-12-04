@@ -61,7 +61,7 @@
       ctx.button('Reset', () => { extra = []; ctx.redraw(); });
 
       function paint() {
-        const W = ctx.w, s = ctx.step, wide = W >= 720, pad = wide ? 24 : 14, brk = ctx.broken;
+        const W = ctx.w, s = ctx.step, wide = W >= NX.WIDE, pad = wide ? 24 : 14, brk = ctx.broken;
         const A = fresh(), B = fresh();
         SCRIPT[s].concat(extra).forEach((a) => { act(A, a, brk); act(B, a, false); });
         const M = {};
@@ -180,7 +180,7 @@
       ctx.button('Switch thread', () => { if (ctx.step < 4) return ctx.go(4); if (th.length > 1) { const a = cur; cur = (cur + 1) % th.length; sw++; msg = `Switch ${sw}: saved T${a + 1}'s registers and loaded T${cur + 1}'s (PC in ${top(th[cur])}, SP ${hex(sp(cur), 4)}). Same page table.`; } ctx.redraw(); });
 
       function paint() {
-        const W = ctx.w, s = ctx.step, wide = W >= 720, pad = wide ? 24 : 14, brk = ctx.broken, n = th.length, iw = W - 2 * pad;
+        const W = ctx.w, s = ctx.step, wide = W >= NX.WIDE, pad = wide ? 24 : 14, brk = ctx.broken, n = th.length, iw = W - 2 * pad;
         const rb = 58, sy = rb + 14, sh = wide ? 128 : 162, ty = sy + sh + 20;
         const maxD = Math.max(2, ...th.map((t) => t.d)), fy0 = ty + (wide ? 48 : 74), fh = wide ? 28 : 24, fg = 4, hb = fy0 + maxD * (fh + fg) + 10;
         let o = NX.sheet(pad - 8, rb, iw + 16, hb - rb, { fill: 'var(--sheet)', stroke: 'var(--kraft-d)' });
@@ -300,7 +300,7 @@
       ctx.button('Reset jobs', () => { jobs = BASE.slice(); ctx.redraw(); });
 
       function paint() {
-        const W = ctx.w, s = ctx.step, wide = W >= 720, pad = wide ? 24 : 14, brk = ctx.broken, pr = s === 4;
+        const W = ctx.w, s = ctx.step, wide = W >= NX.WIDE, pad = wide ? 24 : 14, brk = ctx.broken, pr = s === 4;
         const js = pr ? PRI : jobs, pol = ['fcfs', 'fcfs', 'sjf', 'rr', 'prio'][s], res = sim(js, pol, !brk);
         const Tm = pr ? WIN : Math.max(...res.fin), lw = wide ? 46 : 32, rw = wide ? 84 : 62;
         const x0 = pad + lw, x1 = W - pad - rw, sc = (x1 - x0) / Tm, X = (t) => x0 + Math.min(t, Tm) * sc;
@@ -423,7 +423,7 @@
       ctx.button('Consume', () => { if (ctx.step < 3) ctx.go(3); consume(); ctx.redraw(); });
 
       function paint() {
-        const W = ctx.w, s = ctx.step, wide = W >= 720, pad = wide ? 24 : 14, brk = ctx.broken;
+        const W = ctx.w, s = ctx.step, wide = W >= NX.WIDE, pad = wide ? 24 : 14, brk = ctx.broken;
         const { ev, n, lock } = run(), N = ev.length, p = pos == null ? (s === 1 ? Math.min(4, N) : N) : NX.clamp(pos, 0, N);
         const S = p ? ev[p - 1] : { bal: 100, own: -1, pc: [0, 0], r: [null, null], blk: [false, false] };
         const on = (i) => S.pc[i] > 0 && S.pc[i] < n, crash = !lock && s > 0 && on(0) && on(1), fin = N ? ev[N - 1].bal : 100, lost = p === N && s > 0 && fin !== 180;
@@ -566,7 +566,7 @@
       }
 
       function paint() {
-        const W = ctx.w, s = ctx.step, wide = W >= 720, pad = wide ? 24 : 14, brk = ctx.broken, mode = modeOf(), rogue = brk && mode === 'order';
+        const W = ctx.w, s = ctx.step, wide = W >= NX.WIDE, pad = wide ? 24 : 14, brk = ctx.broken, mode = modeOf(), rogue = brk && mode === 'order';
         const res = sim(mode, rogue), last = res.hist.length - 1;
         const def = s === 0 ? -1 : mode === 'left' || res.dead ? last : ['atomic', 'banker', 'share'].includes(mode) ? 0 : Math.min(1, last);
         const t = tick == null || s === 0 ? def : NX.clamp(tick, 0, last);
@@ -678,7 +678,7 @@
       ctx.button('Switch process', () => { proc = proc === 'A' ? 'B' : 'A'; hist = [hist[hist.length - 1]]; ctx.redraw(); });
 
       function paint() {
-        const W = ctx.w, s = ctx.step, wide = W >= 720, pad = wide ? 24 : 14, brk = ctx.broken, pc = ctx.color, oc = P[0];
+        const W = ctx.w, s = ctx.step, wide = W >= NX.WIDE, pad = wide ? 24 : 14, brk = ctx.broken, pc = ctx.color, oc = P[0];
         tlb = []; hits = 0; miss = 0; clock = 0;
         let cur; hist.forEach((v) => (cur = look(v)));
         if (brk) cur = look(0x9000 | (hist[hist.length - 1] & 0xfff));
@@ -832,7 +832,7 @@
 
       function paint() {
         const W = ctx.w, s = ctx.step, pad = W >= 720 ? 24 : 14, brk = ctx.broken, cmp = s === 4 || brk;
-        wide = W >= 720;
+        wide = W >= NX.WIDE;
         const refs = brk ? BEL : custom || (s === 4 ? BEL : DEF), n = refs.length;
         let o = '', y = 12, cap;
         if (!cmp) {
@@ -930,7 +930,7 @@
       ctx.button('Reset', () => { reset(ctx.step); ctx.redraw(); });
 
       function paint() {
-        const W = ctx.w, s = ctx.step, wide = W >= 720, pad = wide ? 24 : 14, brk = ctx.broken, m = brk ? 0o777 : mode, c12 = n12(), live = c12 > 0;
+        const W = ctx.w, s = ctx.step, wide = W >= NX.WIDE, pad = wide ? 24 : 14, brk = ctx.broken, m = brk ? 0o777 : mode, c12 = n12(), live = c12 > 0;
         let o = '';
         const card = (x, y, w, h, title, fill, op) => NX.sheet(x, y, w, h, { stroke: 'var(--line)', op }) + R(x, y, w, 30, fill, { r: 6, op }) + T(x + 12, y + 20, title, { anchor: 'start', size: 14, fill: fill.startsWith('#') ? NX.onCol(fill) : 'var(--ink)', halo: false });
         /* the directory */

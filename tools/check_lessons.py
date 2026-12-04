@@ -25,7 +25,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("file")
 ap.add_argument("--only")
 ap.add_argument("--dark", action="store_true")
-ap.add_argument("--widths", default="1100,390")
+ap.add_argument("--widths", default="1100,1012,780,560,390")  # 1012 is just past NX.WIDE; 780 is the skill room beside its side panel on a laptop
 a = ap.parse_args()
 if a.file == "all":
     import subprocess

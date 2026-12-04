@@ -3,6 +3,9 @@
 (function () {
   'use strict';
   const NX = (window.NX = window.NX || {});
+  /* Lessons switch to their side-by-side layout at this stage width. Below it they stack, which reads
+     better in the skill room beside its side panel on a laptop. Checked by tools/check_lessons.py. */
+  NX.WIDE = 980;
   const LESSONS = (NX.LESSONS = NX.LESSONS || {});
   NX.register = (L) => {
     if (!L || !L.id) { console.error('NX: lesson without id'); return; }
@@ -185,6 +188,7 @@
       ctx.broken = b; ctx.stopTweens(); stage.classList.toggle('broken', b); const sw = $('.nx-sw'); if (sw) sw.classList.toggle('on', b);
       bx.hidden = !b; if (b && L.brk) bx.innerHTML = `<b>What breaks: </b>${NX.esc(L.brk.x)}`;
       try { inst.onBreak && inst.onBreak(b); } catch (err) { fail(err); }
+      try { opts.onBreak && opts.onBreak(id, b); } catch (err) { /* host hook */ }
       render();
     }
     root.addEventListener('click', (e) => {

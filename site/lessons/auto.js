@@ -66,7 +66,7 @@
       }
 
       function paint() {
-        const W = ctx.w, wide = W >= 720, pad = wide ? 24 : 14, R = sim();
+        const W = ctx.w, wide = W >= NX.WIDE, pad = wide ? 24 : 14, R = sim();
         mb.setAttribute('aria-pressed', String(R.miss));
         const k = prog >= 1 ? R.ev.length : Math.floor(prog * R.ev.length);
         const at = {}, gone = []; let fv = '', last = null, cur = -1, iters = 0, stopped = false, cwd = '~';
@@ -196,7 +196,7 @@
       }
 
       function paint() {
-        const W = ctx.w, wide = W >= 720, pad = wide ? 24 : 14, s = ctx.step, br = ctx.broken, R = cur(), { P, text } = R, n = text.length;
+        const W = ctx.w, wide = W >= NX.WIDE, pad = wide ? 24 : 14, s = ctx.step, br = ctx.broken, R = cur(), { P, text } = R, n = text.length;
         btns.forEach((b, i) => b.setAttribute('aria-pressed', String(KEYS[i] === R.key)));
         const k = prog >= 1 ? R.ev.length : Math.floor(prog * R.ev.length), e = k > 0 && k < R.ev.length ? R.ev[k - 1] : null;
         const shownM = prog >= 1 ? R.ms.length : R.ev.slice(0, k).filter((x) => x.m).length;
@@ -291,7 +291,7 @@
         return { lines, rows, live, loaded, total: loaded.reduce((a, r) => a + r.v[3], 0) };
       }
       function paint() {
-        const W = ctx.w, wide = W >= 720, pad = wide ? 24 : 14, s = ctx.step, br = ctx.broken, R = run(br), G = run(false);
+        const W = ctx.w, wide = W >= NX.WIDE, pad = wide ? 24 : 14, s = ctx.step, br = ctx.broken, R = run(br), G = run(false);
         let o = '';
         /* the conveyor of stations */
         const bw = (W - 2 * pad) / 5, bxw = bw - (wide ? 26 : 6);
@@ -312,10 +312,11 @@
           else o += mono(pad + 12, y, ln, { size: 13, fill: i ? 'var(--ink)' : MU });
         });
         /* the table after the current station */
-        const tx = wide ? pad + 330 : pad, ty = wide ? top : top + rawH + 34, cols = wide ? [56, 150, 130, 110] : [26, 78, 60, 62];
+        const side = W >= 960; /* the table sits beside the file only when its status column still fits */
+        const tx = side ? pad + 330 : pad, ty = side ? top : top + rawH + 34, cols = wide ? [56, 150, 130, 110] : [26, 78, 60, 62];
         const cx = [tx]; cols.forEach((w, i) => cx.push(cx[i] + w)); const stX = cx[4] + 8, stW = W - pad - stX;
-        o += L(tx, ty + (wide ? 24 : -10), s === 4 ? 'customers table' : `rows after ${STN[s]}`, { anchor: 'start', size: 14, fill: MU, halo: false });
-        const hy = ty + (wide ? 38 : 0);
+        o += L(tx, ty + (side ? 24 : -10), s === 4 ? 'customers table' : `rows after ${STN[s]}`, { anchor: 'start', size: 14, fill: MU, halo: false });
+        const hy = ty + (side ? 38 : 0);
         ['id', 'name', 'city', 'amount'].forEach((h, i) => { o += rect(cx[i], hy, cols[i], rh, 'var(--tint)', CELL) + L(cx[i] + 8, hy + rh / 2 + 5, h, { ...N13, anchor: 'start', fill: MU }); });
         R.rows.forEach((r, j) => {
           const y = hy + (j + 1) * rh, gone = r.out && r.out[0] <= s, now = r.out && r.out[0] === s;
@@ -384,7 +385,7 @@
       const deps = (F, c) => { const out = []; let fr = [c]; while (fr.length) { const nx = Object.keys(F).filter((d) => !out.includes(d) && F[d].some((x) => fr.includes(x))); out.push(...nx); fr = nx; } return out; };
       const parts = (r, br) => ['=', { t: `B${r}`, c: RC.B }, '*', { t: `C${r}`, c: RC.C }, '*(1+', { t: br ? `F${r}` : '$F$2', c: RC.F }, ')'];
       function paint() {
-        const W = ctx.w, wide = W >= 720, pad = wide ? 24 : 14, s = ctx.step, br = ctx.broken, M = model(br), G = model(false), V = M.V;
+        const W = ctx.w, wide = W >= NX.WIDE, pad = wide ? 24 : 14, s = ctx.step, br = ctx.broken, M = model(br), G = model(false), V = M.V;
         const sel = s >= 3 || br ? 3 : 2, order = deps(M.F, hot), showR = s === 2 || fresh;
         const litAt = (id) => showR && order.includes(id) && glow >= (order.indexOf(id) + 1) / (order.length + 1);
         const base = [30, 90, 70, 60, 92, 26, 70], gw = wide ? 438 : W - 2 * pad, cw = base.map((v) => (v * gw) / 438), cx = [pad];
@@ -501,7 +502,7 @@
         return { code, data, end, ev, dyn, li, last };
       }
       function paint() {
-        const W = ctx.w, wide = W >= 720, pad = wide ? 24 : 14, s = ctx.step, br = ctx.broken, R = sim();
+        const W = ctx.w, wide = W >= NX.WIDE, pad = wide ? 24 : 14, s = ctx.step, br = ctx.broken, R = sim();
         ab.setAttribute('aria-pressed', String(added)); ab.textContent = added ? 'Remove new orders' : 'Add 4 new orders';
         const k = prog >= 1 ? R.ev.length : Math.floor(prog * R.ev.length), done = R.ev.slice(0, k), e = done[done.length - 1];
         const flagged = new Set(done.filter((x) => x.flag).map((x) => x.r)), visited = new Set(done.filter((x) => x.r).map((x) => x.r));
@@ -586,7 +587,7 @@
       const rb = ctx.button('Rows: region', () => { rf = 1 - rf; ctx.redraw(); });
       const abs = AGN.map((a, i) => ctx.button(a, () => { agg = i; ctx.redraw(); }, { pressed: false }));
       function paint() {
-        const W = ctx.w, wide = W >= 720, pad = wide ? 24 : 14, s = ctx.step, br = ctx.broken, ag = br ? 2 : agg >= 0 ? agg : [1, 0, 1, 1, 2][s];
+        const W = ctx.w, wide = W >= NX.WIDE, pad = wide ? 24 : 14, s = ctx.step, br = ctx.broken, ag = br ? 2 : agg >= 0 ? agg : [1, 0, 1, 1, 2][s];
         rb.textContent = `Rows: ${FIELDS[rf]}`; abs.forEach((b, i) => b.setAttribute('aria-pressed', String(i === ag && (s >= 1 || br))));
         const grouped = s >= 1 || br, cf = s >= 3 || br ? 1 - rf : -1, rows = grouped ? VALS[rf] : [], cols = cf >= 0 ? VALS[cf] : [];
         const pick = (r, c) => D.filter((d) => (r == null || d[rf] === r) && (c == null || d[cf] === c)).map((d) => d[2]);
@@ -643,7 +644,8 @@
         /* SQL */
         const rfN = FIELDS[rf], cfN = cf >= 0 ? FIELDS[cf] : null;
         const sql = !grouped ? ['SELECT *', 'FROM orders;'] : [`SELECT ${rfN},${cfN ? ` ${cfN},` : ''}`, `       ${SQLA[ag]}`, 'FROM orders', `GROUP BY ${rfN}${cfN ? `, ${cfN}` : ''};`];
-        const sX = wide ? px + lc + 3 * 92 + 28 : px, sY = wide ? pY : pBottom + 14, sW = pRight - sX, slh = wide ? 24 : 19;
+        const sqlSide = wide && W >= 1040; /* the SQL card sits beside the pivot only when its lines fit */
+        const sX = sqlSide ? px + lc + 3 * 92 + 28 : px, sY = sqlSide ? pY : pBottom + 14, sW = pRight - sX, slh = wide ? 24 : 19;
         o += NX.sheet(sX, sY, sW, 22 + sql.length * slh + 6, { r: 8, fill: 'var(--tint)' }) + L(sX + 10, sY + 18, 'same thing in SQL', NOTE);
         sql.forEach((l, i) => { o += mono(sX + 10, sY + 22 + (i + 1) * slh - 4, l, { size: wide ? 14 : 13 }); });
         let H = Math.max(wide ? srcB + 14 : 0, pBottom + 14, sY + 30 + sql.length * slh + 10);
@@ -711,7 +713,7 @@
       const play = () => { prog = 0; ctx.tween(2200, (t) => { prog = t; paint(); }); };
       const bis = (n, c) => { let lo = 0, hi = n; const t = []; while (hi - lo > 1) { const mid = Math.floor((lo + hi) / 2), bad = mid >= c; t.push({ lo, hi, mid, bad }); if (bad) hi = mid; else lo = mid; } return { t, found: hi }; };
       function paint() {
-        const W = ctx.w, wide = W >= 720, pad = wide ? 24 : 14, s = ctx.step, br = ctx.broken, n = 2 ** ex, B = bis(n, cul);
+        const W = ctx.w, wide = W >= NX.WIDE, pad = wide ? 24 : 14, s = ctx.step, br = ctx.broken, n = 2 ** ex, B = bis(n, cul);
         let o = '';
         /* the method loop */
         const LOOP = ['Reproduce', 'Hypothesise', br ? 'Change two things' : 'Change one thing', 'Observe'], lit = [[0], [1, 2, 3], [1], [2, 3], [2, 3]][s];
@@ -818,7 +820,7 @@
         return { end, runs, st, T: Math.max(...end.filter((v) => v != null)), failAt: st[3] === 'fail' ? end[3] : null };
       }
       function paint() {
-        const W = ctx.w, wide = W >= 720, pad = wide ? 24 : 14, s = ctx.step, br = ctx.broken, R = sim(), now = prog >= 1 ? R.T : prog * R.T;
+        const W = ctx.w, wide = W >= NX.WIDE, pad = wide ? 24 : 14, s = ctx.step, br = ctx.broken, R = sim(), now = prog >= 1 ? R.T : prog * R.T;
         const stAt = (i) => {
           const rs = R.runs[i];
           if (!rs.length) return R.failAt != null && now >= R.failAt ? ['skip', 'skipped'] : ['wait', 'waiting'];

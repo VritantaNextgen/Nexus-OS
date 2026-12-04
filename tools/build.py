@@ -57,16 +57,21 @@ for d in DOM:
 # ---------- the app page ----------
 page = open(os.path.join(ROOT, "site", "index.html"), encoding="utf-8").read()
 sched = open(os.path.join(ROOT, "site", "sched.js"), encoding="utf-8").read()
-for marker in ("/*@CURRICULUM@*/null", "/*@SCHED@*/", "<!--@HEAD@-->", "<!--@CONFIG@-->"):
+# the app is a set of ordered modules in site/app/, joined into one block-scoped script
+mods = sorted(glob.glob(os.path.join(ROOT, "site", "app", "*.js")))
+app = "\n".join(f"// ---- {os.path.basename(m)} ----\n" + open(m, encoding="utf-8").read() for m in mods)
+for marker in ("/*@CURRICULUM@*/null", "/*@SCHED@*/", "/*@APP@*/", "<!--@HEAD@-->", "<!--@CONFIG@-->", "<!--@NOSCRIPT@-->"):
     assert page.count(marker) == 1, marker
-page = page.replace("/*@CURRICULUM@*/null", J(curr)).replace("/*@SCHED@*/", sched)
+page = page.replace("/*@CURRICULUM@*/null", J(curr)).replace("/*@SCHED@*/", sched).replace("/*@APP@*/", app)
 DESC = "Learn computer science by playing with it: 64 illustrated lessons you can step through and break, 400 practice questions, timed mock exams, lectures and a live research shelf."
 if a.target == "artifact":
     shutil.copy(os.path.join(ROOT, "site", "assets", "og.png"), os.path.join(OUT, "thumb.png"))
-    page = page.replace("<!--@HEAD@-->", '<link rel="artifact-thumbnail" href="thumb.png">').replace("<!--@CONFIG@-->", "")
+    page = (page.replace("<!--@HEAD@-->", '<link rel="artifact-thumbnail" href="thumb.png">')
+            .replace("<!--@CONFIG@-->", "").replace("<!--@NOSCRIPT@-->", ""))
 else:
     os.makedirs(os.path.join(OUT, "assets"))
-    shutil.copy(os.path.join(ROOT, "site", "assets", "og.png"), os.path.join(OUT, "assets", "og.png"))
+    for f in ("og.png", "icon.svg", "icon-192.png", "icon-512.png", "icon-maskable.png", "apple-touch-icon.png"):
+        shutil.copy(os.path.join(ROOT, "site", "assets", f), os.path.join(OUT, "assets", f))
     ld = {"@context": "https://schema.org", "@type": "Course", "name": "NEXUS-CS Paper World", "description": DESC,
           "isAccessibleForFree": True, "inLanguage": "en", "provider": {"@type": "Organization", "name": cfg["provider"]},
           "teaches": [d["full"] for d in curr["domains"]],
@@ -76,14 +81,16 @@ else:
             + f'<meta property="og:type" content="website">\n<meta property="og:title" content="NEXUS-CS Paper World">\n'
             f'<meta property="og:description" content="{E(DESC)}">\n<meta property="og:image" content="{E(abs_url(BASE + "assets/og.png"))}">\n'
             '<meta name="twitter:card" content="summary_large_image">\n<meta name="theme-color" content="#7cc3df">\n'
+            '<link rel="manifest" href="manifest.webmanifest">\n<link rel="icon" href="assets/icon.svg" type="image/svg+xml">\n'
+            '<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">\n<meta name="apple-mobile-web-app-capable" content="yes">\n'
             f'<script type="application/ld+json">{J(ld)}</script>')
     conf = {"site": True, "tutorEndpoint": cfg.get("tutor_endpoint", "")}
     page = page.replace("<!--@HEAD@-->", head).replace("<!--@CONFIG@-->", f"<script>window.NEXUS_CONFIG={J(conf)}</script>")
     # a crawlable list of every skill, for readers and crawlers without JavaScript
-    noscript = "<noscript><section class=\"band\"><div class=\"wrap\"><h2>All 64 skills</h2>" + "".join(
-        f"<h3>{E(d['name'])}</h3><ul>" + "".join(f'<li><a href="{BASE}skills/{slug(n["id"])}/">{E(n["t"])}</a></li>' for n in curr["nodes"] if n["d"] == d["id"]) + "</ul>"
-        for d in curr["domains"]) + "</div></section></noscript>"
-    page = page.replace('<footer class="band foot">', noscript + '\n<footer class="band foot">')
+    noscript = ("<noscript><div class=\"nos\"><h1>Nexus: the paper world of CS</h1><p>The world needs JavaScript. Every skill also has its own page:</p>" + "".join(
+        f"<h2>{E(d['name'])}</h2><ul>" + "".join(f'<li><a href="{BASE}skills/{slug(n["id"])}/">{E(n["t"])}</a></li>' for n in curr["nodes"] if n["d"] == d["id"]) + "</ul>"
+        for d in curr["domains"]) + "</div></noscript>")
+    page = page.replace("<!--@NOSCRIPT@-->", noscript)
 open(os.path.join(OUT, "index.html"), "w", encoding="utf-8").write(page)
 
 # ---------- static SEO pages (website only) ----------
@@ -170,6 +177,25 @@ if a.target == "site":
         open(os.path.join(OUT, "sitemap.xml"), "w").write(sm)
     else:
         print("note: site_url is empty, so no sitemap.xml or canonical URLs were written (set SITE_URL)")
+
+if a.target == "site":
+    man = {"name": "Nexus: the paper world of CS", "short_name": "Nexus", "description": DESC, "start_url": BASE + "#atlas", "scope": BASE,
+           "display": "standalone", "display_override": ["window-controls-overlay", "standalone"], "orientation": "any",
+           "background_color": "#9fd6ec", "theme_color": "#7cc3df", "categories": ["education"],
+           "icons": [{"src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png"},
+                     {"src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png"},
+                     {"src": "assets/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}],
+           "shortcuts": [{"name": "Review due cards", "url": BASE + "#review"}, {"name": "Journal", "url": BASE + "#journal"},
+                         {"name": "Workshop", "url": BASE + "#workshop"}, {"name": "Research shelf", "url": BASE + "#research"}]}
+    open(os.path.join(OUT, "manifest.webmanifest"), "w", encoding="utf-8").write(json.dumps(man, indent=1, ensure_ascii=False))
+    pre = ["./"] + sorted(os.path.relpath(os.path.join(dp, f), OUT).replace(os.sep, "/") for dp, _, fs in os.walk(OUT) for f in fs
+                          if not dp.startswith(os.path.join(OUT, "skills")) and not dp.startswith(os.path.join(OUT, "domains"))
+                          and f not in ("index.html", "robots.txt", "sitemap.xml", "og.png"))
+    import hashlib
+    ver = hashlib.sha1(b"".join(open(os.path.join(OUT, p), "rb").read() for p in pre[1:] + ["index.html"])).hexdigest()[:10]
+    sw = open(os.path.join(ROOT, "site", "sw.js"), encoding="utf-8").read()
+    assert sw.count("/*@PRECACHE@*/[]") == 1 and sw.count("@VERSION@") == 1
+    open(os.path.join(OUT, "sw.js"), "w", encoding="utf-8").write(sw.replace("/*@PRECACHE@*/[]", J(pre)).replace("@VERSION@", ver))
 
 size = sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(OUT) for f in fs)
 print(f"built {a.target} -> {os.path.relpath(OUT, ROOT)}: {len(bank)} questions, {len(curr['nodes'])} skills, {len(urls)} pages, {size // 1024} KB total")

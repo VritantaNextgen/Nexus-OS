@@ -1,0 +1,51 @@
+// CURR and the scheduling engine are inlined just above this module by the build
+const D=CURR.domains,N=CURR.nodes,SIM=Object.fromEntries(CURR.sims.map(s=>[s.id,s]));
+const DOM=Object.fromEntries(D.map(d=>[d.id,d])),NODE=Object.fromEntries(N.map(n=>[n.id,n]));
+const byDom=d=>N.filter(n=>n.d===d);
+const KIDS={};N.forEach(n=>n.pre.forEach(p=>(KIDS[p]=KIDS[p]||[]).push(n.id)));
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safeUrl=u=>/^https:\/\//.test(String(u||''))?String(u):null;
+const hx=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const mix=(a,b,t)=>{const x=hx(a),y=hx(b);return'#'+x.map((v,i)=>Math.round(v+(y[i]-v)*t).toString(16).padStart(2,'0')).join('')};
+const lum=h=>{const c=hx(h).map(v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4});return .2126*c[0]+.7152*c[1]+.0722*c[2]};
+const onCol=h=>lum(h)>.22?'#2b2420':'#ffffff';
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const today=()=>ymd(new Date());
+const addDays=(s,k)=>{const p=s.split('-').map(Number);return ymd(new Date(p[0],p[1]-1,p[2]+k))};
+const nice=s=>{const p=String(s||'').split('-').map(Number);if(p.length<3||!p[0])return String(s||'');return new Date(p[0],p[1]-1,p[2]).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})};
+const fmt=n=>Math.round(n).toLocaleString('en-US');
+const rng=seed=>{let s=seed%2147483647||1;return()=>(s=s*16807%2147483647)/2147483647};
+const LV=['Not started','Seen','Practised','Proficient','Mastered'];
+const SHORT={prog:'Programming',dsa:'Algorithms',db:'Databases',os:'OS',net:'Networks',sec:'Security',swe:'Software',auto:'Automation'};
+
+/* ---------- state ---------- */
+const SAMPLE_LV={'prog.types':4,'prog.control':4,'prog.pointers':3,'prog.heap':2,'prog.oop':3,'dsa.complexity':3,'dsa.linear':2,'db.model':4,'db.algebra':2,'os.process':3,'os.sched':2,'os.threads':1,'net.layers':3,'net.addressing':2,'net.cpu':2,'sec.principles':3,'sec.crypto':1,'swe.sdlc':3,'swe.web':2,'auto.scripting':3,'auto.data':1};
+const W0=[{id:'P1',arr:0,burst:8,pri:3},{id:'P2',arr:1,burst:4,pri:1},{id:'P3',arr:2,burst:9,pri:4},{id:'P4',arr:3,burst:5,pri:2},{id:'P5',arr:4,burst:2,pri:5}];
+function fresh(sample){const pts={};N.forEach(n=>pts[n.id]=sample?(SAMPLE_LV[n.id]||0)*2:0);return{v:1,sample,pts,xp:sample?2120:0,streak:sample?6:0,last:sample?addDays(today(),-1):'',seen:{},box:{},due:{},won:{},exams:{},lessons:{},notes:{},cnt:{answers:0,tutor:0,sweeps:0,videos:0},day:{date:'',lessons:0,answers:0,reviews:0},ach:{},broke:{},seeded:!sample,sel:'os',node:'os.sched',k:{algo:'SRTF',q:3,mode:'sandbox',c:0,procs:W0.map(p=>({...p}))},upd:0}}
+const KEY='nexus-paper-world-v1';
+let S=null;try{S=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){S=null}
+if(!S||S.v!==1)S=fresh(false); // a new learner starts with a clean world
+migrate();
+function migrate(){const f=fresh(false);['lessons','notes','cnt','day','ach','broke','won','exams','seen','box','due'].forEach(k=>{if(!S[k]||typeof S[k]!=='object')S[k]=f[k]});['answers','tutor','sweeps','videos'].forEach(k=>{if(typeof S.cnt[k]!=='number')S.cnt[k]=0})}
+function dayLog(){const t=today();if(S.day.date!==t)S.day={date:t,lessons:0,answers:0,reviews:0};return S.day}
+const level=id=>Math.min(4,Math.floor((S.pts[id]||0)/2));
+const locked=id=>NODE[id].pre.some(p=>level(p)<2);
+const domPct=d=>byDom(d).reduce((s,n)=>s+level(n.id),0)/32;
+const allPct=()=>N.reduce((s,n)=>s+level(n.id),0)/(N.length*4);
+const streakNow=()=>S.last===today()||S.last===addDays(today(),-1)?S.streak:0;
+const dueIds=()=>Object.keys(S.due).filter(id=>S.due[id]<=today()&&QIX[id]);
+let dbRef=null,writing=false,again=false,wT=0,SYNC='local';
+function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function save(){S.upd=Date.now();checkAch();saveLocal();if(dbRef){clearTimeout(wT);wT=setTimeout(flush,1200)}}
+async function flush(){if(!dbRef)return;if(writing){again=true;return}writing=true;try{await dbRef.set({state:JSON.stringify(S)})}catch(e){if(e&&e.code==='invalid_argument'){dbRef=null;SYNC='local';renderStats()}}writing=false;if(again){again=false;flush()}}
+function touchStreak(){const t=today();if(S.last===t)return;S.streak=S.last===addDays(t,-1)?S.streak+1:1;S.last=t}
+
+/* ---------- data files ---------- */
+let FILEDATE='',LECT={},QB=[],QIX={},QSTATE='loading',LIB=null,FILEPAPERS=null,FEED=null,FEEDSTATE='connecting',SMP=null;
+const qFor=id=>QB.filter(q=>q.subtopic===id);
+
+const slugOf=id=>id.replace(/[._]/g,'-');
+const SLUG2=Object.fromEntries(N.map(n=>[slugOf(n.id),n.id]));
+const REDUCED=matchMedia('(prefers-reduced-motion: reduce)').matches;

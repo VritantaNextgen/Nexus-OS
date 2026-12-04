@@ -66,7 +66,7 @@
       ctx.button('Restart', () => { pos = 0; ctx.redraw(); });
 
       function paint() {
-        const W = ctx.w, wide = W >= 720, pad = wide ? 24 : 14, { S, prog } = trace();
+        const W = ctx.w, wide = W >= NX.WIDE, pad = wide ? 24 : 14, { S, prog } = trace();
         pos = NX.clamp(pos, 0, S.length - 1);
         const q = S[pos], st = q.stage, op = q.ins[0], g = {};
         if (wide) {
@@ -191,7 +191,7 @@
       }
 
       function paint() {
-        const W = ctx.w, wide = W >= 720, pad = wide ? 24 : 14, gap = wide ? 0 : 8;
+        const W = ctx.w, wide = W >= NX.WIDE, pad = wide ? 24 : 14, gap = wide ? 0 : 8;
         const cw = wide ? 230 : (W - 2 * pad - 2 * gap) / 3, cx = wide ? [pad, W / 2 - cw / 2, W - pad - cw] : [0, 1, 2].map((i) => pad + i * (cw + gap));
         const bh = wide ? 38 : 40, y0 = wide ? 40 : 34, by = (li) => y0 + li * (bh + 5), p = NX.clamp(Math.round(fp), 0, last()), s = ctx.step;
         let o = '';
@@ -285,7 +285,7 @@
         return out;
       }
       function paint() {
-        const W = ctx.w, wide = W >= 720, pad = wide ? 24 : 14, s = ctx.step, x0 = pad + 14, x1 = W - pad - 14, cap = [];
+        const W = ctx.w, wide = W >= NX.WIDE, pad = wide ? 24 : 14, s = ctx.step, x0 = pad + 14, x1 = W - pad - 14, cap = [];
         const showF = s >= 2 || ctx.broken, showA = s >= 4;
         vis(sA, showF); vis(sL, showA);
         let o = '', y = 30;
@@ -377,7 +377,7 @@
       const short = (n, ref) => { const a = ip2s(n).split('.'), b = ip2s(ref).split('.'); let k = 0; while (k < 3 && a[k] === b[k]) k++; return k ? '.' + a.slice(k).join('.') : a.join('.'); };
 
       function paint() {
-        const W = ctx.w, wide = W >= 720, pad = wide ? 24 : 14, s = ctx.step, x0 = pad + 6, x1 = W - pad - 6, I = info(addr, p);
+        const W = ctx.w, wide = W >= NX.WIDE, pad = wide ? 24 : 14, s = ctx.step, x0 = pad + 6, x1 = W - pad - 6, I = info(addr, p);
         const hostP = ctx.broken ? Math.min(32, p + 2) : p, H = info(addr, hostP), gw = addr - I.net >= I.size / 2 ? I.net + 1 : I.bc - 1;
         let o = '', y = 30;
         o += lab(x0, y, `${ip2s(addr)}${s >= 1 ? ' /' + p : ''}`, { anchor: 'start', size: wide ? 24 : 20, font: 'd' });
@@ -487,7 +487,7 @@
         return { tab, cur: out };
       }
       function paint() {
-        const W = ctx.w, wide = W >= 720, pad = wide ? 24 : 14, x0 = pad, x1 = W - pad, s = ctx.step, { tab, cur } = run(), hub = ctx.broken;
+        const W = ctx.w, wide = W >= NX.WIDE, pad = wide ? 24 : 14, x0 = pad, x1 = W - pad, s = ctx.step, { tab, cur } = run(), hub = ctx.broken;
         let o = '', y = 16;
         const VC = { 10: NX.PALETTE[3], 20: NX.PALETTE[0] };
         /* frame anatomy, one row per frame of the current exchange */
@@ -593,10 +593,10 @@
         return { nodes, hops, end };
       }
       function paint() {
-        const W = ctx.w, wide = W >= 720, pad = wide ? 24 : 14, s = ctx.step, R = run(), n = R.nodes.length - 1;
+        const W = ctx.w, wide = W >= NX.WIDE, pad = wide ? 24 : 14, s = ctx.step, R = run(), n = R.nodes.length - 1;
         fp = NX.clamp(fp, 0, n);
         const k = Math.floor(fp + 1e-6), t = fp - k, here = R.nodes[k];
-        const tw0 = wide ? 700 : W - 2 * pad, sx = (v) => pad + v * tw0, P = wide ? { H: [0.06, 180], R1: [0.3, 180], R2: [0.58, 78], R3: [0.58, 282], B: [0.88, 78], C: [0.88, 212], I: [0.88, 330] } : { H: [0.08, 140], R1: [0.33, 140], R2: [0.6, 72], R3: [0.6, 208], B: [0.88, 72], C: [0.88, 170], I: [0.88, 256] };
+        const tw0 = wide ? Math.min(700, W - 2 * pad - 330) /* leave the route table 300px */ : W - 2 * pad, sx = (v) => pad + v * tw0, P = wide ? { H: [0.06, 180], R1: [0.3, 180], R2: [0.58, 78], R3: [0.58, 282], B: [0.88, 78], C: [0.88, 212], I: [0.88, 330] } : { H: [0.08, 140], R1: [0.33, 140], R2: [0.6, 72], R3: [0.6, 208], B: [0.88, 72], C: [0.88, 170], I: [0.88, 256] };
         const xy = (id) => [sx(P[id][0]), P[id][1]];
         let o = '';
         const L = [['H', 'R1'], ['R1', 'R2'], ['R1', 'R3'], ['R2', 'R3'], ['R2', 'B'], ['R3', 'C'], ['R3', 'I']];
@@ -689,7 +689,7 @@
       }
       const byte = (n) => ISN + 1 + (n - 1) * 1000;
       function paint() {
-        const W = ctx.w, wide = W >= 720, pad = wide ? 24 : 14, s = ctx.step, udp = ctx.broken, R = sim(), rr = R[Math.max(0, cur)];
+        const W = ctx.w, wide = W >= NX.WIDE, pad = wide ? 24 : 14, s = ctx.step, udp = ctx.broken, R = sim(), rr = R[Math.max(0, cur)];
         let o = '';
         /* ---- ladder diagram ---- */
         const lx0 = pad + (wide ? 40 : 34), lx1 = wide ? pad + 330 : W - pad - 34, ly = 30, rh = wide ? 26 : 24;
@@ -774,7 +774,7 @@
       const sR = ctx.slider('Round trip to server', 10, 200, rtt, (v) => { rtt = v; ctx.redraw(); }, { step: 5, fmt: (v) => v + ' ms' });
       const sA = ctx.slider('Seconds since cached', 0, 900, age, (v) => { age = v; ctx.redraw(); }, { step: 10, fmt: (v) => v + ' s' });
       function paint() {
-        const W = ctx.w, wide = W >= 720, pad = wide ? 24 : 14, s = ctx.step, bad = ctx.broken, cached = bad || age < TTL, ip = bad ? OLD : NEW;
+        const W = ctx.w, wide = W >= NX.WIDE, pad = wide ? 24 : 14, s = ctx.step, bad = ctx.broken, cached = bad || age < TTL, ip = bad ? OLD : NEW;
         vis(sA, s >= 2 && !bad);
         const hw3 = (W - 2 * pad + 8) / 3;
         const G = wide ? { B: [pad, 40, 200, 104], R: [pad + 316, 40, 240, 104], H: [0, 1, 2].map((i) => [W - pad - 330, 22 + i * 54, 330, 46]), S: [W - pad - 330, 210, 330, 112], O: [pad + 316, 210, 240, 112], tl: 360 }

@@ -67,7 +67,7 @@
       const bt = T.map((t) => ctx.button(t.n, () => { on[t.k] = !on[t.k]; if (ctx.step < 3) ctx.go(3); else ctx.redraw(); }, { pressed: on[t.k] }));
       const cb = ctx.button('Controls', () => { if (ctx.step < 4) { ctl = true; ctx.go(4); } else { ctl = !ctl; ctx.redraw(); } }, { pressed: ctl });
       function paint() {
-        const W = ctx.w, wide = W >= 720, pad = wide ? 28 : 14, b = ctx.broken, s = b ? Math.max(3, ctx.step) : ctx.step;
+        const W = ctx.w, wide = W >= NX.WIDE, pad = wide ? 28 : 14, b = ctx.broken, s = b ? Math.max(3, ctx.step) : ctx.step;
         const act = b ? { D: true } : on, cov = !b && s >= 4 && ctl, hot = (k) => s >= 3 && !!act[k];
         bt.forEach((x, i) => x.setAttribute('aria-pressed', String(!!act[T[i].k])));
         cb.setAttribute('aria-pressed', String(!b && ctl && s >= 4));
@@ -161,7 +161,7 @@
       const bits = (hex) => hex.split('').flatMap((h) => { const v = parseInt(h, 16); return [8, 4, 2, 1].map((m) => (v & m ? 1 : 0)); });
       const grid = (x, y, cs, cols, cells, gap = 0) => cells.map((c, i) => `<rect x="${f(x + (i % cols) * cs)}" y="${f(y + Math.floor(i / cols) * cs)}" width="${cs - gap}" height="${cs - gap}" fill="${c}"/>`).join('');
       function paint() {
-        const W = ctx.w, wide = W >= 720, pad = wide ? 28 : 14, s = ctx.step, mid = W / 2, ecb = ctx.broken, ax = pad + 34, bp = W - pad - 34;
+        const W = ctx.w, wide = W >= NX.WIDE, pad = wide ? 28 : 14, s = ctx.step, mid = W / 2, ecb = ctx.broken, ax = pad + 34, bp = W - pad - 34;
         const A = mp(G, a), B = mp(G, b), K = mp(B, a), cw = wide ? 250 : (W - 2 * pad) / 2 - 8, cy = 124, bc = W - pad - cw;
         let o = `<line x1="${ax + 40}" y1="62" x2="${bp - 40}" y2="62" stroke="var(--kraft)" stroke-width="4" stroke-dasharray="1 9" stroke-linecap="round"/>` + person(ax, 40, 'Alice', BLUE) + person(bp, 40, 'Bob', TEAL);
         const col = (x, rows) => rows.map((r, i) => { const y = cy + i * 28; return (r.i ? r.i(x + 12, y - 5) : '') + L(x + (r.i ? 40 : 0), y, r.t, { ...S13, fill: r.c || IN }); }).join('');
@@ -236,7 +236,7 @@
       const sl = ctx.slider('Clock', 0, 24, mon, (v) => { mon = v; go(2); }, { fmt: md });
       ctx.button('Reset', () => { host = 'shop.example'; mon = 11; sl.value = '11'; if (sl.nextElementSibling) sl.nextElementSibling.textContent = md(11); ctx.redraw(); });
       function paint() {
-        const W = ctx.w, wide = W >= 720, pad = wide ? 28 : 14, s = ctx.step, b = ctx.broken, mitm = s >= 4;
+        const W = ctx.w, wide = W >= NX.WIDE, pad = wide ? 28 : 14, s = ctx.step, b = ctx.broken, mitm = s >= 4;
         const nOK = host === 'shop.example', dOK = mon >= V0 && mon <= V1, chainOK = nOK && dOK, good = s < 2 ? null : mitm ? b : chainOK;
         let o = NX.sheet(pad, 12, W - 2 * pad, 40, { r: 20, stroke: LN }) + lockI(pad + 24, 30, good === false ? RED : good ? GOOD : FADE, good === false, 0.8) + L(pad + 44, 37, 'https://' + host, { ...S14, font: 'm', halo: false });
         if (wide && good != null) o += L(W - pad - 18, 37, good ? 'padlock shown' : mitm ? 'warning: not trusted' : 'warning: check failed', { anchor: 'end', size: 13, fill: good ? 'var(--good)' : RD, halo: false });
@@ -411,7 +411,7 @@
       ctx.button('Send all six', () => { n = 6; if (ctx.step < 2) ctx.go(2); else run(); });
       const sb = ctx.button('Swap rules 1 and 2', () => { swap = !swap; run(); }, { pressed: false });
       function paint() {
-        const W = ctx.w, wide = W >= 760, pad = W >= 720 ? 28 : 14, b = ctx.broken, s = b ? Math.max(1, ctx.step) : ctx.step, R = rules(b, swap), R0 = rules(false, false);
+        const W = ctx.w, wide = W >= NX.WIDE, pad = W >= 720 ? 28 : 14, b = ctx.broken, s = b ? Math.max(1, ctx.step) : ctx.step, R = rules(b, swap), R0 = rules(false, false);
         sb.setAttribute('aria-pressed', String(swap));
         const cur = PK[n - 1], v = judge(R, cur), reached = tr >= 1 ? v.k + 1 : Math.floor(tr * (v.k + 1)), dec = s >= 1 && reached > v.k;
         const qg = wide ? 10 : 6, qw = Math.min(150, (W - 2 * pad - 5 * qg) / 6), qh = wide ? 50 : 38;
@@ -520,7 +520,7 @@
         return { q, toks, rows, p0, p1 };
       }
       function paint() {
-        const W = ctx.w, wide = W >= 760, pad = W >= 720 ? 28 : 14, s = ctx.step, glue = ctx.broken, r = run(glue), LW = wide ? W - 2 * pad - 300 : W - 2 * pad;
+        const W = ctx.w, wide = W >= NX.WIDE, pad = W >= 720 ? 28 : 14, s = ctx.step, glue = ctx.broken, r = run(glue), LW = wide ? W - 2 * pad - 300 : W - 2 * pad;
         let o = L(pad, 34, 'name', { ...S13, fill: MU }) + NX.sheet(pad + 46, 14, Math.min(LW - 46, 300), 32, { stroke: ctx.color, r: 6 }) + L(pad + 56, 35, name, { ...S14, font: 'm', halo: false });
         let y = 76;
         o += L(pad, y, glue ? 'query text sent, input glued in' : 'query text sent', { ...S13, fill: glue ? RD : MU });
@@ -613,7 +613,7 @@
         return g;
       }
       function paint() {
-        const W = ctx.w, wide = W >= 760, pad = W >= 720 ? 28 : 14, s = ctx.step, b = ctx.broken;
+        const W = ctx.w, wide = W >= NX.WIDE, pad = W >= 720 ? 28 : 14, s = ctx.step, b = ctx.broken;
         ob.setAttribute('aria-pressed', String(opened || b)); cb.setAttribute('aria-pressed', String(carved));
         const orig = disk(b), img = disk(false), copy = disk(opened && !b), h0 = hs(img), hO = hs(orig), hC = hs(copy), side = W >= 1000;
         const cs = wide ? 20 : 13, gw = cs * 6, gh = cs * 4, gy = 44, gx = wide ? [pad + 8, pad + 8 + gw + 84, pad + 8 + 2 * (gw + 84)] : [pad + 6, W / 2 - gw / 2, W - pad - gw - 6];

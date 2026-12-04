@@ -9,6 +9,7 @@ test:              ## unit tests
 	python3 tools/test_refresh.py
 	node tools/test_sched.mjs
 	node --check server/tutor.mjs
+	python3 tools/build.py >/dev/null && python3 tools/check_app.py dist
 
 build:             ## website -> dist/
 	python3 tools/build.py

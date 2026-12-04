@@ -66,7 +66,7 @@
       ctx.button('Reset', () => { cv = 65; mv = 1000; nv = ctx.step === 4 ? 2000 : 1000; ctx.redraw(); });
 
       function paint() {
-        const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= 720, pad = wide ? 28 : 14;
+        const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= NX.WIDE, pad = wide ? 28 : 14;
         const cu = u8(B ? 256 : cv), sv = cu > 127 ? cu - 256 : cu, ni = nv | 0, nb = by4(ni), mb = by4(mv);
         const mem = junk.slice(), own = Array(N).fill('');
         if (s >= 1 || B) { mem[0] = cu; own[0] = 'c'; }
@@ -212,7 +212,7 @@
       function play() { if (ctx.step !== 2 && ctx.step !== 4) { ctx.redraw(); return; } k = 0; ctx.tween(360 * N + 240, (t) => { k = t; paint(); }); }
 
       function paint() {
-        const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= 720, pad = wide ? 28 : 14, aw = W - 2 * pad;
+        const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= NX.WIDE, pad = wide ? 28 : 14, aw = W - 2 * pad;
         const lines = [
           { t: 'int fact(int n) {', n: 1 },
           B ? { t: '  // base case removed', n: 2, hl: 'bad' } : { t: '  if (n <= 1) return 1;', n: 2, hl: s === 3 },
@@ -306,7 +306,7 @@
       function follow() { walk = 0; ctx.tween(1200, (t) => { walk = t; paint(); }); }
 
       function paint() {
-        const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= 720, pad = wide ? 28 : 14, aw = W - 2 * pad;
+        const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= NX.WIDE, pad = wide ? 28 : 14, aw = W - 2 * pad;
         const xv = s >= 2 ? wv : 42, hb = bwv == null ? [0x68, 0x65, 0x79, 0] : by4(bwv), hint = hb[0] | (hb[1] << 8) | (hb[2] << 16) | (hb[3] << 24);
         const isStr = bwv == null, heapTxt = isStr ? '"hey"' : hb.map((b) => hx(b)).join(' ');
         const L = B ? ['int *p = malloc(sizeof(int));', '*p = 42;', 'free(p);', 'char *s = malloc(4);', 'strcpy(s, "hey");', bwv == null ? 'int v = *p;' : `*p = ${bwv};`].map((t, i) => ({ t, hl: i === 2 || i === 5 ? 'bad' : false }))
@@ -425,7 +425,7 @@
       }
 
       function paint() {
-        const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= 720, pad = wide ? 28 : 14, aw = W - 2 * pad, st = build();
+        const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= NX.WIDE, pad = wide ? 28 : 14, aw = W - 2 * pad, st = build();
         const code = [
           ['a = malloc(32);', 'b = malloc(16);', 'c = malloc(48);', 'd = malloc(16);'],
           ['free(b);', '// b still holds 0x5020'],
@@ -726,7 +726,7 @@
       }
 
       function paint() {
-        const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= 760, pad = wide ? 28 : 14, aw = W - 2 * pad, lock = s >= 3 && !B;
+        const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= NX.WIDE, pad = wide ? 28 : 14, aw = W - 2 * pad, lock = s >= 3 && !B;
         const CA = ctx.color, CB = NX.PALETTE[1], col = (w) => (w === 'A' ? CA : CB);
         const res = s < 4 ? run(s === 0 ? 'AAA' : ORD[ord], lock, s === 0) : null, sc = s === 4 ? scale(swc, lock) : null;
         const vis = res ? Math.max(1, Math.ceil(k * res.rows.length)) : 0, cur = res ? res.rows[vis - 1] : null;
@@ -821,7 +821,7 @@
       function play() { k = 0; ctx.tween(1800, (t) => { k = t; paint(); }); }
 
       function paint() {
-        const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= 760, pad = wide ? 28 : 14, aw = W - 2 * pad;
+        const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= NX.WIDE, pad = wide ? 28 : 14, aw = W - 2 * pad;
         const ev = xs.filter((x) => x % 2 === 0), sq = ev.map((x) => x * x), tot = sq.reduce((a, b) => a + b, 0);
         const hist = [0]; xs.forEach((x) => { if (x % 2 === 0) hist.push(hist[hist.length - 1] + x * x); });
         const mem = B ? (s === 3 ? runs : 1) : 1, mapped = [].concat(...Array(mem).fill(sq)), shownTot = mapped.reduce((a, b) => a + b, 0);

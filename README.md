@@ -1,13 +1,17 @@
 # Nexus-OS: NEXUS-CS Paper World
 
-A free, illustrated learning atlas for software and systems engineers. Every skill is taught by **showing the machine working**: a paper-craft model you can step through, poke, and break to see what fails and why. Then practice questions, spaced review, timed mock exams, lectures and fresh research lock it in.
+A free learning world for software and systems engineers. It runs like an app, not a website: a full-screen paper sky of eight floating islands you pan, zoom and fly into, with a skill room for every lesson, a dock of tools, a search palette, daily goals and achievements. It installs to your phone or desktop and works offline.
+
+Every skill is taught by **showing the machine working**: a paper-craft model you can step through, poke, and break to see what fails and why. Then practice questions, spaced review, timed mock exams, lectures and fresh research lock it in.
 
 ![The atlas: eight floating paper islands, one per domain](site/assets/og.png)
 
 ## What's inside
 | | |
 |---|---|
-| **Atlas** | Eight floating islands, one per domain. Trees grow as you practise; threads show which islands build on which. |
+| **The world** | Eight floating islands, one per domain. Drag to pan, scroll or pinch to zoom, select an island to fly to it. Trees grow as you practise; threads show which islands build on which. |
+| **Skill rooms** | The lesson stage beside Learn, Watch, Practise, Tutor and Notes tabs. Notes save per skill. |
+| **Tools** | A dock (Atlas, Journal, Workshop, Research, Library), a `Ctrl K` palette that finds any skill, lecture or paper, today's three goals, 12 achievements, and keyboard shortcuts. |
 | **64 "How it works" lessons** | One per skill: 4–6 illustrated steps, a hands-on control, live captions, and a **Break it** switch tied to a real misconception. |
 | **Skill tree** | 64 skills with prerequisites (an acyclic graph), an aha mental model, 3 common misreadings and telemetry hooks for each. |
 | **Lectures** | 128 YouTube videos from independent creators, a quick explainer and a deep dive for every skill. |
@@ -32,7 +36,8 @@ Nothing to `npm install`: the site is plain HTML, CSS and JavaScript, the tools 
 
 ## Layout
 ```
-site/            the app: index.html (template), sched.js (simulation engine), lessons/ (kit + 8 domain files), assets/
+site/            the app: index.html (shell), app/ (12 ordered modules), sched.js (simulation engine),
+                 lessons/ (kit + 8 domain files), sw.js (offline), assets/ (icons, social card)
 data/            curriculum_graph.json, qbank/*.json, lectures.json, library.json, papers.json, review/ (QA logs)
 tools/           build.py, verify_*.py, check_lessons.py, e2e.py, refresh_papers.py, unit tests
 server/          tutor.mjs: Anthropic proxy for the tutor, optional static server
@@ -52,7 +57,7 @@ docs/            ARCHITECTURE, DEPLOY, LESSON_CONTRACT, STYLE_BIBLE, BUILD_REPOR
 | `provider` | `PROVIDER` | Organisation name in structured data. |
 
 ## Quality gates
-Every push runs `.github/workflows/ci.yml`: the DAG check, the question-bank verifier (schema, compiled C/C++/Java/Python/SQL/bash/JS, near-duplicate detection under 0.85 similarity, Bloom mix, answer-key balance, answer-length bias, brand neutrality), the lecture verifier, unit tests, a screenshot audit of every step of every lesson at phone and laptop widths, and a 40+ check end-to-end browser run.
+Every push runs `.github/workflows/ci.yml`: the DAG check, the question-bank verifier (schema, compiled C/C++/Java/Python/SQL/bash/JS, near-duplicate detection under 0.85 similarity, Bloom mix, answer-key balance, answer-length bias, brand neutrality), the lecture verifier, unit tests, a screenshot audit of every step of every lesson at five stage widths, and a 90-check end-to-end browser run at laptop and phone sizes that uses the app as a learner would (pan, zoom, fly to an island, finish a lesson, take notes, answer, review, sit an exam, win a simulation, search).
 
 ## Content rules
 Brand neutral: no universities, exam boards or certification bodies anywhere, including lectures and the library. Questions are original; lecture and paper entries are links with summaries written in our own words.

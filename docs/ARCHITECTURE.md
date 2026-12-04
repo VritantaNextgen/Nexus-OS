@@ -7,12 +7,45 @@
 - **`papers.json`**: `{updated, source, papers:[{id, d, cat, title, authors, date, url, gist}]}`, refreshed by `tools/refresh_papers.py`.
 - **`library.json`**: `{resources:[{d, kind, title, by, url, why}], open_data:[{name, url, offers, auth, good_for}]}`.
 
-## The app (`site/`)
-- `index.html` is one page holding the atlas (SVG drawn from data), the skill tree, the detail sheet, the review queue, the boss gates and exams, the workshop and Kernel Command, the research shelf and the library. `tools/build.py` inlines the curriculum and `sched.js`.
+## The app (`site/`): a learning world, not a page
+The page itself never scrolls. It is one full-screen world with tools laid over it, like a desktop app.
+
+| Piece | What it is |
+|---|---|
+| **World** (`#map`) | The paper sky of eight floating islands. Drag to pan, scroll or pinch to zoom, keys `+` `-`. The camera flies between the atlas and an island. |
+| **HUD** (`#hud`) | Brand (flies home), Continue (the next skill on your path), search, due reviews, streak, level and XP, menu. |
+| **Dock** (`#dock`) | Atlas, Journal, Workshop, Research, Library, Search. The Journal shows a badge when reviews are due. |
+| **Today's path** (`#today`) | Three daily goals (one lesson, five answers, clear reviews) with a ring and a Continue button. It can be folded away. |
+| **Island panel** (`#ipanel`) | Opens beside the island on a laptop and as a bottom sheet on a phone: progress, skills, prerequisite tree and the island's simulation. |
+| **Skill room** (`#v-skill`) | The lesson stage (step through it and break it) beside tabs for Learn, Watch, Practise, Tutor and Notes. Notes autosave per skill. |
+| **Views** | Journal (level, review queue, achievements, mastery map, boss gates), Workshop (simulations and Kernel Command), Research shelf, Library. They slide up over the world. |
+| **Palette** (`#palette`) | `Ctrl K`, `⌘K` or `/`: search islands, skills, lectures, papers and views. Enter opens the result. |
+| **Toasts and achievements** | Twelve achievements, earned by doing (first lesson, ten breaks, a Kernel Command win, notes on five skills, and so on). |
+
+**Routes** are plain hashes, so every place has a link and the back button works: `#atlas`, `#island-<domain>`, `#skill-<slug>`, `#review`, `#journal`, `#workshop`, `#research`, `#library`. `Esc` steps back out.
+
+**Code.** `site/index.html` is the shell (markup and styles). The app is a set of ordered modules in `site/app/`, joined by `tools/build.py` into one block-scoped script after the inlined curriculum and `sched.js`:
+
+| Module | Holds |
+|---|---|
+| `00-core.js` | constants, helpers, the learner's state, saving, achievements check |
+| `10-draw.js` | paper drawing: islands, landmarks, clouds, cranes, layouts |
+| `20-world.js` | drawing the world, the camera, pan, zoom, pinch, fly-to |
+| `25-shell.js` | routes, HUD, dock, today's path, toasts, achievements, menu, install |
+| `30-island.js` | the island panel and its skill tree |
+| `40-skill.js` | the skill room: lesson loading, tabs, notes |
+| `50-practice.js` | practice quiz, the review queue, the tutor |
+| `60-journal.js` | journal, mastery map, boss gates and timed exams |
+| `70-workshop.js` | simulations and Kernel Command |
+| `80-shelves.js` | research shelf and library |
+| `85-palette.js` | the search palette and global keys |
+| `90-boot.js` | loading data files, connecting the artifact capabilities or the tutor endpoint, start-up |
+
 - `sched.js` is the deterministic scheduling engine behind Kernel Command, kept separate from the view and unit-tested in `tools/test_sched.mjs`.
-- `lessons/kit.js` holds the paper drawing helpers and the lesson player (steps, Break it, captions, controls, tweens that respect reduced motion, and a debug audit for text that overlaps or leaves the stage). Each `lessons/<domain>.js` registers 8 lessons and is loaded on demand when its island is opened. The contract is in `docs/LESSON_CONTRACT.md`.
-- **State:** progress (folds, XP, streak, Leitner boxes, exam bests, finished lessons) lives in `localStorage` on the website. In the Claude artifact build it syncs to the artifact's per-user database.
+- `lessons/kit.js` holds the paper drawing helpers and the lesson player (steps, Break it, captions, controls, tweens that respect reduced motion, and a debug audit for text that overlaps or leaves the stage). Lessons switch to their side-by-side layout at `NX.WIDE` (980 px of stage). Each `lessons/<domain>.js` registers 8 lessons and is loaded on demand. The contract is in `docs/LESSON_CONTRACT.md`.
+- **State:** progress (folds, XP, streak, Leitner boxes, exam bests, finished lessons, notes, breaks, daily goals, achievements) lives in `localStorage` on the website. In the Claude artifact build it syncs to the artifact's per-user database. A new learner starts with a clean world.
 - **Tutor:** the page calls `window.NEXUS_CONFIG.tutorEndpoint` (`/api/tutor`) and shows the tutor only if the endpoint reports `ready`. In the artifact build it uses Claude directly.
+- **Install:** the website is a PWA (`manifest.webmanifest`, `sw.js` with a build-hashed precache, app icons and shortcuts), so it installs to a phone home screen or a desktop and works offline once visited. The artifact build offers "Install as a desktop app" from the menu through the artifact `desktop` capability.
 
 ## Targets
 | | website (`dist/`) | Claude artifact (`dist-artifact/`) |
@@ -21,6 +54,7 @@
 | papers | `data/papers.json`, refreshed daily by GitHub Actions | artifact database, with the file as fallback |
 | progress | localStorage | per-user database + localStorage |
 | SEO | per-skill and per-domain pages, sitemap, JSON-LD, Open Graph | none |
+| install | PWA: home screen or desktop, offline | Claude desktop app |
 
 ## Swarm map (how it was built)
 1. Curriculum: graph, aha models, misconceptions, telemetry hooks.

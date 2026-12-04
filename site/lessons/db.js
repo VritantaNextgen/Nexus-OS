@@ -57,7 +57,7 @@ NX.register({
     ctx.button('Reset', () => { reset(); ctx.redraw(); });
 
     function paint() {
-      const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= 720, pad = wide ? 28 : 14, col = ctx.color;
+      const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= NX.WIDE, pad = wide ? 28 : 14, col = ctx.color;
       const refs = s >= 4 ? ord.filter((o) => o.c === delC) : [];
       const gone = s >= 4 && has(delC) && (B || !refs.length) ? delC : null;
       const virt = s === 3 && !tryId && (B || has(tryC)) ? { id: nextId, c: tryC, t: 20 } : null;
@@ -335,7 +335,7 @@ NX.register({
       return { truth, kept, groups, out, sorted };
     };
     function paint() {
-      const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= 720, pad = wide ? 28 : 14, col = ctx.color, R = run();
+      const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= NX.WIDE, pad = wide ? 28 : 14, col = ctx.color, R = run();
       const vis = [[1], [1, 2], [1, 2, 3, 4], [1, 2, 3, 4, 5, 6], [1, 2, 3, 4, 5, 6]][s], cur = [[1], [2], [3, 4], [5, 6], [2]][s];
       const whereTxt = agg ? `WHERE SUM(total) > ${bar}` : B ? 'WHERE coupon = NULL' : 'WHERE coupon IS NULL';
       const lines = [['SELECT city, SUM(total) AS spend', 5], ['FROM orders', 1], [whereTxt, 2], ['GROUP BY city', 3], [agg ? '' : `HAVING SUM(total) > ${bar}`, 4], ['ORDER BY spend DESC', 6]];
@@ -468,7 +468,7 @@ NX.register({
     }
 
     function paint() {
-      const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= 720, pad = wide ? 28 : 14, cw = wide ? 84 : 64, rh = wide ? 30 : 27, gap = wide ? 40 : 18;
+      const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= NX.WIDE, pad = wide ? 28 : 14, cw = wide ? 84 : 64, rh = wide ? 30 : 27, gap = wide ? 40 : 18;
       const orange = NX.mix(NX.PALETTE[0], '#ffffff', 0.45), blue = NX.mix(NX.PALETTE[1], '#ffffff', 0.55), good = NX.mix('#1f7a4a', '#ffffff', 0.7);
       const H = (names, keys) => names.map((t) => ({ t, key: keys.includes(t) }));
       const tabs = [];
@@ -596,7 +596,7 @@ NX.register({
     ctx.button('Reset', () => { build(); ctx.redraw(); });
 
     function paint() {
-      const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= 720, pad = wide ? 28 : 14, col = ctx.color, sun = NX.PALETTE[2];
+      const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= NX.WIDE, pad = wide ? 28 : 14, col = ctx.color, sun = NX.PALETTE[2];
       const levels = []; (function walkL(n, d) { (levels[d] = levels[d] || []).push(n); if (!n.leaf) n.kids.forEach((c) => walkL(c, d + 1)); })(root, 0);
       const LV = levels.length, lfs = levels[LV - 1], P = path(focus), found = P[P.length - 1].keys.includes(focus);
       const show = (d) => s >= 1 || d === LV - 1, onPath = (n) => s >= 2 && P.indexOf(n) >= 0 && P.indexOf(n) < walk;
@@ -734,7 +734,7 @@ NX.register({
       return m;
     }
     function paint() {
-      const W = ctx.w, s = ctx.step, wide = W >= 720, pad = wide ? 28 : 14, col = ctx.color, S = state(), crashed = s >= 3;
+      const W = ctx.w, s = ctx.step, wide = W >= NX.WIDE, pad = wide ? 28 : 14, col = ctx.color, S = state(), crashed = s >= 3;
       let o = '', y = 14;
       /* timeline */
       const perRow = wide ? 6 : 3, tw = (W - 2 * pad) / perRow;
@@ -820,7 +820,7 @@ NX.register({
       ];
     }
     function paint() {
-      const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= 720, pad = wide ? 28 : 14, col = ctx.color, L = B ? 0 : lv, SC = scen(L);
+      const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= NX.WIDE, pad = wide ? 28 : 14, col = ctx.color, L = B ? 0 : lv, SC = scen(L);
       let o = '', y = 12;
       o += LS(pad, y + 16, `Isolation level: ${NAMES[L]}${B ? ' (forced)' : ''}`, { size: 16, font: 'd', fill: B ? RED : INK });
       y += 34;
@@ -914,7 +914,7 @@ NX.register({
     const sl = ctx.slider('Time', 1, 8, t, (v) => { t = v; touched = true; ctx.redraw(); });
     ctx.button('Play the schedule', () => { touched = true; if (ctx.step === 0) ctx.go(1); const n = (ctx.broken ? REV : SAME).length; ctx.tween(2600, (p) => { t = 1 + Math.min(n - 1, Math.floor(p * n)); paint(); }); });
     function paint() {
-      const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= 720, pad = wide ? 28 : 14, col = ctx.color;
+      const W = ctx.w, s = ctx.step, B = ctx.broken, wide = W >= NX.WIDE, pad = wide ? 28 : 14, col = ctx.color;
       let o = '', bot = 0;
       if (s === 0) {
         const cw = wide ? 460 : W - 2 * pad;
