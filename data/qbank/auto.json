@@ -1,0 +1,952 @@
+[
+ {
+  "id": "auto-b1-001",
+  "domain": "auto",
+  "subtopic": "auto.scripting",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In a POSIX shell, what does an exit status of 0 conventionally mean, and how does a script read the status of the command that just ran?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The command failed, and the script reads its status from $! immediately afterwards",
+   "The command succeeded, and the script reads its status from $# once the whole script has ended",
+   "The command failed, and the script reads its status from $0 immediately afterwards",
+   "The command succeeded, and the script reads its status from $? immediately afterwards"
+  ],
+  "correct_index": 3,
+  "explanation": "By convention 0 means success and any non-zero value means failure, and $? holds the status of the most recent foreground command. $! is the process ID of the last background job, $# is the argument count and $0 is the script name, so none of them carry an exit status.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-002",
+  "domain": "auto",
+  "subtopic": "auto.scripting",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print?",
+  "code_snippet": "files=\"report 2024.txt notes.txt\"\nfor f in $files; do\n  echo \"[$f]\"\ndone\n",
+  "code_lang": "bash",
+  "options": [
+   "Three lines: [report], [2024.txt] and [notes.txt]",
+   "Two lines: [report 2024.txt] and [notes.txt]",
+   "One line: [report 2024.txt notes.txt]",
+   "Two lines: [report] and [2024.txt notes.txt]"
+  ],
+  "correct_index": 0,
+  "explanation": "An unquoted $files is split on whitespace, so the loop sees three words and the intended name 'report 2024.txt' is broken in two. A plain string is not a list; use a bash array and iterate over \"${files[@]}\" so spaces inside names survive.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-003",
+  "domain": "auto",
+  "subtopic": "auto.scripting",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print? (Each echo is one line; lines are shown here separated by spaces.)",
+  "code_snippet": "false | true\necho \"a=$?\"\nset -o pipefail\nfalse | true\necho \"b=$?\"\n",
+  "code_lang": "bash",
+  "options": [
+   "a=1 b=1",
+   "a=0 b=0",
+   "a=0 b=1",
+   "a=1 b=0"
+  ],
+  "correct_index": 2,
+  "explanation": "Without pipefail a pipeline reports only the status of its last command, so 'false | true' gives 0 and the failure is hidden. After set -o pipefail the pipeline returns the status of the rightmost failing command, here 1.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-004",
+  "domain": "auto",
+  "subtopic": "auto.scripting",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "After a disk remount, this nightly job deleted .tmp files from the scheduler's working directory instead of the staging directory. What is the root cause and the best fix?",
+  "code_snippet": "#!/bin/bash\n# nightly cleanup of staging files\nSTAGING=/srv/etl/staging\ncd \"$STAGING\"\nrm -f ./*.tmp\necho \"cleanup done\"\n",
+  "code_lang": "bash",
+  "options": [
+   "The glob ./*.tmp expands before cd runs, so moving the cd line below the rm line fixes it",
+   "The cd failed yet the script carried on, so rm ran in the wrong place; exit when cd fails",
+   "The rm -f flag ignores the current directory, so rm must be given a relative path to find files",
+   "The path in the cd line must be left unquoted, because quotes stop cd from changing directory"
+  ],
+  "correct_index": 1,
+  "explanation": "A failed cd returns non-zero, but without set -e or an explicit '|| exit 1' the next command still runs, now in whatever directory the job started in. Glob expansion happens when rm runs, after cd, so reordering the lines would not help.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-005",
+  "domain": "auto",
+  "subtopic": "auto.scripting",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Run with no argument, this script prints 'other pipeline' but also writes '[: =: unary operator expected' to stderr. What is the root cause and fix?",
+  "code_snippet": "#!/bin/bash\nregion=\"$1\"\nif [ $region = \"west\" ]; then\n  echo \"west pipeline\"\nelse\n  echo \"other pipeline\"\nfi\n",
+  "code_lang": "bash",
+  "options": [
+   "A single = is not a valid string comparison in [ ], so replace it with == and the error disappears",
+   "The variable is unset, so add set -u to give it an empty default before the test",
+   "The empty $region vanishes in the test, leaving [ = west ]; quote it as \"$region\"",
+   "Empty strings cannot be compared in shell, so test with -z first and then use the numeric -eq operator"
+  ],
+  "correct_index": 2,
+  "explanation": "Unquoted expansions undergo word splitting, and an empty value disappears entirely, so the shell sees [ = west ] and complains about a missing operand. Quoting keeps an empty string as one argument, which makes the comparison well-formed.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-006",
+  "domain": "auto",
+  "subtopic": "auto.scripting",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A nightly archive script runs mkdir /data/out, then copies files, then compresses them. A crash halfway leaves partial output, and the next run dies because /data/out already exists. Which redesign makes the job safely rerunnable?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Wrap the mkdir in a sleep-and-retry loop so the second run waits until the old directory disappears",
+   "Build output in a temporary directory and atomically rename it into place, so reruns converge",
+   "Run the whole script twice each night so that one of the runs is sure to finish",
+   "Delete /data/out when the script starts, even though readers may see a half-written directory meanwhile"
+  ],
+  "correct_index": 1,
+  "explanation": "Writing to a temp location and renaming makes the publish step all-or-nothing, and a rerun simply rebuilds the same result. Waiting for a directory that nothing will remove never ends, and deleting in place exposes consumers to partial data.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-007",
+  "domain": "auto",
+  "subtopic": "auto.regex",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In most regular expression engines, what is the difference between .* and .*? ?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   ".* is greedy and takes as much as it can; .*? is lazy and takes as little as it can",
+   ".* is lazy and matches as little as it can; .*? is greedy and matches as much as it can",
+   ".* matches exactly one character, whereas .*? matches any run of characters up to a line end",
+   ".* is case-sensitive, whereas .*? ignores case when matching the same characters"
+  ],
+  "correct_index": 0,
+  "explanation": "A greedy quantifier first grabs the longest possible run and then gives characters back until the rest of the pattern matches; a lazy one starts with the shortest run and extends it only when needed. Option two reverses the two behaviours, which is the common mix-up.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-008",
+  "domain": "auto",
+  "subtopic": "auto.regex",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print?",
+  "code_snippet": "import re\n\nhtml = \"<b>one</b> and <b>two</b>\"\nprint(re.findall(r\"<b>(.*)</b>\", html))\n",
+  "code_lang": "python",
+  "options": [
+   "['one', 'two']",
+   "['one</b>']",
+   "['one</b> and <b>two']",
+   "['<b>one</b> and <b>two</b>']"
+  ],
+  "correct_index": 2,
+  "explanation": "The greedy .* runs to the end of the string and backs off only to the last </b>, so a single match captures everything between the first <b> and the last </b>. findall returns the captured group, not the whole match; the lazy form .*? would give ['one', 'two'].",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-009",
+  "domain": "auto",
+  "subtopic": "auto.regex",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print?",
+  "code_snippet": "import re\n\ns = \"ids 12-345 and 6-78\"\nprint(re.sub(r\"(\\d+)-(\\d+)\", r\"\\2-\\1\", s))\n",
+  "code_lang": "python",
+  "options": [
+   "ids 12-345 and 6-78",
+   "ids 345-12 and 6-78",
+   "ids 21-543 and 6-87",
+   "ids 345-12 and 78-6"
+  ],
+  "correct_index": 3,
+  "explanation": "re.sub replaces every non-overlapping match, and \\2-\\1 swaps the two captured groups in each one without touching the digits inside them. Both pairs match, so both are swapped.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-010",
+  "domain": "auto",
+  "subtopic": "auto.regex",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print?",
+  "code_snippet": "import re\n\ntext = \"built 2024-07-15, shipped 2024-08-01\"\nm = re.search(r\"(?P<y>\\d{4})-(?P<m>\\d{2})\", text)\nprint(m.group(\"m\"), m.end())\n",
+  "code_lang": "python",
+  "options": [
+   "07 13",
+   "08 13",
+   "07 6",
+   "07 10"
+  ],
+  "correct_index": 0,
+  "explanation": "search returns the first match only, which is 2024-07 starting at index 6 (after 'built '). Group 'm' is '07' and end() is the index just past the match, 6 + 7 = 13; the second date is never examined.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-011",
+  "domain": "auto",
+  "subtopic": "auto.regex",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A form must accept only values shaped exactly like ddd-dddd, yet the value '555-1234' followed by a newline reached the database. What is the root cause and fix?",
+  "code_snippet": "import re\n\npat = re.compile(r\"^\\d{3}-\\d{4}$\")\nfor s in [\"555-1234\", \"555-1234\\n\", \"555-12345\"]:\n    print(bool(pat.match(s)))\n",
+  "code_lang": "python",
+  "options": [
+   "re.match scans the entire string, which makes the ^ anchor meaningless, so switch the call to re.search",
+   "The quantifiers {3} and {4} are only upper bounds, so shorter digit runs also satisfy the pattern",
+   "In Python, $ also matches just before a final newline, so use re.fullmatch or \\Z",
+   "Compiled patterns cache earlier results, so recompile the pattern for each value"
+  ],
+  "correct_index": 2,
+  "explanation": "By default $ matches at the end of the string and also just before a trailing newline, so '555-1234\\n' passes. fullmatch (or \\Z) requires the pattern to consume the whole string. match already anchors at the start, and {3} means exactly three.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-012",
+  "domain": "auto",
+  "subtopic": "auto.regex",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Operators report that ERROR lines never raise an alert, although the log clearly contains them. What is the root cause and the best fix?",
+  "code_snippet": "import re\n\nline = \"2024-07-15 ERROR disk full\"\nif re.match(r\"ERROR\", line):\n    print(\"alert\")\nelse:\n    print(\"ignored\")\n",
+  "code_lang": "python",
+  "options": [
+   "ERROR is upper case, so the pattern needs the re.I flag even when the log text is also upper case",
+   "match only succeeds when the whole line equals the pattern, so replace it with fullmatch on a longer pattern",
+   "re.match only tries at the start of the string, and each line starts with a date; use re.search",
+   "The line holds several words, so re.MULTILINE must be added before any word in it can match"
+  ],
+  "correct_index": 2,
+  "explanation": "re.match anchors at position 0, and the line begins with '2024-07-15', so a bare ERROR pattern cannot match there. re.search scans every position. The case flag is irrelevant when the case already matches.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-013",
+  "domain": "auto",
+  "subtopic": "auto.regex",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A request handler validates user-supplied text with the function below. Input of 35 'a' characters followed by 'b' pins a CPU core for minutes. What is the best design response?",
+  "code_snippet": "import re\n\npattern = re.compile(r\"(a+)+$\")\n\n\ndef is_valid(user_text):\n    return pattern.match(user_text) is not None\n",
+  "code_lang": "python",
+  "options": [
+   "Run the matcher on more worker threads so a slow match no longer delays the other incoming requests",
+   "Remove the nested quantifier, then cap the input length and enforce a match timeout",
+   "Switch from match to search, because search stops scanning as soon as one character fails to match",
+   "Add the re.I flag so the engine rejects non-matching input earlier"
+  ],
+  "correct_index": 1,
+  "explanation": "(a+)+$ has nested quantifiers, so on a near-miss the backtracking engine tries exponentially many ways to split the a's. Fix the pattern, bound the input and add a timeout; more threads only spreads the burn, and search or re.I do not change the backtracking.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-014",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Which statement about CSV files is accurate?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Every CSV file must use a comma delimiter, so a reader never needs any configuration at all",
+   "A CSV file records a type for each column, so numbers and text can never be confused",
+   "A CSV file always starts with a header row, so column names are guaranteed to exist",
+   "Files differ in delimiter, quoting, line endings and encoding, so readers need settings"
+  ],
+  "correct_index": 3,
+  "explanation": "CSV is a loose convention rather than one strictly followed standard: semicolon or tab delimiters, different quote rules, CRLF or LF and various encodings all occur. It stores plain text only, so types and header rows are never guaranteed.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-015",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print?",
+  "code_snippet": "import csv\nimport io\n\ntext = 'id,note\\n1,\"red, green\"\\n2,blue\\n'\nrows = list(csv.reader(io.StringIO(text)))\nprint(len(rows), rows[1])\n",
+  "code_lang": "python",
+  "options": [
+   "3 rows, and the note field is the single value red, green",
+   "3 rows, and the note field splits into red and green",
+   "2 rows, and the note field is the single value red, green",
+   "3 rows, and the note field keeps its quote characters"
+  ],
+  "correct_index": 0,
+  "explanation": "The csv module honours quoting, so the comma inside \"red, green\" does not split the field, and the surrounding quotes are removed. The header row is counted as a row by csv.reader, giving 3 rows in total.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-016",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print?",
+  "code_snippet": "import json\n\nrecord = {\"id\": 7, 3: \"x\", \"tags\": (\"a\", \"b\"), \"note\": None}\nprint(json.dumps(record))\n",
+  "code_lang": "python",
+  "options": [
+   "{\"id\": 7, 3: \"x\", \"tags\": (\"a\", \"b\"), \"note\": None}",
+   "{\"id\": 7, \"3\": \"x\", \"tags\": [\"a\", \"b\"], \"note\": \"\"}",
+   "{\"id\": 7, \"tags\": [\"a\", \"b\"], \"note\": null}",
+   "{\"id\": 7, \"3\": \"x\", \"tags\": [\"a\", \"b\"], \"note\": null}"
+  ],
+  "correct_index": 3,
+  "explanation": "JSON object keys must be strings, so the integer key 3 becomes \"3\"; a tuple has no JSON form and is written as an array; None becomes null. Nothing is dropped, which rules out the shorter output.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-017",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "The report names order A as the largest, although order B has quantity 10. What is the root cause and fix?",
+  "code_snippet": "import csv\nimport io\n\ndata = \"order,qty\\nA,9\\nB,10\\nC,2\\n\"\nrows = list(csv.DictReader(io.StringIO(data)))\nbiggest = max(rows, key=lambda r: r[\"qty\"])\nprint(biggest[\"order\"])\n",
+  "code_lang": "python",
+  "options": [
+   "csv returns every field as a string, so '9' sorts after '10'; convert with int() inside the key function",
+   "max cannot compare dictionaries, so the rows must be sorted by hand and the last row taken as the result",
+   "DictReader reads the file bottom to top, so the first match is really the final row; reverse the list first",
+   "The quantity column needs quoting in the file, otherwise max treats the value 10 as two separate characters"
+  ],
+  "correct_index": 0,
+  "explanation": "Without conversion the key is the text '9', '10' or '2', and string comparison goes character by character, so '9' > '10'. Converting to int fixes the comparison; max works fine on any key that is orderable.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-018",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "The cleaning step should leave ['acme', 'beta'], but the script prints ['acme', 'acme', 'acme', 'beta']. What is the root cause?",
+  "code_snippet": "raw = [\"Acme \", \"acme\", \"ACME\", \"Beta\"]\nseen = set()\nclean = []\nfor name in raw:\n    if name not in seen:\n        seen.add(name)\n        clean.append(name.strip().lower())\nprint(clean)\n",
+  "code_lang": "python",
+  "options": [
+   "A set cannot hold strings with trailing spaces, so pad every name to equal length",
+   "Deduplication runs on the raw value before it is cleaned; normalise first, then deduplicate",
+   "strip() and lower() return None for mixed-case text, so the values stored in clean are all identical",
+   "The loop visits each name twice, so every append runs two times and the set needs clearing after each pass"
+  ],
+  "correct_index": 1,
+  "explanation": "The membership test uses 'Acme ', 'acme' and 'ACME' as three different keys, so all pass, and only afterwards are they normalised into the same string. Step order matters in an ETL pipeline: normalise, then deduplicate on the normalised key.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-019",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A nightly job ingests partner CSV files. Last week the partner renamed a column and the loaded totals silently dropped to zero. Which ingestion design best prevents silent corruption?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Read columns by position and ignore the header, since a renamed header then has no effect on the load",
+   "Default every missing column to zero so that the pipeline always finishes and the schedule is never late",
+   "Retry the download three times, because a renamed column is usually a transient problem on the partner side",
+   "Validate every file against an explicit schema before loading, quarantine failures and raise an alert"
+  ],
+  "correct_index": 3,
+  "explanation": "A schema check turns an upstream change into a loud, contained failure instead of wrong numbers. Positional parsing breaks just as silently when columns are reordered, defaulting to zero hides the fault, and a rename is not transient so retries cannot fix it.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-020",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A 400-million-row table is fully reloaded each night in about six hours, yet roughly 0.2% of rows change per day. Which redesign is best, and what must it still handle?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Keep the full reload but run it twice as often, so that each run has less new data to process in turn",
+   "Load only changes by watermark and upsert, then reconcile periodically for late and deleted rows",
+   "Load only the rows inserted today and ignore changes, because updates are rare in this particular table",
+   "Compress the nightly extract so the same full reload finishes faster with no new logic"
+  ],
+  "correct_index": 1,
+  "explanation": "An incremental load touches only the changed slice, but a watermark misses late-arriving rows and hard deletes, so a periodic reconciliation or full compare is part of the design. Reloading more often does not shrink the work, and ignoring updates makes the copy wrong.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-021",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "What is the structural limitation of a VLOOKUP formula that finds a key in the first column of a table range?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "It cannot return a column to the left of the key column, because it counts columns only rightwards",
+   "It can only look up numeric keys and never text, so every product code must first be converted",
+   "It can return from any column, but only when the table is sorted by its first column in ascending order",
+   "It can return only the first column of the range, so extra columns are needed for each result value"
+  ],
+  "correct_index": 0,
+  "explanation": "VLOOKUP searches the leftmost column of its range and counts columns to the right from there, so a return column on the left of the key is impossible. INDEX/MATCH or XLOOKUP removes that restriction.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-022",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Cell C2 contains =B2*$E$1. After copying C2 and pasting it into D3 (one column right, one row down), what does D3 contain?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "=B2*$E$1",
+   "=C3*$E$1",
+   "=C3*$F$2",
+   "=B3*$E$2"
+  ],
+  "correct_index": 1,
+  "explanation": "Relative parts of a reference shift by the paste offset, so B2 becomes C3. The dollar signs lock both the column and the row of $E$1, so that part never moves. This is why constants such as a tax rate are anchored with absolute references.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-023",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Column A holds Region, column B holds Month and column C holds Amount. Which formula totals the Amount for region West in month Jan?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "=SUMIFS(C:C, A:A, \"West\")",
+   "=SUMIFS(A:A, \"West\", B:B, \"Jan\", C:C)",
+   "=SUMIFS(C:C, A:A, B:B, \"West\", \"Jan\")",
+   "=SUMIFS(C:C, A:A, \"West\", B:B, \"Jan\")"
+  ],
+  "correct_index": 3,
+  "explanation": "SUMIFS takes the sum range first, then repeated pairs of a criteria range and its criterion. Dropping the B:B, \"Jan\" pair totals every month for West, and the remaining options put the sum range or the range/criterion pairs out of order.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-024",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "=VLOOKUP(F2, A2:C500, 3) returns wrong prices for some product codes in an unsorted table, although every code exists. What is the root cause?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The omitted fourth argument means approximate match, which assumes sorted keys; pass FALSE",
+   "Column index 3 is zero-based here, so it returns the wrong column; change it to 2",
+   "The lookup range must be written with absolute references, otherwise the engine guesses nearby cells",
+   "VLOOKUP caches the first result found for each key, so repeated product codes receive a stale price"
+  ],
+  "correct_index": 0,
+  "explanation": "With the last argument omitted, the lookup uses approximate matching, which does a binary search that is only valid on sorted data and may land on a neighbouring row. Exact match (FALSE or 0) scans for equality. The column index is one-based.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-025",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A lookup returns not-found for every row, although both sheets display the key 1001. Inspection shows the source sheet stores keys as text while the lookup values are true numbers. What is the best fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Make both keys the same data type, for example in a helper column, and fix the import",
+   "Switch to approximate match so visually identical numbers and text are treated as equal values",
+   "Widen the key columns so that the whole value is visible to the lookup function when it compares",
+   "Round the numeric keys to zero decimals before each lookup so the stored digits can match the text"
+  ],
+  "correct_index": 0,
+  "explanation": "Lookups compare values by type as well as by content, so the number 1001 never equals the text '1001'. Convert one side (or both) consistently and fix the import step so the problem does not return. Column width and rounding change only the display.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-026",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "Analysts often insert columns in a shared price table, and a model using =VLOOKUP(A2, Prices!A:F, 4, FALSE) in thousands of cells silently returns the wrong field afterwards. Which design is most robust?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Use INDEX/MATCH or XLOOKUP, whose references to the return column shift with the table",
+   "Forbid column inserts and list the hard-coded column numbers in a note so every analyst can update them",
+   "Switch to approximate match so that the engine finds the nearest field whenever the table layout shifts",
+   "Paste the price table into the model as values each month so no lookups can break"
+  ],
+  "correct_index": 0,
+  "explanation": "A numeric column index is a hidden positional dependency that does not adjust when columns are inserted. A direct reference to the return column is rewritten automatically by the application. Banning edits is fragile, and pasted values go stale.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-027",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In a spreadsheet application's object model, which containment chain runs correctly from the outermost object down to a single cell?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Application contains ranges, a range contains worksheets, and a worksheet contains workbooks that hold cells",
+   "Workbook contains applications, an application contains ranges, and a range contains worksheets of cells",
+   "Worksheet contains workbooks, a workbook contains ranges, and a range contains applications with single cells",
+   "Application contains workbooks, a workbook contains worksheets, and a worksheet contains ranges"
+  ],
+  "correct_index": 3,
+  "explanation": "Macros navigate the same hierarchy you click through by hand: the application hosts workbooks, each workbook has worksheets, and a worksheet exposes ranges. A single cell is simply a range of size one.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-028",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Why should a macro-enabled file from an unknown sender never be opened with its macros enabled?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Macros make a file larger, so the mail gateway removes the rest of the data when it next syncs",
+   "Macros rewrite every formula as soon as they run, so the workbook can never be restored to its original",
+   "Macros run only after the file is saved, so any edits you made before enabling them are lost",
+   "Macros are executable code that runs with your permissions and can change data or launch programs"
+  ],
+  "correct_index": 3,
+  "explanation": "A macro is a program, not a formatting feature, so enabling it is equivalent to running an unknown executable as yourself. That is why recorded macros need review and why untrusted files should be opened with macros disabled.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-029",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A recorded macro formats a report by selecting a sheet, selecting a range, and formatting the selection, repeated for twelve sheets. It is slow and breaks when a sheet is renamed. What is the best refactor?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Insert pauses between the recorded steps so the application can finish each selection before the next one",
+   "Re-record the macro on a faster computer so that each selection finishes quickly enough to be reliable",
+   "Replace each range with the entire sheet so that no selecting is needed before the formatting commands",
+   "Loop over the worksheets, hold each range in a variable, format it directly, and turn off screen redraw"
+  ],
+  "correct_index": 3,
+  "explanation": "Recorded macros mimic mouse actions (select, then act). Production code addresses objects directly, which is faster, independent of what is active, and robust to renaming when sheets are reached by position or loop. Pauses and faster hardware only mask the fragile design.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-030",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A macro copies rows 2 to 100 of the Data sheet into a summary. After the data grew to 240 rows, the summary silently lacks 140 rows. What is the root cause and fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The destination sheet has a built-in 100-row limit, so the summary has to be moved to a new workbook",
+   "The last row is hard-coded as 100; compute the last used row from the data at run time",
+   "The macro loop runs too quickly to copy every row, so add a short delay inside each loop pass",
+   "A macro can process at most 100 rows per run, so it must be started three times"
+  ],
+  "correct_index": 1,
+  "explanation": "A magic number encodes today's data size, so growth silently truncates the output. Derive the boundary from the data, for example the last non-empty row in the key column, and ideally assert that the row counts match.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-031",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A macro writes totals to cell B2 without naming a sheet. It works when started from the Sales sheet, but a user who ran it from Inventory had that sheet's data overwritten. What is the root cause?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Cell B2 is protected on Sales but not on Inventory, so the macro always picks the unlocked sheet",
+   "The macro must run under a different user account before it can choose the correct worksheet",
+   "Unqualified references use the active sheet; address the workbook and worksheet explicitly",
+   "The file format forgets sheet names when saved, so references fall back to the first sheet in the file"
+  ],
+  "correct_index": 2,
+  "explanation": "A bare cell address means 'on whichever sheet is active right now', so results depend on what the user happened to click. Fully qualifying the path from workbook to worksheet to range makes the target explicit and independent of the user's context.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-032",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "Finance keeps the same 400-line macro copied into 30 workbooks, and fixes must be applied by hand so copies diverge. What is the best long-term architecture?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Password-protect the macros in every workbook so that nobody can change any of the diverging copies",
+   "Email each corrected macro to the owners and ask them to paste it into their own workbook by hand",
+   "Merge all 30 workbooks into one giant workbook so that a single macro copy has to be maintained",
+   "Keep the logic in one version-controlled script that opens each workbook as data"
+  ],
+  "correct_index": 3,
+  "explanation": "Duplicated code in many documents has no single source of truth, no tests and no deployment path. Centralising it in version control gives all three. Passwords freeze the divergence, e-mail repeats the manual step, and one giant workbook becomes a performance and ownership problem.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-033",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "What does building a pivot table do to the source data?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Nothing; it builds a separate grouped summary view and leaves the source rows unchanged",
+   "It sorts the source rows in place and overwrites each group with its subtotal value",
+   "It removes duplicate rows from the source so that each key appears exactly one time",
+   "It converts the source range into read-only formulas that cannot be edited by hand afterwards"
+  ],
+  "correct_index": 0,
+  "explanation": "A pivot is a GROUP BY style view: fields dragged into rows, columns and values define the grouping and the aggregate, and the original table is untouched. Depending on the application, the view recalculates automatically or reads a cache that must be refreshed, but in neither case is the source modified.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-034",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script output? (Result rows are shown separated by ' / ', columns by spaces.)",
+  "code_snippet": "CREATE TABLE sales (region TEXT, quarter TEXT, amount INTEGER);\nINSERT INTO sales VALUES ('East', 'Q1', 10), ('East', 'Q2', 5), ('East', 'Q1', 20),\n                         ('West', 'Q2', 7), ('West', 'Q1', 3);\n\nSELECT region,\n       SUM(CASE WHEN quarter = 'Q1' THEN amount ELSE 0 END) AS q1,\n       SUM(CASE WHEN quarter = 'Q2' THEN amount ELSE 0 END) AS q2\nFROM sales\nGROUP BY region\nORDER BY region;\n",
+  "code_lang": "sql",
+  "options": [
+   "East 10 5 / West 3 7",
+   "East 35 0 / West 10 0",
+   "East 30 5 / West 3 7",
+   "East 30 5 / West 7 3"
+  ],
+  "correct_index": 2,
+  "explanation": "Conditional aggregation with CASE inside SUM is a hand-built pivot: GROUP BY region gives the rows and each CASE column becomes a pivoted quarter. East Q1 is 10 + 20 = 30, and West has Q2 = 7 and Q1 = 3 in that column order.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-035",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "You must show how monthly active users changed over 24 consecutive months so viewers can judge the trend and seasonality. Which chart type fits best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A pie chart with one slice per month",
+   "A line chart with time on the horizontal axis",
+   "A radar chart with one spoke for each month and a polygon for the users",
+   "A stacked bar chart with every month shown as a segment of one tall bar"
+  ],
+  "correct_index": 1,
+  "explanation": "Ordered time series are best read as connected points, since slope shows direction and rate of change. Pie slices and stacked segments encode part-of-whole and are hard to compare across 24 categories, and a radar chart hides the order of time.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-036",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "The dashboard shows an average order value of 50.0, but finance, dividing total revenue by the number of orders, gets 26.0. What is the root cause?",
+  "code_snippet": "CREATE TABLE orders (store TEXT, amount REAL);\nINSERT INTO orders VALUES ('A', 10), ('A', 10), ('A', 10), ('A', 10), ('B', 90);\n\nSELECT AVG(store_avg) FROM (\n  SELECT store, AVG(amount) AS store_avg FROM orders GROUP BY store\n);\n",
+  "code_lang": "sql",
+  "options": [
+   "It averages per-store averages, weighting stores equally; use AVG(amount) over the raw rows",
+   "AVG ignores repeated amounts, so the four identical A orders count as one row",
+   "The subquery sorts stores alphabetically, and AVG therefore weights the first store more than the others",
+   "REAL columns round each value to the nearest ten, so the totals are inflated before they are averaged"
+  ],
+  "correct_index": 0,
+  "explanation": "Store A has four orders averaging 10 and store B has one order of 90, so the mean of means is 50 while the true mean is 130 / 5 = 26. An average of averages is only valid when every group has the same size; aggregate once over the underlying rows.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-037",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A pivot table's source is the fixed range Data!A1:D500. The nightly load appended rows 501 to 620. Even after the pivot is refreshed and the file reopened, its totals and its chart still exclude the new rows. What is the most likely cause and fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The chart is linked to the pivot by value, so it must be recreated after every data load",
+   "Pivots only include new rows once the row field is sorted, so sort it and save the file",
+   "New rows are ignored until the source cells are reformatted as text, so convert the range",
+   "The source range stops at row 500; base the pivot on a table or range that grows with the data"
+  ],
+  "correct_index": 3,
+  "explanation": "A pivot summarises exactly the source range it was given, so rows appended below row 500 fall outside it and no refresh can pick them up. Basing the pivot on a structured table or a range that expands with the data makes new rows count automatically; recreating charts, sorting or reformatting does not change which cells are read.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-038",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A weekly sales report is built by hand: export, paste into a workbook, adjust pivots and screenshot charts for email, and errors keep creeping in. Which redesign is best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Ask a second analyst to repeat the same manual steps and compare the two results by eye each week",
+   "Replace it with a scripted, scheduled pipeline that reconciles totals against the source",
+   "Protect every cell in the workbook so that nobody is able to paste over the existing formulas again",
+   "Replace the charts with larger tables so that there is less to screenshot and fewer images to paste"
+  ],
+  "correct_index": 1,
+  "explanation": "Manual copy-paste has no tests and no audit trail, so the errors are structural. A scripted, scheduled pipeline is repeatable and can verify totals against the source before sending. Double manual work only halves some errors, and protection or bigger tables do not address the process.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-039",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "A bug report says a job 'sometimes produces wrong numbers'. What should the first step be?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Rewrite the module from scratch so that any hidden defect is removed together with the old code",
+   "Add print statements to every function in the code base and run the job over and over again",
+   "Revert the most recent change before looking at any evidence",
+   "Reproduce the failure reliably with a minimal input and record the exact conditions"
+  ],
+  "correct_index": 3,
+  "explanation": "Debugging is the scientific method: you cannot test a hypothesis about a failure you cannot trigger on demand. A minimal reproduction also shrinks the search space. Rewrites, blanket logging and blind reverts are guesses that may change the symptom without finding the cause.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-040",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A script worked at release tag v1.0 but fails at HEAD, which is 64 commits later. Using bisection (marking commits good or bad), what is the maximum number of builds you need to test to find the first bad commit?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Up to 32, because you must test every other commit before the bad one shows",
+   "Up to 6, because each test halves the range of 64 suspect commits",
+   "Up to 64, because every one of the commits needs to be tested exactly once",
+   "Up to 8, because the search works through blocks of eight commits at a time"
+  ],
+  "correct_index": 1,
+  "explanation": "Each good/bad verdict discards half of the remaining candidates, so 64 suspects need log2(64) = 6 tests at most. Bisection is why a good known state plus a reproducible test is so valuable.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-041",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print? (Each print is one line; lines are shown here separated by spaces.)",
+  "code_snippet": "def add(item, bucket=[]):\n    bucket.append(item)\n    return bucket\n\n\nprint(add(1))\nprint(add(2))\nprint(add(3, []))\n",
+  "code_lang": "python",
+  "options": [
+   "[1] [2] [3]",
+   "[1] [1, 2] [1, 2, 3]",
+   "[1] [1, 2] [3]",
+   "[1] [2] [1, 2, 3]"
+  ],
+  "correct_index": 2,
+  "explanation": "A default argument is evaluated once, when the function is defined, so every call that omits bucket shares the same list. The first two calls therefore accumulate, while the third call passes its own fresh list. The usual fix is bucket=None and creating the list inside the function.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-042",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "The loop is meant to remove every even number from the list, but the script prints [4, 7]. What is the root cause and fix?",
+  "code_snippet": "rows = [10, 4, 6, 7, 8]\nfor r in rows:\n    if r % 2 == 0:\n        rows.remove(r)\nprint(rows)\n",
+  "code_lang": "python",
+  "options": [
+   "list.remove deletes only the last matching value, so the loop must run twice to clear every even number",
+   "Removing while iterating shifts later items left and skips some; build a new filtered list",
+   "The modulo operator returns a wrong result for numbers above 5, so the parity test has to use division",
+   "Python evaluates the loop condition once per list, so the first pass stops after deleting the first match"
+  ],
+  "correct_index": 1,
+  "explanation": "Each remove shifts the remaining elements down while the loop's internal index keeps advancing, so the element right after a removed one is never inspected. Iterate over a copy or use a comprehension such as [r for r in rows if r % 2].",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-043",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A data-export script runs perfectly in a developer's terminal, but under the scheduler it fails with 'dbexport: command not found' and missing credentials. What is the most probable root cause?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The scheduler host runs an older kernel without the command, so the operating system must be upgraded",
+   "Scheduled jobs are never allowed to open network connections, so the export must be run by hand",
+   "The scheduler gives jobs a minimal environment; use absolute paths and set variables explicitly",
+   "The terminal caches commands from earlier sessions, so the shell history has to be cleared first"
+  ],
+  "correct_index": 2,
+  "explanation": "Interactive shells load profile files that extend PATH and export variables; schedulers usually do not. 'Works on my machine' therefore only proves the job works in your environment. Reproduce with a stripped environment, then make paths and settings explicit in the job.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-044",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A multi-stage nightly pipeline sometimes outputs wrong totals and nobody can tell which stage is responsible. Which investment gives the best long-term debuggability?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Wrap every stage in a catch-all that swallows errors so the pipeline always completes on schedule",
+   "Log every individual row at debug level for every run and keep those logs forever on disk",
+   "Log a run ID with row counts per stage and assert that totals reconcile between stages",
+   "Run the pipeline only at weekends so that any failures can be investigated during the week"
+  ],
+  "correct_index": 2,
+  "explanation": "Stage-level counts with a shared run ID let you bisect the pipeline from output to input, and reconciliation assertions fail loudly at the first stage that loses or duplicates data. Swallowing errors hides faults, and row-level logging everywhere is expensive noise.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-045",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In standard five-field cron syntax (minute, hour, day of month, month, day of week), what does the schedule 30 2 * * 1-5 mean?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Run at 02:30 on days 1 through 5 of every month",
+   "Run every 30 minutes between 02:00 and 05:00",
+   "Run at 02:30 on Monday through Friday",
+   "Run at 02:30 on Sunday through Thursday"
+  ],
+  "correct_index": 2,
+  "explanation": "The fields are minute 30, hour 2, any day of month, any month, and weekdays 1-5, which is Monday to Friday. A range such as 1-5 in the day-of-month field would instead mean the first five days of each month. Cron also does not retry a run that fails.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-046",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "What does it mean for a scheduled job to be idempotent?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "It never fails, so it needs no retry policy and no alerting configured around it",
+   "Running it repeatedly on the same input leaves the same end state as one run",
+   "It runs on exactly one server, so that overlapping runs are not possible at all",
+   "It takes the same amount of time on every run, so the scheduler can predict it"
+  ],
+  "correct_index": 1,
+  "explanation": "Idempotency is about the effect of repeated execution, not reliability or speed. It is what makes retries and manual reruns safe, because a duplicate run overwrites or skips rather than double-counting.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-047",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Which failure is the best candidate for automatic retry with exponential backoff and jitter?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A call to an external API that times out because of brief network congestion",
+   "A job that stops because a required configuration key is missing from its settings",
+   "A load step that rejects a row because it violates a NOT NULL constraint in the table",
+   "A script that crashes with a type error each time it is started on the same input"
+  ],
+  "correct_index": 0,
+  "explanation": "Retries help only with transient faults, which may succeed on a later attempt, and backoff with jitter avoids many clients hammering a recovering service together. Deterministic failures (bad config, invalid data, code bugs) will fail identically and should alert a person instead.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-048",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "After an operator reran the whole nightly load following a late failure, reports show 700 instead of the expected 350. What change makes the load safe to rerun?",
+  "code_snippet": "CREATE TABLE daily_sales (day TEXT, store TEXT, total INTEGER);\n\n-- load step, run by the scheduler each night\nINSERT INTO daily_sales VALUES ('2024-07-01', 'A', 100);\nINSERT INTO daily_sales VALUES ('2024-07-01', 'B', 250);\n\n-- operator reruns the whole load after a late failure\nINSERT INTO daily_sales VALUES ('2024-07-01', 'A', 100);\nINSERT INTO daily_sales VALUES ('2024-07-01', 'B', 250);\n\nSELECT SUM(total) FROM daily_sales;\n",
+  "code_lang": "sql",
+  "options": [
+   "Schedule the load later in the night so that a manual rerun overlaps less with the other jobs",
+   "Use SUM(DISTINCT total) in the report so that the duplicated rows are hidden from the final figure",
+   "Add a primary key on (day, store) and upsert, or replace the day's partition, so reruns overwrite",
+   "Wrap the inserts in a retry loop so that every row is certain to be written at least one time"
+  ],
+  "correct_index": 2,
+  "explanation": "Plain INSERTs append, so repeating the load doubles the data. Keying the table on the natural key and upserting makes the load idempotent. SUM(DISTINCT total) is tempting but drops legitimately equal totals, such as two stores that both sold 100.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-049",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "An hourly job normally takes 10 minutes but occasionally takes 80, so two instances overlap and corrupt the shared output file. Which design is best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Move the schedule to every two hours so overlaps become rarer, and accept the remaining risk",
+   "Kill the older instance whenever a new one starts, however far along its work happened to be",
+   "Let both instances write freely and add a final job that keeps whichever file turns out larger",
+   "Allow only one instance with a lock, and write to a temp file before an atomic rename"
+  ],
+  "correct_index": 3,
+  "explanation": "Overlap is a correctness problem, so it must be prevented, not just made rarer: a single-instance guarantee stops concurrent writers, and temp-file-then-rename means readers never see a half-written file. Killing runs or choosing the larger file both risk silently losing or mixing data.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b1-050",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A 900-line nightly script extracts, transforms, loads and e-mails a report. A failure in the e-mail step forces a three-hour rerun of everything. Which restructure is best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Keep the monolith and wrap the whole script in a catch-all that exits successfully on any error",
+   "Split it into small idempotent jobs in a dependency graph so only the failed step reruns",
+   "Add a sleep after the transform stage so that the e-mail step always has enough time to finish",
+   "Run the entire script twice each night and keep whichever e-mail happens to arrive first"
+  ],
+  "correct_index": 1,
+  "explanation": "Modelling the work as a DAG of small jobs gives each step its own retry policy, alert and rerun, so a late failure costs minutes rather than hours. Hiding errors with a success exit code removes the signal that operators rely on.",
+  "remediation_sim_id": "macro-factory"
+ }
+]

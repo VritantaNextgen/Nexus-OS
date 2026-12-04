@@ -1,0 +1,31 @@
+name: Refresh research shelf
+
+on:
+  schedule:
+    - cron: "11 1 * * *"   # 06:41 in Asia/Kolkata, after arXiv's daily announcement
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch the newest papers (gists written by Claude when ANTHROPIC_API_KEY is set)
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python tools/refresh_papers.py
+      - name: Commit if anything changed
+        run: |
+          if git diff --quiet -- data/papers.json; then echo "No new papers."; exit 0; fi
+          git config user.name "nexus-bot"
+          git config user.email "nexus-bot@users.noreply.github.com"
+          git add data/papers.json
+          git commit -m "Refresh research shelf"
+          git push

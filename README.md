@@ -1,1 +1,76 @@
-# Nexus-OS
+# Nexus-OS: NEXUS-CS Paper World
+
+A free learning world for software and systems engineers. It runs like an app, not a website: a full-screen paper sky of eight floating islands you pan, zoom and fly into, with a skill room for every lesson, a dock of tools, a search palette, daily goals and achievements. It installs to your phone or desktop and works offline.
+
+Every skill is taught by **showing the machine working**: a paper-craft model you can step through, poke, and break to see what fails and why. Then practice questions, spaced review, timed mock exams, lectures and fresh research lock it in.
+
+![The atlas: eight floating paper islands, one per domain](site/assets/og.png)
+
+## What's inside
+| | |
+|---|---|
+| **The world** | Eight floating islands, one per domain. Drag to pan, scroll or pinch to zoom, select an island to fly to it. Trees grow as you practise; threads show which islands build on which. |
+| **Skill rooms** | The lesson stage beside Learn, Watch, Practise, Tutor and Notes tabs. Notes save per skill. |
+| **Games** | A playable simulation for every island (Heap & Pointer Arena, Algorithm Forge, Query Dungeon & Locksmith, Kernel Command, Packet Router Tycoon, Zero-Trust Tower Defense, Pipeline Architect, Macro Factory): an isometric paper-craft scene with a sandbox and graded challenges. |
+| **Code playground** | Run a starter program for every skill, then change it: JavaScript and SQL work offline, Python loads in the browser when online. |
+| **Tools** | A dock (Atlas, Journal, Workshop, Research, Library), a `Ctrl K` palette that finds any skill, lecture or paper, today's three goals, 12 achievements, and keyboard shortcuts. |
+| **64 "How it works" lessons** | One per skill: 4–6 illustrated steps, a hands-on control, live captions, and a **Break it** switch tied to a real misconception. |
+| **Skill tree** | 64 skills with prerequisites (an acyclic graph), an aha mental model, 3 common misreadings and telemetry hooks for each. |
+| **Lectures** | 128 YouTube videos from independent creators, a quick explainer and a deep dive for every skill. |
+| **Read and practise** | For every skill, the exact free book chapter to read next (165 chapters from 27 free books, 51 openly licensed) and a free place to practise (79 sites and tools), in each skill room's Resources tab. |
+| **Learn from GitHub and Git** | 24 checked GitHub curricula, books and exercise repos, and 6 free ways to learn Git, on the Library shelves. |
+| **Practice** | 400 verified questions (batch 1 of 5): recall, application, debugging and architecture at 20/30/30/20. Missed ones return on a 1-2-4-8-16 day Leitner rhythm. |
+| **Boss gates** | 7 timed mock exams with flags, section jumps and a radar diagnostic that sends you to your weakest island. |
+| **Kernel Command** | A CPU-scheduling simulator (FCFS, SJF, SRTF, Round Robin, Priority) with sandbox and challenge contracts. |
+| **Tutor** | Claude explains any skill another way, writes fresh questions, and answers what you ask (via `server/tutor.mjs`). |
+| **Research shelf** | The newest arXiv papers for each island, refreshed daily by a GitHub Action. |
+| **Free library** | 48 free resources and 14 open-data APIs. |
+
+Each skill also gets a static, crawlable page (`/skills/<id>/`) with its mental model, misreadings, lectures and a sample question, plus `sitemap.xml` and JSON-LD for search and AI answer engines.
+
+## Quick start
+```bash
+make verify          # graph, question bank (compiles every code snippet), lectures, reading list
+make test            # unit tests
+make serve           # build + serve on http://localhost:8787 (tutor works if ANTHROPIC_API_KEY is set)
+```
+Browser tests need Playwright: `pip install playwright && python -m playwright install chromium`, then `make lessons e2e`. `tools/states.py` checks every state a learner can land in: first run, all mastered, locked skills, a broken or old save, data or tutor offline, dark theme, keyboard only, a 320 px phone, a phone held sideways and offline after a first visit.
+
+Nothing to `npm install`: the site is plain HTML, CSS and JavaScript, the tools are Python standard library, and the server is Node 18+ with no dependencies.
+
+## Layout
+```
+site/            the app: index.html (shell), app/ (12 ordered modules), sched.js (simulation engine),
+                 lessons/ (kit + 8 domain files), sw.js (offline), assets/ (icons, social card)
+data/            curriculum_graph.json, qbank/*.json, lectures.json, reading.json, library.json, papers.json, review/ (QA logs)
+tools/           build.py, verify_*.py, check_app.py, check_lessons.py, e2e.py, states.py, refresh_papers.py, unit tests
+server/          tutor.mjs: Anthropic proxy for the tutor, optional static server
+deploy/          nginx and systemd examples
+docs/            ARCHITECTURE, DEPLOY, LESSON_CONTRACT, STYLE_BIBLE, BUILD_REPORT, OpenArt manifest
+.github/         CI, daily papers refresh, VPS deploy
+```
+
+## Configuration
+`site.config.json` (each value can be overridden by an environment variable at build time):
+
+| key | env | meaning |
+|---|---|---|
+| `site_url` | `SITE_URL` | Public origin, e.g. `https://learn.example.com`. Enables canonical URLs and `sitemap.xml`. |
+| `base_path` | `BASE_PATH` | Keep `/` unless the site lives under a sub-path. |
+| `tutor_endpoint` | `TUTOR_ENDPOINT` | `/api/tutor` by default; empty hides the tutor. |
+| `provider` | `PROVIDER` | Organisation name in structured data. |
+
+## Quality gates
+Every push runs `.github/workflows/ci.yml`: the DAG check, the question-bank verifier (schema, compiled C/C++/Java/Python/SQL/bash/JS, near-duplicate detection under 0.85 similarity, Bloom mix, answer-key balance, answer-length bias, brand neutrality), the lecture verifier, unit tests, a screenshot audit of every step of every lesson at five stage widths, and a 90-check end-to-end browser run at laptop and phone sizes that uses the app as a learner would (pan, zoom, fly to an island, finish a lesson, take notes, answer, review, sit an exam, win a simulation, search).
+
+## Content rules
+Brand neutral: no universities, exam boards or certification bodies anywhere, including lectures and the library. Questions are original; lecture and paper entries are links with summaries written in our own words.
+
+## Deploying
+See [docs/DEPLOY.md](docs/DEPLOY.md): nginx + the tutor service on your VPS, with automatic rsync deploys from GitHub Actions.
+
+## Roadmap
+1. Question bank batches 2–5 (1,600 questions) and full 100–120 question mock papers.
+2. Seven more simulations: Heap & Pointer Arena, Algorithm Forge, Query Dungeon, Packet Router Tycoon, Zero-Trust Tower Defense, Pipeline Architect, Macro Factory.
+3. Adversarial review of the database and OS question batches.
+4. Optional OpenArt artwork from `docs/openart_batch_manifest.json`.
