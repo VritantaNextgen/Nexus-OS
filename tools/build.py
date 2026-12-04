@@ -45,9 +45,10 @@ keep = ["id", "domain", "subtopic", "bloom_level", "type", "stem", "code_snippet
 bank = [{k: q[k] for k in keep} for q in bank]
 with open(os.path.join(OUT, "data", "qbank.json"), "w", encoding="utf-8") as fh:
     fh.write("[\n" + ",\n".join(json.dumps(q, ensure_ascii=False, separators=(",", ":")) for q in bank) + "\n]\n")
-for name in ("library.json", "papers.json", "lectures.json"):
+for name in ("library.json", "papers.json", "lectures.json", "reading.json"):
     shutil.copy(os.path.join(ROOT, "data", name), os.path.join(OUT, "data", name))
 lectures = {e["node"]: e["videos"] for e in json.load(open(os.path.join(ROOT, "data", "lectures.json"), encoding="utf-8"))}
+reading = json.load(open(os.path.join(ROOT, "data", "reading.json"), encoding="utf-8")).get("skills", {})
 
 # ---------- lessons ----------
 shutil.copy(os.path.join(ROOT, "site", "lessons", "kit.js"), os.path.join(OUT, "lessons", "kit.js"))
@@ -143,6 +144,8 @@ if a.target == "site":
                 f'<p class="aha">{E(n["aha"])}</p><a class="btn" href="{BASE}#skill-{slug(n["id"])}">Open the interactive lesson</a>'
                 f'<h2>Three common misreadings</h2><ul class="mis">' + "".join(f"<li>{E(m)}</li>" for m in n["mis"]) + "</ul>"
                 + (f'<h2>Watch</h2>' + "".join(f'<a class="vid" href="{E(v["url"])}" rel="noopener"><b>{E(v["title"])}</b><small>{E(v["channel"])}, {"deep dive" if v["kind"] == "lecture" else "quick explainer"}</small><br>{E(v["why"])}</a>' for v in vids) if vids else "")
+                + (f'<h2>Read next</h2><ul>' + "".join(f'<li><a href="{E(r["url"])}" rel="noopener">{E(r.get("part") or r["title"])}</a>, {E(r["title"])}{", " + E(r["by"]) if r.get("by") else ""}{" (" + E(r["licence"]) + ")" if r.get("licence") else ""}</li>' for r in reading.get(n["id"], {}).get("read", [])) + "</ul>" if reading.get(n["id"], {}).get("read") else "")
+                + (f'<h2>Practise</h2><ul>' + "".join(f'<li><a href="{E(r["url"])}" rel="noopener">{E(r["title"])}</a>: {E(r.get("what", ""))}</li>' for r in reading.get(n["id"], {}).get("practise", [])) + "</ul>" if reading.get(n["id"], {}).get("practise") else "")
                 + (f'<h2>Needs first</h2><ul>' + "".join(f"<li>{link(p)}</li>" for p in n["pre"]) + "</ul>" if n["pre"] else "")
                 + (f'<h2>Opens up</h2><ul>' + "".join(f"<li>{link(c)}</li>" for c in kids.get(n["id"], [])) + "</ul>" if kids.get(n["id"]) else "")
                 + (f'<h2>Try a question</h2><p><b>{E(q["stem"])}</b></p>' + (f'<pre><code>{E(q["code_snippet"])}</code></pre>' if q.get("code_snippet") else "")

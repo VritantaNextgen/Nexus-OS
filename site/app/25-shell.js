@@ -62,7 +62,7 @@ function renderHud(){
 $('#hud').addEventListener('click',e=>{const b=e.target.closest('[data-h]');if(!b)return;const h=b.dataset.h;
   if(h==='review')go('review');if(h==='journal')go('journal');if(h==='search')openPalette();if(h==='menu')toggleMenu();if(h==='continue')go('skill-'+slugOf(nextSkill()))});
 
-{let m=null;try{m=localStorage.getItem('nexus-today-min')}catch(err){}if(m==='1'||(m===null&&innerWidth<700))$('#today').classList.add('min')}
+{let m=null;try{m=localStorage.getItem('nexus-today-min')}catch(err){}if(m==='1'||(m===null&&(innerWidth<700||innerHeight<560)))$('#today').classList.add('min')}
 function renderToday(){
   const d=dayLog(),due=dueIds().length,next=NODE[nextSkill()];
   const goals=[[d.lessons>=1,'Finish one lesson',`${Math.min(d.lessons,1)}/1`],[d.answers>=5,'Answer five questions',`${Math.min(d.answers,5)}/5`],[due===0,due?`Clear your reviews (${due} due)`:'Review queue is clear','']];

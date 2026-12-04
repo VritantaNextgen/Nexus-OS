@@ -28,7 +28,20 @@ const KEY='nexus-paper-world-v1';
 let S=null;try{S=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){S=null}
 if(!S||S.v!==1)S=fresh(false); // a new learner starts with a clean world
 migrate();
-function migrate(){const f=fresh(false);['lessons','notes','cnt','day','ach','broke','won','exams','seen','box','due'].forEach(k=>{if(!S[k]||typeof S[k]!=='object')S[k]=f[k]});['answers','tutor','sweeps','videos'].forEach(k=>{if(typeof S.cnt[k]!=='number')S.cnt[k]=0})}
+// repairs any saved state (old, partial, hand-edited or synced from an older version) to the shape fresh() makes
+function migrate(){const f=fresh(false);if(!S||typeof S!=='object'||Array.isArray(S))S=f;
+  for(const k in f){const a=S[k],b=f[k];if(a===undefined||a===null||typeof a!==typeof b||Array.isArray(a)!==Array.isArray(b))S[k]=b}
+  N.forEach(n=>{const v=+S.pts[n.id];S.pts[n.id]=isFinite(v)?Math.max(0,Math.min(8,Math.round(v))):0});
+  ['xp','streak','upd'].forEach(k=>{if(!isFinite(S[k])||S[k]<0)S[k]=0});
+  ['answers','tutor','sweeps','videos'].forEach(k=>{if(typeof S.cnt[k]!=='number'||!isFinite(S.cnt[k]))S.cnt[k]=0});
+  ['date','lessons','answers','reviews'].forEach(k=>{if(typeof S.day[k]!==typeof f.day[k])S.day[k]=f.day[k]});
+  if(!DOM[S.sel])S.sel=f.sel;if(!NODE[S.node])S.node=f.node;
+  const k=S.k,okP=p=>p&&typeof p.id==='string'&&[p.arr,p.burst,p.pri].every(x=>Number.isInteger(x)&&x>=0&&x<100)&&p.burst>0;
+  if(!Array.isArray(k.procs)||!k.procs.length||k.procs.length>8||!k.procs.every(okP))k.procs=f.k.procs;
+  if(!['FCFS','SJF','SRTF','RR','Priority'].includes(k.algo))k.algo=f.k.algo;
+  if(!Number.isInteger(k.q)||k.q<1||k.q>20)k.q=f.k.q;if(!['sandbox','challenge'].includes(k.mode))k.mode=f.k.mode;if(!Number.isInteger(k.c)||k.c<0)k.c=0;
+  for(const id in S.due)if(typeof S.due[id]!=='string')delete S.due[id];
+  for(const id in S.box)if(!Number.isInteger(S.box[id])||S.box[id]<1||S.box[id]>5)delete S.box[id]}
 function dayLog(){const t=today();if(S.day.date!==t)S.day={date:t,lessons:0,answers:0,reviews:0};return S.day}
 const level=id=>Math.min(4,Math.floor((S.pts[id]||0)/2));
 const locked=id=>NODE[id].pre.some(p=>level(p)<2);
@@ -43,7 +56,7 @@ async function flush(){if(!dbRef)return;if(writing){again=true;return}writing=tr
 function touchStreak(){const t=today();if(S.last===t)return;S.streak=S.last===addDays(t,-1)?S.streak+1:1;S.last=t}
 
 /* ---------- data files ---------- */
-let FILEDATE='',LECT={},QB=[],QIX={},QSTATE='loading',LIB=null,FILEPAPERS=null,FEED=null,FEEDSTATE='connecting',SMP=null;
+let READ=null,FILEDATE='',LECT={},QB=[],QIX={},QSTATE='loading',LIB=null,FILEPAPERS=null,FEED=null,FEEDSTATE='connecting',SMP=null;
 const qFor=id=>QB.filter(q=>q.subtopic===id);
 
 const slugOf=id=>id.replace(/[._]/g,'-');

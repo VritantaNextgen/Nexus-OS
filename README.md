@@ -15,6 +15,8 @@ Every skill is taught by **showing the machine working**: a paper-craft model yo
 | **64 "How it works" lessons** | One per skill: 4–6 illustrated steps, a hands-on control, live captions, and a **Break it** switch tied to a real misconception. |
 | **Skill tree** | 64 skills with prerequisites (an acyclic graph), an aha mental model, 3 common misreadings and telemetry hooks for each. |
 | **Lectures** | 128 YouTube videos from independent creators, a quick explainer and a deep dive for every skill. |
+| **Read and practise** | For every skill, the exact free book chapter to read next (165 chapters from 27 free books, 51 openly licensed) and a free place to practise (79 sites and tools), in each skill room's Resources tab. |
+| **Learn from GitHub and Git** | 24 checked GitHub curricula, books and exercise repos, and 6 free ways to learn Git, on the Library shelves. |
 | **Practice** | 400 verified questions (batch 1 of 5): recall, application, debugging and architecture at 20/30/30/20. Missed ones return on a 1-2-4-8-16 day Leitner rhythm. |
 | **Boss gates** | 7 timed mock exams with flags, section jumps and a radar diagnostic that sends you to your weakest island. |
 | **Kernel Command** | A CPU-scheduling simulator (FCFS, SJF, SRTF, Round Robin, Priority) with sandbox and challenge contracts. |
@@ -26,11 +28,11 @@ Each skill also gets a static, crawlable page (`/skills/<id>/`) with its mental 
 
 ## Quick start
 ```bash
-make verify          # graph, question bank (compiles every code snippet), lectures
+make verify          # graph, question bank (compiles every code snippet), lectures, reading list
 make test            # unit tests
 make serve           # build + serve on http://localhost:8787 (tutor works if ANTHROPIC_API_KEY is set)
 ```
-Browser tests need Playwright: `pip install playwright && python -m playwright install chromium`, then `make lessons e2e`.
+Browser tests need Playwright: `pip install playwright && python -m playwright install chromium`, then `make lessons e2e`. `tools/states.py` checks every state a learner can land in: first run, all mastered, locked skills, a broken or old save, data or tutor offline, dark theme, keyboard only, a 320 px phone, a phone held sideways and offline after a first visit.
 
 Nothing to `npm install`: the site is plain HTML, CSS and JavaScript, the tools are Python standard library, and the server is Node 18+ with no dependencies.
 
@@ -38,8 +40,8 @@ Nothing to `npm install`: the site is plain HTML, CSS and JavaScript, the tools 
 ```
 site/            the app: index.html (shell), app/ (12 ordered modules), sched.js (simulation engine),
                  lessons/ (kit + 8 domain files), sw.js (offline), assets/ (icons, social card)
-data/            curriculum_graph.json, qbank/*.json, lectures.json, library.json, papers.json, review/ (QA logs)
-tools/           build.py, verify_*.py, check_lessons.py, e2e.py, refresh_papers.py, unit tests
+data/            curriculum_graph.json, qbank/*.json, lectures.json, reading.json, library.json, papers.json, review/ (QA logs)
+tools/           build.py, verify_*.py, check_app.py, check_lessons.py, e2e.py, states.py, refresh_papers.py, unit tests
 server/          tutor.mjs: Anthropic proxy for the tutor, optional static server
 deploy/          nginx and systemd examples
 docs/            ARCHITECTURE, DEPLOY, LESSON_CONTRACT, STYLE_BIBLE, BUILD_REPORT, OpenArt manifest

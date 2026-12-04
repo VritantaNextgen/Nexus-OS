@@ -128,9 +128,11 @@ with sync_playwright() as p:
         check(f"{tag} Break it marks the stage broken", pg.locator("#lesson .nx-stage.broken").count() == 1)
         check(f"{tag} the break is recorded", len(state(pg)["broke"]) >= 1)
         tabs = pg.evaluate("[...document.querySelectorAll('#detail [data-tab]')].map(t=>t.dataset.tab)")
-        check(f"{tag} room has learn, watch, practise, tutor and notes tabs", tabs == ["learn", "watch", "practice", "tutor", "notes"], str(tabs))
-        pg.click("#detail [data-tab=watch]")
-        check(f"{tag} watch tab lists lectures", pg.locator("#dBody .vid").count() >= 1)
+        check(f"{tag} room has learn, resources, practise, tutor and notes tabs", tabs == ["learn", "res", "practice", "tutor", "notes"], str(tabs))
+        pg.click("#detail [data-tab=res]")
+        check(f"{tag} resources tab lists lectures", pg.locator("#dBody .vid").count() >= 1)
+        check(f"{tag} resources tab links a chapter to read and a place to practise", pg.locator("#dBody .rd .rk:not(.pr)").count() >= 1 and pg.locator("#dBody .rd .rk.pr").count() >= 1)
+        check(f"{tag} every resource link is https and opens outside", pg.evaluate("[...document.querySelectorAll('#dBody .rd a')].every(a=>a.href.startsWith('https://')&&a.target==='_blank')"))
         pg.click("#detail [data-tab=notes]")
         pg.fill("#noteTA", "Big-O hides constants")
         pg.wait_for_timeout(700)
@@ -198,6 +200,9 @@ with sync_playwright() as p:
         check(f"{tag} research shelf shows papers", pg.locator("#papers .paper").count() >= 8)
         route(pg, "#library")
         check(f"{tag} library shows resources and APIs", pg.locator("#lib .res").count() >= 6 and pg.locator("#apis .api").count() >= 10)
+        pg.click("#lFilters [data-lt=all]")
+        check(f"{tag} library has open books, GitHub and Git shelves", pg.locator("#books .res").count() >= 8 and pg.locator("#ghub .res").count() >= 15 and pg.locator("#gitl .res").count() >= 4,
+              f"{pg.locator('#books .res').count()}/{pg.locator('#ghub .res').count()}/{pg.locator('#gitl .res').count()}")
 
         # ---- palette ----
         route(pg, "#atlas")

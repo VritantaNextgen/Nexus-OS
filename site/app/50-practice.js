@@ -24,7 +24,7 @@ function renderReview(){
   const ids=dueIds(),boxes=[1,2,3,4,5].map(b=>Object.keys(S.box).filter(id=>S.box[id]===b&&QIX[id]).length);
   $('#rvInfo').innerHTML=`<h3>Review queue</h3><p class="muted small" style="margin-top:6px">Missed questions come back after 1, 2, 4, 8 and 16 days. Answer one right five times and it graduates.</p>
 <div class="bars" style="margin:10px 0">${boxes.map((c,k)=>`<div class="r"><span>Box ${k+1}</span><div><div class="bar" style="width:${Math.min(100,c*12)}%;min-width:${c?'6px':'0'}"></div></div><span class="v">${c} card${c===1?'':'s'}</span></div>`).join('')}</div>
-${ids.length?`<p style="font-weight:800">${ids.length} due today</p><div class="acts"><button class="btn" id="rvGo">Review ${Math.min(10,ids.length)} now</button></div>`:`<p class="empty">${QSTATE==='ready'?'Nothing due. Missed questions land here.':'The question bank is loading.'}</p>`}`;
+${ids.length?`<p style="font-weight:800">${ids.length} due today</p><div class="acts"><button class="btn" id="rvGo">Review ${Math.min(10,ids.length)} now</button></div>`:`<p class="empty">${QSTATE==='ready'?'Nothing due. Missed questions land here.':QSTATE==='failed'?'The question bank didn’t load. Check your connection, then reload.':'The question bank is loading.'}</p>`}`;
   const g=$('#rvGo');g&&(g.onclick=startReview);
 }
 

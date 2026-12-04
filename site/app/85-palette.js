@@ -6,6 +6,8 @@ function palIndex(){
   D.forEach(d=>items.push({k:'Island',t:d.name,s:d.full,r:'island-'+d.id,c:d.color,x:d.topics}));
   N.forEach(n=>items.push({k:'Skill',t:n.t,s:`${DOM[n.d].name}: ${n.aha}`,r:'skill-'+slugOf(n.id),c:DOM[n.d].color,x:n.s+' '+n.mis.join(' ')}));
   Object.entries(LECT).forEach(([id,vs])=>vs.forEach(v=>items.push({k:'Lecture',t:v.title,s:`${v.channel}, for ${NODE[id].s}`,u:v.url,c:DOM[NODE[id].d].color})));
+  if(READ&&READ.skills)Object.entries(READ.skills).forEach(([id,r])=>NODE[id]&&(r.read||[]).forEach(x=>items.push({k:'Chapter',t:x.part||x.title,s:`${x.title}, for ${NODE[id].s}`,u:x.url,c:DOM[NODE[id].d].color})));
+  if(READ)[...(READ.github||[]).map(x=>({k:'GitHub',t:x.repo,s:x.why,u:x.url})),...(READ.git||[]).map(x=>({k:'Git',t:x.title,s:x.why,u:x.url}))].forEach(i=>items.push({...i,c:'var(--line)'}));
   (FEED&&Array.isArray(FEED.papers)?FEED.papers:FILEPAPERS||[]).forEach(p=>{if(p&&DOM[p.d])items.push({k:'Paper',t:p.title,s:p.gist||p.authors,u:p.url,c:DOM[p.d].color})});
   PAL=items.map(i=>({...i,h:(i.t+' '+i.s+' '+(i.x||'')+' '+i.k).toLowerCase()}));
 }

@@ -5,6 +5,7 @@
 - **`qbank/<domain>.json`**: questions `{id, domain, subtopic (node id), bloom_level, type, stem, code_snippet, code_lang, options[4], correct_index, explanation, remediation_sim_id}`. Gate: `tools/verify_qbank.py`.
 - **`lectures.json`**: `[{node, videos:[{title, channel, url, kind: explainer|lecture, why}]}]`. Gate: `tools/verify_lectures.py`.
 - **`papers.json`**: `{updated, source, papers:[{id, d, cat, title, authors, date, url, gist}]}`, refreshed by `tools/refresh_papers.py`.
+- **`reading.json`**: `{checked, skills:{<id>:{read:[{title, part, by, url, access: open|free, licence, level: start|deeper}], practise:[{title, url, what}]}}, books:[…], github:[{repo, url, d, kind, licence, stars, why}], git:[…]}`. Every link was found by search and opened before it was listed (see `docs/READING_BRIEF.md`); "open" means a licence that allows sharing and adapting (no-derivatives licences count as free, not open). Gate: `tools/verify_reading.py` (every skill has a chapter and a practice place, https only, no duplicates, licence rules, brand neutrality).
 - **`library.json`**: `{resources:[{d, kind, title, by, url, why}], open_data:[{name, url, offers, auth, good_for}]}`.
 
 ## The app (`site/`): a learning world, not a page

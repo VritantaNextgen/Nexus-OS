@@ -4,6 +4,7 @@ verify:            ## data gates: curriculum DAG, question bank, lectures
 	python3 tools/verify_dag.py
 	python3 tools/verify_qbank.py data/qbank/*.json --expect 400
 	python3 tools/verify_lectures.py
+	python3 tools/verify_reading.py
 
 test:              ## unit tests
 	python3 tools/test_refresh.py
@@ -22,6 +23,7 @@ lessons:           ## screenshot + audit every lesson step (needs playwright)
 
 e2e: build         ## end-to-end browser loop on dist/ (needs playwright)
 	python3 tools/e2e.py dist
+	python3 tools/states.py dist
 
 serve: build       ## local preview with the tutor endpoint at http://localhost:8787
 	STATIC_DIR=dist node server/tutor.mjs

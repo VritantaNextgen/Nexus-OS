@@ -4,9 +4,10 @@ function seedReviews(){if(S.seeded||!QB.length)return;['os.threads','sec.crypto'
 async function loadFiles(){
   const get=async u=>{const r=await fetch(u);if(!r.ok)throw new Error(u);return r.json()};
   get('data/qbank.json').then(a=>{QB=Array.isArray(a)?a.filter(q=>q&&NODE[q.subtopic]&&Array.isArray(q.options)&&q.options.length===4):[];QIX=Object.fromEntries(QB.map(q=>[q.id,q]));QSTATE='ready';seedReviews();
-    renderStats();renderHud();renderToday();renderDock();renderDetail();renderReview();renderGates()}).catch(()=>{QSTATE='none';renderDetail();renderReview();renderGates()});
+    renderStats();renderHud();renderToday();renderDock();renderDetail();renderReview();renderGates()}).catch(()=>{QSTATE='failed';renderDetail();renderReview();renderGates()});
   get('data/library.json').then(v=>{LIB=v;renderLibrary()}).catch(()=>{LIB=false;renderLibrary()});
   get('data/lectures.json').then(v=>{if(Array.isArray(v))v.forEach(e=>{if(e&&NODE[e.node]&&Array.isArray(e.videos))LECT[e.node]=e.videos.filter(x=>x&&safeUrl(x.url))});renderDetail()}).catch(()=>{});
+  get('data/reading.json').then(v=>{READ=v&&typeof v==='object'&&v.skills?v:false;renderLibrary();renderDetail()}).catch(()=>{READ=false;renderLibrary();renderDetail()});
   get('data/papers.json').then(v=>{FILEPAPERS=Array.isArray(v)?v:v&&Array.isArray(v.papers)?v.papers:null;FILEDATE=v&&v.updated||'';renderPapers()}).catch(()=>{});
 }
 const CFG=window.NEXUS_CONFIG||{};

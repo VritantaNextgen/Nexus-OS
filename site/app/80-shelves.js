@@ -14,12 +14,21 @@ function renderPapers(){
 $('#pFilters').addEventListener('click',e=>{const b=e.target.closest('[data-pt]');if(b){PT=b.dataset.pt;renderPapers()}});
 $('#papers').addEventListener('click',e=>{const b=e.target.closest('[data-pex]');if(!b||!SMP)return;const L=JSON.parse($('#papers').dataset.list||'[]'),p=L[+b.dataset.pex];if(!p)return;const host=b.closest('.paper').querySelector('.pt');const nodes=byDom(p.d).map(n=>n.s).join(', ');
   tutorStream(`You are a tutor in a computer-science study app. A learner is looking at this recent paper.\nTitle: "${String(p.t).slice(0,300)}"\nOne-line summary: "${String(p.g).slice(0,300)}"\nThe ${DOM[p.d].name} island has these skills: ${nodes}.\nIn under 120 words: say which one or two of those skills the paper builds on and why, and one question the learner could ask themselves while reading it. Use only the title and summary; do not invent results or numbers. Plain text, no markdown.`,host,'Connecting the paper')});
+function renderShelves(){
+  const inD=x=>LT==='all'||!Array.isArray(x.d)||x.d.includes('all')||x.d.includes(LT),a=(u,t)=>{const x=safeUrl(u);return x?`<a href="${esc(x)}" target="_blank" rel="noopener">${esc(t)}</a>`:esc(t)};
+  const none=READ===null?'Loading…':READ===false?'The reading list didn’t load.':'Nothing for this island yet.';
+  const books=READ?(READ.books||[]).filter(inD):[],repos=READ?(READ.github||[]).filter(inD):[],git=READ?(READ.git||[]):[];
+  $('#books').innerHTML=books.map(r=>`<article class="res sheet"><span class="kind">${r.access==='open'?'open book':'free book'}</span><h3>${a(r.url,r.title)}</h3><span class="by">${esc(r.by||'')}${r.licence?` · ${esc(r.licence)}`:''}</span><p>${esc(r.why||'')}</p></article>`).join('')||`<p class="empty">${none}</p>`;
+  $('#ghub').innerHTML=repos.map(r=>`<article class="res sheet"><span class="kind">${esc(r.kind||'repo')}</span><h3>${a(r.url,r.repo)}</h3><span class="by">${r.stars?`★ ${esc(r.stars)}`:''}${r.stars&&r.licence?' · ':''}${esc(r.licence||'')}</span><p>${esc(r.why||'')}</p></article>`).join('')||`<p class="empty">${none}</p>`;
+  $('#gitl').innerHTML=git.map(r=>`<article class="res sheet"><span class="kind">git</span><h3>${a(r.url,r.title)}</h3><span class="by">${esc(r.by||'')}${r.licence?` · ${esc(r.licence)}`:''}</span><p>${esc(r.why||'')}</p></article>`).join('')||`<p class="empty">${READ===null?'Loading…':'The reading list didn’t load.'}</p>`;
+}
 function renderLibrary(){
   if(LT===null)LT=S.sel;
   $('#lFilters').innerHTML=filt('l',LT,'data-lt');
-  if(!LIB){$('#lib').innerHTML=`<p class="empty">${LIB===false?'The library file didn’t load.':'Loading the library…'}</p>`;$('#apis').innerHTML='';return}
+  if(!LIB){$('#lib').innerHTML=`<p class="empty">${LIB===false?'The library file didn’t load. Check your connection, then reload.':'Loading the library…'}</p>`;$('#apis').innerHTML='';renderShelves();return}
   const rs=(LIB.resources||[]).filter(r=>r&&DOM[r.d]&&(LT==='all'||r.d===LT));
   $('#lib').innerHTML=rs.map(r=>{const d=DOM[r.d],u=safeUrl(r.url);return`<article class="res sheet" style="--dc:${d.color};border-left:6px solid ${d.color}"><span class="kind">${esc(r.kind)}</span><h3>${u?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(r.title)}</a>`:esc(r.title)}</h3><span class="by">${esc(r.by)}${LT==='all'?` · ${esc(d.name)}`:''}</span><p>${esc(r.why)}</p></article>`}).join('')||'<p class="empty">Nothing here yet.</p>';
+  renderShelves();
   $('#apis').innerHTML=(LIB.open_data||[]).map(a=>{const u=safeUrl(a.url);return`<article class="api sheet"><h3>${u?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(a.name)}</a>`:esc(a.name)}</h3><p>${esc(a.offers)}</p><div class="meta"><span>${a.auth==='none'?'No key':'Free key'}</span><span>Good for ${esc(a.good_for)}</span></div></article>`}).join('');
 }
 $('#lFilters').addEventListener('click',e=>{const b=e.target.closest('[data-lt]');if(b){LT=b.dataset.lt;renderLibrary()}});

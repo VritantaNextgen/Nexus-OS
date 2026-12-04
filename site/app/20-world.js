@@ -27,8 +27,10 @@ function redrawWorld(){drawWorld()}
 function vis(){
   const W=svgMap.clientWidth||innerWidth,H=svgMap.clientHeight||innerHeight,top=$('#hud').offsetHeight+8,bot=$('#dock').offsetHeight+10;
   const r={x:0,y:top,w:W,h:Math.max(120,H-top-bot)};
-  if(ROUTE==='island'){if(W>=900)r.w=W-PANEL_W-24;else r.h=Math.max(140,H*0.42-top)}
-  else if(ROUTE==='atlas'){const t=$('#today'),b=t&&t.offsetHeight?t.getBoundingClientRect():null;if(b&&b.width){if(W>=900){r.x=b.right+12;r.w=W-r.x}else r.h=Math.max(120,b.top-8-top)}}
+  // side layout: laptops, and phones held sideways (short and wide), keep panels beside the world, not under it
+  const side=W>=900||(W>H&&H<=520);
+  if(ROUTE==='island'){if(side){const p=$('#ipanel');r.w=Math.max(160,(p.offsetWidth?p.offsetLeft:W-PANEL_W-16)-8) /* offsetLeft ignores the slide-in transform */}else r.h=Math.max(140,H*0.42-top)}
+  else if(ROUTE==='atlas'){const t=$('#today'),b=t&&t.offsetHeight?t.getBoundingClientRect():null;if(b&&b.width){if(side){r.x=b.right+12;r.w=W-r.x}else r.h=Math.max(120,b.top-8-top)}}
   return{W,H,r};
 }
 function camFor(cx,cy,ww,wh,fill=.92){const{W,H,r}=vis(),k=Math.max(ww/(r.w*fill),wh/(r.h*fill)),sx=r.x+r.w/2,sy=r.y+r.h/2;return{x:cx-sx*k,y:cy-sy*k,w:W*k,h:H*k}}
