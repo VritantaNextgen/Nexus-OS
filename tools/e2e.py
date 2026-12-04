@@ -206,6 +206,10 @@ with sync_playwright() as p:
         else:
             pg.keyboard.press("Control+k")
         pg.wait_for_selector("#palette:not([hidden])")
+        pg.fill("#palQ", "lecture")
+        pg.wait_for_timeout(150)
+        ext = pg.locator("#palList a.pl")
+        check(f"{tag} outside results are real links, not window.open", ext.count() >= 1 and (ext.first.get_attribute("href") or "").startswith("https://"))
         pg.fill("#palQ", "subnet")
         pg.wait_for_timeout(150)
         check(f"{tag} palette finds Subnetting", "Subnetting" in pg.locator("#palList").inner_text())

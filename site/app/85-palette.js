@@ -17,21 +17,22 @@ function palSearch(q){
 }
 function palRender(){
   const q=$('#palQ').value,res=palSearch(q);palSel=Math.min(palSel,Math.max(0,res.length-1));
-  $('#palList').innerHTML=res.length?res.map((i,j)=>`<li role="option" id="pal-${j}" aria-selected="${j===palSel}" data-j="${j}"><span class="pk" style="--dc:${i.c||'var(--line)'}">${esc(i.k)}</span><span class="pt"><b>${esc(i.t)}</b><small>${esc(String(i.s).slice(0,120))}</small></span>${i.u?'<span class="pe">opens in a new tab</span>':''}</li>`).join(''):`<li class="pnone">Nothing matches “${esc(q)}”.</li>`;
+  $('#palList').innerHTML=res.length?res.map((i,j)=>`<li role="option" id="pal-${j}" aria-selected="${j===palSel}" data-j="${j}"><span class="pk" style="--dc:${i.c||'var(--line)'}">${esc(i.k)}</span><span class="pt"><b>${esc(i.t)}</b><small>${esc(String(i.s).slice(0,120))}</small></span>${i.u&&safeUrl(i.u)?`<a class="pe pl" href="${esc(safeUrl(i.u))}" target="_blank" rel="noopener" tabindex="-1">opens in a new tab</a>`:''}</li>`).join(''):`<li class="pnone">Nothing matches “${esc(q)}”.</li>`;
   $('#palQ').setAttribute('aria-activedescendant',res.length?'pal-'+palSel:'');
   $('#palList').dataset.n=res.length;$('#palList')._res=res;
   $('#pal-'+palSel)?.scrollIntoView({block:'nearest'});
 }
 function openPalette(){palIndex();palLast=document.activeElement;const p=$('#palette');p.hidden=false;$('#palQ').value='';palSel=0;palRender();$('#palQ').focus()}
 function closePalette(){$('#palette').hidden=true;palLast&&palLast.focus&&palLast.focus()}
-function palGo(i){if(!i)return;closePalette();if(i.u){const u=safeUrl(i.u);if(u)window.open(u,'_blank','noopener')}else go(i.r)}
+// outside links go through a real <a href>: the artifact viewer opens those, while window.open is refused there
+function palGo(i,j){if(!i)return;if(i.u){const a=document.querySelector(`#pal-${j} a.pl`);a&&a.click();closePalette()}else{closePalette();go(i.r)}}
 $('#palQ').addEventListener('input',()=>{palSel=0;palRender()});
 $('#palQ').addEventListener('keydown',e=>{const res=$('#palList')._res||[];
   if(e.key==='ArrowDown'){e.preventDefault();palSel=Math.min(res.length-1,palSel+1);palRender()}
   if(e.key==='ArrowUp'){e.preventDefault();palSel=Math.max(0,palSel-1);palRender()}
-  if(e.key==='Enter'){e.preventDefault();palGo(res[palSel])}
+  if(e.key==='Enter'){e.preventDefault();palGo(res[palSel],palSel)}
   if(e.key==='Escape'){e.preventDefault();closePalette()}});
-$('#palList').addEventListener('click',e=>{const li=e.target.closest('[data-j]');if(li)palGo(($('#palList')._res||[])[+li.dataset.j])});
+$('#palList').addEventListener('click',e=>{if(e.target.closest('a.pl')){closePalette();return}const li=e.target.closest('[data-j]');if(li)palGo(($('#palList')._res||[])[+li.dataset.j],+li.dataset.j)});
 $('#palette').addEventListener('click',e=>{if(e.target.id==='palette')closePalette()});
 document.addEventListener('keydown',e=>{
   const typing=e.target.closest&&e.target.closest('input,textarea,select,[contenteditable]');
