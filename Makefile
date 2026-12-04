@@ -9,6 +9,9 @@ verify:            ## data gates: curriculum DAG, question bank, lectures
 test:              ## unit tests
 	python3 tools/test_refresh.py
 	node tools/test_sched.mjs
+	node tools/test_sims.mjs
+	python3 tools/test_papersql.py
+	python3 tools/verify_snippets.py
 	node --check server/tutor.mjs
 	python3 tools/build.py >/dev/null && python3 tools/check_app.py dist
 
@@ -24,6 +27,8 @@ lessons:           ## screenshot + audit every lesson step (needs playwright)
 e2e: build         ## end-to-end browser loop on dist/ (needs playwright)
 	python3 tools/e2e.py dist
 	python3 tools/states.py dist
+	python3 tools/check_play.py
+	python3 tools/check_sims.py all
 
 serve: build       ## local preview with the tutor endpoint at http://localhost:8787
 	STATIC_DIR=dist node server/tutor.mjs
