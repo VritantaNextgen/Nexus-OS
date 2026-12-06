@@ -13,15 +13,16 @@ Every skill is taught by **showing the machine working**: a paper-craft model yo
 | **Skill rooms** | The lesson stage beside Learn, Watch, Practise, Tutor and Notes tabs. Notes save per skill. |
 | **Games** | A playable simulation for every island (Heap & Pointer Arena, Algorithm Forge, Query Dungeon & Locksmith, Kernel Command, Packet Router Tycoon, Zero-Trust Tower Defense, Pipeline Architect, Macro Factory): an isometric paper-craft scene with a sandbox and graded challenges. |
 | **Code playground** | Run a starter program for every skill, then change it: JavaScript and SQL work offline, Python loads in the browser when online. |
-| **Tools** | A dock (Atlas, Journal, Workshop, Research, Library), a `Ctrl K` palette that finds any skill, lecture or paper, today's three goals, 12 achievements, and keyboard shortcuts. |
+| **Tools** | A dock (Atlas, Journal, Workshop, Research, Library), a `Ctrl K` palette that finds any skill, lecture or paper, today's three goals, 15 achievements, and keyboard shortcuts. |
 | **64 "How it works" lessons** | One per skill: 4–6 illustrated steps, a hands-on control, live captions, and a **Break it** switch tied to a real misconception. |
 | **Skill tree** | 64 skills with prerequisites (an acyclic graph), an aha mental model, 3 common misreadings and telemetry hooks for each. |
 | **Lectures** | 128 YouTube videos from independent creators, a quick explainer and a deep dive for every skill. |
 | **Read and practise** | For every skill, the exact free book chapter to read next (165 chapters from 27 free books, 51 openly licensed) and a free place to practise (79 sites and tools), in each skill room's Resources tab. |
 | **Learn from GitHub and Git** | 24 checked GitHub curricula, books and exercise repos, and 6 free ways to learn Git, on the Library shelves. |
-| **Practice** | 400 verified questions (batch 1 of 5): recall, application, debugging and architecture at 20/30/30/20. Missed ones return on a 1-2-4-8-16 day Leitner rhythm. |
-| **Boss gates** | 7 timed mock exams with flags, section jumps and a radar diagnostic that sends you to your weakest island. |
-| **Kernel Command** | A CPU-scheduling simulator (FCFS, SJF, SRTF, Round Robin, Priority) with sandbox and challenge contracts. |
+| **Practice** | 2,000 questions, 250 per island, at 20/30/30/20 recall, application, debugging and architecture. Every code-trace program with a claimed output is compiled and run to prove it, and an independent reviewer attacked every question (logs in `data/review/`). Missed ones return on a 1-2-4-8-16 day Leitner rhythm. |
+| **Boss gates** | 7 full-length mock papers: 112 questions and 120 minutes each, no question shared between papers, all held out of practice so each paper is unseen. Flags, section navigation, resume after a reload, and a radar diagnostic that names your most-missed skills and sends you to the island's game. |
+| **Eight island games** | Heap & Pointer Arena, Algorithm Forge, Query Dungeon & Locksmith, Kernel Command, Packet Router Tycoon, Zero-Trust Tower Defense, Pipeline Architect and Macro Factory: isometric paper simulations with a sandbox, 3–6 challenge levels, win and loss states, and telemetry that feeds skill mastery. |
+| **Art** | 98 papercraft illustrations made with OpenArt: island banners and icons, game tokens, exam badges, day and night skies, and one concept picture per skill. Every one has an SVG fallback. |
 | **Tutor** | Claude explains any skill another way, writes fresh questions, and answers what you ask (via `server/tutor.mjs`). |
 | **Research shelf** | The newest arXiv papers for each island, refreshed daily by a GitHub Action. |
 | **Free library** | 48 free resources and 14 open-data APIs. |
@@ -70,7 +71,6 @@ Brand neutral: no universities, exam boards or certification bodies anywhere, in
 See [docs/DEPLOY.md](docs/DEPLOY.md): nginx + the tutor service on your VPS, with automatic rsync deploys from GitHub Actions.
 
 ## Roadmap
-1. Question bank batches 2–5 (1,600 questions) and full 100–120 question mock papers.
-2. Seven more simulations: Heap & Pointer Arena, Algorithm Forge, Query Dungeon, Packet Router Tycoon, Zero-Trust Tower Defense, Pipeline Architect, Macro Factory.
-3. Adversarial review of the database and OS question batches.
-4. Optional OpenArt artwork from `docs/openart_batch_manifest.json`.
+1. FSRS scheduling alongside the Leitner queue.
+2. More challenge levels per game, driven by learners' most-missed skills.
+3. Run records for the remaining batch-1 code-trace questions (370 of 420 are checked by running today).

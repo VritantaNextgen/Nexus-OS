@@ -2,7 +2,10 @@
 
 verify:            ## data gates: curriculum DAG, question bank, lectures
 	python3 tools/verify_dag.py
-	python3 tools/verify_qbank.py data/qbank/*.json --expect 400
+	python3 tools/verify_qbank.py data/qbank/*.json --expect 2000 --per-domain 250
+	python3 tools/verify_runs.py data/qbank/*.json
+	python3 tools/build_mocks.py --check
+	python3 tools/verify_art.py --complete
 	python3 tools/verify_lectures.py
 	python3 tools/verify_reading.py
 
