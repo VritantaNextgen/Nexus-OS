@@ -49,6 +49,21 @@ for name in ("library.json", "papers.json", "lectures.json", "reading.json", "mo
     if not os.path.exists(os.path.join(ROOT, "data", name)):
         continue
     shutil.copy(os.path.join(ROOT, "data", name), os.path.join(OUT, "data", name))
+# ---------- guides: one file per island, plus a small index of topic titles for search ----------
+guide_index = []
+gdir = os.path.join(ROOT, "data", "guides")
+if os.path.isdir(gdir):
+    os.makedirs(os.path.join(OUT, "data", "guides"), exist_ok=True)
+    for f in sorted(os.listdir(gdir)):
+        if f.endswith(".json"):
+            g = json.load(open(os.path.join(gdir, f), encoding="utf-8"))
+            with open(os.path.join(OUT, "data", "guides", f), "w", encoding="utf-8") as fh:
+                json.dump(g, fh, ensure_ascii=False, separators=(",", ":"))
+            for sid, sk in g.items():
+                for t in sk.get("topics", []):
+                    guide_index.append([sid, t["id"], t["title"]])
+    with open(os.path.join(OUT, "data", "guides", "index.json"), "w", encoding="utf-8") as fh:
+        json.dump(guide_index, fh, ensure_ascii=False, separators=(",", ":"))
 lectures = {e["node"]: e["videos"] for e in json.load(open(os.path.join(ROOT, "data", "lectures.json"), encoding="utf-8"))}
 reading = json.load(open(os.path.join(ROOT, "data", "reading.json"), encoding="utf-8")).get("skills", {})
 

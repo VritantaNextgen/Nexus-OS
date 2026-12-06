@@ -4,6 +4,7 @@ function palIndex(){
   const items=[];
   [['atlas','Atlas','See the whole world'],['journal','Journal','Progress, reviews, achievements and mock exams'],['review','Review queue','Answer the questions that are due'],['workshop','Workshop','Simulations, including Kernel Command'],['research','Research shelf','The newest papers for each island'],['library','Free library','Docs, books, standards and open data']].forEach(([r,t,s])=>items.push({k:'Go to',t,s,r}));
   CURR.sims.filter(x=>x.status==='playable').forEach(x=>items.push({k:'Game',t:x.name,s:`${DOM[x.domain].name}: ${x.pitch}`,r:'sim-'+x.id,c:DOM[x.domain].color}));
+  (GINDEX||[]).forEach(([sid,tid,title])=>{const n=NODE[sid];if(n)items.push({k:'Topic',t:title,s:`${DOM[n.d].name} · ${n.s}`,r:'skill-'+slugOf(sid),g:tid,c:DOM[n.d].color})});
   D.forEach(d=>items.push({k:'Island',t:d.name,s:d.full,r:'island-'+d.id,c:d.color,x:d.topics}));
   N.forEach(n=>items.push({k:'Skill',t:n.t,s:`${DOM[n.d].name}: ${n.aha}`,r:'skill-'+slugOf(n.id),c:DOM[n.d].color,x:n.s+' '+n.mis.join(' ')}));
   Object.entries(LECT).forEach(([id,vs])=>vs.forEach(v=>items.push({k:'Lecture',t:v.title,s:`${v.channel}, for ${NODE[id].s}`,u:v.url,c:DOM[NODE[id].d].color})));
@@ -15,7 +16,7 @@ function palIndex(){
 function palSearch(q){
   const toks=q.toLowerCase().split(/\s+/).filter(Boolean);
   if(!toks.length)return PAL.filter(i=>i.k==='Go to'||i.k==='Island').slice(0,14);
-  const rank={Skill:0,Island:1,Game:2,'Go to':3,Lecture:4,Chapter:5,GitHub:6,Git:7,Paper:8};
+  const rank={Skill:0,Topic:1,Island:2,Game:3,'Go to':4,Lecture:5,Chapter:5,GitHub:6,Git:7,Paper:8};
   return PAL.map(i=>{if(!toks.every(t=>i.h.includes(t)))return null;const tl=i.t.toLowerCase();return{i,s:(tl.startsWith(toks[0])?0:tl.includes(toks[0])?1:2)*10+(rank[i.k]??9)}}).filter(Boolean).sort((a,b)=>a.s-b.s).slice(0,30).map(x=>x.i);
 }
 function palRender(){
@@ -28,7 +29,7 @@ function palRender(){
 function openPalette(){palIndex();palLast=document.activeElement;const p=$('#palette');p.hidden=false;$('#palQ').value='';palSel=0;palRender();$('#palQ').focus()}
 function closePalette(){$('#palette').hidden=true;palLast&&palLast.focus&&palLast.focus()}
 // outside links go through a real <a href>: the artifact viewer opens those, while window.open is refused there
-function palGo(i,j){if(!i)return;if(i.u){const a=document.querySelector(`#pal-${j} a.pl`);a&&a.click();closePalette()}else{closePalette();go(i.r)}}
+function palGo(i,j){if(!i)return;if(i.u){const a=document.querySelector(`#pal-${j} a.pl`);a&&a.click();closePalette()}else{closePalette();if(i.g){GOPEN=i.g;RTAB='learn'}go(i.r)}}
 $('#palQ').addEventListener('input',()=>{palSel=0;palRender()});
 $('#palQ').addEventListener('keydown',e=>{const res=$('#palList')._res||[];
   if(e.key==='ArrowDown'){e.preventDefault();palSel=Math.min(res.length-1,palSel+1);palRender()}

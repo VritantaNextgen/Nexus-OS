@@ -43,9 +43,11 @@ function renderTab(){
   const qs=qPractice(n.id),left=qs.filter(q=>!S.seen[q.id]).length,lk=locked(n.id);
   if(RTAB==='learn')b.innerHTML=`<p class="aha">${esc(n.aha)}</p>${ARTIX['concept-'+slugOf(n.id)]?`<figure class="cfig">${artImg('concept-'+slugOf(n.id),'concept')}</figure>`:''}
 <h4>Three common misreadings</h4><ul class="mis">${n.mis.map(m=>`<li>${esc(m)}</li>`).join('')}</ul>
+<div id="guideBox"></div>
 ${n.pre.length?`<h4>Needs first</h4><div class="skl">${n.pre.map(chipFor).join('')}</div>`:''}
 ${(KIDS[n.id]||[]).length?`<h4>Opens up</h4><div class="skl">${KIDS[n.id].map(chipFor).join('')}</div>`:''}
 <h4>What the ${esc(SIM[DOM[n.d].sim].name)} simulation records</h4><div class="tel">${n.tel.map(t=>`<code>${esc(t)}</code>`).join('')}</div>`;
+  if(RTAB==='learn')renderGuide(n);
   if(RTAB==='res'){const vids=(()=>{const vs=LECT[n.id]||[];return vs.length?`<p class="muted small" style="margin-top:12px">Hand-picked lectures from independent creators. They open on YouTube.</p><div class="vids">${vs.map(v=>{const u=safeUrl(v.url),id=(String(v.url).match(/[?&]v=([\w-]{11})/)||[])[1];return u?`<a class="vid" href="${esc(u)}" target="_blank" rel="noopener" data-vid="1"><span class="th">${id?`<img src="https://i.ytimg.com/vi/${id}/mqdefault.jpg" alt="" loading="lazy" onerror="this.remove()">`:''}</span><span><b>${esc(v.title)}</b><small>${esc(v.channel)}, ${v.kind==='lecture'?'deep dive':'quick explainer'}</small><span class="w">${esc(v.why)}</span></span></a>`:''}).join('')}</div>`:`<p class="empty" style="margin-top:12px">${Object.keys(LECT).length?'No lectures for this skill yet.':'Loading lectures…'}</p>`})();
     const rd=readFor(n.id),lnk=(u,t)=>{const x=safeUrl(u);return x?`<a href="${esc(x)}" target="_blank" rel="noopener">${esc(t)}</a>`:esc(t)};
     const reads=(rd.read||[]).map(r=>`<li class="rd"><span class="rk ${r.access==='open'?'open':''}">${r.access==='open'?'Open book':'Free book'}</span><b>${lnk(r.url,r.part||r.title)}</b><small>${esc(r.title)}${r.by?`, ${esc(r.by)}`:''}${r.licence?` · ${esc(r.licence)}`:''}${r.level==='deeper'?' · go deeper':''}</small></li>`).join('');
@@ -81,6 +83,9 @@ function playOpts(id,s){return{snippet:s,saved:{...(S.code[id]||{})},
   onSave:(l,v)=>{const c=S.code[id]||(S.code[id]={});if(v==null)delete c[l];else c[l]=v;if(!Object.keys(c).length)delete S.code[id];save()},
   onRun:(l,ok)=>{if(ok){S.cnt.runs++;save()}}}}
 function mountPlay(id,host){
+  if(TRY&&TRY.id===id){const t=TRY;TRY=null;loadPlay(t.snippet.lang).then(()=>{if(S.node!==id||!host.isConnected)return;
+    host.insertAdjacentHTML('beforebegin',`<p class="small muted" id="tryNote">Example from the guide: <b>${esc(t.snippet.title)}</b>. Your own saved program is untouched; <a href="#" data-pm="code">open it</a>.</p>`);
+    NXPlay.mount(host,{snippet:t.snippet,saved:{},onSave:()=>{},onRun:(l,ok)=>{if(ok){S.cnt.runs++;save()}}})}).catch(()=>{if(host.isConnected)host.innerHTML='<p class="empty">The playground didn’t load.</p>'});return}
   loadSnips().then(sn=>{const s=sn&&sn[id];if(!s){host.innerHTML='<p class="empty">No starter program for this skill yet.</p>';return}
     return loadPlay(s.lang).then(()=>{if(S.node!==id||!host.isConnected)return;NXPlay.mount(host,playOpts(id,s))})})
   .catch(()=>{if(host.isConnected)host.innerHTML='<p class="empty">The playground didn’t load. Check your connection, then reload.</p>'});
