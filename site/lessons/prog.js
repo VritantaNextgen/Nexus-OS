@@ -467,8 +467,8 @@
             if (wide) o += mono(cx, tagY + 35, ad(i), { size: 13, anchor: 'middle', fill: dang ? 'var(--red)' : 'var(--mute)' });
           });
         }
-        let H = base + (wide ? th + 34 + 84 : rowsN * rowH + 18);
-        if (!wide) o += NX.label(pad, H - 3, 'Each slot is 16 bytes, from 0x5000.', LS({ size: 13 }));
+        let H = base + (wide ? th + 34 + 84 : rowsN * rowH + 26);
+        if (!wide) o += NX.label(pad, H - 9, 'Each slot is 16 bytes, from 0x5000.', LS({ size: 13 }));
         if (st.fail) {
           const k = st.fail.bytes / U, fw = k * sw - 6, fx = wide ? W - pad - fw - 4 : pad + 4, fy = wide ? 30 : H + 16;
           o += NX.sheet(fx, fy, fw, 44, { fill: 'var(--tint)', stroke: 'var(--red)', dash: '6 4', r: 4 }) + mono(fx + fw / 2, fy + 27, fw < 40 ? String(st.fail.bytes) : st.fail.bytes + ' B', { size: 13, weight: 700, anchor: 'middle', fill: 'var(--red)' });
