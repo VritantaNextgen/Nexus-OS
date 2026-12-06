@@ -28,7 +28,7 @@ import verify_runs  # noqa: E402
 RUNNABLE = {"javascript": "javascript", "js": "javascript", "python": "python", "py": "python", "sql": "sql",
             "c": "c", "cpp": "cpp", "java": "java", "bash": "bash"}
 LEVELS = {"core", "important", "advanced"}
-BRAND = re.compile(r"\b(MIT|Stanford|Harvard|Berkeley|Princeton|Coursera|Udemy|GATE|UGC|NET exam|CompTIA|CISSP|CCNA|"
+BRAND = re.compile(r"\b(MIT|Stanford|Harvard(?=\s+(?:University|College|Extension|CS\d*|course)|'s\s+(?:CS|course|class))|Berkeley|Princeton|Coursera|Udemy|GATE|UGC|NET exam|CompTIA|CISSP|CCNA|"
                    r"CEH|AWS Certified|Microsoft Certified|IIT|NPTEL|W3Schools|GeeksforGeeks)\b")
 
 

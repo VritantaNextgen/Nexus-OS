@@ -289,6 +289,44 @@ with sync_playwright() as p:
         pg.wait_for_timeout(250)
         check(f"{tag} Esc steps back out of the room", not view_open(pg, "v-skill"))
 
+        # ---- written guide: every skill's chapter renders, quick check grades, Try it opens the workbench ----
+        GD = {d: json.load(open(os.path.join(DIST, "data", "guides", d + ".json"), encoding="utf-8")) for d in DOMS}
+        gskills = [n["id"] for n in CURR["nodes"]] if (w > 500 and not QUICK) else ["dsa.hashing"]
+        bad = []
+        for nid in gskills:
+            route(pg, "#skill-" + slug(nid))
+            pg.evaluate("document.querySelector('#tab-learn')&&document.querySelector('#tab-learn').click()")
+            try:
+                pg.wait_for_selector("#guideBox .gtopic", timeout=5000)
+            except Exception:
+                bad.append(nid + ":none")
+                continue
+            want = len(GD[nid.split(".")[0]][nid]["topics"])
+            got = pg.locator("#guideBox .gtopic").count()
+            if got != want:
+                bad.append(f"{nid}:{got}/{want}")
+        check(f"{tag} guide chapters render every topic ({len(gskills)} skills)", not bad, ", ".join(bad[:5]))
+        route(pg, "#skill-dsa-hashing")
+        pg.evaluate("document.querySelector('#tab-learn').click()")
+        pg.wait_for_selector("#guideBox .gtopic")
+        t0 = GD["dsa"]["dsa.hashing"]["topics"][0]
+        box = pg.locator(f"#guideBox .gcheck[data-gq='{t0['id']}']")
+        box.locator(f"[data-ga='{t0['check']['answer']}']").click()
+        pg.wait_for_timeout(150)
+        check(f"{tag} guide quick check marks the right answer", box.locator(".right").count() == 1 and box.locator(".wrong").count() == 0)
+        check(f"{tag} opening a topic records it as read", t0["id"] in (state(pg).get("guide") or {}).get("dsa.hashing", []))
+        tr = pg.locator("#guideBox [data-try]").first
+        if tr.count():
+            tr.click()
+            pg.wait_for_timeout(500)
+            check(f"{tag} Try it opens the example in the workbench", pg.locator("#playHost").count() == 1 and pg.evaluate("document.querySelector('#tab-practice').getAttribute('aria-selected')") == "true")
+        pg.keyboard.press("Control+k")
+        pg.fill("#palQ", "Bloom filter")
+        pg.wait_for_timeout(200)
+        check(f"{tag} palette finds guide topics", "Bloom" in pg.locator("#palList").inner_text())
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(150)
+
         # ---- reload keeps everything ----
         pg.reload(wait_until="networkidle")
         pg.wait_for_timeout(400)

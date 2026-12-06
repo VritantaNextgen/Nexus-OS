@@ -55,7 +55,7 @@ gdir = os.path.join(ROOT, "data", "guides")
 if os.path.isdir(gdir):
     os.makedirs(os.path.join(OUT, "data", "guides"), exist_ok=True)
     for f in sorted(os.listdir(gdir)):
-        if f.endswith(".json"):
+        if f.endswith(".json") and ".part" not in f and f != "index.json":
             g = json.load(open(os.path.join(gdir, f), encoding="utf-8"))
             with open(os.path.join(OUT, "data", "guides", f), "w", encoding="utf-8") as fh:
                 json.dump(g, fh, ensure_ascii=False, separators=(",", ":"))
