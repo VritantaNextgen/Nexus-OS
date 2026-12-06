@@ -786,7 +786,7 @@ NX.register({
         if (R.d[v] === undefined || kd === 'none') return;
         const st = stOf(v), txt = kd === 'astar' && st === 'fr' ? `${R.d[v]}+${R.h(v)}` : String(R.d[v]), tw = txt.length * 8 + 12, ty = Y(v) - 30 * sc;
         const tx = X(v) + 16 * sc + tw > mx + mw - 6 ? X(v) - 16 * sc - tw : X(v) + 16 * sc, wrong = !!(T && st === 'done' && T[v] !== R.d[v]);
-        tags[v] = { st, txt, tw, tx, ty, wrong }; boxes.push(wrong ? [tx + tw / 2 - 31, ty - 32, 62, 40] : [tx, ty - 12, tw, 20]);
+        tags[v] = { st, txt, tw, tx, ty, wrong }; boxes.push(wrong ? [tx + tw / 2 - 42, ty - 34, 84, 42] : [tx, ty - 12, tw, 20]);  // the red "true N" note is wider in the web font
       });
       const lap = (b) => boxes.reduce((t, q) => t + Math.max(0, Math.min(b[0] + b[2], q[0] + q[2]) - Math.max(b[0], q[0])) * Math.max(0, Math.min(b[1] + b[3], q[1] + q[3]) - Math.max(b[1], q[1])), 0);
       const pill = (pts, w) => { let p = pts.find((q) => !hit([q[0] - 13, q[1] - 11, 26, 21])) || pts.slice().sort((u, v) => lap([u[0] - 13, u[1] - 11, 26, 21]) - lap([v[0] - 13, v[1] - 11, 26, 21]))[0]; boxes.push([p[0] - 13, p[1] - 11, 26, 21]); return `<rect x="${r1(p[0] - 12)}" y="${r1(p[1] - 10)}" width="24" height="19" rx="9" fill="${w < 0 ? 'var(--red)' : 'var(--sheet)'}" stroke="var(--line)"/>` + NX.label(p[0], p[1] + 4.5, w < 0 ? '−' + -w : String(w), { size: 13, halo: false, fill: w < 0 ? '#ffffff' : 'var(--mute)' }); };
