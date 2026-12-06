@@ -65,8 +65,8 @@ let MOCKS=null,HOLD=new Set(),ARTIX={};
 const artImg=(id,cls='',alt)=>{const a=ARTIX[id];return a&&a.s?`<img class="art ${cls}" src="${esc(a.s)}" alt="${esc(alt??a.a??'')}" loading="lazy" decoding="async">`:''};
 const artOr=(id,fb,cls,alt)=>ARTIX[id]?artImg(id,cls,alt):fb;
 function applyArtBg(){const r=document.documentElement.style,m=$('#map'),u=id=>ARTIX[id]&&ARTIX[id].s?`url("${ARTIX[id].s}")`:'';
-  if(u('bg-sky'))r.setProperty('--art-sky-l',u('bg-sky'));if(u('bg-night'))r.setProperty('--art-sky-d',u('bg-night'));if(u('bg-desk'))r.setProperty('--art-desk',u('bg-desk'));
-  if(m)m.classList.toggle('art-bg',!!(u('bg-sky')&&u('bg-night')));document.body.classList.toggle('art-desk',!!u('bg-desk'))}
+  if(u('bg-sky'))r.setProperty('--art-sky-l',u('bg-sky'));if(u('bg-night'))r.setProperty('--art-sky-d',u('bg-night'));
+  if(m)m.classList.toggle('art-bg',!!(u('bg-sky')&&u('bg-night')))}
 document.addEventListener('error',e=>{const t=e.target;if(t&&t.classList&&t.classList.contains('art'))t.hidden=true},true);
 const qFor=id=>QB.filter(q=>q.subtopic===id);
 /* questions in a mock exam are held out of practice, so every exam is unseen the first time */

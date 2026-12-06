@@ -30,7 +30,7 @@ function renderGates(){
   $('#gates').innerHTML=GATE.map((g,k)=>{const open=pct>=g,res=S.exams[k],mine=live&&live.k===k,busy=live&&!mine;
     const info=mine?`In progress: ${live.ans.filter(a=>a>=0).length} of ${live.ids.length} answered, ${fmtLeft(live.end-Date.now())} left on the clock`:(res?`Best: ${res.score} of ${res.total}`:`${exCount(k)} questions, ${exMin(k)} minutes`)+(busy?`. Finish mock exam ${ROMAN[live.k]} first.`:'');
     const btn=!open?'':mine?`<div class="row"><button class="btn sm" data-exam="${k}">Resume</button><button class="btn sm ghost" data-exdrop="${k}">Discard</button></div>`:`<button class="btn sm" data-exam="${k}" ${QSTATE==='ready'&&!busy?'':'disabled'}>${res?'Sit again':'Start'}</button>`;
-    return`<div class="gate sheet${open?'':' locked'}${mine?' live':''}">${open?artOr('boss-'+(k+1),stampSvg(k,open),'badge'):stampSvg(k,open)}<h3>Mock exam ${ROMAN[k]}</h3><p>${open?info:`Opens at ${g}% mastery`}</p>${btn}</div>`}).join('');
+    return`<div class="gate sheet${open?'':' locked'}${mine?' live':''}">${open&&ARTIX['boss-'+(k+1)]?`<div class="badgewrap">${artImg('boss-'+(k+1),'badge')}<b aria-hidden="true">${ROMAN[k]}</b></div>`:stampSvg(k,open)}<h3>Mock exam ${ROMAN[k]}</h3><p>${open?info:`Opens at ${g}% mastery`}</p>${btn}</div>`}).join('');
 }
 $('#gates').addEventListener('click',e=>{const b=e.target.closest('[data-exam]');if(b)return startExam(+b.dataset.exam);
   const d=e.target.closest('[data-exdrop]');if(!d)return;if(!d.dataset.sure){d.dataset.sure='1';d.textContent='Tap again to discard';return}S.exlive=null;save();renderGates()});

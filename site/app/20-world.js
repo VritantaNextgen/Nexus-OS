@@ -8,7 +8,7 @@ function drawWorld(){
   const X0=-L.W,X1=L.W*2;
   let o='';
   for(let i=0;i<120;i++)o+=`<circle class="star" cx="${(X0+R()*(X1-X0)).toFixed(0)}" cy="${(-L.H*.6+R()*L.H*1.3).toFixed(0)}" r="${(1+R()*1.6).toFixed(1)}"/>`;
-  const [sx,sy,sr]=L.sun;o+=`<circle cx="${sx}" cy="${sy}" r="${sr*1.55}" style="fill:var(--sun)" opacity=".22"/><circle cx="${sx}" cy="${sy}" r="${sr}" style="fill:var(--sun)"/><circle cx="${sx+sr*.42}" cy="${sy-sr*.22}" r="${sr*.86}" style="fill:var(--bite)"/>`;
+  const [sx,sy,sr]=L.sun;o+=`<g class="wsun"><circle cx="${sx}" cy="${sy}" r="${sr*1.55}" style="fill:var(--sun)" opacity=".22"/><circle cx="${sx}" cy="${sy}" r="${sr}" style="fill:var(--sun)"/><circle cx="${sx+sr*.42}" cy="${sy-sr*.22}" r="${sr*.86}" style="fill:var(--bite)"/></g>`;
   for(let i=0;i<16;i++){const x=X0+R()*(X1-X0),y=L.H*(-.2+R()*.95),k=.14+R()*.14;o+=`<g transform="translate(${x.toFixed(0)},${y.toFixed(0)}) scale(${k.toFixed(2)})"><path class="far" d="${UNDER}"/><ellipse class="far" cx="0" cy="-2" rx="108" ry="22"/></g>`}
   for(let i=0;i<12;i++)o+=`<g opacity=".7">${cloud(X0+R()*(X1-X0),L.H*(-.3+R()*.9),.5+R()*.5)}</g>`;
   for(let x=X0;x<X1;x+=62)o+=`<circle class="cls" cx="${x}" cy="${(L.H-14+R()*10).toFixed(0)}" r="${(40+R()*18).toFixed(0)}"/>`;

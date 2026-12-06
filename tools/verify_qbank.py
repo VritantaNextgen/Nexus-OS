@@ -43,10 +43,10 @@ def check_code(lang, code):
                 con.close()
                 return None
             if lang in ("c", "cpp"):
-                ext, cc = (".c", ["gcc", "-std=c11"]) if lang == "c" else (".cpp", ["g++", "-std=c++17"])
+                ext, cc = (".c", ["gcc", "-std=c11", "-Werror=implicit-function-declaration", "-Werror=int-conversion", "-Werror=incompatible-pointer-types"]) if lang == "c" else (".cpp", ["g++", "-std=c++17"])
                 src = os.path.join(tmp, "snippet" + ext)
                 open(src, "w").write(code)
-                r = subprocess.run(cc + ["-fsyntax-only", "-w", src], capture_output=True, text=True, timeout=60)
+                r = subprocess.run(cc + ["-fsyntax-only"] + ([] if lang == "c" else ["-w"]) + [src], capture_output=True, text=True, timeout=60)
                 return None if r.returncode == 0 else r.stderr.strip().splitlines()[0][:200]
             if lang == "java":
                 m = re.search(r"public\s+(?:final\s+|abstract\s+)?(?:class|interface|enum|record)\s+(\w+)", code)
