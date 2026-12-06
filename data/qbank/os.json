@@ -35,7 +35,10 @@
   ],
   "correct_index": 0,
   "explanation": "After fork the child has its own copy of x (copy-on-write), so the child's x += 5 is invisible to the parent. wait() forces the child's line to come first, and the parent then doubles its own x from 10 to 20. The 30 distractor wrongly assumes parent and child share the variable.",
-  "remediation_sim_id": "kernel-command"
+  "remediation_sim_id": "kernel-command",
+  "run": {
+   "stdout": "child 15\nparent 20\n"
+  }
  },
  {
   "id": "os-b1-003",
@@ -54,7 +57,10 @@
   ],
   "correct_index": 1,
   "explanation": "printf(\"start \") leaves the text in the stdio buffer, and fork duplicates that buffer into the child. The child appends \"child \" and flushes it at exit; the parent later appends \"parent\" to its own copy, so \"start\" is written twice. The output \"start child parent\" ignores that the buffer was copied.",
-  "remediation_sim_id": "kernel-command"
+  "remediation_sim_id": "kernel-command",
+  "run": {
+   "stdout": "start child start parent\n"
+  }
  },
  {
   "id": "os-b1-004",
@@ -69,7 +75,7 @@
    "The children are still running after exit(0), so each defunct PID must be sent SIGKILL by an administrator to remove its entry",
    "The zombies burn CPU polling for their parent; lowering their priority with renice stops the load",
    "The exit status 0 is rejected by the kernel; returning a non-zero status from each child frees the entries",
-   "The parent never calls wait() or waitpid(), so exited children keep their process-table entries; reap them with waitpid or a SIGCHLD handler"
+   "The parent never calls wait, so each exited child keeps its process-table entry; reap them with waitpid"
   ],
   "correct_index": 3,
   "explanation": "A child that has exited remains a zombie until its parent collects its exit status with wait or waitpid. The entry costs a process-table slot, not CPU, and SIGKILL cannot help because the process is already dead. Reaping the children, or ignoring SIGCHLD explicitly, removes them.",
@@ -87,7 +93,7 @@
   "options": [
    "stdout is line-buffered, so the text after execlp is held in the buffer until the process finally exits",
    "execlp forks a child to run ls, and the parent exits before it can reach the following printf",
-   "A successful exec replaces the process image, so execlp never returns; the line after it runs only if the exec fails",
+   "A successful exec replaces the whole process image, so execlp returns only when the exec fails",
    "printf cannot run after exec until the program calls wait to collect the exit status of ls"
   ],
   "correct_index": 2,
@@ -107,10 +113,10 @@
    "The child inherits copies of all parent threads, so they double the work and starve the one that called fork",
    "fork fails with EAGAIN whenever the parent has more than one thread, and the child is then a half-created process that must be reaped",
    "The child's threads share the parent's heap and race with it, so every malloc call must be wrapped in a mutex",
-   "Only the calling thread exists in the child, so a lock another thread held stays locked forever; call exec right after fork or use atfork handlers"
+   "Only the calling thread is copied, so a lock another thread held stays locked; exec right after fork"
   ],
   "correct_index": 3,
-  "explanation": "POSIX fork duplicates only the calling thread. If another thread held a lock (for example inside malloc or a logger) at that instant, the child sees the lock as held with no thread left to release it. Safe designs call only async-signal-safe functions, exec immediately, or register pthread_atfork handlers.",
+  "explanation": "POSIX fork duplicates only the calling thread. If another thread held a lock (for example inside malloc or a logger) at that instant, the child sees the lock as held with no thread left to release it. Safe designs call only async-signal-safe functions in the child and exec immediately, or register pthread_atfork handlers.",
   "remediation_sim_id": "kernel-command"
  },
  {
@@ -161,13 +167,13 @@
   "code_snippet": "import threading\nimport time\n\ndef burn(n):\n    total = 0\n    for i in range(n):\n        total += i * i\n    return total\n\nstart = time.time()\nthreads = [threading.Thread(target=burn, args=(5_000_000,)) for _ in range(4)]\nfor t in threads:\n    t.start()\nfor t in threads:\n    t.join()\nprint(f\"threads: {time.time() - start:.2f}s\")\n",
   "code_lang": "python",
   "options": [
-   "The global interpreter lock lets only one thread run Python bytecode at a time; use multiprocessing or a process pool for CPU-bound work",
+   "The GIL lets only one thread run Python bytecode at a time; use a process pool for CPU-bound work",
    "Thread.start runs each target to completion before returning; marking the threads as daemon threads makes them overlap",
    "join serialises the workers; joining the threads in reverse order lets them all run in parallel",
    "Four threads are too few to feed four cores; raising the thread count to 64 lets the cores overlap the work"
   ],
   "correct_index": 0,
-  "explanation": "The GIL serialises bytecode execution within one interpreter, so CPU-bound threads gain nothing from extra cores, although threads still help for I/O waits. Separate processes each have their own interpreter and GIL. Daemon status and join order only affect shutdown behaviour, not parallelism.",
+  "explanation": "The global interpreter lock (GIL) serialises bytecode execution within one interpreter, so CPU-bound threads gain nothing from extra cores, although threads still help for I/O waits. Separate processes each have their own interpreter and GIL. Daemon status and join order only affect shutdown behaviour, not parallelism.",
   "remediation_sim_id": "kernel-command"
  },
  {
@@ -262,7 +268,7 @@
    "7.25 ms"
   ],
   "correct_index": 1,
-  "explanation": "P3 preempts at time 2 and finishes at 5, P2 then runs to 10, P4 to 17 and P1 last to 26. The waits are 15, 3, 0 and 6, averaging 6.0 ms. Non-preemptive SJF would give 8.0 ms and FCFS 8.5 ms.",
+  "explanation": "P1 runs 0-1 and P2 1-2, P3 preempts at time 2 and finishes at 5, P2 then runs to 9, P4 to 16 and P1 last to 24. The waits are 15, 3, 0 and 6, averaging 6.0 ms. Non-preemptive SJF would give 8.0 ms and FCFS 8.5 ms.",
   "remediation_sim_id": "kernel-command"
  },
  {
@@ -371,7 +377,7 @@
   "code_lang": null,
   "options": [
    "A binary semaphore has an owner and a mutex does not, so only a mutex can be released from another thread",
-   "A mutex has an owner and must be unlocked by the thread that locked it, while a binary semaphore may be posted by a different thread",
+   "A mutex must be unlocked by the thread that locked it, while any thread may post a binary semaphore",
    "A mutex can admit up to N holders at once, while a binary semaphore is limited to exactly one holder",
    "They are interchangeable in every situation, since both only toggle between a locked and an unlocked state"
   ],
@@ -408,14 +414,17 @@
   "code_snippet": "#include <stdio.h>\n#include <pthread.h>\n#include <semaphore.h>\n\nsem_t ready;\n\nvoid *worker(void *arg) {\n    sem_wait(&ready);\n    printf(\"B\\n\");\n    return NULL;\n}\n\nint main(void) {\n    pthread_t t;\n    sem_init(&ready, 0, 0);\n    pthread_create(&t, NULL, worker, NULL);\n    printf(\"A\\n\");\n    sem_post(&ready);\n    pthread_join(t, NULL);\n    return 0;\n}\n",
   "code_lang": "c",
   "options": [
-   "A then B, in every run",
+   "A then B in every run, because the worker blocks until main posts",
    "B then A, because the worker thread is created and starts running first",
    "A then B or B then A, depending entirely on thread scheduling",
    "Nothing, because the semaphore starts at zero and sem_wait never returns"
   ],
   "correct_index": 0,
   "explanation": "The semaphore starts at 0, so the worker blocks in sem_wait until main has printed A and posted. That makes the order deterministic. If ready were initialised to 1, the worker could run immediately and the order would no longer be guaranteed.",
-  "remediation_sim_id": "kernel-command"
+  "remediation_sim_id": "kernel-command",
+  "run": {
+   "stdout": "A\nB\n"
+  }
  },
  {
   "id": "os-b1-023",
@@ -466,7 +475,7 @@
   "code_lang": null,
   "options": [
    "A sleeping mutex, because interrupt handlers can safely block while they wait for the lock to be released by its holder",
-   "A spinlock taken with local interrupts disabled, because the wait is shorter than a context switch and the handler cannot spin on its own core",
+   "A spinlock taken with local interrupts off: the wait is brief, and the handler cannot then spin on its own core",
    "Disabling interrupts alone, because that also excludes the other cores from entering the critical section",
    "A counting semaphore initialised to the core count, so that every core can enter the section at once"
   ],
@@ -871,7 +880,10 @@
   ],
   "correct_index": 0,
   "explanation": "With umask 027, new files start from 666 and become 640, and new directories start from 777 and become 750. The later chmod g+w adds group write to the file, giving 660, while the directory is untouched at 750. 644 and 755 would be the result with the common default umask 022.",
-  "remediation_sim_id": "kernel-command"
+  "remediation_sim_id": "kernel-command",
+  "run": {
+   "stdout": "660 report.txt\n750 logs\n"
+  }
  },
  {
   "id": "os-b1-047",
@@ -890,7 +902,10 @@
   ],
   "correct_index": 3,
   "explanation": "The hard link is a second name for the same inode, so removing a leaves the data reachable through hard and the link count drops from 2 to 1. The symlink stores the path a, which no longer exists, so reading it fails and the fallback echo runs.",
-  "remediation_sim_id": "kernel-command"
+  "remediation_sim_id": "kernel-command",
+  "run": {
+   "stdout": "data\nbroken\n"
+  }
  },
  {
   "id": "os-b1-048",
