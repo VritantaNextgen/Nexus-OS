@@ -786,10 +786,10 @@ NX.register({
         if (R.d[v] === undefined || kd === 'none') return;
         const st = stOf(v), txt = kd === 'astar' && st === 'fr' ? `${R.d[v]}+${R.h(v)}` : String(R.d[v]), tw = txt.length * 8 + 12, ty = Y(v) - 30 * sc;
         const tx = X(v) + 16 * sc + tw > mx + mw - 6 ? X(v) - 16 * sc - tw : X(v) + 16 * sc, wrong = !!(T && st === 'done' && T[v] !== R.d[v]);
-        tags[v] = { st, txt, tw, tx, ty, wrong }; boxes.push(wrong ? [tx + tw / 2 - 42, ty - 34, 84, 42] : [tx, ty - 12, tw, 20]);  // the red "true N" note is wider in the web font
+        tags[v] = { st, txt, tw, tx, ty, wrong }; boxes.push(wrong ? [tx, ty - 12, tw + 66, 20] : [tx, ty - 12, tw, 20]);  // the red "true N" note is wider in the web font
       });
       const lap = (b) => boxes.reduce((t, q) => t + Math.max(0, Math.min(b[0] + b[2], q[0] + q[2]) - Math.max(b[0], q[0])) * Math.max(0, Math.min(b[1] + b[3], q[1] + q[3]) - Math.max(b[1], q[1])), 0);
-      const pill = (pts, w) => { let p = pts.find((q) => !hit([q[0] - 13, q[1] - 11, 26, 21])) || pts.slice().sort((u, v) => lap([u[0] - 13, u[1] - 11, 26, 21]) - lap([v[0] - 13, v[1] - 11, 26, 21]))[0]; boxes.push([p[0] - 13, p[1] - 11, 26, 21]); return `<rect x="${r1(p[0] - 12)}" y="${r1(p[1] - 10)}" width="24" height="19" rx="9" fill="${w < 0 ? 'var(--red)' : 'var(--sheet)'}" stroke="var(--line)"/>` + NX.label(p[0], p[1] + 4.5, w < 0 ? '−' + -w : String(w), { size: 13, halo: false, fill: w < 0 ? '#ffffff' : 'var(--mute)' }); };
+      const pill = (pts, w) => { let p = pts.find((q) => !hit([q[0] - 19, q[1] - 16, 38, 31])) || pts.find((q) => !hit([q[0] - 13, q[1] - 11, 26, 21])) || pts.slice().sort((u, v) => lap([u[0] - 13, u[1] - 11, 26, 21]) - lap([v[0] - 13, v[1] - 11, 26, 21]))[0]; boxes.push([p[0] - 13, p[1] - 11, 26, 21]); return `<rect x="${r1(p[0] - 12)}" y="${r1(p[1] - 10)}" width="24" height="19" rx="9" fill="${w < 0 ? 'var(--red)' : 'var(--sheet)'}" stroke="var(--line)"/>` + NX.label(p[0], p[1] + 4.5, w < 0 ? '−' + -w : String(w), { size: 13, halo: false, fill: w < 0 ? '#ffffff' : 'var(--mute)' }); };
       /* roads: winding roads (length well above the straight line) are drawn bent */
       let pills = '';
       ROADS.forEach(([a, b, w], i) => {
@@ -803,7 +803,7 @@ NX.register({
       if (br) {
         const ax = X(NEG[0]), ay = Y(NEG[0]), bx = X(NEG[1]), by = Y(NEG[1]), L = Math.hypot(bx - ax, by - ay), ux = (bx - ax) / L, uy = (by - ay) / L;
         o += NX.arrow(ax + ux * 22 + uy * 8, ay + uy * 22 - ux * 8, bx - ux * 26 + uy * 8, by - uy * 26 - ux * 8, { color: 'var(--red)', width: 4, dash: '7 5' });
-        pills += pill([[(ax + bx) / 2 + uy * 26, (ay + by) / 2 - ux * 26], [(ax + bx) / 2 - uy * 6, (ay + by) / 2 + ux * 6]], NEG[2]);
+        pills += pill([0.5, 0.35, 0.65, 0.25, 0.75].flatMap((t) => { const mx = ax + (bx - ax) * t, my = ay + (by - ay) * t; return [[mx + uy * 26, my - ux * 26], [mx - uy * 22, my + ux * 22]]; }), NEG[2]);
       }
       o += pills;
       /* A*: dashed guesses from frontier houses straight to the goal */
@@ -815,7 +815,7 @@ NX.register({
       });
       Object.entries(tags).forEach(([v, g]) => {
         o += `<rect x="${r1(g.tx)}" y="${r1(g.ty - 12)}" width="${g.tw}" height="20" rx="6" fill="${g.wrong ? 'var(--red)' : g.st === 'done' ? 'var(--ink)' : 'var(--sheet)'}" stroke="var(--ink)" stroke-width="1"${g.st === 'fr' ? ' stroke-dasharray="3 2"' : ''}/>` + NX.label(g.tx + g.tw / 2, g.ty + 3, g.txt, { size: 13, halo: false, fill: g.wrong ? '#ffffff' : g.st === 'done' ? 'var(--sheet)' : 'var(--ink)' });
-        if (g.wrong) o += NX.label(g.tx + g.tw / 2, g.ty - 17, `true ${T[v]}`, { size: 13, fill: 'var(--red)' });
+        if (g.wrong) o += NX.label(g.tx + g.tw + 5, g.ty + 3, `true ${T[v]}`, { anchor: 'start', size: 13, fill: 'var(--red)' });
       });
       /* the loop card */
       const rule = { none: 'take next: ?', bfs: 'take next: oldest (queue)', dij: 'take next: smallest d', astar: 'take next: smallest d + h' }[kd];
