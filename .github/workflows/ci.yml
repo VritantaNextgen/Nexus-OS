@@ -10,7 +10,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out (the repository uses SHA-256 objects, which actions/checkout cannot fetch)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git clone --depth 1 --branch "${{ github.head_ref || github.ref_name }}" "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git" .
+          git log -1 --format='%H %s'
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -22,10 +27,13 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Curriculum graph, question bank, lectures
+      - name: Curriculum graph, question bank, mock papers, art manifest, lectures
         run: |
           python tools/verify_dag.py
-          python tools/verify_qbank.py data/qbank/*.json --expect 400
+          python tools/verify_qbank.py data/qbank/*.json
+          python tools/verify_runs.py data/qbank/*.json
+          if [ -f data/mocks.json ]; then python tools/build_mocks.py --check; fi
+          python tools/verify_art.py
           python tools/verify_lectures.py
           python tools/verify_reading.py
 
