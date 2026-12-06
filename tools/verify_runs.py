@@ -30,7 +30,7 @@ def norm(s):
 
 
 def run_sql(code):
-    con = sqlite3.connect(":memory:")
+    con = sqlite3.connect(":memory:", isolation_level=None)  # autocommit: the script's own BEGIN/COMMIT work
     out, buf = [], ""
     for line in code.splitlines(keepends=True):
         buf += line
@@ -48,7 +48,8 @@ def run(lang, code):
     """Return (stdout, error)."""
     with tempfile.TemporaryDirectory() as tmp:
         def go(cmd, **kw):
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=20, cwd=tmp, **kw)
+            env = dict(os.environ, PYTHONIOENCODING="utf-8", LC_ALL="C.UTF-8")
+            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, cwd=tmp, env=env, **kw)
             return r
         try:
             if lang == "sql":

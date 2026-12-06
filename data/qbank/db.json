@@ -10,9 +10,9 @@
   "code_lang": null,
   "options": [
    "A minimal set of attributes whose values uniquely identify every tuple",
-   "Any set of attributes that contains at least one unique column",
+   "Any set of attributes that contains at least one column declared unique",
    "A single auto-incrementing column chosen by the database engine",
-   "An attribute set that refers to the primary key of another table, as most engines do by default"
+   "An attribute set that refers to the primary key of another table"
   ],
   "correct_index": 0,
   "explanation": "A candidate key is a minimal uniquely identifying attribute set; removing any attribute destroys uniqueness. Any set containing a candidate key is only a superkey, which is the tempting but weaker notion. Keys need not be a single generated column, and a reference to another table is a foreign key.",
@@ -31,7 +31,7 @@
    "Each non-NULL value must match a key value that exists in the referenced table",
    "It is only metadata describing intent, and the engine never checks it",
    "Each value in the column must be unique across all rows in the table",
-   "Rows in the referencing table must be stored in key order of the parent, regardless of the workload"
+   "Rows in the referencing table must be stored in the key order of the parent table"
   ],
   "correct_index": 0,
   "explanation": "A foreign key is an enforced integrity rule: inserts or updates with a non-NULL value that has no parent row are rejected, and deletes of referenced parents are restricted, cascaded or nulled. Treating it as documentation is the common misconception. It does not require uniqueness, and row order carries no meaning in the relational model.",
@@ -54,7 +54,10 @@
   ],
   "correct_index": 3,
   "explanation": "ON DELETE CASCADE propagates the deletion to child rows, so both employees of department 1 disappear and only employee 12 remains. The tempting answer 3 assumes the delete is rejected, which would happen with the default RESTRICT/NO ACTION behaviour instead.",
-  "remediation_sim_id": "query-dungeon"
+  "remediation_sim_id": "query-dungeon",
+  "run": {
+   "stdout": "1"
+  }
  },
  {
   "id": "db-b1-004",
@@ -66,10 +69,10 @@
   "code_snippet": "CREATE TABLE payment(order_id INTEGER, amount INTEGER);\nINSERT INTO payment VALUES (7, 50);\n-- the client retries after a timeout and repeats the insert\nINSERT INTO payment VALUES (7, 50);\nSELECT SUM(amount) FROM payment WHERE order_id = 7;",
   "code_lang": "sql",
   "options": [
-   "SUM adds duplicates twice; the report should select DISTINCT amount values, which the standard requires",
-   "The retry must run outside a transaction so the second insert is ignored",
+   "SUM adds duplicates twice; the report should select DISTINCT amount values",
+   "The retry must run outside a transaction, so the engine ignores the second insert",
    "The amount column needs a NOT NULL constraint so duplicates are rejected",
-   "Nothing stops a second row for the same order; declare order_id PRIMARY KEY or UNIQUE"
+   "Nothing prevents a second row for order 7; declare order_id PRIMARY KEY or UNIQUE"
   ],
   "correct_index": 3,
   "explanation": "Without a key on order_id the relation can hold the same fact twice, so the retry is accepted as a new row. A PRIMARY KEY or UNIQUE constraint turns the duplicate into an error the service can treat as success. DISTINCT amount would hide the problem and break when two orders share an amount.",
@@ -85,13 +88,13 @@
   "code_snippet": "CREATE TABLE student(id INTEGER PRIMARY KEY);\nCREATE TABLE course(id INTEGER PRIMARY KEY);\nCREATE TABLE enrollment(\n  student_id INTEGER REFERENCES student(id),\n  course_id INTEGER REFERENCES course(id),\n  grade TEXT,\n  PRIMARY KEY (student_id, course_id));",
   "code_lang": "sql",
   "options": [
-   "It states the real rule that a student enrolls in a course once, which the surrogate alone would not",
-   "Foreign keys can only reference a table whose primary key has two columns",
+   "It enforces that a student enrolls in a course once; a lone surrogate id would not",
+   "Foreign keys can only reference a table whose primary key has two or more columns",
    "It makes the engine keep the rows sorted so grade order has a defined meaning",
-   "A surrogate id cannot be used in a junction table under any circumstances"
+   "A surrogate id in a junction table stops its foreign keys from being enforced"
   ],
   "correct_index": 0,
-  "explanation": "The composite key encodes the business rule that each pair appears once. A surrogate id can still be used, but then a separate UNIQUE (student_id, course_id) constraint is needed or duplicate enrollments slip in. Foreign keys work with any key, and row order never carries meaning.",
+  "explanation": "The composite key encodes the business rule that each pair appears once. A surrogate id can still be used, but then a separate UNIQUE (student_id, course_id) constraint is needed or duplicate enrollments slip in. Foreign keys are enforced whatever the key, and row order never carries meaning.",
   "remediation_sim_id": "query-dungeon"
  },
  {
@@ -130,7 +133,10 @@
   ],
   "correct_index": 1,
   "explanation": "A NATURAL JOIN with no common columns has an empty equality condition, so it degenerates to the Cartesian product of 3 and 2 rows, giving 6. Answer 0 wrongly assumes that no matching column means nothing joins.",
-  "remediation_sim_id": "query-dungeon"
+  "remediation_sim_id": "query-dungeon",
+  "run": {
+   "stdout": "6"
+  }
  },
  {
   "id": "db-b1-008",
@@ -168,7 +174,10 @@
   ],
   "correct_index": 1,
   "explanation": "Set difference removes sid values that appear in Enroll, leaving the students 2 and 4 who never enrolled. The NULL in Enroll is harmless here because EXCEPT compares whole rows rather than evaluating three-valued predicates. The answer 'no rows' is what NOT IN would give with that NULL.",
-  "remediation_sim_id": "query-dungeon"
+  "remediation_sim_id": "query-dungeon",
+  "run": {
+   "stdout": "2\n4"
+  }
  },
  {
   "id": "db-b1-010",
@@ -182,7 +191,7 @@
   "options": [
    "Use LEFT JOIN orders o ON o.cid = c.id and keep rows WHERE o.cid IS NULL",
    "Change <> to = so the join keeps customers that match an order",
-   "Add GROUP BY c.name HAVING COUNT(*) = 0 to remove customers with orders, regardless of the workload",
+   "Add GROUP BY c.name HAVING COUNT(*) = 0 to remove the customers who have orders",
    "Replace JOIN by CROSS JOIN so unmatched customers are not dropped"
   ],
   "correct_index": 0,
@@ -199,7 +208,7 @@
   "code_snippet": null,
   "code_lang": null,
   "options": [
-   "Orders ⋈ σ_{region='EU'}(Customers), filtering the smaller relation first in every supported configuration",
+   "Orders ⋈ σ_{region='EU'}(Customers), filtering the smaller relation before the join",
    "π_{region}(Orders) ⋈ Customers, projecting early to cut the row width",
    "σ_{region='EU'}(Orders) ⋈ Customers, filtering before the join shrinks its input",
    "σ_{region='EU'}(Orders ∪ Customers), merging both inputs before filtering"
@@ -219,8 +228,8 @@
   "code_lang": null,
   "options": [
    "Aliases may only be referenced inside GROUP BY or HAVING clauses",
-   "WHERE is evaluated before SELECT, so the alias does not exist yet at that point",
-   "WHERE can only compare stored columns with constant literal values, which the standard requires",
+   "WHERE is evaluated before SELECT, so the alias does not exist yet",
+   "WHERE can only compare stored columns with constant literal values",
    "The alias must first be declared with a separate DECLARE statement"
   ],
   "correct_index": 1,
@@ -263,7 +272,10 @@
   ],
   "correct_index": 1,
   "explanation": "COUNT(*) counts all four rows, while COUNT(score) and AVG ignore NULLs, so they see only 10 and 20. The average is 15.0. Answers with 7.5 treat NULL as zero, which aggregates do not do.",
-  "remediation_sim_id": "query-dungeon"
+  "remediation_sim_id": "query-dungeon",
+  "run": {
+   "stdout": "4|2|15.0"
+  }
  },
  {
   "id": "db-b1-015",
@@ -282,7 +294,10 @@
   ],
   "correct_index": 3,
   "explanation": "For x = 1 the test 1 NOT IN (2, NULL) expands to 1<>2 AND 1<>NULL, which is TRUE AND UNKNOWN = UNKNOWN, so the row is dropped. Every x behaves the same, giving 0 rows. NOT EXISTS or a NULL-free subquery gives the intuitive 2.",
-  "remediation_sim_id": "query-dungeon"
+  "remediation_sim_id": "query-dungeon",
+  "run": {
+   "stdout": "0"
+  }
  },
  {
   "id": "db-b1-016",
@@ -301,7 +316,10 @@
   ],
   "correct_index": 0,
   "explanation": "The amt > 100 test sits in the ON clause, so it only decides which orders match; unmatched customers are still kept with NULLs, and COUNT(o.amt) ignores them. Ann has one qualifying order, Bo and Cy none. Moving the test to WHERE would drop Bo and Cy, which is the second option.",
-  "remediation_sim_id": "query-dungeon"
+  "remediation_sim_id": "query-dungeon",
+  "run": {
+   "stdout": "Ann|1\nBo|0\nCy|0"
+  }
  },
  {
   "id": "db-b1-017",
@@ -320,7 +338,10 @@
   ],
   "correct_index": 1,
   "explanation": "N sums to 7 over 2 rows and S sums to 11 over 2 rows. Integer division truncates 3.5 to 3 and 5.5 to 5 rather than rounding. Casting one operand to REAL, or using AVG, would give the fractional values.",
-  "remediation_sim_id": "query-dungeon"
+  "remediation_sim_id": "query-dungeon",
+  "run": {
+   "stdout": "N|3\nS|5"
+  }
  },
  {
   "id": "db-b1-018",
@@ -332,8 +353,8 @@
   "code_snippet": "CREATE TABLE orders(id INTEGER PRIMARY KEY, total INTEGER);\nCREATE TABLE item(order_id INTEGER, sku TEXT);\nINSERT INTO orders VALUES (1,100), (2,100);\nINSERT INTO item VALUES (1,'a'), (1,'b'), (1,'c'), (2,'a');\nSELECT SUM(o.total) FROM orders o JOIN item i ON i.order_id = o.id;",
   "code_lang": "sql",
   "options": [
-   "The join repeats each order once per item; sum orders without joining item, or aggregate items first",
-   "Use SUM(DISTINCT o.total), which removes the repeated order rows",
+   "The join repeats each order per item; sum orders alone or aggregate items first",
+   "Use SUM(DISTINCT o.total), which removes the repeated order rows from the sum",
    "Switch to a LEFT JOIN so orders without items are not counted twice",
    "Add GROUP BY i.sku so that each order total is added only once"
   ],
@@ -352,9 +373,9 @@
   "code_lang": "sql",
   "options": [
    "COUNT(*) skips rows that contain any NULL, so it needs COUNT(status)",
-   "NULL <> 'closed' is UNKNOWN, so ticket 3 is filtered; test status IS NULL OR status <> 'closed'",
+   "NULL <> 'closed' is UNKNOWN, so ticket 3 is dropped; add OR status IS NULL",
    "The operator <> is not portable, so the filter must be written as !=",
-   "DISTINCT is missing, so the duplicate open tickets collapse the count in every supported configuration"
+   "DISTINCT is missing, so the duplicate open tickets collapse the count"
   ],
   "correct_index": 1,
   "explanation": "A comparison with NULL is UNKNOWN, and WHERE discards UNKNOWN rows, so ticket 3 never qualifies. COUNT(*) counts rows regardless of NULLs, so it is not the culprit. Add an explicit IS NULL branch, or IS DISTINCT FROM where the engine supports it.",
@@ -372,8 +393,8 @@
   "options": [
    "LIMIT is applied before ORDER BY, so the sort must move into a subquery",
    "OFFSET counts from zero, so every page should subtract one from n",
-   "The created column lacks an index, so the engine returns pages in random order",
-   "Ties make the order non-deterministic between requests; add a unique tiebreaker such as ORDER BY created, id"
+   "The created column lacks an index, so the engine returns each page in random order",
+   "Ties make the order unstable between requests; add a unique tiebreaker such as id"
   ],
   "correct_index": 3,
   "explanation": "SQL promises an order only for the ORDER BY keys, so rows with equal created values may come back in a different order on each request and cross page boundaries. Adding the primary key makes the order total. An index does not guarantee a tie order, and LIMIT is applied after sorting.",
@@ -446,8 +467,8 @@
   "code_snippet": null,
   "code_lang": null,
   "options": [
-   "R is in BCNF, because AB → C has a candidate key on its left-hand side, which the standard requires",
-   "R is in 3NF but not BCNF; a BCNF split loses AB → C as a single-table constraint",
+   "R is in BCNF, because AB → C has a candidate key on its left-hand side",
+   "R is in 3NF but not BCNF; a BCNF split loses AB → C as a one-table check",
    "R is not in 3NF, because C → B has a non-superkey determinant",
    "R violates 2NF, because B depends on the non-key attribute C"
   ],
@@ -465,7 +486,7 @@
   "code_snippet": null,
   "code_lang": null,
   "options": [
-   "dept_name depends on dept_id, not the key, so the same fact is stored many times; split out a Department table",
+   "dept_name depends on dept_id, not the key; move it to a Department table",
    "emp_id is not enforced as a key, so the same employee exists under two names",
    "The rename needed a SERIALIZABLE transaction to stop concurrent updates",
    "dept_name lacks an index, so the UPDATE missed some of the matching rows"
@@ -484,9 +505,9 @@
   "code_snippet": "CREATE TABLE r1(a INTEGER, b TEXT);\nCREATE TABLE r2(b TEXT, c TEXT);\nINSERT INTO r1 VALUES (1,'x'), (2,'x');\nINSERT INTO r2 VALUES ('x','p'), ('x','q');\nSELECT COUNT(*) FROM r1 NATURAL JOIN r2;",
   "code_lang": "sql",
   "options": [
-   "NATURAL JOIN cannot be applied to TEXT columns without an explicit cast, regardless of the workload",
-   "The parts should share no attributes, so that nothing is matched twice",
-   "The split is lossy: b is not a key of either part, so the join invents spurious tuples",
+   "NATURAL JOIN cannot be applied to TEXT columns without an explicit cast",
+   "The parts should share no attributes at all, so that no row can be matched twice",
+   "The split is lossy: b is a key of neither part, so the join adds spurious tuples",
    "DISTINCT is missing, and adding it recovers the original two rows"
   ],
   "correct_index": 2,
@@ -504,8 +525,8 @@
   "code_lang": null,
   "options": [
    "Writes also get faster, because fewer tables take part in each insert",
-   "Reads get cheaper, but a rename must touch many rows, and missing one leaves copies that disagree",
-   "The copy is risk-free, because every duplicate holds an identical value",
+   "Reads need no join, but renames must update many rows, and a missed one disagrees",
+   "The copy is risk-free, because every duplicate is written with an identical value",
    "The engine rejects the design, because it breaks first normal form"
   ],
   "correct_index": 1,
@@ -522,9 +543,9 @@
   "code_snippet": null,
   "code_lang": null,
   "options": [
-   "Internal nodes hold record pointers, so a lookup can stop above the leaf level, which the standard requires",
+   "Internal nodes hold record pointers, so a lookup can stop above the leaf level",
    "It is a binary search tree rebalanced with rotations after each insert",
-   "Record pointers live only in the leaves, which are chained so range scans follow siblings",
+   "Record pointers sit only in the leaves, which are chained for range scans",
    "Leaves can sit at different depths, which keeps splits cheap to perform"
   ],
   "correct_index": 2,
@@ -547,7 +568,7 @@
    "256"
   ],
   "correct_index": 2,
-  "explanation": "The node needs 8n + 8(n − 1) = 16n − 8 bytes, and 16n − 8 ≤ 8192 gives n ≤ 512.5, so n = 512. The answer 513 overshoots by one byte-boundary; 1024 forgets that each child needs a key as well as a pointer.",
+  "explanation": "The node needs 8n + 8(n − 1) = 16n − 8 bytes, and 16n − 8 ≤ 8192 gives n ≤ 512.5, so n = 512. 513 would need 8,200 bytes, 8 more than the page holds; 1024 forgets that each child needs a key as well as a pointer.",
   "remediation_sim_id": "query-dungeon"
  },
  {
@@ -580,12 +601,12 @@
   "code_lang": "sql",
   "options": [
    "The kind column is an integer, so the index can only serve text lookups",
-   "Entries are sorted by tenant first, so rows with kind = 7 are scattered; a seek needs an index leading with kind",
+   "Entries are sorted by tenant first, so kind = 7 has no contiguous range to seek",
    "The index must be rebuilt after creation before it can sort by kind",
    "Composite indexes are ignored by the optimizer until statistics are gathered"
   ],
   "correct_index": 1,
-  "explanation": "A composite B+ tree is ordered by its first column, then the second within it, so a predicate on the second column alone has no contiguous range to seek (the leftmost-prefix rule). An index leading with kind, or one covering the query, fixes it. Rebuilding does not change the sort order.",
+  "explanation": "A composite B+ tree is ordered by its first column, then the second within it, so a predicate on the second column alone has no contiguous range to seek (the leftmost-prefix rule). The existing index already holds kind, so the engine can at best scan all of it; an index leading with kind allows a seek. Rebuilding does not change the sort order, and statistics do not decide whether a composite index is usable.",
   "remediation_sim_id": "query-dungeon"
  },
  {
@@ -601,7 +622,7 @@
    "Indexes on text columns are used only by LIKE predicates, never by equality",
    "lower() returns a different type, so a DISTINCT keyword must be added",
    "The index is too narrow, so including the id column in it makes the seek possible",
-   "The index is ordered by raw email, not lower(email); add an expression index or store a normalized column"
+   "The tree is ordered by raw email, not lower(email); index the expression instead"
   ],
   "correct_index": 3,
   "explanation": "Wrapping the indexed column in a function makes the predicate non-sargable: the tree is sorted by email, so it cannot be searched on lower(email). An index on the same expression, or a stored lowercase column, restores the seek. Equality on text is a normal index use.",
@@ -617,10 +638,10 @@
   "code_snippet": "CREATE TABLE log(id INTEGER PRIMARY KEY, a INTEGER, b INTEGER, c INTEGER, d INTEGER);\nCREATE INDEX i_a ON log(a);\nCREATE INDEX i_b ON log(b);\nCREATE INDEX i_c ON log(c);\nCREATE INDEX i_d ON log(d);",
   "code_lang": "sql",
   "options": [
-   "Each new index locks the whole table, so all inserts run one at a time, as most engines do by default",
+   "Each new index locks the whole table, so all inserts run one at a time",
    "The primary key tree must be rebuilt whenever a new index is created",
    "Inserts are slow only because rows became wider after indexing",
-   "Every insert must also update each index tree, so write cost grows; drop the unused indexes"
+   "Each insert must also update every index tree; drop the unused indexes"
   ],
   "correct_index": 3,
   "explanation": "An index is a separate B+ tree that has to be maintained on every insert, including page splits and log writes, so each unneeded index adds write amplification. Remove indexes that no query uses, verified from usage statistics. More indexes do not automatically speed anything up.",
@@ -639,7 +660,7 @@
    "Leading with the more selective column always wins, and created is the more selective one",
    "Columns must be listed from lowest to highest cardinality for the tree to be balanced",
    "A range column first lets the tree skip entire status groups without reading them",
-   "Equality on status gives one contiguous run already sorted by created, so range, ORDER BY and LIMIT use a single scan"
+   "With status fixed, entries are already in created order, so the scan stops after 20"
   ],
   "correct_index": 3,
   "explanation": "Putting the equality column first and the range or sort column second makes the matching entries adjacent and ordered, so the scan can stop after 20 rows. The rule is equality columns before range columns; raw selectivity does not decide the order. Tree balance does not depend on column order.",
@@ -655,8 +676,8 @@
   "code_snippet": null,
   "code_lang": null,
   "options": [
-   "The transaction's log records, including its commit record, are on stable storage",
-   "Every data page the transaction modified has been written to its file in every supported configuration",
+   "Its log records, including the commit record, are on stable storage",
+   "Every data page the transaction modified has been written to its file",
    "All replicas have applied the transaction and confirmed that they did",
    "The index pages touched by the transaction have been fully rebuilt"
   ],
@@ -676,8 +697,8 @@
   "options": [
    "Every replica of the database holds identical data at the same instant",
    "Concurrent transactions always see each other's changes immediately",
-   "A committed transaction leaves the database in a state that satisfies all declared constraints",
-   "Committed changes survive a power failure and are never lost afterwards, which the standard requires"
+   "A committed transaction leaves all declared integrity constraints satisfied",
+   "Committed changes survive a power failure and are never lost afterwards"
   ],
   "correct_index": 2,
   "explanation": "ACID consistency means a transaction takes the database from one valid state to another with respect to its integrity constraints. Replica agreement is a distributed-systems usage of the word, and surviving power loss is durability. Visibility between transactions belongs to isolation.",
@@ -700,7 +721,10 @@
   ],
   "correct_index": 2,
   "explanation": "ROLLBACK TO s1 undoes only the work done after the savepoint, which is the +30 credit; the debit before it stays in the open transaction. The later +10 credit and the COMMIT then make 1=70 and 2=110 durable. A full ROLLBACK would have restored 100 and 100.",
-  "remediation_sim_id": "query-dungeon"
+  "remediation_sim_id": "query-dungeon",
+  "run": {
+   "stdout": "1|70\n2|110"
+  }
  },
  {
   "id": "db-b1-038",
@@ -713,9 +737,9 @@
   "code_lang": "sql",
   "options": [
    "Durability failed, because recovery should have rolled back the first UPDATE",
-   "The isolation level was too low, so SERIALIZABLE would have prevented the loss, regardless of the workload",
+   "The isolation level was too low, so SERIALIZABLE would have prevented the loss",
    "A CHECK constraint on bal is missing, so the engine allowed the partial update",
-   "Each statement committed on its own, so the debit is durable; run both inside one BEGIN ... COMMIT"
+   "Each statement committed on its own; run both in one BEGIN ... COMMIT"
   ],
   "correct_index": 3,
   "explanation": "In autocommit mode the first UPDATE is a complete committed transaction, so recovery rightly keeps it. Atomicity across both statements needs an explicit transaction. Isolation levels govern concurrent visibility, not crash atomicity, and constraints cannot link two separate statements.",
@@ -752,8 +776,8 @@
   "options": [
    "The database may be left corrupt, containing half-applied transactions",
    "Atomicity is lost while durability of every commit is fully retained",
-   "Isolation weakens because commits are no longer ordered in the log",
-   "Latency drops and throughput rises, but a crash can lose the latest acknowledged commits while the data stays consistent"
+   "Isolation weakens because commits are no longer ordered in the log, so readers see them out of order",
+   "A crash can lose the last acknowledged commits, but recovery stays consistent"
   ],
   "correct_index": 3,
   "explanation": "Delaying the log flush only risks the tail of recent commits; the log is still written in order, so recovery restores a transaction-consistent state, just slightly older. It is a durability-for-speed trade, not an atomicity or isolation one. Acceptable for loss-tolerant workloads, unsuitable for payments.",
@@ -807,8 +831,8 @@
   "code_snippet": null,
   "code_lang": null,
   "options": [
-   "Lower the isolation level to READ UNCOMMITTED so T2 sees T1's write earlier",
-   "Do the update atomically, UPDATE item SET stock = stock - 1, or read the row with SELECT ... FOR UPDATE",
+   "Lower the isolation level to READ UNCOMMITTED so that T2 sees T1's write before it commits",
+   "Decrement in place with stock = stock - 1, or read the row with SELECT ... FOR UPDATE",
    "Wrap each SELECT in its own transaction so that each read gets a fresh value",
    "Retry the UPDATE after COMMIT until the row count it reports equals one"
   ],
@@ -826,13 +850,13 @@
   "code_snippet": null,
   "code_lang": null,
   "options": [
-   "Write skew: they wrote different rows after reading overlapping data, so write-write checks never fired; use SERIALIZABLE or lock the rows read",
+   "Write skew: disjoint writes based on overlapping reads pass the write-write check",
    "A dirty read: T2 saw T1's uncommitted off-call update and acted on it",
-   "A lost update: T2 overwrote the row that T1 had just updated before commit",
+   "A lost update: T2 overwrote the row that T1 had just updated, before T1 committed",
    "A phantom: T1 inserted a new on-call row that matched T2's count query"
   ],
   "correct_index": 0,
-  "explanation": "Snapshot isolation only rejects concurrent writes to the same row, but here the write sets are disjoint while each decision depended on the other's row. Serializable isolation, or explicit locks on the rows read, detects the read-write conflict. Neither transaction saw uncommitted data or overwrote the other.",
+  "explanation": "Snapshot isolation only rejects concurrent writes to the same row, but here the write sets are disjoint while each decision depended on the other's row. Serializable isolation, or explicit locks on the rows read (SELECT ... FOR UPDATE), prevents it by detecting or blocking the read-write conflict. Neither transaction saw uncommitted data or overwrote the other.",
   "remediation_sim_id": "query-dungeon"
  },
  {
@@ -845,10 +869,10 @@
   "code_snippet": null,
   "code_lang": null,
   "options": [
-   "It guarantees only a result equal to some serial order, and engines may abort a transaction that the application must retry",
+   "It only requires a serial-equivalent result; transactions overlap and some may abort",
    "Every engine implements it with one global lock, so throughput never scales",
    "It removes deadlocks, since overlapping transactions can no longer occur",
-   "It adds protection only against dirty reads beyond what READ COMMITTED gives"
+   "It adds protection only against dirty reads, beyond what READ COMMITTED already gives"
   ],
   "correct_index": 0,
   "explanation": "Serializable is defined by outcome, not by execution: engines use locking or multiversion conflict detection, so many transactions run concurrently, and some may fail with a serialization error that must be retried. It also covers phantoms and write skew, far more than dirty reads. Locking implementations can still deadlock.",
@@ -883,8 +907,8 @@
   "code_snippet": null,
   "code_lang": null,
   "options": [
-   "Row writers also hold IX on the table, which conflicts with S, so one table-level entry settles it",
-   "It scans all row lock entries to see whether any exclusive lock exists",
+   "Row writers also hold IX on the table, which conflicts with S, so one entry decides",
+   "It scans all row lock entries to see whether any of them is an exclusive lock",
    "It escalates the row locks into one table X lock before every row write",
    "IX is compatible with S, so the scan starts and reads uncommitted rows"
   ],
@@ -921,13 +945,13 @@
   "code_snippet": null,
   "code_lang": null,
   "options": [
-   "Raise the isolation level to SERIALIZABLE so the statements cannot interleave, as most engines do by default",
-   "Each transfer should lock the lower account id first, so no cycle can form; retry any victim",
+   "Raise the isolation level to SERIALIZABLE so the statements cannot interleave",
+   "Lock the lower account id first in every transfer, so no cycle can form",
    "Increase the lock timeout so each transaction waits for the other longer",
    "Take a shared lock on the first account so the second update can pass"
   ],
   "correct_index": 1,
-  "explanation": "Both transactions hold one row and request the other in opposite order, which forms a wait-for cycle. A global lock ordering removes the cycle. A longer timeout only delays the abort, stricter isolation does not reorder lock requests, and a shared lock still blocks the other's exclusive request.",
+  "explanation": "Both transactions hold one row and request the other in opposite order, which forms a wait-for cycle. A global lock ordering removes the cycle, and any victim that still occurs should simply be retried. A longer timeout only delays the abort, stricter isolation does not reorder lock requests, and a shared lock still blocks the other's exclusive request.",
   "remediation_sim_id": "query-dungeon"
  },
  {
@@ -942,7 +966,7 @@
   "options": [
    "They are equivalent, since both only ever abort transactions that sit on a cycle",
    "Timeouts guarantee that no deadlock is possible because locks are taken in order",
-   "Detection finds real cycles and picks a victim, at graph upkeep cost; timeouts may abort merely slow transactions",
+   "Detection aborts only true cycle members; timeouts can also abort slow, healthy work",
    "Detection works only when two-phase locking has been disabled for the table"
   ],
   "correct_index": 2,
