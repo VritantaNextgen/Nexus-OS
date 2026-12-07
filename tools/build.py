@@ -142,7 +142,9 @@ for x in json.load(open(os.path.join(ROOT, "docs", "openart_batch_manifest.json"
 if os.path.isdir(art_src):
     os.makedirs(os.path.join(OUT, "assets", "art"), exist_ok=True)
     for f in sorted(os.listdir(art_src)):
-        if f.endswith(".webp"):
+        # an artifact holds at most 512 files, so its bundle leaves out the Lab family covers and the
+        # welcome-page art (the welcome page is site-only); the app falls back to drawings there
+        if f.endswith(".webp") and not (a.target == "artifact" and f.startswith(("fam-", "landing-"))):
             shutil.copy(os.path.join(art_src, f), os.path.join(OUT, "assets", "art", f))
             art_index[f[:-5]] = {"s": "assets/art/" + f, "a": art_alt.get(f[:-5], "")}
 with open(os.path.join(OUT, "data", "art-index.json"), "w", encoding="utf-8") as fh:
