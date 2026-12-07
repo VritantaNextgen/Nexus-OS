@@ -1,0 +1,686 @@
+{
+ "os.process": {
+  "title": "A process is a program that is running",
+  "doodle": "gear",
+  "big": "A program is a recipe on the shelf. A ==process is the recipe being cooked==: its own memory, its own open files, and a saved place in the steps.",
+  "keys": [
+   {
+    "t": "The OS keeps one **process control block** (PCB) per process: its id, state, saved registers, program counter, memory map and open files.",
+    "m": "The PCB is the bookmark that lets a paused process carry on later."
+   },
+   {
+    "t": "A process moves between states: ==new, ready, running, waiting, terminated==. Only one process per core is _running_ at any moment.",
+    "m": "Waiting means it asked for something slow, like a disk read."
+   },
+   {
+    "t": "Programs ask the kernel for help through **system calls**. The CPU switches from user mode to kernel mode, does the privileged work, then switches back.",
+    "m": "User code cannot touch hardware directly. That is the point."
+   },
+   {
+    "t": "`fork()` makes a copy of the caller. The child carries on from the same line, not from `main()`. `exec()` then swaps in a new program.",
+    "m": "fork returns 0 in the child and the child's id in the parent."
+   }
+  ],
+  "diagram": {
+   "type": "cycle",
+   "items": [
+    "Ready",
+    "Running",
+    "Waiting for I/O"
+   ],
+   "center": "new joins Ready; exit leaves Running",
+   "caption": "A process loops between ready, running and waiting until it exits."
+  },
+  "remember": "Program = file on disk. Process = that program running, plus its state in a PCB.",
+  "trap": {
+   "wrong": "fork() starts the child again from main().",
+   "right": "The child is a copy that resumes at the very next instruction after fork(). Only the return value tells parent and child apart."
+  },
+  "friend": "Your computer seems to run fifty things at once. Really, the OS keeps a folder for each running program, saying where it got to. It lets one program run for a moment, writes its place in the folder, and picks the next. A process is one of those folders plus the program it belongs to.",
+  "imagine": [
+   "Imagine a library with one reading desk and fifty readers. What must each reader write on a slip before they give up the desk, so they can pick up exactly where they stopped?",
+   "Imagine a parent process forks a child and then never calls wait(). What is left behind in the process table when the child finishes, and why does the OS keep it?",
+   "Imagine a web server starts one process per visitor. What does each visitor's process have of its own, and what would need a system call to share?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if user programs could run in kernel mode?",
+    "a": "Any program could write over another process's memory, talk to the disk directly or disable interrupts. One buggy or hostile program could crash the whole machine or read everyone's secrets. The user/kernel split is what lets the OS stay in charge."
+   },
+   {
+    "q": "What would break if the OS forgot to save the program counter in the PCB during a switch?",
+    "a": "When the process ran again, the CPU would not know which instruction comes next. It would restart in the wrong place, repeating or skipping work, and almost certainly crash. Saving the registers and program counter is what makes pausing invisible to the program."
+   }
+  ],
+  "map": [
+   {
+    "label": "What the OS does",
+    "from": "what-an-os-is"
+   },
+   {
+    "label": "Crossing into the kernel",
+    "from": "user-and-kernel-mode"
+   },
+   {
+    "label": "A process's life",
+    "from": "process-vs-program"
+   },
+   {
+    "label": "Making new processes",
+    "from": "fork"
+   },
+   {
+    "label": "Watching and signalling",
+    "from": "signals"
+   },
+   {
+    "label": "Talking and isolating",
+    "from": "ipc-and-pipes"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Processes & the process control block: a traveller with a backpack holding a map, a notebook and keys, parked on a bench while waiting for the train"
+ },
+ "os.threads": {
+  "title": "Threads share a home, keep their own stack",
+  "doodle": "branch",
+  "big": "Threads are several workers inside one process. They ==share the code, globals and heap==, but each has its own stack, registers and program counter.",
+  "keys": [
+   {
+    "t": "Because threads share an address space, they can hand each other data just by writing to memory. No copying, no pipes.",
+    "m": "That same sharing is why threads need locks."
+   },
+   {
+    "t": "Switching between threads of one process is cheaper than switching processes: the memory map stays the same, so there is no page-table swap.",
+    "m": "Cheaper, not free: registers still get saved and caches still cool down."
+   },
+   {
+    "t": "**User-level threads** are managed by a library; **kernel-level threads** are scheduled by the OS. Only kernel threads can run truly in parallel on many cores.",
+    "m": "Models: many-to-one, one-to-one, many-to-many."
+   },
+   {
+    "t": "A **thread pool** keeps a few threads alive and feeds them tasks, so you do not pay to create a thread for every small job.",
+    "m": "Event loops are the other way: one thread, many waiting tasks."
+   }
+  ],
+  "diagram": {
+   "type": "stack",
+   "top": "One process",
+   "items": [
+    "Code",
+    "Global data",
+    "Heap",
+    "Stack of thread 1",
+    "Stack of thread 2"
+   ],
+   "side": [
+    "shared",
+    "shared",
+    "shared",
+    "own",
+    "own"
+   ],
+   "hl": [
+    3,
+    4
+   ],
+   "caption": "Every thread sees the same code, globals and heap. Each has a private stack."
+  },
+  "remember": "Shared: code, globals, heap, open files. Private: stack, registers, program counter.",
+  "trap": {
+   "wrong": "Each thread gets its own heap.",
+   "right": "All threads in a process share one heap. An object one thread allocates can be read, changed or freed by any other thread."
+  },
+  "friend": "A process is like a kitchen. Threads are cooks working in it at the same time. They share the fridge and the cupboards, so they can pass food around easily, but each cook has their own notepad of what they are doing right now. Sharing the fridge is handy and also why two cooks can grab the last egg at once.",
+  "imagine": [
+   "Imagine a photo app that resizes 500 pictures. How would you split the work across four threads, and what would they all need to share?",
+   "Imagine a game where the drawing thread and the physics thread both read the player's position. What could go wrong if one is halfway through writing it?",
+   "Imagine you could only have user-level threads on an 8-core laptop. Why would your program still use just one core?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if two threads shared one stack?",
+    "a": "Each function call pushes a frame. Two threads pushing and popping on the same stack would overwrite each other's local variables and return addresses, so returns would jump to the wrong place. Every thread needs its own stack because every thread has its own chain of calls."
+   },
+   {
+    "q": "What would break if a program created a brand-new thread for every incoming request during a traffic spike?",
+    "a": "Thousands of threads each need a stack and kernel bookkeeping. Memory runs out, the scheduler spends its time switching instead of working, and response time collapses. A thread pool caps the number of threads and queues the extra work."
+   }
+  ],
+  "map": [
+   {
+    "label": "What threads share",
+    "from": "address-space-layout"
+   },
+   {
+    "label": "Kinds of threading",
+    "from": "multitasking-multithreading-multiprocessing"
+   },
+   {
+    "label": "Using threads",
+    "from": "posix-threads"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Threads & context switching: several cooks in one shared kitchen, each with their own notebook and pencil"
+ },
+ "os.sched": {
+  "title": "Who runs next, and for how long?",
+  "doodle": "clock",
+  "big": "The scheduler picks the next ready process. Every rule is a trade: ==short average waits versus fairness== and quick response.",
+  "keys": [
+   {
+    "t": "**FCFS** runs jobs in arrival order. Simple, but one long job makes everyone behind it wait: the ==convoy effect==.",
+    "m": "Like one full trolley at a single checkout."
+   },
+   {
+    "t": "**SJF** runs the shortest job first and gives the lowest average waiting time. **SRTF** is its pre-emptive version: a newly arrived shorter job takes over.",
+    "m": "Catch: you must guess how long a job will take."
+   },
+   {
+    "t": "**Round Robin** gives each process a time quantum, then moves it to the back of the queue. Nobody waits more than (n − 1) quanta to get the CPU again.",
+    "m": "Quantum too small: all switching. Too big: it becomes FCFS."
+   },
+   {
+    "t": "**Priority** scheduling can starve low-priority work forever. **Aging** slowly raises the priority of anything that has waited a long time.",
+    "m": "Starvation is a waiting problem, not a deadlock."
+   }
+  ],
+  "diagram": {
+   "type": "grid",
+   "head": [
+    "Rule",
+    "Picks",
+    "Pre-empts?"
+   ],
+   "rows": [
+    [
+     "FCFS",
+     "earliest arrival",
+     "no"
+    ],
+    [
+     "SJF",
+     "shortest burst",
+     "no"
+    ],
+    [
+     "SRTF",
+     "least time left",
+     "yes"
+    ],
+    [
+     "Round Robin",
+     "next in queue",
+     "every quantum"
+    ],
+    [
+     "Priority",
+     "highest priority",
+     "either"
+    ]
+   ],
+   "hl": [
+    "1,1"
+   ],
+   "caption": "SJF wins on average waiting time; Round Robin wins on response."
+  },
+  "remember": "Waiting time = turnaround time − burst time. Turnaround time = finish time − arrival time.",
+  "trap": {
+   "wrong": "A smaller time quantum is always better.",
+   "right": "Each switch costs time. With a tiny quantum the CPU spends most of its time context switching instead of running programs."
+  },
+  "friend": "Think of a single coffee machine and a queue of people. Serve in order and one person making ten coffees holds everyone up. Serve the quickest orders first and most people are happy, but the big order might wait forever. Give everyone one cup at a time and nobody waits too long to start. That is the whole of CPU scheduling.",
+  "imagine": [
+   "Imagine a hospital emergency room as a scheduler. Which algorithm is it closest to, and how does it stop a minor injury waiting all night?",
+   "Imagine a music player and a huge video export share one CPU. Which scheduling rule keeps the music from stuttering, and why?",
+   "Imagine three jobs arrive together needing 2, 8 and 4 ms. Work out the average waiting time under FCFS in that order and under SJF. How big is the difference?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if a Round Robin quantum were set to one hour?",
+    "a": "Almost no process uses a whole hour at once, so each runs until it finishes or blocks. Round Robin turns into FCFS: an interactive program could wait behind a long job for minutes, and the system would feel frozen."
+   },
+   {
+    "q": "What would break if a strict priority scheduler had no aging?",
+    "a": "As long as high-priority work keeps arriving, low-priority processes never get the CPU. They starve. Aging fixes it by raising a process's priority the longer it waits, so everything eventually runs."
+   }
+  ],
+  "map": [
+   {
+    "label": "Goals and rules",
+    "from": "types-of-os"
+   },
+   {
+    "label": "Classic algorithms",
+    "from": "fcfs-convoy"
+   },
+   {
+    "label": "Priorities",
+    "from": "priority-and-aging"
+   },
+   {
+    "label": "Mixing queues and shares",
+    "from": "multilevel-queues"
+   },
+   {
+    "label": "Deadlines and many cores",
+    "from": "real-time-scheduling"
+   }
+  ],
+  "sceneAlt": "Thinking scene for CPU scheduling: a tortoise timekeeper at a single turnstile with a queue of travellers and an hourglass for fair turns"
+ },
+ "os.sync": {
+  "title": "One at a time in the critical section",
+  "doodle": "lock",
+  "big": "When threads share data, the code that touches it is a ==critical section==. Only one thread may be inside at once, or updates get lost.",
+  "keys": [
+   {
+    "t": "A correct solution needs **mutual exclusion** (one inside), **progress** (if it is free, someone gets in) and **bounded waiting** (nobody waits forever).",
+    "m": "Three rules. Learn them as a set."
+   },
+   {
+    "t": "A **mutex** is a lock with an owner: the thread that locked it must unlock it. Hardware gives us atomic **test-and-set** and **compare-and-swap** to build it.",
+    "m": "Atomic: it happens all at once, nobody can see it half done."
+   },
+   {
+    "t": "A **semaphore** is a counter. `wait()` takes one and blocks when there are none left; `signal()` gives one back and may wake a sleeper.",
+    "m": "Start it at 3 to let three threads use three printers."
+   },
+   {
+    "t": "A **condition variable** lets a thread sleep until something becomes true, like 'the buffer has an item'. Always re-check the condition in a loop after waking.",
+    "m": "Wake-ups can be spurious, and someone else may get there first."
+   }
+  ],
+  "diagram": {
+   "type": "vs",
+   "a": {
+    "t": "Mutex",
+    "items": [
+     "has one owner",
+     "only the owner unlocks",
+     "guards a critical section"
+    ]
+   },
+   "b": {
+    "t": "Semaphore",
+    "items": [
+     "is a counter",
+     "any thread may signal",
+     "counts resources or events"
+    ]
+   },
+   "caption": "A binary semaphore looks like a mutex but has no owner."
+  },
+  "remember": "Lock, do the smallest possible work, unlock. Hold a lock for as short a time as you can.",
+  "trap": {
+   "wrong": "Turning off interrupts protects shared data on any machine.",
+   "right": "On a multicore machine another core keeps running and can still touch the data. Disabling interrupts only stops switches on the one core."
+  },
+  "friend": "Picture a shared bathroom with one key on a hook. Take the key, go in, come out, hang it back. Anyone else must wait for the key. A mutex is that key. A semaphore is a bowl of three keys for three bathrooms: take one if there is one, wait if the bowl is empty.",
+  "imagine": [
+   "Imagine two cash machines updating the same bank balance at the same moment. Walk through the read, add and write steps and find where money vanishes.",
+   "Imagine a car park with 50 spaces and a sign at the gate. Which synchronisation tool is the sign, and what number does it start at?",
+   "Imagine a bakery with a shelf that holds 10 loaves, one baker and many customers. Which two things must the baker and customers wait for?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if a thread forgot to unlock a mutex on an error path?",
+    "a": "The lock stays held forever. Every other thread that needs it blocks and never wakes, so that part of the program freezes. This is why languages offer try/finally, with blocks or RAII guards that unlock on every path out."
+   },
+   {
+    "q": "What would break if the producer–consumer buffer had a mutex but no 'not full' and 'not empty' waiting?",
+    "a": "Consumers would find an empty buffer and have to spin, checking again and again and wasting CPU, or read garbage. Producers would overwrite unread items when the buffer was full. The counting semaphores or condition variables are what make each side wait politely."
+   }
+  ],
+  "map": [
+   {
+    "label": "The problem",
+    "from": "race-conditions"
+   },
+   {
+    "label": "Locks",
+    "from": "mutex-locks"
+   },
+   {
+    "label": "Semaphores and waiting",
+    "from": "semaphores"
+   },
+   {
+    "label": "Classic problems",
+    "from": "producer-consumer"
+   },
+   {
+    "label": "Bugs and the hardware",
+    "from": "concurrency-bugs"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Synchronization: mutexes & semaphores: a narrow bridge with a counting gate that lets one traveller cross at a time"
+ },
+ "os.deadlock": {
+  "title": "Everyone waiting, nobody moving",
+  "doodle": "loop",
+  "big": "Deadlock is a circle of processes, each holding something and waiting for something another holds. It needs ==all four Coffman conditions at once==.",
+  "keys": [
+   {
+    "t": "The four conditions: **mutual exclusion**, **hold and wait**, **no pre-emption**, **circular wait**. Remove any one and deadlock cannot happen.",
+    "m": "Mnemonic: Mutual, Hold, No-steal, Circle."
+   },
+   {
+    "t": "**Prevention** breaks a condition by design. The easiest is a global lock order: always take lock A before lock B, so no circle can form.",
+    "m": "Ordering breaks circular wait."
+   },
+   {
+    "t": "**Avoidance** checks each request first. The **Banker's algorithm** grants it only if the system stays in a ==safe state==: some order exists in which everyone can finish.",
+    "m": "Unsafe does not mean deadlocked yet. It means it could happen."
+   },
+   {
+    "t": "**Detection and recovery** lets it happen, finds a cycle in the wait-for graph, then kills or rolls back a victim.",
+    "m": "Some systems just ignore it: the ostrich approach."
+   }
+  ],
+  "diagram": {
+   "type": "cycle",
+   "items": [
+    "P1 holds the printer",
+    "P1 waits for the scanner",
+    "P2 holds the scanner",
+    "P2 waits for the printer"
+   ],
+   "center": "circular wait",
+   "hl": [
+    1,
+    3
+   ],
+   "caption": "A cycle of hold-and-wait. Nobody will ever let go."
+  },
+  "remember": "Need = Max − Allocation. A state is safe if you can find an order that lets every process finish.",
+  "trap": {
+   "wrong": "An unsafe state means the system is already deadlocked.",
+   "right": "Unsafe only means deadlock is possible if processes ask for their maximum. It may still finish fine; avoidance just refuses to take the risk."
+  },
+  "friend": "Two people meet in a narrow hallway, each carrying a box, and each waits for the other to step back. Neither will drop the box, neither can pass, so they stand there forever. That is deadlock. A simple house rule like 'whoever is heading north always steps aside' makes it impossible.",
+  "imagine": [
+   "Imagine four cars at a four-way stop, each waiting for the car on its right. Which Coffman condition does a rule like 'the car from the north goes first' break?",
+   "Imagine a bank with 10 units of cash and three customers who might each need up to 6. When should the banker say 'not yet' to a request?",
+   "Imagine two threads that each lock the accounts table and then the audit table, but in opposite orders. Sketch the wait-for graph at the moment they get stuck."
+  ],
+  "breaks": [
+   {
+    "q": "What would break if a programmer added one function that takes locks in the reverse of the agreed order?",
+    "a": "Usually nothing, so it passes testing. But under load, one thread can hold A and wait for B while this function holds B and waits for A. The program hangs rarely and unpredictably. One exception to the lock order is enough to bring back circular wait."
+   },
+   {
+    "q": "What would break if the OS let any process pre-empt any resource, like snatching a printer mid-page?",
+    "a": "Deadlock would be impossible, but the work would be ruined: half-printed pages, half-written files, corrupted data. Pre-emption only works for resources whose state can be saved and restored, like the CPU or memory."
+   }
+  ],
+  "map": [
+   {
+    "label": "Spotting deadlock",
+    "from": "what-is-deadlock"
+   },
+   {
+    "label": "Preventing and avoiding",
+    "from": "deadlock-prevention"
+   },
+   {
+    "label": "After the fact",
+    "from": "detection-recovery"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Deadlocks: Coffman conditions & Banker's algorithm: four paper carts blocking a crossroads in a circle, each waiting for the next to move"
+ },
+ "os.memory": {
+  "title": "Every address is a polite fiction",
+  "doodle": "table",
+  "big": "Each process sees its own neat address space. The ==MMU translates every address==: page number to frame number, same offset.",
+  "keys": [
+   {
+    "t": "Memory is cut into equal **pages** (virtual) and **frames** (physical). An address splits into a page number and an offset inside the page.",
+    "m": "4 KiB pages → the low 12 bits are the offset."
+   },
+   {
+    "t": "The **page table** maps each page to a frame, with a valid bit. Invalid means 'not in memory' or 'not yours', and the CPU raises a **page fault**.",
+    "m": "Each process has its own page table."
+   },
+   {
+    "t": "The **TLB** is a small cache of recent translations. A TLB hit skips the page-table walk; a miss costs extra memory reads.",
+    "m": "Effective access time weighs hits and misses."
+   },
+   {
+    "t": "**Demand paging** loads a page only when it is first touched. **Copy-on-write** lets a forked child share pages until someone writes.",
+    "m": "Paging has no external fragmentation, only a bit of internal waste."
+   }
+  ],
+  "diagram": {
+   "type": "chain",
+   "items": [
+    "Virtual address",
+    "Page number + offset",
+    "TLB, then page table",
+    "Frame number + same offset",
+    "Physical address"
+   ],
+   "hl": [
+    2
+   ],
+   "caption": "The offset passes straight through. Only the page number is translated."
+  },
+  "remember": "Physical address = frame number × page size + offset.",
+  "trap": {
+   "wrong": "Virtual memory just means using the disk as extra RAM.",
+   "right": "Virtual memory is the translation itself: private address spaces, protection and sharing. Swapping to disk is one feature built on top of it."
+  },
+  "friend": "Every flat in a building thinks it is number 1 on its own floor plan. The caretaker keeps a list: 'flat 1 of tenant A is really room 37'. Tenants use their own numbers; the caretaker quietly translates. That list is the page table, and the caretaker's sticky-note shortlist of recent lookups is the TLB.",
+  "imagine": [
+   "Imagine two programs both store a value at address 0x1000. How can they both be right without overwriting each other?",
+   "Imagine a 32-bit machine with 4 KiB pages. How many bits are the offset, and how many entries would a one-level page table need?",
+   "Imagine a fork() copied every page of a 2 GiB process straight away, and the child then ran exec(). What does copy-on-write save?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if there were no TLB?",
+    "a": "Every memory access would first need one or more extra memory reads to walk the page table. Programs could run several times slower. The TLB works because programs reuse the same few pages again and again."
+   },
+   {
+    "q": "What would break if every process shared one page table?",
+    "a": "There would be no isolation: any process could read or overwrite any other process's memory, and a bug in one would crash the rest. Private page tables are what give each process its own safe world."
+   }
+  ],
+  "map": [
+   {
+    "label": "Addresses and allocation",
+    "from": "bits-hex-and-addresses"
+   },
+   {
+    "label": "Paging",
+    "from": "paging"
+   },
+   {
+    "label": "Making translation fast",
+    "from": "multilevel-hashed-inverted"
+   },
+   {
+    "label": "Virtual memory tricks",
+    "from": "demand-paging"
+   },
+   {
+    "label": "Under pressure",
+    "from": "allocators-malloc"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Paging & virtual memory: a robot holding a folding map that translates pretend street numbers into real houses"
+ },
+ "os.replace": {
+  "title": "Memory is full. Who gets evicted?",
+  "doodle": "box",
+  "big": "On a page fault with no free frame, the OS must evict a victim page. ==The victim you pick sets the fault rate==.",
+  "keys": [
+   {
+    "t": "**FIFO** evicts the page that arrived first. Easy, but it may throw out a page that is used all the time.",
+    "m": "Oldest is not the same as least useful."
+   },
+   {
+    "t": "**Optimal** evicts the page used furthest in the future. It gives the fewest faults, but needs to see the future, so it is only a yardstick.",
+    "m": "Use it to grade the others."
+   },
+   {
+    "t": "**LRU** evicts the page unused for the longest time, betting that the recent past predicts the near future. **Clock** (second chance) is a cheap approximation using a reference bit.",
+    "m": "True LRU needs a timestamp on every access: too costly."
+   },
+   {
+    "t": "**Thrashing**: if processes' working sets do not fit in memory, the machine spends its time paging, not working. Fix it by running fewer processes.",
+    "m": "CPU use drops while the disk is flat out."
+   }
+  ],
+  "diagram": {
+   "type": "cells",
+   "title": "LRU with 3 frames (F = fault)",
+   "items": [
+    "7",
+    "0",
+    "1",
+    "2",
+    "0",
+    "3",
+    "0",
+    "4"
+   ],
+   "labels": [
+    "F",
+    "F",
+    "F",
+    "F",
+    "hit",
+    "F",
+    "hit",
+    "F"
+   ],
+   "hl": [
+    4,
+    6
+   ],
+   "caption": "6 faults in 8 references. The 2 hits are pages used recently."
+  },
+  "remember": "Belady's anomaly: under FIFO, more frames can mean more faults. LRU and Optimal never do this.",
+  "trap": {
+   "wrong": "Adding more processes keeps the CPU busier and cures thrashing.",
+   "right": "More processes means even less memory each, so even more faults. You cure thrashing by reducing the load or adding memory."
+  },
+  "friend": "Your desk fits three books and you need a fourth. You can put back the book you fetched first, the book you will need last, or the book you haven't opened for longest. The last rule, least recently used, is what most systems roughly follow, because what you used a minute ago you'll probably use again.",
+  "imagine": [
+   "Imagine a phone with lots of apps open and little memory. Which app would you close first, and is your rule closer to FIFO or LRU?",
+   "Imagine the reference string 1, 2, 3, 4, 1, 2, 5, 1, 2, 3, 4, 5 under FIFO with 3 and then 4 frames. Count the faults. What surprise do you find?",
+   "Imagine a program that loops over an array slightly bigger than memory. Why is LRU the worst possible choice for it?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if the OS always evicted a page at random?",
+    "a": "It would still work and avoids Belady-style pathologies, but it would sometimes evict hot pages that are needed again at once, so the fault rate would be higher than LRU on typical programs. Random is a baseline, not a good policy."
+   },
+   {
+    "q": "What would break if a dirty page were evicted without writing it back to disk?",
+    "a": "The changes made to that page would be lost. The next time the page was loaded, the program would see old data. That is why the OS tracks a dirty bit and writes modified pages out before reusing their frames."
+   }
+  ],
+  "map": [
+   {
+    "label": "Who gets evicted",
+    "from": "faults-and-victims"
+   },
+   {
+    "label": "Surprises and shortcuts",
+    "from": "belady-anomaly"
+   },
+   {
+    "label": "When paging takes over",
+    "from": "thrashing"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Page replacement: FIFO, LRU & optimal: a full bookshelf and a tortoise choosing the dustiest unused book to remove for a new one"
+ },
+ "os.fs_admin": {
+  "title": "A file is an inode plus its blocks",
+  "doodle": "sheet",
+  "big": "A file's details live in an ==inode==: owner, size, permissions and pointers to data blocks. A directory is just a file that maps names to inode numbers.",
+  "keys": [
+   {
+    "t": "A **hard link** is another name for the same inode. A **symbolic link** is a tiny file holding a path. Delete the target and a symlink dangles.",
+    "m": "Data is freed only when the last hard link is gone and no one has it open."
+   },
+   {
+    "t": "Permissions are **rwx** for owner, group and others. `chmod 640` means owner rw, group r, others nothing.",
+    "m": "r=4, w=2, x=1. Add them up per group."
+   },
+   {
+    "t": "**Journaling** writes what it is about to change into a log first, so after a crash the file system can replay or undo and stay consistent.",
+    "m": "It protects structure, not every byte of your data."
+   },
+   {
+    "t": "A server admin's daily tools: `df` and `du` for space, `systemctl` for services, `journalctl` for logs, `cron` for schedules, `sudo` for privilege.",
+    "m": "Least privilege: never just chmod 777 to make an error go away."
+   }
+  ],
+  "diagram": {
+   "type": "chain",
+   "items": [
+    "Name in a directory",
+    "Inode number",
+    "Inode: owner, size, rwx",
+    "Data blocks"
+   ],
+   "caption": "The name is not part of the file. It is an entry that points at the inode."
+  },
+  "remember": "rwx = 4 + 2 + 1. 7 = everything, 6 = read and write, 5 = read and run, 4 = read only.",
+  "trap": {
+   "wrong": "chmod 777 is a safe fix for a permission error.",
+   "right": "777 lets every user change or replace the file. Find out who actually needs access and grant just that, usually with ownership or group changes."
+  },
+  "friend": "A file is like a parcel in a warehouse. The parcel itself sits on shelves (data blocks). A label card (the inode) says who owns it, how big it is and which shelves it is on. Folders are just lists that say 'the thing called holiday.jpg has label card 81'. You can have two names pointing at the same card.",
+  "imagine": [
+   "Imagine you delete a 10 GB log file but `df` still shows the disk as full. What could still be holding the file open, and how would you find it?",
+   "Imagine a power cut halfway through moving a file between two directories. What could the disk look like without a journal?",
+   "Imagine a shared project folder where everyone in a team must edit files but outsiders must not see them. Which owner, group and permission bits would you set?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if a web server ran as root?",
+    "a": "Any bug that lets an attacker run code would hand them the whole machine: every file, every user, every service. Running it as a dedicated low-privilege user limits the damage to what that account can touch."
+   },
+   {
+    "q": "What would break if logs were never rotated?",
+    "a": "Log files would grow until the disk filled up. Then services that need to write anything, including databases, would fail. Log rotation compresses and deletes old logs on a schedule so the disk never fills by surprise."
+   }
+  ],
+  "map": [
+   {
+    "label": "Files and directories",
+    "from": "files-paths"
+   },
+   {
+    "label": "Permissions",
+    "from": "permissions-rwx"
+   },
+   {
+    "label": "Crash safety and disks",
+    "from": "journaling-crash-consistency"
+   },
+   {
+    "label": "Devices and sharing",
+    "from": "io-devices-dma"
+   },
+   {
+    "label": "Running a Linux server",
+    "from": "boot-and-init"
+   },
+   {
+    "label": "Shell, jobs and logs",
+    "from": "shell-basics"
+   },
+   {
+    "label": "Windows Server",
+    "from": "windows-server-roles-ad-gpo"
+   }
+  ],
+  "sceneAlt": "Thinking scene for File systems & server administration: a cellar of index cards with strings pointing to drawers of paper blocks"
+ }
+}

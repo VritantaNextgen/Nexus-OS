@@ -1,11 +1,12 @@
 /* ---------- shell: router, HUD, dock, today's path, toasts, achievements, install ---------- */
 let ROUTE='atlas';
-const VIEWS=['journal','workshop','research','library'];
+const VIEWS=['journal','workshop','lab','research','library'];
 const ICON={
   atlas:'<path d="M3 15c3-2 6 2 9 0s6-2 9 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M6 12c0-2 3-3 6-3s6 1 6 3c0 3-4 5-6 8-2-3-6-5-6-8z" fill="currentColor" opacity=".9"/><path d="M12 4v5" stroke="currentColor" stroke-width="2"/><path d="M12 4l4 1.5-4 1.5z" fill="currentColor"/>',
   journal:'<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 17a3 3 0 0 1 3-3h11" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 8h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   workshop:'<circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   research:'<path d="M7 3h7l5 5v13H7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M14 3v5h5M10 13h6M10 17h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  lab:'<path d="M4 18h4V9H4zM10 18h4V5h-4zM16 18h4v-6h-4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M3 21h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   library:'<path d="M4 4h4v16H4zM10 4h4v16h-4z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 5.5l3.5-1 3 15-3.5 1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
   search:'<circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15 15l5.5 5.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
   menu:'<circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/>',
@@ -26,6 +27,9 @@ function parseRoute(){
   if((m=/^island-([a-z]+)$/.exec(h))&&DOM[m[1]])return{v:'island',d:m[1]};
   if((m=/^skill-(.+)$/.exec(h))&&SLUG2[m[1]])return{v:'skill',id:SLUG2[m[1]]};
   if((m=/^sim-([a-z0-9-]+)$/.exec(h))&&SIMDEF[m[1]])return SIMDEF[m[1]].id==='kernel-command'?{v:'workshop',kernel:true}:SIMDEF[m[1]].status==='playable'?{v:'sim',id:m[1]}:{v:'workshop'};
+  if((m=/^lab-([a-z0-9-]+)$/.exec(h)))return{v:'lab',id:m[1]};
+  if((m=/^notes-(.+)$/.exec(h))&&SLUG2[m[1]])return{v:'notes',id:SLUG2[m[1]]};if((m=/^flows-([a-z]+)$/.exec(h))&&DOM[m[1]])return{v:'notes',d:m[1]};
+  if(h==='stories')return{v:'story',d:null};if((m=/^story-([a-z]+)(?:-(\d+))?$/.exec(h))&&DOM[m[1]])return{v:'story',d:m[1],p:m[2]!=null?+m[2]:null};if((m=/^present-(.+)$/.exec(h))&&SLUG2[m[1]])return{v:'present',id:SLUG2[m[1]]};
   if(h==='review')return{v:'journal',review:true};
   if(VIEWS.includes(h))return{v:h};
   return{v:'atlas'};
@@ -40,6 +44,9 @@ function applyRoute(){
   if(r.v==='workshop'){renderWorkshop();renderKernel();renderWsPlay();if(r.kernel)setTimeout(()=>$('#kernel').scrollIntoView({behavior:REDUCED?'auto':'smooth',block:'start'}),80)}
   if(r.v==='sim')renderSimRoom(r.id);
   if(r.v!=='sim')closeSim();
+  if(r.v==='lab')openLab(r.id||null);else if(typeof labStop==='function')labStop();
+  if(r.v==='notes')renderNotesView(r);
+  if(r.v==='story')openStory(r.d,r.p);if(r.v==='present')openPresent(r.id);else closePresent();
   if(r.v==='research')renderPapers();
   if(r.v==='library'){LT=S.sel;renderLibrary()}
   if(r.v!=='skill'&&lessonInst){lessonInst.destroy();lessonInst=null;curLesson=null}
@@ -53,7 +60,7 @@ addEventListener('hashchange',applyRoute);
 
 function renderDock(){
   const due=dueIds().length,on=ROUTE==='island'||ROUTE==='skill'?'atlas':ROUTE==='sim'?'workshop':ROUTE;
-  $('#dock').innerHTML=[['atlas','Atlas'],['journal','Journal'],['workshop','Workshop'],['research','Research'],['library','Library'],['search','Search']].map(([k,l])=>`<button type="button" data-dock="${k}" ${k===on?'aria-current="page"':''}>${ic(k)}<span>${l}</span>${k==='journal'&&due?`<b class="badge" aria-label="${due} reviews due">${due}</b>`:''}</button>`).join('');
+  $('#dock').innerHTML=[['atlas','Atlas'],['journal','Journal'],['workshop','Workshop'],['lab','Lab'],['research','Research'],['library','Library'],['search','Search']].map(([k,l])=>`<button type="button" data-dock="${k}" ${k===on?'aria-current="page"':''}>${ic(k)}<span>${l}</span>${k==='journal'&&due?`<b class="badge" aria-label="${due} reviews due">${due}</b>`:''}</button>`).join('');
 }
 $('#dock').addEventListener('click',e=>{const b=e.target.closest('[data-dock]');if(!b)return;const k=b.dataset.dock;if(k==='search')openPalette();else if(k==='atlas'&&ROUTE==='atlas')flyTo(camHome());else go(k)});
 $('#hud .brand').addEventListener('click',e=>{if(ROUTE==='atlas'){e.preventDefault();flyTo(camHome())}});
@@ -96,12 +103,18 @@ const ACH=[
   ['margins','Margin notes','Write notes on five skills',()=>Object.values(S.notes).filter(x=>x&&String(x).trim()).length>=5],
   ['scholar','Scholar','Ask the tutor ten times',()=>S.cnt.tutor>=10],
   ['coder','Hello, world','Run ten programs in the playground',()=>S.cnt.runs>=10],
+  ['lab','Lab explorer','Watch ten algorithms run to the end',()=>Object.keys(S.lab||{}).length>=10],
+  ['story','Storyteller','Finish a storybook',()=>Object.values(S.story||{}).some(x=>x&&x.done)],
+  ['thirty','Thirty suns','Keep a thirty-day streak',()=>streakNow()>=30],
+  ['realm','Realm keeper','Finish every lesson on every island',()=>N.every(n=>S.lessons[n.id])],
+  ['bosses','All seven bosses','Score 75% or more on all seven mock exams',()=>Object.values(S.exams).filter(x=>x&&x.total&&x.score/x.total>=.75).length>=7],
 ];
+const ACHART={'first-lesson':'first-fold',keeper:'island-mastered',breaker:'bug-hunter',sweep:'perfect-score',century:'review-master',seven:'streak-7',builder:'first-game',architect:'architect',boss:'boss-slayer',scholar:'scholar',lab:'lab-explorer',story:'storyteller',thirty:'streak-30',realm:'all-islands',bosses:'all-bosses','paper-trail':'early-bird',contract:'speed-run',coder:'night-owl'};
 let achReady=false;
 function checkAch(){if(!S||!S.ach)return;ACH.forEach(([k,t,,test])=>{if(!S.ach[k]){let ok=false;try{ok=test()}catch(e){}if(ok){S.ach[k]=today();if(achReady)toast(`Achievement: ${t}`,'ach')}}})}
 function renderAchievements(){
   const el=$('#achs');if(!el)return;const got=ACH.filter(a=>S.ach[a[0]]).length;
-  el.innerHTML=`<h3>Achievements <span class="muted">${got} of ${ACH.length}</span></h3><div class="achs">${ACH.map(([k,t,x])=>`<div class="ach${S.ach[k]?' got':''}"><svg viewBox="0 0 40 40" aria-hidden="true"><polygon points="${Array.from({length:16},(_,i)=>{const a=i*Math.PI/8,r=i%2?15:19;return(20+r*Math.cos(a)).toFixed(1)+','+(20+r*Math.sin(a)).toFixed(1)}).join(' ')}"/><circle cx="20" cy="20" r="10"/></svg><b>${esc(t)}</b><span>${esc(x)}</span></div>`).join('')}</div>`;
+  el.innerHTML=`<h3>Achievements <span class="muted">${got} of ${ACH.length}</span></h3><div class="achs">${ACH.map(([k,t,x])=>`<div class="ach${S.ach[k]?' got':''}">${ARTIX['achv-'+ACHART[k]]?artImg('achv-'+ACHART[k],'achimg',''):`<svg viewBox="0 0 40 40" aria-hidden="true"><polygon points="${Array.from({length:16},(_,i)=>{const a=i*Math.PI/8,r=i%2?15:19;return(20+r*Math.cos(a)).toFixed(1)+','+(20+r*Math.sin(a)).toFixed(1)}).join(' ')}"/><circle cx="20" cy="20" r="10"/></svg>`}<b>${esc(t)}</b><span>${esc(x)}</span></div>`).join('')}</div>`;
 }
 
 let INSTALL=null,DESK=null;
@@ -109,7 +122,7 @@ addEventListener('beforeinstallprompt',e=>{e.preventDefault();INSTALL=e});
 function toggleMenu(force){
   const m=$('#menu'),open=force!=null?force:m.hidden;m.hidden=!open;if(!open)return;
   m.innerHTML=`${INSTALL?'<button type="button" data-m="install">Install Nexus as an app</button>':''}${DESK?`<button type="button" data-m="desk">${DESK.state==='installed'?'Open the desktop app':'Install as a desktop app'}</button>`:''}
-<button type="button" data-m="journal">Journal and progress</button><button type="button" data-m="shortcuts">Keyboard shortcuts</button><button type="button" data-m="reset">${S.sample?'Start fresh (clear sample progress)':'Reset progress'}</button>`;
+<button type="button" data-m="about">${CFG.site?'About Nexus (welcome page)':'Show the welcome note'}</button><button type="button" data-m="stories">Storybooks</button><button type="button" data-m="journal">Journal and progress</button><button type="button" data-m="shortcuts">Keyboard shortcuts</button><button type="button" data-m="reset">${S.sample?'Start fresh (clear sample progress)':'Reset progress'}</button>`;
   m.querySelector('button')?.focus();
 }
 $('#menu').addEventListener('click',async e=>{const b=e.target.closest('[data-m]');if(!b)return;const k=b.dataset.m;toggleMenu(false);

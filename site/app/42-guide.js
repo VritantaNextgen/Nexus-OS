@@ -29,7 +29,7 @@ function guideTopicHtml(n,t,k){
   return`<details class="gtopic" id="gt-${esc(t.id)}" data-gt="${esc(t.id)}"${k===0||GOPEN===t.id?' open':''}>
 <summary><span class="gnum">${k+1}</span><span class="gtitle">${esc(t.title)}</span><span class="lvl lv-${esc(t.level||'core')}">${GLV[t.level]||'Core'}</span>${rd?'<span class="gdone" aria-label="read">✓</span>':''}</summary>
 <div class="gbody">${md(t.body)}
-${t.analogy?`<div class="ganalogy"><b>Picture it</b><p>${mdInline(t.analogy)}</p></div>`:''}
+${t.analogy?`<div class="ganalogy">${ARTIX['topic-'+n.d+'-'+t.id]?artImg('topic-'+n.d+'-'+t.id,'gpic'):''}<b>Picture it</b><p>${mdInline(t.analogy)}</p></div>`:''}
 ${ex?`<div class="gex"><div class="gexh"><b>Example</b><span>${esc(CODELANG[ex.lang]||ex.lang||'')}</span>${pl?`<button type="button" class="btn sm" data-try="${esc(t.id)}">Try it yourself</button>`:''}</div>${ex.note?`<p class="small muted">${mdInline(ex.note)}</p>`:''}<pre class="gcode"><code>${esc(ex.code)}</code></pre>${ex.output!=null&&ex.output!==''?`<div class="gout"><b>Output</b><pre><code>${esc(ex.output)}</code></pre></div>`:''}</div>`:''}
 ${t.mistakes&&t.mistakes.length?`<h5>Common mistakes</h5><ul class="gmis">${t.mistakes.map(m=>`<li>${mdInline(m)}</li>`).join('')}</ul>`:''}
 ${t.terms&&t.terms.length?`<h5>Key terms</h5><dl class="gterms">${t.terms.map(x=>`<dt>${esc(x.term)}</dt><dd>${mdInline(x.def)}</dd>`).join('')}</dl>`:''}

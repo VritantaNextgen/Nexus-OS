@@ -17,7 +17,7 @@ function renderRoom(){
   const n=NODE[S.node],d=DOM[n.d],ns=byDom(n.d),i=ns.findIndex(x=>x.id===n.id),prev=ns[i-1],next=ns[i+1];
   $('#v-skill').style.setProperty('--dc',d.color);
   $('#roomBar').innerHTML=`<nav class="crumb" aria-label="Breadcrumb"><a href="#atlas">Atlas</a><span aria-hidden="true">/</span><a href="#island-${d.id}">${esc(d.name)}</a><span aria-hidden="true">/</span><h1 tabindex="-1">${esc(n.s)}</h1></nav>
-<div class="rnav">${prev?`<a class="btn sm ghost" href="#skill-${slugOf(prev.id)}" aria-label="Previous skill: ${esc(prev.s)}">← ${esc(prev.s)}</a>`:''}${next?`<a class="btn sm ghost" href="#skill-${slugOf(next.id)}" aria-label="Next skill: ${esc(next.s)}">${esc(next.s)} →</a>`:''}<a class="btn sm ghost icon" href="#island-${d.id}" aria-label="Back to the island">${ic('close',18)}</a></div>`;
+<div class="rnav"><a class="btn sm ghost" href="#present-${slugOf(n.id)}" title="Present this skill as slides">Present</a>${prev?`<a class="btn sm ghost" href="#skill-${slugOf(prev.id)}" aria-label="Previous skill: ${esc(prev.s)}">← ${esc(prev.s)}</a>`:''}${next?`<a class="btn sm ghost" href="#skill-${slugOf(next.id)}" aria-label="Next skill: ${esc(next.s)}">${esc(next.s)} →</a>`:''}<a class="btn sm ghost icon" href="#island-${d.id}" aria-label="Back to the island">${ic('close',18)}</a></div>`;
   renderLesson();renderDetail(true);
 }
 const TABS=[['learn','Learn'],['res','Resources'],['practice','Practise'],['tutor','Tutor'],['notes','Notes']];
@@ -43,11 +43,11 @@ function renderTab(){
   const qs=qPractice(n.id),left=qs.filter(q=>!S.seen[q.id]).length,lk=locked(n.id);
   if(RTAB==='learn')b.innerHTML=`<p class="aha">${esc(n.aha)}</p>${ARTIX['concept-'+slugOf(n.id)]?`<figure class="cfig">${artImg('concept-'+slugOf(n.id),'concept')}</figure>`:''}
 <h4>Three common misreadings</h4><ul class="mis">${n.mis.map(m=>`<li>${esc(m)}</li>`).join('')}</ul>
-<div id="guideBox"></div>
+<div id="sketchBox"></div><div id="skillAlgos"></div><div id="guideBox"></div>
 ${n.pre.length?`<h4>Needs first</h4><div class="skl">${n.pre.map(chipFor).join('')}</div>`:''}
 ${(KIDS[n.id]||[]).length?`<h4>Opens up</h4><div class="skl">${KIDS[n.id].map(chipFor).join('')}</div>`:''}
 <h4>What the ${esc(SIM[DOM[n.d].sim].name)} simulation records</h4><div class="tel">${n.tel.map(t=>`<code>${esc(t)}</code>`).join('')}</div>`;
-  if(RTAB==='learn')renderGuide(n);
+  if(RTAB==='learn'){renderGuide(n);renderSkillAlgos(n);renderSketch(n)}
   if(RTAB==='res'){const vids=(()=>{const vs=LECT[n.id]||[];return vs.length?`<p class="muted small" style="margin-top:12px">Hand-picked lectures from independent creators. They open on YouTube.</p><div class="vids">${vs.map(v=>{const u=safeUrl(v.url),id=(String(v.url).match(/[?&]v=([\w-]{11})/)||[])[1];return u?`<a class="vid" href="${esc(u)}" target="_blank" rel="noopener" data-vid="1"><span class="th">${id?`<img src="https://i.ytimg.com/vi/${id}/mqdefault.jpg" alt="" loading="lazy" onerror="this.remove()">`:''}</span><span><b>${esc(v.title)}</b><small>${esc(v.channel)}, ${v.kind==='lecture'?'deep dive':'quick explainer'}</small><span class="w">${esc(v.why)}</span></span></a>`:''}).join('')}</div>`:`<p class="empty" style="margin-top:12px">${Object.keys(LECT).length?'No lectures for this skill yet.':'Loading lectures…'}</p>`})();
     const rd=readFor(n.id),lnk=(u,t)=>{const x=safeUrl(u);return x?`<a href="${esc(x)}" target="_blank" rel="noopener">${esc(t)}</a>`:esc(t)};
     const reads=(rd.read||[]).map(r=>`<li class="rd"><span class="rk ${r.access==='open'?'open':''}">${r.access==='open'?'Open book':'Free book'}</span><b>${lnk(r.url,r.part||r.title)}</b><small>${esc(r.title)}${r.by?`, ${esc(r.by)}`:''}${r.licence?` · ${esc(r.licence)}`:''}${r.level==='deeper'?' · go deeper':''}</small></li>`).join('');
@@ -89,4 +89,11 @@ function mountPlay(id,host){
   loadSnips().then(sn=>{const s=sn&&sn[id];if(!s){host.innerHTML='<p class="empty">No starter program for this skill yet.</p>';return}
     return loadPlay(s.lang).then(()=>{if(S.node!==id||!host.isConnected)return;NXPlay.mount(host,playOpts(id,s))})})
   .catch(()=>{if(host.isConnected)host.innerHTML='<p class="empty">The playground didn’t load. Check your connection, then reload.</p>'});
+}
+
+function renderSkillAlgos(n){
+  const host=$('#skillAlgos');if(!host)return;
+  const draw=()=>{if(!$('#skillAlgos')||S.node!==n.id)return;const rs=algsFor(n.id);
+    $('#skillAlgos').innerHTML=rs.length?`<div class="sheet" style="padding:14px 16px;margin:14px 0"><h3 style="margin:0">Watch it run</h3><p class="lead" style="margin:4px 0 0">Step through ${rs.length===1?'this algorithm':`these ${rs.length} algorithms`} line by line in the Algorithm Lab.</p><div class="skill-algos">${rs.map(r=>`<a class="pill" href="#lab-${r[0]}">${S.lab[r[0]]?'✓ ':''}${esc(r[1])}</a>`).join('')}</div></div>`:''};
+  if(ALGIX)draw();else loadAlgIndex().then(draw).catch(()=>{});
 }

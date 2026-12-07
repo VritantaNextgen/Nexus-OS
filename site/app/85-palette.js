@@ -2,11 +2,12 @@
 let PAL=[],palSel=0,palLast=null;
 function palIndex(){
   const items=[];
-  [['atlas','Atlas','See the whole world'],['journal','Journal','Progress, reviews, achievements and mock exams'],['review','Review queue','Answer the questions that are due'],['workshop','Workshop','Simulations, including Kernel Command'],['research','Research shelf','The newest papers for each island'],['library','Free library','Docs, books, standards and open data']].forEach(([r,t,s])=>items.push({k:'Go to',t,s,r}));
+  [['atlas','Atlas','See the whole world'],['journal','Journal','Progress, reviews, achievements and mock exams'],['review','Review queue','Answer the questions that are due'],['workshop','Workshop','Simulations, including Kernel Command'],['lab','Algorithm Lab','Step through every algorithm with its pseudocode'],['research','Research shelf','The newest papers for each island'],['library','Free library','Docs, books, standards and open data']].forEach(([r,t,s])=>items.push({k:'Go to',t,s,r}));
   CURR.sims.filter(x=>x.status==='playable').forEach(x=>items.push({k:'Game',t:x.name,s:`${DOM[x.domain].name}: ${x.pitch}`,r:'sim-'+x.id,c:DOM[x.domain].color}));
+  (ALGIX||[]).forEach(r=>{const n=NODE[r[3]];if(n)items.push({k:'Algorithm',t:r[1],s:`${r[4]} · ${DOM[n.d].name}`,r:'lab-'+r[0],c:DOM[n.d].color,x:n.s})});
   (GINDEX||[]).forEach(([sid,tid,title])=>{const n=NODE[sid];if(n)items.push({k:'Topic',t:title,s:`${DOM[n.d].name} · ${n.s}`,r:'skill-'+slugOf(sid),g:tid,c:DOM[n.d].color})});
   D.forEach(d=>items.push({k:'Island',t:d.name,s:d.full,r:'island-'+d.id,c:d.color,x:d.topics}));
-  N.forEach(n=>items.push({k:'Skill',t:n.t,s:`${DOM[n.d].name}: ${n.aha}`,r:'skill-'+slugOf(n.id),c:DOM[n.d].color,x:n.s+' '+n.mis.join(' ')}));
+  N.forEach(n=>items.push({k:'Skill',t:n.t,n:n.s,s:`${DOM[n.d].name}: ${n.aha}`,r:'skill-'+slugOf(n.id),c:DOM[n.d].color,x:n.s+' '+n.mis.join(' ')}));
   Object.entries(LECT).forEach(([id,vs])=>vs.forEach(v=>items.push({k:'Lecture',t:v.title,s:`${v.channel}, for ${NODE[id].s}`,u:v.url,c:DOM[NODE[id].d].color})));
   if(READ&&READ.skills)Object.entries(READ.skills).forEach(([id,r])=>NODE[id]&&(r.read||[]).forEach(x=>items.push({k:'Chapter',t:x.part||x.title,s:`${x.title}, for ${NODE[id].s}`,u:x.url,c:DOM[NODE[id].d].color})));
   if(READ)[...(READ.github||[]).map(x=>({k:'GitHub',t:x.repo,s:x.why,u:x.url})),...(READ.git||[]).map(x=>({k:'Git',t:x.title,s:x.why,u:x.url}))].forEach(i=>items.push({...i,c:'var(--line)'}));
@@ -16,8 +17,8 @@ function palIndex(){
 function palSearch(q){
   const toks=q.toLowerCase().split(/\s+/).filter(Boolean);
   if(!toks.length)return PAL.filter(i=>i.k==='Go to'||i.k==='Island').slice(0,14);
-  const rank={Skill:0,Topic:1,Island:2,Game:3,'Go to':4,Lecture:5,Chapter:5,GitHub:6,Git:7,Paper:8};
-  return PAL.map(i=>{if(!toks.every(t=>i.h.includes(t)))return null;const tl=i.t.toLowerCase();return{i,s:(tl.startsWith(toks[0])?0:tl.includes(toks[0])?1:2)*10+(rank[i.k]??9)}}).filter(Boolean).sort((a,b)=>a.s-b.s).slice(0,30).map(x=>x.i);
+  const rank={Skill:0,Algorithm:1,Topic:1,Island:2,Game:3,'Go to':4,Lecture:5,Chapter:5,GitHub:6,Git:7,Paper:8};
+  return PAL.map(i=>{if(!toks.every(t=>i.h.includes(t)))return null;const tl=i.t.toLowerCase(),nl=(i.n||'').toLowerCase();return{i,s:(tl.startsWith(toks[0])||nl.startsWith(toks[0])?0:tl.includes(toks[0])?1:2)*10+(rank[i.k]??9)}}).filter(Boolean).sort((a,b)=>a.s-b.s).slice(0,30).map(x=>x.i);
 }
 function palRender(){
   const q=$('#palQ').value,res=palSearch(q);palSel=Math.min(palSel,Math.max(0,res.length-1));

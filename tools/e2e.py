@@ -32,6 +32,7 @@ with open(os.path.join(ROOT, "site", "app", "25-shell.js"), encoding="utf-8") as
 N_ACH = _sh[_sh.index("const ACH=["):].split("\n];")[0].count("\n  ['")
 
 CURR = json.load(open(os.path.join(ROOT, "data", "curriculum_graph.json"), encoding="utf-8"))
+ALGS = json.load(open(os.path.join(DIST, "data", "algos.json"), encoding="utf-8"))
 BANK = {q["stem"]: q for q in json.load(open(os.path.join(DIST, "data", "qbank.json"), encoding="utf-8"))}
 slug = lambda nid: nid.replace(".", "-").replace("_", "-")
 
@@ -326,6 +327,229 @@ with sync_playwright() as p:
         check(f"{tag} palette finds guide topics", "Bloom" in pg.locator("#palList").inner_text())
         pg.keyboard.press("Escape")
         pg.wait_for_timeout(150)
+
+        # ---- algorithm lab ----
+        route(pg, "#lab")
+        pg.wait_for_selector("#labList .lab-card", timeout=8000)
+        check(f"{tag} lab lists every algorithm", pg.locator("#labList .lab-card").count() == len(ALGS), f"{pg.locator('#labList .lab-card').count()}/{len(ALGS)}")
+        pg.fill("#labQ", "dijkstra")
+        pg.wait_for_timeout(200)
+        check(f"{tag} lab search filters", 0 < pg.locator("#labList .lab-card").count() < 10)
+        pg.fill("#labQ", "")
+        views = {}
+        for a in ALGS:
+            views.setdefault(a[5], a[0])
+        bad = []
+        targets = [a[0] for a in ALGS] if not phone else list(views.values())
+        for aid in targets:
+            route(pg, "#lab-" + aid)
+            try:
+                pg.wait_for_function("document.querySelector('#labPos') && /\\d+ \\/ \\d+/.test(document.querySelector('#labPos').textContent)", timeout=6000)
+            except Exception:
+                bad.append(aid + ":no-player")
+                continue
+            if not pg.evaluate("document.querySelector('#labStage').children.length>0") or pg.locator("#labErr").inner_text().strip():
+                bad.append(aid)
+        check(f"{tag} every lab player opens with frames ({len(targets)} algorithms, views {sorted(views)})", not bad, ", ".join(bad[:6]))
+        aid = views.get("graph") or ALGS[0][0]
+        route(pg, "#lab-" + aid)
+        pg.wait_for_selector("#labPlay")
+        pg.click("[data-lc=next]")
+        pg.wait_for_timeout(100)
+        check(f"{tag} lab next steps forward", pg.locator("#labPos").inner_text().strip().startswith("2"))
+        pg.click("[data-lc=last]")
+        pg.wait_for_timeout(200)
+        check(f"{tag} watching to the end records the algorithm", (state(pg).get("lab") or {}).get(aid) == 1)
+        pre = pg.locator("[data-lp]").first
+        if pre.count():
+            pre.click()
+            pg.wait_for_timeout(250)
+            check(f"{tag} lab preset reruns", pg.locator("#labPos").inner_text().strip().startswith("1") and not pg.locator("#labErr").inner_text().strip())
+        pg.keyboard.press("Control+k")
+        pg.fill("#palQ", "Dijkstra")
+        pg.wait_for_timeout(200)
+        check(f"{tag} palette finds algorithms", "Dijkstra" in pg.locator("#palList").inner_text())
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(150)
+        sk = next(a[3] for a in ALGS if a[0] == aid)
+        route(pg, "#skill-" + slug(sk))
+        pg.evaluate("document.querySelector('#tab-learn').click()")
+        try:
+            pg.wait_for_selector("#skillAlgos a", timeout=5000)
+            ok = True
+        except Exception:
+            ok = False
+        check(f"{tag} skill room links its algorithms", ok)
+
+        # ======== Agent B: storybooks, slides, welcome note and landing page ========
+        import re as _re
+        if w > 500:  # data checks once
+            sbad = []
+            for d in DOMS:
+                stp = os.path.join(DIST, "data", "stories", d + ".json")
+                if not os.path.exists(stp):
+                    sbad.append(d + ":missing"); continue
+                st = json.load(open(stp, encoding="utf-8"))
+                if len(st.get("pages", [])) != 8: sbad.append(f"{d}:{len(st.get('pages', []))} pages")
+                for i, pgx in enumerate(st.get("pages", []), 1):
+                    wc = len(_re.findall(r"[A-Za-z0-9'’*.²]+", pgx["text"]))
+                    sk = next((n for n in CURR["nodes"] if n["id"] == pgx.get("skill")), None)
+                    if not 60 <= wc <= 120: sbad.append(f"{d}-{i}:{wc} words")
+                    if not sk or sk["d"] != d: sbad.append(f"{d}-{i}:skill")
+                    if pgx.get("art") != f"story-{d}-{i}": sbad.append(f"{d}-{i}:art")
+                    if not (pgx.get("think", {}).get("q") and pgx["think"].get("a") and pgx.get("idea")): sbad.append(f"{d}-{i}:think")
+                    if _re.search(r"\b(University|Universities|Exam Board|Coursera|Udemy|GeeksforGeeks|W3Schools|Khan Academy|Unacademy)\b", json.dumps(pgx)): sbad.append(f"{d}-{i}:brand")
+            check(f"{tag} storybooks: 8 islands x 8 pages, 60-120 words, a Think, a skill and an art id on every page", not sbad, ", ".join(sbad[:5]))
+        route(pg, "#island-net")
+        pg.wait_for_timeout(300)
+        rs = pg.locator("#isle a[href='#story-net']")
+        check(f"{tag} island panel offers Read the story", rs.count() == 1 and "story" in rs.inner_text().lower())
+        rs.click()
+        pg.wait_for_selector("#v-story .book .st-title", timeout=6000)
+        check(f"{tag} the book opens at its cover", view_open(pg, "v-story") and pg.locator("#v-story .book.cover").count() == 1 and pg.locator("#v-story .st-cast").count() >= 2)
+        check(f"{tag} every picture has an SVG or image with alt text", pg.evaluate("[...document.querySelectorAll('#v-story .bk-pic svg[role=img],#v-story .bk-pic img')].every(e=>(e.getAttribute('aria-label')||e.getAttribute('alt')||'').length>8)"))
+        pg.keyboard.press("ArrowRight")
+        pg.wait_for_timeout(150)
+        st_ = state(pg).get("story", {}).get("net", {})
+        check(f"{tag} the right arrow turns to page 1 and saves it", "page 1 of 8" in pg.locator("#v-story .bk-r").inner_text().lower() and st_.get("p") == 1, str(st_))
+        pg.locator("#v-story .st-think summary").click()
+        check(f"{tag} the Think answer stays hidden until asked", pg.locator("#v-story .st-think details p").is_visible())
+        lnk = pg.locator("#v-story a.st-skill").get_attribute("href") or ""
+        check(f"{tag} the page links to the skill it teaches", lnk.startswith("#skill-net-"), lnk)
+        for _ in range(9):
+            pg.keyboard.press("ArrowRight")
+        pg.wait_for_timeout(150)
+        check(f"{tag} the last page recaps the eight ideas and marks the book read", pg.locator("#v-story .st-recap li").count() == 8 and state(pg)["story"]["net"].get("done") == 1)
+        if phone:
+            pg.keyboard.press("Home")
+            bx = pg.locator("#v-story .book").bounding_box()
+            pg.mouse.move(bx["x"] + bx["width"] * .8, bx["y"] + 60)
+            pg.mouse.down(); pg.mouse.move(bx["x"] + bx["width"] * .2, bx["y"] + 66, steps=5); pg.mouse.up()
+            pg.wait_for_timeout(150)
+            check(f"{tag} a swipe turns the page", "page 1 of 8" in pg.locator("#v-story .bk-r").inner_text().lower())
+        check(f"{tag} the book fits the width", pg.evaluate("document.querySelector('#v-story .book').getBoundingClientRect().right<=innerWidth+1"))
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(250)
+        check(f"{tag} Esc closes the book back to its island", pg.evaluate("location.hash") == "#island-net")
+        route(pg, "#stories")
+        pg.wait_for_timeout(400)
+        check(f"{tag} the Storybooks shelf lists 8 books", pg.locator("#v-story .st-bookcard").count() == 8)
+        # slides
+        GDs = json.load(open(os.path.join(DIST, "data", "guides", "os.json"), encoding="utf-8"))["os.sched"]["topics"]
+        want = 1 + len(GDs) + min(3, sum(1 for t in GDs if t.get("check"))) + 1
+        route(pg, "#skill-os-sched")
+        pg.wait_for_timeout(300)
+        pr = pg.locator("#roomBar a[href='#present-os-sched']")
+        check(f"{tag} the skill room offers Present", pr.count() == 1)
+        pr.click()
+        pg.wait_for_selector("#v-present .slide.on .pr-in", timeout=6000)
+        pg.wait_for_function("document.querySelectorAll('#v-present .slide').length>2", timeout=6000)
+        check(f"{tag} slides: title, one per topic, quiz and a closing slide", pg.locator("#v-present .slide").count() == want, f"{pg.locator('#v-present .slide').count()} vs {want}")
+        pg.keyboard.press("ArrowRight"); pg.keyboard.press("ArrowRight")
+        check(f"{tag} arrow keys move through the slides", pg.locator("#v-present .pr-pos").inner_text().startswith("3 /") and pg.locator("#v-present .slide.on.k-topic").count() == 1)
+        pg.keyboard.press("End"); pg.keyboard.press("ArrowLeft")
+        pg.keyboard.press("r")
+        check(f"{tag} a quiz slide reveals its answer", pg.locator("#v-present .slide.on .pr-opt.right").count() == 1 and pg.locator("#v-present .slide.on .pr-why").is_visible())
+        pg.keyboard.press("n")
+        check(f"{tag} N shows speaker notes", pg.locator("#v-present .pr-notes").is_visible())
+        pg.keyboard.press("n")
+        pg.emulate_media(media="print")
+        shown = pg.evaluate("[...document.querySelectorAll('#v-present .slide')].filter(s=>getComputedStyle(s).display!=='none').length")
+        hid = pg.evaluate("getComputedStyle(document.querySelector('#dock')).display")
+        pg.emulate_media(media="screen")
+        check(f"{tag} print gives every slide its own page and hides the app", shown == want and hid == "none", f"{shown}/{want}, dock {hid}")
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(250)
+        check(f"{tag} Esc leaves the slides for the skill room", pg.evaluate("location.hash") == "#skill-os-sched" and view_open(pg, "v-skill"))
+        # first-run welcome note, in a fresh world
+        wctx = b.new_context(viewport={"width": w, "height": h}, reduced_motion="reduce", has_touch=phone, is_mobile=phone)
+        pw = wctx.new_page()
+        pw.on("pageerror", lambda e, t=tag: errs.append(f"{t} pageerror {e}"))
+        pw.goto(f"http://127.0.0.1:{port}/index.html", wait_until="networkidle")
+        pw.wait_for_timeout(600)
+        check(f"{tag} first run shows the welcome note", pw.locator("#welcome").is_visible() and "Start" in pw.locator("#welcome").inner_text())
+        if True:
+            blocked = pw.evaluate("[...document.querySelectorAll('#map .isl')].filter(g=>{const r=g.getBoundingClientRect(),e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !(e&&e.closest('#map'))}).map(g=>g.dataset.d)")
+            check(f"{tag} the welcome note covers no island", not blocked, str(blocked))
+        pw.click("#welcome [data-wl=close]")
+        pw.wait_for_timeout(150)
+        check(f"{tag} closing the welcome note keeps it closed", pw.locator("#welcome").is_hidden() and state(pw).get("hi") == 1)
+        pw.click("[data-h=menu]")
+        check(f"{tag} the menu links the welcome page and the storybooks", pw.locator("#menu [data-m=about]").count() == 1 and pw.locator("#menu [data-m=stories]").count() == 1)
+        wctx.close()
+        if w > 500 and os.path.exists(os.path.join(DIST, "sw.js")):
+            lp = ctx.new_page()
+            lp.goto(f"http://127.0.0.1:{port}/welcome/index.html", wait_until="networkidle")
+            html_ = lp.content()
+            check(f"{tag} landing page: title, description and Open Graph tags", bool(lp.title()) and lp.locator("meta[name=description]").count() == 1 and lp.locator("meta[property='og:title']").count() == 1 and lp.locator("meta[property='og:image']").count() == 1)
+            check(f"{tag} landing page: no scripts beyond JSON-LD, every image has alt text", lp.locator("script:not([type='application/ld+json'])").count() == 0 and lp.evaluate("[...document.images].every(i=>i.alt)"))
+            check(f"{tag} landing page: 8 islands and calls to action into the app", lp.locator(".isle").count() == 8 and lp.locator("a.btn[href*='#']").count() >= 5 and "{{" not in html_)
+            check(f"{tag} landing page: Lab count read from the build", str(len(json.load(open(os.path.join(DIST, "data", "algos.json"))))) in lp.locator("body").inner_text().replace(",", ""))
+            lp.goto(f"http://127.0.0.1:{port}/skills/index.html")
+            check(f"{tag} static skill pages link the welcome page", lp.locator("header a[href$='welcome/']").count() == 1)
+            lp.close()
+        # ======== end Agent B ========
+
+        # ---- SKETCHBOOK (site/app/43-notes.js): notes, flowcharts, mind map, thinking prompts. Owned by the sketchbook work. ----
+        NT = {d: json.load(open(os.path.join(DIST, "data", "notes", d + ".json"), encoding="utf-8")) for d in DOMS}
+        FL = {d: json.load(open(os.path.join(DIST, "data", "flows", d + ".json"), encoding="utf-8"))["flows"] for d in DOMS}
+        sk_ids = [n["id"] for n in CURR["nodes"]] if (w > 500 and not QUICK) else ["os.sched", "dsa.heaps", "swe.api"]
+        bad = []
+        for nid in sk_ids:
+            route(pg, "#skill-" + slug(nid))
+            pg.evaluate("document.querySelector('#tab-learn')&&document.querySelector('#tab-learn').click()")
+            pg.evaluate("document.querySelector('[data-sktab=notes]')&&document.querySelector('[data-sktab=notes]').click()")
+            try:
+                pg.wait_for_selector("#sketchBox .skpage .skd", timeout=5000)
+            except Exception:
+                bad.append(nid + ":none")
+                continue
+            o = NT[nid.split(".")[0]][nid]
+            if pg.locator("#sketchBox .skp-keys li").count() != len(o["keys"]) or pg.locator("#sketchBox .skp-rem, #sketchBox .skp-trap, #sketchBox .skp-sticky").count() != 3:
+                bad.append(nid + ":shape")
+        check(f"{tag} sketchnotes render for {len(sk_ids)} skills (keys, diagram, remember, trap, friend)", not bad, ", ".join(bad[:5]))
+        route(pg, "#skill-os-sched")
+        pg.evaluate("document.querySelector('#tab-learn').click()")
+        pg.click("[data-sktab=flows]")
+        pg.wait_for_selector("#sketchBox .skflow .skfn")
+        want = [f for f in FL["os"] if "os.sched" in f["skills"]]
+        check(f"{tag} Flowcharts tab shows the skill's flowcharts", pg.locator("#sketchBox .skflow").count() == len(want) >= 1)
+        f0 = want[0]
+        card = pg.locator(f"#sketchBox .skflow[data-flow='{f0['id']}']")
+        check(f"{tag} flowchart draws every node and a text list of every node", card.locator(".skfn").count() == len(f0["nodes"]) and card.locator(".skf-list li").count() == len(f0["nodes"]))
+        card.locator("[data-fwalk]").click()
+        first = card.locator(".skfn.on").get_attribute("data-fn")
+        card.locator(".skf-walk [data-fgo]").first.click()
+        check(f"{tag} Walk through it steps from node to node", first == f0["start"] and card.locator(".skfn.on").get_attribute("data-fn") != first and card.locator(".skf-walk").is_visible())
+        card.locator("[data-ffit]").click()
+        check(f"{tag} Fit to width toggles", "fit" in (card.get_attribute("class") or "") and card.locator("[data-ffit]").get_attribute("aria-pressed") == "true")
+        pg.click("[data-sktab=map]")
+        pg.wait_for_selector("#sketchBox .skmm-t")
+        ntop = len(GD["os"]["os.sched"]["topics"])
+        check(f"{tag} mind map links every guide topic", pg.locator("#sketchBox .skmm-t").count() == ntop and pg.locator("#sketchBox .skmm-ln path").count() == 1)
+        tid = pg.locator("#sketchBox .skmm-t").nth(3).get_attribute("data-mmt")
+        pg.locator("#sketchBox .skmm-t").nth(3).click()
+        pg.wait_for_timeout(300)
+        check(f"{tag} a mind-map topic opens in the guide", pg.evaluate(f"!!document.getElementById('gt-{tid}')&&document.getElementById('gt-{tid}').open"))
+        pg.click("[data-sktab=think]")
+        pg.wait_for_selector("#sketchBox .skthink")
+        check(f"{tag} Think shows 3 Imagine prompts and 2 What-would-break prompts beside the scene", pg.locator("#sketchBox .skimag li").count() == 3 and pg.locator("#sketchBox .skbreak").count() == 2 and pg.locator("#sketchBox .skscene img, #sketchBox .skscene svg").count() >= 1)
+        pg.locator("#sketchBox .skbreak summary").first.click()
+        check(f"{tag} a model answer opens on request", pg.locator("#sketchBox .skbreak details[open] p").first.is_visible())
+        route(pg, "#notes-os-sched")
+        pg.wait_for_selector("#notesView .skflow .skfn", timeout=5000)
+        check(f"{tag} full-page sketchbook shows notes, think, mind map and flowcharts", view_open(pg, "v-notes") and pg.locator("#notesView .skpage").count() == 1 and pg.locator("#notesView .skthink").count() == 1 and pg.locator("#notesView .skmm").count() == 1)
+        check(f"{tag} sketchbook page does not scroll sideways", pg.evaluate("document.documentElement.scrollWidth<=innerWidth && document.querySelector('#v-notes').scrollWidth<=document.querySelector('#v-notes').clientWidth+1"))
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(300)
+        check(f"{tag} Esc in the sketchbook steps back to the skill room", pg.evaluate("location.hash") == "#skill-os-sched")
+        route(pg, "#island-os")
+        check(f"{tag} island panel links its flowcharts", pg.locator("#isle a[href='#flows-os']").count() == 1)
+        route(pg, "#flows-os")
+        pg.wait_for_selector("#notesView .skflow .skfn", timeout=5000)
+        check(f"{tag} island flowcharts page lists all {len(FL['os'])} charts", pg.locator("#notesView .skflow").count() == len(FL["os"]) >= 4 and pg.locator("#notesView .skf-toc a").count() == len(FL["os"]))
+        route(pg, "#atlas")
+        # ---- end SKETCHBOOK ----
 
         # ---- reload keeps everything ----
         pg.reload(wait_until="networkidle")

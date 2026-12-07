@@ -64,6 +64,29 @@ if os.path.isdir(gdir):
                     guide_index.append([sid, t["id"], t["title"]])
     with open(os.path.join(OUT, "data", "guides", "index.json"), "w", encoding="utf-8") as fh:
         json.dump(guide_index, fh, ensure_ascii=False, separators=(",", ":"))
+# ---------- sketchbook: hand-drawn notes per island and flowcharts per island (site/app/43-notes.js), minified ----------
+for sub in ("notes", "flows"):
+    sdir = os.path.join(ROOT, "data", sub)
+    if os.path.isdir(sdir):
+        os.makedirs(os.path.join(OUT, "data", sub), exist_ok=True)
+        for f in sorted(os.listdir(sdir)):
+            if f.endswith(".json"):
+                with open(os.path.join(OUT, "data", sub, f), "w", encoding="utf-8") as fh:
+                    json.dump(json.load(open(os.path.join(sdir, f), encoding="utf-8")), fh, ensure_ascii=False, separators=(",", ":"))
+# ---------- storybooks: one file per island, plus a small index for the shelf (Agent B) ----------
+STORY_IX = []
+sdir = os.path.join(ROOT, "data", "stories")
+if os.path.isdir(sdir):
+    os.makedirs(os.path.join(OUT, "data", "stories"), exist_ok=True)
+    for d in [x["id"] for x in curr["domains"]]:
+        f = os.path.join(sdir, d + ".json")
+        if os.path.exists(f):
+            st = json.load(open(f, encoding="utf-8"))
+            with open(os.path.join(OUT, "data", "stories", d + ".json"), "w", encoding="utf-8") as fh:
+                json.dump(st, fh, ensure_ascii=False, separators=(",", ":"))
+            STORY_IX.append({"d": d, "title": st["title"], "tagline": st.get("tagline", ""), "pages": len(st["pages"])})
+    with open(os.path.join(OUT, "data", "stories", "index.json"), "w", encoding="utf-8") as fh:
+        json.dump(STORY_IX, fh, ensure_ascii=False, separators=(",", ":"))
 lectures = {e["node"]: e["videos"] for e in json.load(open(os.path.join(ROOT, "data", "lectures.json"), encoding="utf-8"))}
 reading = json.load(open(os.path.join(ROOT, "data", "reading.json"), encoding="utf-8")).get("skills", {})
 
@@ -86,6 +109,16 @@ for sim in curr["sims"]:
         sim["status"] = "playable"
 for d in DOM:
     shutil.copy(os.path.join(ROOT, "site", "lessons", d + ".js"), os.path.join(OUT, "lessons", d + ".js"))
+
+# ---------- Algorithm Lab: engine + modules, and an index the app lists without loading every module ----------
+import subprocess
+os.makedirs(os.path.join(OUT, "algos"), exist_ok=True)
+for f in sorted(glob.glob(os.path.join(ROOT, "site", "algos", "*.js"))):
+    shutil.copy(f, os.path.join(OUT, "algos", os.path.basename(f)))
+ALGOS = json.loads(subprocess.run(["node", os.path.join(ROOT, "tools", "algo_index.js")], capture_output=True, text=True, check=True).stdout)
+os.makedirs(os.path.join(OUT, "data"), exist_ok=True)
+with open(os.path.join(OUT, "data", "algos.json"), "w", encoding="utf-8") as fh:
+    json.dump(ALGOS, fh, ensure_ascii=False, separators=(",", ":"))
 
 # ---------- the app page ----------
 page = open(os.path.join(ROOT, "site", "index.html"), encoding="utf-8").read()
@@ -146,7 +179,7 @@ open(os.path.join(OUT, "index.html"), "w", encoding="utf-8").write(page)
 # ---------- static SEO pages (website only) ----------
 CSS = """:root{color-scheme:light dark;--bg:light-dark(#e4d3b2,#1d1b19);--sheet:light-dark(#fffdf8,#2a2d3a);--ink:light-dark(#2b2420,#f2ede4);--mute:light-dark(#6d6056,#bdb5a8);--line:light-dark(#ddd0b8,#4a4e5f);--shade:light-dark(#c4ad84,#0b0b10);--tint:light-dark(#f4ecdd,#353949);--red:light-dark(#c8202f,#ff6b78)}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Nunito",system-ui,sans-serif}
-a{color:inherit}header{background:#7cc3df;padding:12px max(5vw,16px)}header a{font:600 20px "Fredoka",system-ui;text-decoration:none;color:#2b2420}
+a{color:inherit}header{background:#7cc3df;padding:10px max(5vw,16px);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 16px}header a{font:600 20px "Fredoka",system-ui;text-decoration:none;color:#2b2420}header nav{display:flex;flex-wrap:wrap;gap:4px 14px}header nav a{font:800 15px "Nunito",system-ui;padding:8px 0}header nav a:hover{text-decoration:underline}
 main{max-width:860px;margin:28px auto;padding:0 16px}.sheet{background:var(--sheet);border-radius:8px;box-shadow:0 1px 0 var(--line),5px 6px 0 var(--shade);padding:clamp(18px,4vw,34px);border-top:7px solid var(--dc)}
 h1,h2,h3{font-family:"Fredoka",system-ui,sans-serif;font-weight:600;line-height:1.1}h1{font-size:clamp(30px,5vw,44px);margin:6px 0 12px}h2{font-size:22px;margin:28px 0 10px}
 .crumb{font-weight:800;font-size:14px;color:var(--mute)}.aha{font:600 26px/1.2 "Caveat",cursive;background:color-mix(in srgb,var(--dc) 16%,var(--sheet));padding:12px 16px;border-radius:6px}
@@ -268,7 +301,7 @@ def shell(path, title, desc, body, color, ld):
             f'<title>{E(title)}</title><meta name="description" content="{E(desc)}">{canon}'
             f'<meta property="og:title" content="{E(title)}"><meta property="og:description" content="{E(desc)}"><meta property="og:image" content="{E(abs_url(BASE + "assets/og.png"))}">'
             f'{FONTS}<style>{CSS}</style><script type="application/ld+json">{J(ld)}</script></head>'
-            f'<body style="--dc:{color}"><header><a href="{BASE}">NEXUS-CS Paper World</a></header><main>{body}</main>'
+            f'<body style="--dc:{color}"><header><a href="{BASE}">NEXUS-CS Paper World</a><nav><a href="{BASE}welcome/">About Nexus</a><a href="{BASE}skills/">All skills</a><a href="{BASE}#atlas">Open the app</a></nav></header><main>{body}</main>'
             f'<footer>Part of NEXUS-CS Paper World, a free, illustrated atlas of computer science. Lecture links point to independent creators on YouTube.</footer></body></html>')
 
 
@@ -327,6 +360,84 @@ if a.target == "site":
     write(path, shell(path, "All skills | NEXUS-CS", "Every skill in the NEXUS-CS atlas of computer science, grouped by domain.", body, "#5a7ec8",
                       {"@context": "https://schema.org", "@type": "CollectionPage", "name": "All skills"}))
     urls.append(path)
+    # ---------- the welcome page: dist/welcome/index.html from site/landing/ (Agent B) ----------
+    land = open(os.path.join(ROOT, "site", "landing", "index.html"), encoding="utf-8").read()
+    LART = json.loads(subprocess.run(["node", os.path.join(ROOT, "site", "landing", "art.js")], capture_output=True, text=True, check=True).stdout)
+    plan_alt = {}
+    if os.path.exists(os.path.join(ROOT, "docs", "art_plan.json")):
+        plan_alt = {x["id"]: x.get("alt", "") for x in json.load(open(os.path.join(ROOT, "docs", "art_plan.json"), encoding="utf-8"))["assets"] if x["id"].startswith("landing-")}
+    has_art = lambda i: os.path.exists(os.path.join(ROOT, "site", "assets", "art", i + ".webp"))
+    def lart(i, fallback, eager=False):
+        if has_art(i):
+            return f'<img src="{BASE}assets/art/{i}.webp" alt="{E(plan_alt.get(i, ""))}" width="1600" height="900" decoding="async"{" fetchpriority=\"high\"" if eager else " loading=\"lazy\""}>'
+        return fallback
+    def panel(kind):  # drawn 16:9 fallbacks in the paper style for the feature rows
+        sky = '<defs><linearGradient id="pg{0}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="sa"/><stop offset="1" class="sb"/></linearGradient></defs><rect width="640" height="360" fill="url(#pg{0})"/>'.format(kind)
+        desk = '<rect y="250" width="640" height="110" class="kr"/><rect y="250" width="640" height="10" class="krd"/>'
+        cols = [d["color"] for d in curr["domains"]]
+        if kind == "games":
+            o = sky + desk
+            for i, d in enumerate(curr["domains"][:4]):
+                x = 40 + i * 150
+                o += f'<rect x="{x}" y="150" width="130" height="110" rx="6" fill="{d["color"]}"/><rect x="{x+65}" y="150" width="65" height="110" rx="6" fill="#000" opacity=".15"/><svg x="{x+5}" y="120" width="120" height="120" viewBox="-125 -142 250 250">' + LART["islands"][d["id"]].split(">", 1)[1].rsplit("</svg>", 1)[0] + "</svg>"
+            return f'<svg class="panel" viewBox="0 0 640 360" role="img" aria-label="Four island games set out like dioramas on a workshop table">{o}</svg>'
+        if kind == "lab":
+            hs = [60, 120, 90, 170, 40, 140, 110, 200, 75]
+            o = sky + desk + "".join(f'<rect x="{60+i*34}" y="{250-h}" width="26" height="{h}" rx="3" fill="{cols[1] if i != 3 else "#c8202f"}"/><rect x="{73+i*34}" y="{250-h}" width="13" height="{h}" fill="#000" opacity=".14"/>' for i, h in enumerate(hs))
+            P = [(430, 90), (520, 60), (590, 130), (480, 170), (560, 210)]
+            o += '<path d="M430,90 L520,60 L590,130 L560,210 L480,170 Z M520,60 L480,170" fill="none" stroke="#3b2f2a" stroke-width="3"/><path d="M430,90 L520,60 L590,130" fill="none" stroke="#c8202f" stroke-width="6" stroke-linecap="round"/>'
+            o += "".join(f'<circle cx="{x}" cy="{y}" r="15" fill="{cols[4]}" stroke="#fff" stroke-opacity=".6" stroke-width="2"/>' for x, y in P)
+            return f'<svg class="panel" viewBox="0 0 640 360" role="img" aria-label="Sorting bars and a small graph with its shortest path lit up">{o}</svg>'
+        if kind == "chapters":
+            o = '<rect width="640" height="360" class="kr"/>'
+            o += '<g transform="rotate(-4 170 170)"><rect x="60" y="60" width="200" height="250" rx="4" fill="#fffdf8"/>' + "".join(f'<rect x="84" y="{100+k*22}" width="{150 - (k % 3) * 30}" height="8" rx="4" fill="#cfc3ad"/>' for k in range(8)) + '<rect x="120" y="48" width="80" height="22" fill="#f5e3a0" opacity=".85"/></g>'
+            o += '<path d="M300,120 C360,96 420,96 470,116 C520,96 580,96 620,120 V320 C580,298 520,298 470,318 C420,298 360,298 300,320 Z" fill="#fffdf8"/><path d="M470,116 V318" stroke="#ddd0b8" stroke-width="3"/>'
+            o += "".join(f'<rect x="{322 if k < 6 else 490}" y="{140+(k%6)*22}" width="120" height="7" rx="3" fill="#cfc3ad"/>' for k in range(12))
+            o += f'<path d="M300,120 C360,96 420,96 470,116 V318 C420,298 360,298 300,320 Z" fill="{cols[0]}" opacity=".12"/>'
+            return f'<svg class="panel" viewBox="0 0 640 360" role="img" aria-label="An open storybook and a taped study sheet on a kraft desk">{o}</svg>'
+        if kind == "exams":
+            import math
+            o = sky + '<path d="M0,360 L120,230 L220,280 L330,170 L440,240 L560,120 L640,170 V360 Z" class="krd"/><path d="M-10,330 C120,300 160,250 260,250 S420,200 500,160 S600,110 650,100" fill="none" stroke="#fffdf8" stroke-width="5" stroke-dasharray="2 10" stroke-linecap="round"/>'
+            for k in range(7):
+                x, y = 40 + k * 92, 300 - k * 30
+                pts = " ".join(f"{x + (24 if j % 2 else 30) * math.cos(j * math.pi / 8):.1f},{y + (24 if j % 2 else 30) * math.sin(j * math.pi / 8):.1f}" for j in range(16))
+                o += f'<polygon points="{pts}" fill="{cols[k]}"/><circle cx="{x}" cy="{y}" r="17" fill="#fffdf8"/><text x="{x}" y="{y+6}" text-anchor="middle" font-family="Fredoka,system-ui" font-weight="600" font-size="16" fill="#2b2420">{"I II III IV V VI VII".split()[k]}</text>'
+            return f'<svg class="panel" viewBox="0 0 640 360" role="img" aria-label="Seven scalloped stamp badges, numbered one to seven, climbing a mountain path">{o}</svg>'
+    fams = {}
+    for r in ALGOS:
+        fams[r[4]] = fams.get(r[4], 0) + 1
+    top_f = sorted(fams.items(), key=lambda kv: -kv[1])[:14]
+    n_topics = len(guide_index)
+    first = [n for n in curr["nodes"] if n["d"] == curr["domains"][0]["id"]][0]
+    lnd_desc = (f"Learn computer science in a free paper world you can play: {len(curr['nodes'])} skills on eight islands, each with an interactive lesson, "
+                f"a game, a written chapter and practice questions, plus {len(ALGOS)} step-through algorithms and seven timed mock exams.")
+    og_img = abs_url(BASE + ("assets/art/landing-hero.webp" if has_art("landing-hero") else "assets/og.png"))
+    lhead = (f'<meta name="description" content="{E(lnd_desc)}">' + (f'<link rel="canonical" href="{E(SITE + BASE)}welcome/">' if SITE else "")
+             + '<meta property="og:type" content="website"><meta property="og:site_name" content="Nexus">'
+             + '<meta property="og:title" content="Nexus: learn computer science in a paper world you can play">'
+             + f'<meta property="og:description" content="{E(lnd_desc)}"><meta property="og:image" content="{E(og_img)}">'
+             + (f'<meta property="og:url" content="{E(SITE + BASE)}welcome/">' if SITE else "")
+             + '<meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#7cc3df">'
+             + f'<link rel="icon" href="{BASE}assets/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="{BASE}assets/apple-touch-icon.png">'
+             + '<script type="application/ld+json">' + J({"@context": "https://schema.org", "@type": "WebSite", "name": "Nexus", "description": lnd_desc,
+                                                          "url": abs_url(BASE)}) + "</script>")
+    isles = "".join(
+        f'<a class="isle sheet" href="{BASE}domains/{d["id"]}/" style="--dc:{d["color"]}"><span class="art">{LART["islands"][d["id"]]}</span><small>{E(d["name"])}</small>'
+        f'<h3>{E(d["full"])}</h3><p>{E(d["topics"])}.</p><span class="g">Game: {E(SIM[d["sim"]]["name"])}</span></a>' for d in curr["domains"])
+    games = "".join(f'<div class="game" style="--dc:{DOM[s_["domain"]]["color"]}"><b>{E(s_["name"])}</b><span>{E(s_["pitch"])}</span></div>' for s_ in curr["sims"])
+    fill = {"{{HEAD}}": lhead, "{{BASE}}": BASE, "{{N_SKILLS}}": str(len(curr["nodes"])), "{{N_GAMES}}": str(len(curr["sims"])), "{{N_ALGOS}}": f"{len(ALGOS):,}",
+            "{{N_TOPICS}}": f"{n_topics:,}", "{{N_Q}}": f"{len(bank):,}", "{{N_MOCKS}}": "7", "{{N_STORIES}}": str(len(STORY_IX) or 8),
+            "{{FIRST}}": slug(first["id"]), "{{FIRST_NAME}}": E(first["s"].lower()), "{{FIRST_D}}": curr["domains"][0]["id"],
+            "{{ISLANDS}}": isles, "{{GAMES}}": games, "{{FAMS}}": "".join(f'<span class="chip">{E(k)} <b>{v}</b></span>' for k, v in top_f) + f'<span class="chip">and {max(0, len(fams) - len(top_f))} more families</span>',
+            "{{ART_HERO}}": lart("landing-hero", LART["hero"], True), "{{ART_NIGHT}}": lart("landing-night", LART["night"]),
+            "{{ART_GAMES}}": lart("landing-games", panel("games")), "{{ART_LAB}}": lart("landing-lab", panel("lab")),
+            "{{ART_CHAPTERS}}": lart("landing-chapters", panel("chapters")), "{{ART_EXAMS}}": lart("landing-exams", panel("exams"))}
+    for k, v in fill.items():
+        land = land.replace(k, v)
+    assert "{{" not in land, "landing placeholder left"
+    os.makedirs(os.path.join(OUT, "welcome"), exist_ok=True)
+    open(os.path.join(OUT, "welcome", "index.html"), "w", encoding="utf-8").write(land)
+    urls.append(BASE + "welcome/")
     robots = "User-agent: *\nAllow: /\n" + (f"Sitemap: {SITE}{BASE}sitemap.xml\n" if SITE else "")
     open(os.path.join(OUT, "robots.txt"), "w").write(robots)
     if SITE:

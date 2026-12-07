@@ -1,0 +1,722 @@
+{
+ "prog.types": {
+  "title": "A variable is a labelled box in memory",
+  "doodle": "box",
+  "big": "A variable is a named box at an address. Its ==type decides how many bytes the box holds== and how those bits are read.",
+  "keys": [
+   {
+    "t": "The same bits mean different things under different types. `01000001` is 65 as an integer and 'A' as a character.",
+    "m": "Memory holds bits. The type is the reading glasses."
+   },
+   {
+    "t": "Sizes depend on the language and the machine. In C, `int` is often 4 bytes but only guaranteed to be at least 2. Use `sizeof` to find out.",
+    "m": "Java fixes its sizes: an int is always 32 bits."
+   },
+   {
+    "t": "Signed integers use **two's complement**. Go past the largest value and it ==overflows==: an 8-bit signed 127 + 1 wraps to −128.",
+    "m": "In C, signed overflow is undefined behaviour."
+   },
+   {
+    "t": "**Floating point** stores numbers in binary fractions, so 0.1 cannot be stored exactly. Compare floats with a small tolerance, never with exact equality.",
+    "m": "0.1 + 0.2 gives 0.30000000000000004."
+   }
+  ],
+  "diagram": {
+   "type": "cells",
+   "title": "int x = 300 in 4 bytes (little-endian)",
+   "items": [
+    "0x2C",
+    "0x01",
+    "0x00",
+    "0x00"
+   ],
+   "labels": [
+    "1000",
+    "1001",
+    "1002",
+    "1003"
+   ],
+   "ptr": {
+    "at": 0,
+    "text": "&x"
+   },
+   "caption": "300 = 0x012C. A little-endian machine stores the low byte first."
+  },
+  "remember": "Assigning copies the value. `b = a` puts a copy of a's bits into b's box; later changes to a leave b alone.",
+  "trap": {
+   "wrong": "int is 4 bytes on every machine and compiler.",
+   "right": "C only promises a minimum size. When the exact width matters, use fixed-width types like int32_t, or a language that fixes them, like Java."
+  },
+  "friend": "Imagine a row of numbered lockers. A variable is a sticker with a name on one or more lockers. The type says how many lockers it uses and how to read what is inside: as a whole number, a letter or a decimal. The name is just for you; the computer only cares about the locker number.",
+  "imagine": [
+   "Imagine a game stores a player's score in an 8-bit signed integer. What happens to the score board the moment the player earns their 128th point?",
+   "Imagine a shop adds 0.10 to a price ten times and checks whether the total equals exactly 1.00. What does the check say, and how should money be stored instead?",
+   "Imagine you send the number 300 from a little-endian laptop to a big-endian device as raw bytes. What number does the device read?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if a program stored a person's age in a variable but read it back as a float?",
+    "a": "The bits would be interpreted with the wrong layout. An integer's bit pattern read as a float gives a meaningless, often tiny or huge number. Types exist so that the same bits are always written and read with the same rules."
+   },
+   {
+    "q": "What would break if a bank counted cents in a 32-bit signed integer?",
+    "a": "The largest value is about 2.1 billion cents, roughly 21 million in money. A big enough balance or a total over many accounts would overflow and wrap to a negative number. Choosing a type means choosing its limits."
+   }
+  ],
+  "map": [
+   {
+    "label": "Programs and values",
+    "from": "hello-world-and-main"
+   },
+   {
+    "label": "Numbers in binary",
+    "from": "binary-and-bitwise"
+   },
+   {
+    "label": "Converting and combining",
+    "from": "type-casting-conversion"
+   },
+   {
+    "label": "Text",
+    "from": "characters-ascii-unicode"
+   },
+   {
+    "label": "Handy built-ins",
+    "from": "math-library"
+   },
+   {
+    "label": "Layout in memory",
+    "from": "structs"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Types, variables & memory layout: Pip pouring glowing beads into paper boxes of different sizes along a street of numbered houses, a small box overflowing"
+ },
+ "prog.control": {
+  "title": "Every call gets a frame on the stack",
+  "doodle": "stack",
+  "big": "Calling a function ==pushes a frame== with its parameters, locals and return address. Returning pops it, and those locals are gone.",
+  "keys": [
+   {
+    "t": "`if`, loops and `switch` decide which instructions run next. A loop needs a condition that eventually becomes false.",
+    "m": "Off-by-one: check the first and last pass."
+   },
+   {
+    "t": "Arguments are copied into the new frame (**pass by value**). Changing a parameter inside the function does not change the caller's variable.",
+    "m": "Passing a reference or pointer is how you share."
+   },
+   {
+    "t": "**Recursion** is a function calling itself. It needs a ==base case== that stops, and every pending call holds a frame, so deep recursion can overflow the stack.",
+    "m": "Each level waits on the stack for the one below."
+   },
+   {
+    "t": "**Exceptions** unwind the stack frame by frame until a matching `catch` is found. `finally` runs whether or not something went wrong.",
+    "m": "A stack trace is the list of frames at the crash."
+   }
+  ],
+  "diagram": {
+   "type": "stack",
+   "top": "top of the stack",
+   "items": [
+    "fact(1): n = 1, base case",
+    "fact(2): n = 2, waiting",
+    "fact(3): n = 3, waiting",
+    "main: x = fact(3)"
+   ],
+   "side": [
+    "returns 1",
+    "will return 2 × 1",
+    "will return 3 × 2",
+    "gets 6"
+   ],
+   "hl": [
+    0
+   ],
+   "caption": "Calling fact(3) stacks a frame per call. They pop in reverse order."
+  },
+  "remember": "Last called, first finished. The stack is a pile of plates: you only ever touch the top one.",
+  "trap": {
+   "wrong": "Local variables survive after the function returns.",
+   "right": "A local lives in the function's frame, and the frame is popped on return. Returning a pointer to a local in C leaves a dangling pointer."
+  },
+  "friend": "When you start a task, you clip a sticky note to the top of a pile saying what you were doing. If that task needs a smaller task, another note goes on top. Finish a task, throw away its note, and the one below tells you where you were. That pile is the call stack.",
+  "imagine": [
+   "Imagine reading a book where every footnote has its own footnotes. How do you keep track of where to return to, and what is the base case?",
+   "Imagine a recursive function to count down from 10 that forgets its base case. Describe what the stack looks like a moment before the program crashes.",
+   "Imagine a function that tries to double the number you pass in by writing `n = n * 2`. Why does the caller's number stay the same?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if a recursive function had no base case?",
+    "a": "It would call itself forever, pushing a new frame each time, until the stack runs out of space. The program then crashes with a stack overflow. A base case is what lets the calls stop and start returning."
+   },
+   {
+    "q": "What would break if a `catch` block swallowed every exception and carried on silently?",
+    "a": "Errors would vanish without a trace. The program would continue with bad or missing data and fail later somewhere unrelated, which is far harder to debug. Catch only what you can handle, and log or rethrow the rest."
+   }
+  ],
+  "map": [
+   {
+    "label": "Choosing a path",
+    "from": "conditionals-if-else"
+   },
+   {
+    "label": "Loops",
+    "from": "while-do-while-loops"
+   },
+   {
+    "label": "Functions and the stack",
+    "from": "functions"
+   },
+   {
+    "label": "When things go wrong",
+    "from": "exceptions-try-catch"
+   },
+   {
+    "label": "Structuring programs",
+    "from": "problem-solving-method"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Control flow, functions & the call stack: a tall tower of paper plates in a café, Bolt adding a plate for each call and lifting the top one off on return"
+ },
+ "prog.pointers": {
+  "title": "A pointer holds an address",
+  "doodle": "pin",
+  "big": "A pointer is an ordinary variable whose value happens to be an address. ==Dereferencing follows the arrow== to the box it points at.",
+  "keys": [
+   {
+    "t": "`&x` gives the address of x. `int *p = &x;` stores it. `*p` reads or writes the box at that address.",
+    "m": "& = where is it? * = go there."
+   },
+   {
+    "t": "**Pointer arithmetic** moves by whole elements: `p + 1` jumps `sizeof(*p)` bytes. That is why `a[i]` is the same as `*(a + i)`.",
+    "m": "Arrays decay to a pointer to their first element."
+   },
+   {
+    "t": "A **null** pointer points nowhere. A **dangling** pointer points at memory that has been freed or gone out of scope. Using either is undefined behaviour.",
+    "m": "Set a pointer to NULL after free."
+   },
+   {
+    "t": "Java and Python have references, not raw pointers: you can share objects but cannot do arithmetic on them. Both pass the reference itself ==by value==.",
+    "m": "Reassigning a parameter never changes the caller's variable."
+   }
+  ],
+  "diagram": {
+   "type": "cells",
+   "title": "int a[4] at address 2000",
+   "items": [
+    "10",
+    "20",
+    "30",
+    "40"
+   ],
+   "labels": [
+    "a[0]",
+    "a[1]",
+    "a[2]",
+    "a[3]"
+   ],
+   "ptr": {
+    "at": 2,
+    "text": "p + 2"
+   },
+   "hl": [
+    2
+   ],
+   "caption": "If p = a, then p + 2 points at a[2]: 2000 + 2 × 4 = 2008."
+  },
+  "remember": "Swap needs pointers or references: `swap(&a, &b)`. Passing plain values only swaps the copies.",
+  "trap": {
+   "wrong": "A null pointer points at the value zero.",
+   "right": "Null means 'no address at all'. Dereferencing it does not give 0; it is an error that usually crashes the program."
+  },
+  "friend": "A pointer is like writing a friend's house number on a scrap of paper instead of carrying their house around. You can copy the scrap, pass it on, or go to the address and knock. If they moved out and you go anyway, you meet a stranger, which is what a dangling pointer does.",
+  "imagine": [
+   "Imagine two variables in Python, a and b, both pointing at the same list. You append to b. What does a show, and why?",
+   "Imagine you write a C function that returns the address of one of its local variables. Where does that address point after the function returns?",
+   "Imagine walking along an array with a pointer and forgetting to stop at the end. What are you reading on the next step?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if pointer arithmetic moved by single bytes instead of whole elements?",
+    "a": "p + 1 on an int array would land in the middle of the first int, so you would read a mix of two numbers. Every array loop would need to multiply by the element size by hand, and mistakes would corrupt data. Scaling by the element size keeps a[i] and *(a + i) the same."
+   },
+   {
+    "q": "What would break if two parts of a program kept pointers to one object and one part freed it?",
+    "a": "The other part now holds a dangling pointer. Reading through it gives garbage once the memory is reused; writing through it corrupts some other object. This use-after-free bug is also a classic security hole."
+   }
+  ],
+  "map": [
+   {
+    "label": "Addresses and arrays",
+    "from": "address-of-and-pointers"
+   },
+   {
+    "label": "Strings and nothing",
+    "from": "c-strings"
+   },
+   {
+    "label": "Pointers to pointers and const",
+    "from": "pointer-to-pointer"
+   },
+   {
+    "label": "References and passing",
+    "from": "cpp-references"
+   },
+   {
+    "label": "Sharing and copying",
+    "from": "mutable-immutable-aliasing"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Pointers & references: a paper signpost holding a slip of paper with a house address, a dotted arrow leading to a distant house"
+ },
+ "prog.heap": {
+  "title": "The heap remembers until you free it",
+  "doodle": "db",
+  "big": "The stack cleans up after itself. ==The heap only forgets what someone frees==, or what a garbage collector proves is unreachable.",
+  "keys": [
+   {
+    "t": "Use the heap when data must outlive the function that made it, or when its size is only known at run time. In C: `malloc` to get, `free` to give back.",
+    "m": "C++: new and delete. Arrays: new[] and delete[]."
+   },
+   {
+    "t": "A **memory leak** is heap memory that is still reserved but no longer reachable by any pointer. The program slowly eats memory.",
+    "m": "Long-running servers feel leaks most."
+   },
+   {
+    "t": "**Double free** and **use-after-free** corrupt the allocator's bookkeeping and are classic security bugs.",
+    "m": "Tools: Valgrind, AddressSanitizer."
+   },
+   {
+    "t": "C++ **RAII** ties a resource to an object's lifetime: smart pointers like `unique_ptr` free memory automatically when they go out of scope.",
+    "m": "Java, C# and Python collect garbage by reachability."
+   }
+  ],
+  "diagram": {
+   "type": "stack",
+   "top": "a process's memory (high addresses at top)",
+   "items": [
+    "Stack: frames, grows down ↓",
+    "free space",
+    "Heap: malloc / new, grows up ↑",
+    "Data and BSS: globals",
+    "Text: the program code"
+   ],
+   "side": [
+    "automatic",
+    "",
+    "you manage it",
+    "lives all run long",
+    "read-only"
+   ],
+   "hl": [
+    2
+   ],
+   "caption": "Stack and heap grow towards each other from opposite ends."
+  },
+  "remember": "Every malloc needs exactly one free. Every new needs one delete. Better still, let an owner object do it.",
+  "trap": {
+   "wrong": "Garbage collection makes memory leaks impossible.",
+   "right": "A collector frees only unreachable objects. If you keep a reference by accident, say in a cache or a listener list that never shrinks, the object stays alive forever."
+  },
+  "friend": "The stack is like a hotel room that is cleaned automatically when you check out. The heap is a storage unit you rent: it stays yours until you hand back the key. Forget to hand it back and you keep paying; hand back a key and then sneak in anyway, and you may find someone else's stuff.",
+  "imagine": [
+   "Imagine a chat server that allocates a buffer for each message and forgets to free one in every thousand. What does its memory graph look like after a week?",
+   "Imagine a photo editor keeps every undo step in a list forever, in a garbage-collected language. Is that a leak? What would you change?",
+   "Imagine a C function that builds a string on the heap and returns it. Who is responsible for freeing it, and how would you write that down?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if free() were called twice on the same pointer?",
+    "a": "The allocator would record the same block as free twice. Later, two different malloc calls could be handed the same memory, and they would overwrite each other's data. Attackers use this kind of corruption to take over programs."
+   },
+   {
+    "q": "What would break if a big object were allocated on the stack instead of the heap?",
+    "a": "The stack is small, often a few megabytes. A large array there can overflow it and crash at once, and it would vanish when the function returns. Big or long-lived data belongs on the heap."
+   }
+  ],
+  "map": [
+   {
+    "label": "Where memory lives",
+    "from": "process-memory-layout"
+   },
+   {
+    "label": "Allocating by hand",
+    "from": "malloc-calloc-realloc-free"
+   },
+   {
+    "label": "Memory bugs",
+    "from": "memory-leaks"
+   },
+   {
+    "label": "Automatic cleanup",
+    "from": "raii-scope-bound"
+   },
+   {
+    "label": "Tools and files",
+    "from": "memory-error-tools"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Heap allocation & object lifetimes: a meadow of rented garden plots, some returned with flags, one forgotten plot overgrown with paper weeds, Bolt with a rake"
+ },
+ "prog.oop": {
+  "title": "Objects: data plus the code that guards it",
+  "doodle": "box",
+  "big": "An object bundles data with the ==only functions allowed to touch it==. The class is the blueprint; the objects are the houses built from it.",
+  "keys": [
+   {
+    "t": "A **class** declares fields and methods. Each **object** (instance) has its own copy of the instance fields. A **static** field is shared by the whole class.",
+    "m": "One blueprint, many houses."
+   },
+   {
+    "t": "A **constructor** sets an object up in a valid state. `this` or `self` means 'the object this method was called on'.",
+    "m": "Never let an object exist half built."
+   },
+   {
+    "t": "**Encapsulation** hides fields behind methods that keep the rules, like 'balance never goes below zero'. `private` is enforced by the compiler.",
+    "m": "Getters and setters for every field do not count."
+   },
+   {
+    "t": "Equality: `==` on objects usually compares identity (same object). Override `equals` and `hashCode` together to compare by value.",
+    "m": "Break that pair and hash maps lose your keys."
+   }
+  ],
+  "diagram": {
+   "type": "tree",
+   "root": {
+    "t": "class Account",
+    "c": [
+     {
+      "t": "object: Ana, 50"
+     },
+     {
+      "t": "object: Ben, 120"
+     },
+     {
+      "t": "object: Cy, 0"
+     }
+    ]
+   },
+   "caption": "One class, three objects. Each has its own owner and balance."
+  },
+  "remember": "Make fields private, give methods that enforce the rules, and validate in the constructor.",
+  "trap": {
+   "wrong": "Adding a getter and setter for every field gives you encapsulation.",
+   "right": "A setter that accepts anything is just a public field with extra steps. Encapsulation means methods that protect the object's rules, like deposit() and withdraw()."
+  },
+  "friend": "A class is a cookie cutter and objects are the cookies. Each cookie has its own icing, but they share the shape. Encapsulation is putting the cookie in a box with a small door: you can only take bites through the door, so nobody can break it into crumbs by accident.",
+  "imagine": [
+   "Imagine a BankAccount class where balance is public. List three ways other code could leave an account in a nonsense state.",
+   "Imagine a game with 500 enemies made from one Enemy class. What belongs in an instance field, and what belongs in a static field?",
+   "Imagine two Point objects both at (3, 4). Why might `a == b` be false, and what would you add to compare them properly?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if you overrode equals() but not hashCode()?",
+    "a": "Two objects that are equal could have different hash codes. A HashMap or HashSet would look in the wrong bucket and fail to find a key that is really there, or store duplicates. Equal objects must have equal hash codes."
+   },
+   {
+    "q": "What would break if a constructor could finish without setting required fields?",
+    "a": "Objects would exist in an invalid half-built state, and every method would need to check for missing data. Bugs would surface far from where the object was made. A constructor's job is to guarantee a valid object from the first moment."
+   }
+  ],
+  "map": [
+   {
+    "label": "Classes and objects",
+    "from": "classes-and-objects"
+   },
+   {
+    "label": "Life and cleanup",
+    "from": "constructors"
+   },
+   {
+    "label": "Guarding the data",
+    "from": "access-modifiers"
+   },
+   {
+    "label": "Comparing and printing",
+    "from": "tostring-str-repr"
+   },
+   {
+    "label": "Special kinds of class",
+    "from": "inner-nested-anonymous"
+   },
+   {
+    "label": "Good design",
+    "from": "solid-principles"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Classes, objects & encapsulation: a blueprint pinned to a drafting table and three different paper houses built from it, each with its own furniture"
+ },
+ "prog.poly": {
+  "title": "One call, the right behaviour",
+  "doodle": "branch",
+  "big": "A virtual call looks up the method through the ==object's real type at run time==, not the variable's declared type.",
+  "keys": [
+   {
+    "t": "**Overriding**: a subclass replaces an inherited method with the same signature. **Overloading**: several methods share a name but take different parameters.",
+    "m": "Override = run time. Overload = compile time."
+   },
+   {
+    "t": "In C++ a call is dynamic only if the method is `virtual`. Each object then carries a hidden pointer to its class's **vtable**, a table of method addresses.",
+    "m": "Java methods are virtual by default."
+   },
+   {
+    "t": "An **abstract class** or **interface** names what must be done without saying how. Code written against the interface works with any implementation.",
+    "m": "Program to the interface, not the class."
+   },
+   {
+    "t": "Prefer **composition** (has-a) to inheritance (is-a) for reuse. Inheritance couples you to the parent's insides.",
+    "m": "Generics are the other polymorphism: one code, many types."
+   }
+  ],
+  "diagram": {
+   "type": "tree",
+   "root": {
+    "t": "Shape: area()",
+    "c": [
+     {
+      "t": "Circle: πr²"
+     },
+     {
+      "t": "Square: s²"
+     },
+     {
+      "t": "Triangle: ½bh"
+     }
+    ]
+   },
+   "caption": "Shape s = new Circle(2); s.area() runs Circle's version."
+  },
+  "remember": "Declared type decides what you may call. Actual type decides which version runs.",
+  "trap": {
+   "wrong": "The declared type picks which override runs.",
+   "right": "For virtual methods the object's real class decides. The declared type only decides which methods the compiler lets you call."
+  },
+  "friend": "You ask every animal in a room to 'speak'. You don't need to know which is which: the dog barks, the cat meows, the duck quacks. You wrote one instruction; each animal knows its own version. That is polymorphism.",
+  "imagine": [
+   "Imagine a drawing app with a list of shapes and a Draw button. How does polymorphism let you add a Star shape without touching the button's code?",
+   "Imagine a payment system that must accept cards, bank transfers and vouchers. Sketch the interface they would all share.",
+   "Imagine you made Square inherit from Rectangle and a caller sets the width to 5 and the height to 3. What goes wrong?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if a C++ base class had a non-virtual destructor and you deleted a derived object through a base pointer?",
+    "a": "Only the base destructor would run. The derived part would never be cleaned up, so its resources leak, and the behaviour is formally undefined. Base classes meant for polymorphism need a virtual destructor."
+   },
+   {
+    "q": "What would break if a deep inheritance tree changed a method in its top class?",
+    "a": "Every subclass inherits the change, including ones that relied on the old behaviour. Bugs appear far from the edit. This fragile base class problem is a big reason to prefer composition and small interfaces."
+   }
+  ],
+  "map": [
+   {
+    "label": "Inheriting",
+    "from": "inheritance"
+   },
+   {
+    "label": "Dynamic dispatch",
+    "from": "polymorphism-dynamic-dispatch"
+   },
+   {
+    "label": "Abstraction",
+    "from": "abstraction-abstract-classes"
+   },
+   {
+    "label": "Generic code",
+    "from": "templates-generics"
+   },
+   {
+    "label": "Collections in each language",
+    "from": "python-lists"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Inheritance, polymorphism & virtual dispatch: a conductor owl tapping a baton and a cat, a dog and a bird each answering in their own voice bubble shapes"
+ },
+ "prog.concurrency": {
+  "title": "count++ is three steps, not one",
+  "doodle": "loop",
+  "big": "`count++` is ==read, add, write==. Two threads interleaving those steps can both read 5 and both write 6, losing an update.",
+  "keys": [
+   {
+    "t": "A **race condition** happens when the result depends on the timing of threads. It may pass a thousand test runs and fail in production.",
+    "m": "Races hide. Reason about them; don't just test."
+   },
+   {
+    "t": "A **lock** (mutex) makes a critical section run one thread at a time. **Atomic** variables do a single read-modify-write as one indivisible step.",
+    "m": "Keep locked sections short."
+   },
+   {
+    "t": "**Deadlock**: two threads each hold a lock the other wants. Always take locks in one agreed order.",
+    "m": "Starvation and livelock are cousins: work, but no progress."
+   },
+   {
+    "t": "More threads are not always faster. Overhead, lock contention and the number of cores set the limit. In CPython the GIL lets only one thread run Python code at a time.",
+    "m": "Use processes or asyncio for some Python jobs."
+   }
+  ],
+  "diagram": {
+   "type": "grid",
+   "head": [
+    "Step",
+    "Thread A",
+    "Thread B",
+    "count"
+   ],
+   "rows": [
+    [
+     "1",
+     "read 5",
+     "",
+     "5"
+    ],
+    [
+     "2",
+     "",
+     "read 5",
+     "5"
+    ],
+    [
+     "3",
+     "write 6",
+     "",
+     "6"
+    ],
+    [
+     "4",
+     "",
+     "write 6",
+     "6"
+    ]
+   ],
+   "hl": [
+    "3,3"
+   ],
+   "caption": "Two increments, but count only went up by one."
+  },
+  "remember": "Shared + mutable + unsynchronised = race. Remove any one of the three.",
+  "trap": {
+   "wrong": "`volatile` makes code thread-safe.",
+   "right": "In Java, volatile makes each read and write visible to other threads, but `count++` is still three steps. Use a lock or an atomic type for read-modify-write."
+  },
+  "friend": "Two people share one whiteboard tally of visitors. Both glance at it, see 5, and each walks up and writes 6. Two visitors came in, but the board went up by one. A lock is a rule that only the person holding the marker may read and update the tally.",
+  "imagine": [
+   "Imagine a ticket website where two people buy the last seat at the same moment. Walk through how both could be told 'success'.",
+   "Imagine splitting a sum over a billion numbers across eight threads. How do you combine their totals without a race?",
+   "Imagine two threads moving money: one from A to B, another from B to A, each locking the source account first. What happens?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if every method in a big program shared one global lock?",
+    "a": "It would be correct but slow: only one thread could do anything at a time, so extra cores would sit idle. It can also create long waits and make the user interface freeze. Fine-grained locks or no shared state scale better."
+   },
+   {
+    "q": "What would break if a thread pool's tasks waited on each other while the pool had only one thread?",
+    "a": "The running task would wait for a task that can never start, because the only thread is busy waiting. The pool deadlocks. Tasks that block on other tasks need enough threads, or should be written to avoid waiting."
+   }
+  ],
+  "map": [
+   {
+    "label": "Why and how",
+    "from": "threads-and-processes"
+   },
+   {
+    "label": "Races and locks",
+    "from": "race-conditions"
+   },
+   {
+    "label": "When threads get stuck",
+    "from": "deadlock"
+   },
+   {
+    "label": "Waiting and handing off",
+    "from": "condition-variables"
+   },
+   {
+    "label": "Higher-level tools",
+    "from": "async-await-futures"
+   },
+   {
+    "label": "Advanced",
+    "from": "fork-join-data-parallelism"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Threads, races & locks: two robot helpers reaching for the same tally board at once, one paper bead falling between them"
+ },
+ "prog.paradigms": {
+  "title": "Paradigms: what is allowed to change",
+  "doodle": "graph",
+  "big": "Paradigms differ in ==what they let change==. A pure function gives the same output for the same input, so it composes and tests cleanly.",
+  "keys": [
+   {
+    "t": "**Imperative** code says how, step by step, changing variables. **Declarative** code says what you want, like SQL or `map`/`filter`.",
+    "m": "A loop that sums vs `sum(xs)`."
+   },
+   {
+    "t": "Functions are **first-class** when you can pass them, return them and store them. A **closure** is a function that remembers variables from where it was made.",
+    "m": "Callbacks and event handlers are closures."
+   },
+   {
+    "t": "A **pure function** has no side effects and depends only on its inputs. Push side effects (printing, saving) to the edges of the program.",
+    "m": "Pure code is easy to test: no setup, no mocks."
+   },
+   {
+    "t": "**Static typing** checks types before running; **dynamic typing** checks while running. **Generics** let one piece of code work for many types safely.",
+    "m": "Strong vs weak is a different axis: implicit conversions."
+   }
+  ],
+  "diagram": {
+   "type": "chain",
+   "items": [
+    "[1, 2, 3, 4]",
+    "filter even → [2, 4]",
+    "map ×10 → [20, 40]",
+    "reduce + → 60"
+   ],
+   "caption": "A pipeline of small pure steps, no loop variable in sight."
+  },
+  "remember": "Same input, same output, no side effects: that is a pure function.",
+  "trap": {
+   "wrong": "Functional code can never have side effects anywhere.",
+   "right": "Real programs must print, save and send. Functional style keeps the core pure and confines effects to a few clear places."
+  },
+  "friend": "Imperative code is a recipe: chop this, stir that, now add salt. Declarative code is ordering at a restaurant: 'a vegetable soup, please', and you don't say how. Functional programming builds big things from little machines that always give the same output for the same input, like a vending machine that never gets moody.",
+  "imagine": [
+   "Imagine a function that returns a discount and also quietly updates a global 'last customer' variable. What makes it hard to test?",
+   "Imagine rewriting a loop that collects the names of adult users as a filter and a map. Which version reads more like the requirement?",
+   "Imagine a counter made with a closure, where each call returns the next number. Where does the count actually live?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if a generator were treated like a list and looped over twice?",
+    "a": "A generator produces each value once, lazily. The second loop finds it already exhausted and sees nothing, which can silently produce empty results. Convert it to a list if you need it more than once."
+   },
+   {
+    "q": "What would break if a dynamically typed program passed a string where a number was expected, deep inside a rarely used path?",
+    "a": "Nothing until that path runs, perhaps months later in production, when it raises a type error or concatenates instead of adding. Type hints with a checker, or tests that cover the path, catch it earlier."
+   }
+  ],
+  "map": [
+   {
+    "label": "Styles",
+    "from": "programming-paradigms"
+   },
+   {
+    "label": "Functions as values",
+    "from": "first-class-functions-lambdas"
+   },
+   {
+    "label": "Lazy sequences",
+    "from": "comprehensions"
+   },
+   {
+    "label": "Types",
+    "from": "static-dynamic-typing"
+   },
+   {
+    "label": "Everyday tools",
+    "from": "assertions-unit-testing"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Paradigms: imperative, functional & generic: a vending machine that always returns the same paper flower for the same coin, beside a messy shared workbench"
+ }
+}
