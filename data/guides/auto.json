@@ -213,8 +213,8 @@
     "analogy": "man pages are the appliance manual in the drawer, --help is the quick-start card on the lid, and type tells you which appliance you are even holding.",
     "example": {
      "lang": "bash",
-     "code": "ls --help | head -n 1\ntype -t cd\ntype -t ls\ntype -t nosuchtool || echo \"nosuchtool: not found\"\n",
-     "output": "Usage: ls [OPTION]... [FILE]...\nbuiltin\nfile\nnosuchtool: not found"
+     "code": "ls --help > /dev/null && echo \"ls --help printed its usage\"   # the text itself differs between systems\ntype -t cd\ntype -t ls\ntype -t nosuchtool || echo \"nosuchtool: not found\"\n",
+     "output": "ls --help printed its usage\nbuiltin\nfile\nnosuchtool: not found"
     },
     "mistakes": [
      "Searching the web for an option and pasting it without checking the local `man` page, then hitting a system where the option means something else or does not exist.",
@@ -5797,8 +5797,8 @@
     "analogy": "Bisecting is the number-guessing game: \"higher or lower?\" splits the possibilities in half each time, so you find the bad commit in a handful of questions.",
     "example": {
      "lang": "bash",
-     "code": "git init -q repo && cd repo\ngit config user.email a@b.c && git config user.name tester\nfor i in 1 2 3 4 5 6; do\n  if [ \"$i\" -ge 4 ]; then echo \"value=bad $i\" > state.txt; else echo \"value=ok $i\" > state.txt; fi\n  git add state.txt && git commit -q -m \"change $i\"\ndone\nprintf '#!/bin/sh\\ngrep -q ok state.txt\\n' > test.sh\ngit bisect start HEAD HEAD~5 > /dev/null\ngit bisect run sh test.sh | grep 'is the first bad commit' | sed 's/^[0-9a-f]* /commit /'\ngit bisect reset -q\n",
-     "output": "commit is the first bad commit"
+     "code": "git init -q repo && cd repo\ngit config user.email a@b.c && git config user.name tester\nfor i in 1 2 3 4 5 6; do\n  if [ \"$i\" -ge 4 ]; then echo \"value=bad $i\" > state.txt; else echo \"value=ok $i\" > state.txt; fi\n  git add state.txt && git commit -q -m \"change $i\"\ndone\nprintf '#!/bin/sh\\ngrep -q ok state.txt\\n' > test.sh\ngit bisect start HEAD HEAD~5 > /dev/null\ngit bisect run sh test.sh > bisect.log 2>&1\necho \"first bad commit: $(git log -1 --format=%s refs/bisect/bad)\"\ngit bisect reset -q\n",
+     "output": "first bad commit: change 4"
     },
     "mistakes": [
      "Marking a commit good or bad without actually running the test, so the search goes wrong.",
@@ -6247,8 +6247,8 @@
     "analogy": "Linux troubleshooting is a mechanic's checklist: check fuel (disk), engine load (CPU), keys (permissions) and the dashboard messages (logs) before opening the engine.",
     "example": {
      "lang": "bash",
-     "code": "touch secret.txt\nchmod 000 secret.txt\ncat secret.txt 2>&1 | sed 's/^cat: //'\nchmod 600 secret.txt\necho \"id works: $(id -u > /dev/null && echo yes)\"\nmkdir -p big && head -c 2048 /dev/zero > big/blob.bin\nwc -c < big/blob.bin\ndf -h . > /dev/null && echo \"df ok\"\necho \"load fields: $(cut -d' ' -f1-3 /proc/loadavg | wc -w)\"\n",
-     "output": "id works: yes\n2048\ndf ok\nload fields: 3",
+     "code": "touch secret.txt\nchmod 000 secret.txt\nls -l secret.txt | cut -c1-10   # no read bit for anyone: a normal user's cat now fails with 'Permission denied' (root bypasses it)\nchmod 600 secret.txt\necho \"id works: $(id -u > /dev/null && echo yes)\"\nmkdir -p big && head -c 2048 /dev/zero > big/blob.bin\nwc -c < big/blob.bin\ndf -h . > /dev/null && echo \"df ok\"\necho \"load fields: $(cut -d' ' -f1-3 /proc/loadavg | wc -w)\"\n",
+     "output": "----------\nid works: yes\n2048\ndf ok\nload fields: 3",
      "note": "The output assumes the script ran as the administrator. As a normal user the first line would be: secret.txt: Permission denied"
     },
     "mistakes": [

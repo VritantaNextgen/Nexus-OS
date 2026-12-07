@@ -480,7 +480,7 @@
     let bx = x + 14;
     p.stages.forEach((k) => { g += rect(bx, y + 38, ST[k].dur * scale - 2, 16, ST[k].col, { rx: 3 }); bx += ST[k].dur * scale; });
     g += L(x + 14, y + 76, `${leadTime(p)} min from commit to users`, { anchor: 'start', halo: false, weight: 800 });
-    g += L(x + 14, y + 104, 'Chance a bug of each kind gets through', { anchor: 'start', halo: false, fill: 'var(--mute)', weight: 600 });
+    g += L(x + 14, y + 104, w < 330 ? 'Chance each bug kind slips by' : 'Chance a bug of each kind gets through', { anchor: 'start', halo: false, fill: 'var(--mute)', weight: 600 });
     const canary = idx(p, 'canary') >= 0 && idx(p, 'canary') < idx(p, 'prod') && idx(p, 'canary') > idx(p, 'build');
     const lw = Math.min(118, w * 0.38), pw = 76;
     const row = (j, name, frac, txt, col) => { const yy = y + 128 + j * 26; return L(x + 14, yy, name, { anchor: 'start', halo: false, weight: 700 }) + (txt.length > 10 ? '' : bar(x + 14 + lw, yy - 11, w - 28 - lw - pw, 12, frac, col)) + L(x + w - 14, yy, txt, { anchor: 'end', halo: false, fill: col === BAD ? 'var(--red)' : 'var(--ink)' }); };
