@@ -154,9 +154,113 @@ h1,h2,h3{font-family:"Fredoka",system-ui,sans-serif;font-weight:600;line-height:
 ul{padding-left:22px}li{margin:4px 0}.mis li::marker{color:var(--red)}.vid{display:block;padding:10px 12px;margin:8px 0;border:1.5px solid var(--line);border-radius:8px;background:var(--tint);text-decoration:none}.vid b{display:block}.vid small{color:var(--mute);font-weight:700}
 pre{background:#1f2430;color:#f3efe6;padding:12px;border-radius:6px;overflow-x:auto;font-size:14px}details{margin-top:8px;padding:10px 12px;border-radius:6px;background:var(--tint)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:14px}.card{padding:14px;border-radius:8px;background:var(--sheet);border-left:6px solid var(--dc);text-decoration:none;display:block}
-footer{max-width:860px;margin:30px auto 40px;padding:0 16px;color:var(--mute);font-size:14px}"""
+footer{max-width:860px;margin:30px auto 40px;padding:0 16px;color:var(--mute);font-size:14px}
+section{border-top:1.5px dashed var(--line);margin-top:22px;padding-top:6px}h3{font-size:20px;margin:16px 0 8px}h4{margin:14px 0 6px}code{font-size:.92em}
+.tw{overflow-x:auto}table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid var(--line);padding:5px 9px;text-align:left;vertical-align:top}
+.pic{background:var(--tint);padding:10px 12px;border-radius:6px}.sum{border-left:4px solid var(--dc);padding-left:10px}.toc{columns:2 240px}dt{font-weight:800}dd{margin:0 0 6px 14px}"""
 FONTS = '<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Fredoka:wght@600&family=Nunito:wght@400;700;800&display=swap" rel="stylesheet">'
 
+
+
+# ---- the written guide, rendered into each static skill page (same safe markdown subset as site/app/42-guide.js) ----
+import re as _re
+
+
+def md_inline(s):
+    s = E(s)
+    s = _re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
+    s = _re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", s)
+    return _re.sub(r"(^|[\s(])_([^_]+)_(?=[\s).,;:!?]|$)", r"\1<i>\2</i>", s)
+
+
+def md_cells(r):
+    r = r.strip()
+    r = r[1:] if r.startswith("|") else r
+    r = r[:-1] if r.endswith("|") and not r.endswith("\\|") else r
+    out, c, tick, j = [], "", False, 0
+    while j < len(r):
+        ch = r[j]
+        if ch == "\\" and r[j + 1:j + 2] == "|":
+            c += "|"; j += 2; continue
+        if ch == "`":
+            tick = not tick
+        if ch == "|" and not tick:
+            out.append(c.strip()); c = ""; j += 1; continue
+        c += ch; j += 1
+    out.append(c.strip())
+    return out
+
+
+def md_block(t):
+    L, out, i = str(t or "").replace("\r", "").split("\n"), [], 0
+    blockstart = _re.compile(r"^(```|\||\s*[-*] |\s*\d+[.)] |#{1,4} )")
+    while i < len(L):
+        l = L[i]
+        if l.startswith("```"):
+            buf = []; i += 1
+            while i < len(L) and not L[i].startswith("```"):
+                buf.append(L[i]); i += 1
+            i += 1
+            out.append(f"<pre><code>{E(chr(10).join(buf))}</code></pre>"); continue
+        if l.startswith("|"):
+            rows = []
+            while i < len(L) and L[i].startswith("|"):
+                rows.append(L[i]); i += 1
+            body = [r for r in rows if not _re.match(r"^\|[\s:|-]+\|?$", r)]
+            if body:
+                out.append('<div class="tw"><table><thead><tr>' + "".join(f"<th>{md_inline(c)}</th>" for c in md_cells(body[0])) + "</tr></thead><tbody>"
+                           + "".join("<tr>" + "".join(f"<td>{md_inline(c)}</td>" for c in md_cells(r)) + "</tr>" for r in body[1:]) + "</tbody></table></div>")
+            continue
+        m = _re.match(r"^\s*([-*]|\d+[.)]) ", l)
+        if m:
+            tag = "ul" if m.group(1) in "-*" else "ol"; it = []
+            pat = r"^\s*[-*] " if tag == "ul" else r"^\s*\d+[.)] "
+            while i < len(L) and _re.match(pat, L[i]):
+                it.append(_re.sub(pat, "", L[i])); i += 1
+            out.append(f"<{tag}>" + "".join(f"<li>{md_inline(x)}</li>" for x in it) + f"</{tag}>"); continue
+        if _re.match(r"^#{1,4} ", l):
+            out.append(f"<h4>{md_inline(_re.sub(r'^#+ ', '', l))}</h4>"); i += 1; continue
+        if not l.strip():
+            i += 1; continue
+        p_ = []
+        while i < len(L) and L[i].strip() and not blockstart.match(L[i]):
+            p_.append(L[i]); i += 1
+        out.append(f"<p>{md_inline(' '.join(p_))}</p>")
+    return "".join(out)
+
+
+GUIDE_DATA = {}
+for _d in [x["id"] for x in curr["domains"]]:
+    _p = os.path.join(ROOT, "data", "guides", f"{_d}.json")
+    if os.path.exists(_p):
+        GUIDE_DATA.update(json.load(open(_p, encoding="utf-8")))
+
+
+def guide_html(nid):
+    g = GUIDE_DATA.get(nid)
+    if not g:
+        return ""
+    ts = g["topics"]
+    h = '<h2 id="chapter">The chapter</h2>' + (f"<p>{md_inline(g['intro'])}</p>" if g.get("intro") else "")
+    h += '<ol class="toc">' + "".join(f'<li><a href="#{E(t["id"])}">{E(t["title"])}</a></li>' for t in ts) + "</ol>"
+    for k, t in enumerate(ts, 1):
+        ex, ck = t.get("example"), t.get("check")
+        h += f'<section id="{E(t["id"])}"><h3>{k}. {E(t["title"])}</h3>' + md_block(t["body"])
+        if t.get("analogy"):
+            h += f'<p class="pic"><b>Picture it.</b> {md_inline(t["analogy"])}</p>'
+        if ex and ex.get("code"):
+            h += f"<h4>Example</h4><pre><code>{E(ex['code'])}</code></pre>" + (f"<p><small>Output</small></p><pre><code>{E(ex['output'])}</code></pre>" if ex.get("output") else "")
+        if t.get("mistakes"):
+            h += "<h4>Common mistakes</h4><ul class=\"mis\">" + "".join(f"<li>{md_inline(m)}</li>" for m in t["mistakes"]) + "</ul>"
+        if t.get("terms"):
+            h += "<h4>Key terms</h4><dl>" + "".join(f"<dt>{E(x['term'])}</dt><dd>{md_inline(x['def'])}</dd>" for x in t["terms"]) + "</dl>"
+        if ck:
+            h += (f"<h4>Quick check</h4><p>{md_inline(ck['q'])}</p><ol type=\"A\">" + "".join(f"<li>{md_inline(o)}</li>" for o in ck["options"]) + "</ol>"
+                  f'<details><summary>Show the answer</summary><p><b>{"ABCD"[ck["answer"]]}.</b> {md_inline(ck["why"])}</p></details>')
+        if t.get("summary"):
+            h += f'<p class="sum"><b>In short:</b> {md_inline(t["summary"])}</p>'
+        h += "</section>"
+    return h
 
 def shell(path, title, desc, body, color, ld):
     canon = f'<link rel="canonical" href="{E(abs_url(path))}">' if SITE else ""
@@ -192,6 +296,7 @@ if a.target == "site":
         body = (f'<div class="sheet"><div class="crumb"><a href="{BASE}domains/{d["id"]}/">{E(d["name"])}</a></div><h1>{E(n["t"])}</h1>'
                 f'<p class="aha">{E(n["aha"])}</p><a class="btn" href="{BASE}#skill-{slug(n["id"])}">Open the interactive lesson</a>'
                 f'<h2>Three common misreadings</h2><ul class="mis">' + "".join(f"<li>{E(m)}</li>" for m in n["mis"]) + "</ul>"
+                + guide_html(n["id"])
                 + (f'<h2>Watch</h2>' + "".join(f'<a class="vid" href="{E(v["url"])}" rel="noopener"><b>{E(v["title"])}</b><small>{E(v["channel"])}, {"deep dive" if v["kind"] == "lecture" else "quick explainer"}</small><br>{E(v["why"])}</a>' for v in vids) if vids else "")
                 + (f'<h2>Read next</h2><ul>' + "".join(f'<li><a href="{E(r["url"])}" rel="noopener">{E(r.get("part") or r["title"])}</a>, {E(r["title"])}{", " + E(r["by"]) if r.get("by") else ""}{" (" + E(r["licence"]) + ")" if r.get("licence") else ""}</li>' for r in reading.get(n["id"], {}).get("read", [])) + "</ul>" if reading.get(n["id"], {}).get("read") else "")
                 + (f'<h2>Practise</h2><ul>' + "".join(f'<li><a href="{E(r["url"])}" rel="noopener">{E(r["title"])}</a>: {E(r.get("what", ""))}</li>' for r in reading.get(n["id"], {}).get("practise", [])) + "</ul>" if reading.get(n["id"], {}).get("practise") else "")

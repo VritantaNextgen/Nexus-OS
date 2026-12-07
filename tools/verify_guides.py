@@ -57,6 +57,7 @@ def main():
             only = set(a.skills.split(","))
             skills = [x for x in skills if x in only]
         covered, ntopics, nwords = set(), 0, 0
+        nchecks, longest, positions = 0, [], [0, 0, 0, 0]
         for sid in skills:
             sk = g.get(sid)
             if not isinstance(sk, dict):
@@ -102,6 +103,12 @@ def main():
                 if not ck.get("q") or len(opts) != 4 or len({o.strip().lower() for o in opts}) != 4 \
                         or not isinstance(ck.get("answer"), int) or not 0 <= ck["answer"] < 4 or not ck.get("why"):
                     errors.append(f"{where}: quick check needs q, 4 distinct options, answer 0-3 and why")
+                else:
+                    L = [len(o) for o in opts]
+                    nchecks += 1
+                    positions[ck["answer"]] += 1
+                    if L[ck["answer"]] == max(L) and L.count(max(L)) == 1:
+                        longest.append(where)
                 if words(t.get("summary")) < 12:
                     errors.append(f"{where}: summary missing or too short")
                 cov = t.get("covers")
@@ -113,6 +120,15 @@ def main():
                 m = BRAND.search(blob)
                 if m:
                     errors.append(f"{where}: names {m.group(0)!r} (brand neutrality)")
+        # answer-length bias: if the right option is usually the longest, a learner can guess without knowing
+        if nchecks >= 40 and len(longest) < 0.12 * nchecks:
+            errors.append(f"{d}: the right answer is the longest option in only {len(longest)}/{nchecks} quick checks "
+                          f"(below 12%): 'never pick the longest' would beat chance; aim for about one in four")
+        if nchecks >= 8 and len(longest) > 0.35 * nchecks:
+            errors.append(f"{d}: the right answer is the longest option in {len(longest)}/{nchecks} quick checks "
+                          f"(limit 35%); make distractors as specific as the answer, e.g. {', '.join(longest[:6])}")
+        if nchecks >= 8 and max(positions) > 0.40 * nchecks:
+            errors.append(f"{d}: right answers bunch at one position {positions} (limit 40% at any one); spread them out")
         extra = set(g) - set(skills) if not a.skills else set(g) - {n["id"] for n in curr["nodes"] if n["d"] == d}
         if extra:
             errors.append(f"{d}: guides for unknown skills {sorted(extra)}")

@@ -202,4 +202,23 @@ Per-skill score (clarity, 1-5): **4**. The graph chapter is well ordered: one lo
 
 Biggest improvement: use one graph per example, and make the floyd-warshall example's edges match the text.
 
+## dsa.paradigms
+
+Topics reviewed: recursion, classic-recursion, master-theorem, greedy, greedy-classics, huffman-coding, dp-concept, memoization, tabulation, coin-change, knapsack-01, kadane, lcs, lis, edit-distance, other-classic-dp, backtracking, backtracking-classics, branch-and-bound, tsp, gcd-lcm, sieve, modular-exponentiation, bit-manipulation, computational-geometry.
+
+Issues:
+
+- **master-theorem** (output does not match the stated formula). The example prints `n^2.0` and `n^0 log n`, which are not the forms the body uses. The body's recurrence omits the `+ n` term, so the printed T(8) = 32 does not match n log n = 24 for the same recurrence. Print the case number and the final bound in the body's notation, and include the `+ n` term in the formula the example evaluates.
+- **greedy-classics** (unstated rule). The activity-selection example uses `s >= last`, so a meeting that starts exactly when the last one ends is accepted. The text never says whether touching intervals count. Add one sentence stating the rule.
+- **backtracking-classics** (overstated claim). The body says brute force for 8-queens means "billions" of boards. 8^8 is about 17 million, so "billions" is wrong. The 2057-node count from the backtracking example is correct and can stay. Replace "billions" with "about 17 million".
+- **backtracking-classics** (confusing mistake wording). The Sudoku item in the mistakes list is hard to parse on first read. Rewrite it as one plain sentence about undoing the last placement.
+- **computational-geometry** (example does not match the text). The text describes a divide-and-conquer closest-pair method. The example code uses brute force over all pairs. Either implement the described method or say the example is brute force.
+- **computational-geometry** (different points). The convex-hull example uses a point set that differs from the one in the body, so a learner cannot check the printed hull against the text.
+- **computational-geometry** (collinear points). The turn test uses `<= 0`, which drops collinear points from the hull, but the text leaves collinear handling open. State the choice.
+- **verified, no issues found**: tsp, gcd-lcm, sieve, modular-exponentiation, branch-and-bound (`220 12`), backtracking (27 steps), greedy and knapsack traces, memoization and tabulation outputs.
+
+Per-skill score (clarity, 1-5): **4**. Each paradigm is introduced by a plain definition and followed by a worked trace, which suits a beginner. The weak spots are the master-theorem output, the unstated touching-intervals rule, and the geometry examples that do not match their text.
+
+Biggest improvement: make the master-theorem example print the same formula and bound as the body, including the `+ n` term.
+
 

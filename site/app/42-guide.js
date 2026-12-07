@@ -15,7 +15,7 @@ function md(t){
     if(/^```/.test(l)){const lang=l.slice(3).trim();const buf=[];i++;while(i<L.length&&!/^```/.test(L[i]))buf.push(L[i++]);i++;
       out.push(`<pre class="gcode"${lang?` data-lang="${esc(CODELANG[lang]||lang)}"`:''}><code>${esc(buf.join('\n'))}</code></pre>`);continue}
     if(/^\|/.test(l)){const rows=[];while(i<L.length&&/^\|/.test(L[i]))rows.push(L[i++]);
-      const cells=r=>r.replace(/^\||\|$/g,'').split('|').map(c=>c.trim());const body=rows.filter(r=>!/^\|[\s:|-]+\|?$/.test(r));
+      const cells=r=>{r=r.trim().replace(/^\|/,'').replace(/(?<!\\)\|$/,'');const o=[];let c='',tick=false;for(let j=0;j<r.length;j++){const ch=r[j];if(ch==='\\'&&r[j+1]==='|'){c+='|';j++;continue}if(ch==='`')tick=!tick;if(ch==='|'&&!tick){o.push(c.trim());c='';continue}c+=ch}o.push(c.trim());return o};const body=rows.filter(r=>!/^\|[\s:|-]+\|?$/.test(r));
       out.push(`<div class="gtable"><table><thead><tr>${cells(body[0]).map(c=>`<th>${mdInline(c)}</th>`).join('')}</tr></thead><tbody>${body.slice(1).map(r=>`<tr>${cells(r).map(c=>`<td>${mdInline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);continue}
     if(/^\s*[-*] /.test(l)){const it=[];while(i<L.length&&/^\s*[-*] /.test(L[i]))it.push(L[i++].replace(/^\s*[-*] /,''));out.push(`<ul>${it.map(x=>`<li>${mdInline(x)}</li>`).join('')}</ul>`);continue}
     if(/^\s*\d+[.)] /.test(l)){const it=[];while(i<L.length&&/^\s*\d+[.)] /.test(L[i]))it.push(L[i++].replace(/^\s*\d+[.)] /,''));out.push(`<ol>${it.map(x=>`<li>${mdInline(x)}</li>`).join('')}</ol>`);continue}

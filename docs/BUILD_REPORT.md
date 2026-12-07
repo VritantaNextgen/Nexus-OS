@@ -1,4 +1,4 @@
-# Nexus: the paper world of CS, build report (6 Dec 2026)
+# Nexus: the paper world of CS, build report (7 Dec 2026)
 
 - Live artifact: https://claude.ai/artifact/GLJrHam8KFTTSFWHWQeGSL. It can be installed as a desktop app from its menu.
 - Website project: GitHub `VritantaNextgen/Nexus-OS`, branch `nexus-initial-build`, pushed and ready for a pull request into the default branch.
@@ -14,6 +14,7 @@
   - Resources (lectures, the free chapter to read next, a place to practise);
   - a code playground (JavaScript, SQL through PaperSQL, Python through Pyodide);
   - questions, tutor and notes.
+- **Written chapters for all 64 skills:** 1,164 topics, over 320,000 words, in the Learn tab and on every static skill page (with a table of contents, so each topic is linkable and searchable). Each topic: explanation, analogy, a worked example with its real output and Try it, common mistakes, key terms, a quick check and a summary. The palette finds every topic.
 - **2,000 questions:** 250 per island at 20/30/30/20 recall, application, debugging and architecture, with a Leitner review queue.
 - **7 full-length mock papers:**
   - 112 questions and 120 minutes each; no question is shared between papers, and all are held out of practice.
@@ -36,10 +37,25 @@
      - The rest removed ambiguity or framed undefined behaviour and timing honestly.
    - Logs: `data/review/<island>.md`.
 
-## Verification gates (all run on 6 Dec)
+## How the chapters were made and checked (6–7 Dec)
+1. **Coverage audit.** For each island, an auditor built a reference syllabus from free tutorial indexes, course syllabi, textbooks and roadmaps (1,356 topics in all, in `docs/audit/coverage-<island>.json`). They then checked what Nexus actually taught. Before this work only about a quarter of core topics had real teaching; for example, programming had no lesson on loops, strings, exceptions or C#, and web had almost no HTML or CSS.
+2. **Writing.** 23 writers produced the chapters to `docs/GUIDE_BRIEF.md`. `tools/verify_guides.py` rejects any island where a single audited topic is not taught, and it runs every example (C, C++, Java, Python, JavaScript, Bash, SQL), failing on any difference from the printed output.
+3. **Beginner reading.** Eight testers read every island in order as newcomers (`docs/audit/guide-review-<island>.md`). They logged undefined terms, skipped steps, examples whose text and code disagreed, and wrong numbers.
+4. **Editing and fact-checking.** Eight senior editors checked every reported issue, fixed the real ones (about 360), rejected the false alarms, and fact-checked each island independently. They found about 100 more errors, for example:
+   - HSTS does not protect the first visit.
+   - HTTP/3 was standardised in 2022.
+   - CRC-32 does not catch every odd number of errors.
+   - Python parses a whole file before running any of it.
+   - MySQL cannot roll back TRUNCATE.
+   - Linux now schedules with EEVDF.
+   - The certificate-lifetime schedule now runs to 47 days in 2029.
+5. **Guess-proof quick checks.** At first the right answer was the longest option in 52–80% of checks, and was bunched at one position. Distractors were rewritten as real misconceptions. The gate now keeps "longest" between 12% and 35% and caps any one position at 40%, and `tools/balance_checks.py` spreads positions evenly.
+
+## Verification gates (all run on 7 Dec)
 | Gate | Result |
 |---|---|
 | Curriculum DAG: 64 nodes, 84 edges, acyclic | PASS |
+| Written chapters: 8/8 islands cover their full audited syllabus (1,356/1,356 topics); 1,114 examples executed and matched; quick-check bias limits | PASS |
 | Question bank: 2,000, 250 per island, schema, Bloom mix, key balance, length bias, near-duplicates, code compiles (C under gcc-14 rules) | PASS |
 | Code-trace programs run and print what they claim | 434 programs PASS |
 | Mock papers: 7 × 112, no overlap, weights, Bloom per island, skill coverage, contiguous sections | PASS |
@@ -48,10 +64,12 @@
 | PaperSQL against SQLite | 2,484/2,484 |
 | Game engines (determinism, purity, fuzzing, demo win/loss) | 8/8 |
 | Every game level in the browser at 1100, 780, 390 px and dark mode | 0 problems |
-| End-to-end on the website and artifact builds | 0 failures, 0 console errors |
+| End-to-end on the website and artifact builds (now also: every one of the 64 chapters renders all its topics, quick check, Try it, palette finds topics) | 0 failures, 0 console errors |
 | App states, including a broken or expired exam in progress | 0 failures on both builds |
 
-## Fixed on 4–6 Dec
+## Fixed on 4–7 Dec
+- Guide tables broke on a `|` inside code or an escaped `\|`.
+- The brand gate flagged "Harvard architecture", which is a CPU design term and not a university reference.
 - CI could not check out the repository: actions/checkout cannot fetch SHA-256 repositories. Every workflow now clones with git.
 - PaperSQL's differential test now reports, rather than fails, the version-dependent differences of older CI SQLite builds.
 - The palette ranked games, chapters and repos as NaN.
@@ -60,6 +78,7 @@
 - The map showed two suns once the painted sky loaded.
 
 ## Next
-1. FSRS scheduling alongside Leitner.
+1. Redraw the lesson captions using what the chapters now teach (the learner reports in `docs/audit/learner-*.md`).
+2. FSRS scheduling alongside Leitner.
 2. Run records for the remaining 50 batch-1 code-trace questions.
 3. More challenge levels driven by learners' most-missed skills.
