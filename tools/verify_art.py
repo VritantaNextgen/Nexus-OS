@@ -7,6 +7,9 @@
   and one concept illustration per skill) is in the manifest.
 - data/art.json only records manifest ids, with https URLs.
 - Every file in site/assets/art/ belongs to a manifest id and is recorded in data/art.json: no orphans.
+- docs/art_plan.json (the visual-expansion plan): unique ids that follow the id scheme, alt text on every
+  asset, and every planned id is either generated (recorded in data/art.json with an https URL and
+  mirrored in the manifest) or explicitly dropped with a reason. Nothing may be left planned or pending.
 --complete also requires every manifest asset to be recorded and downloaded.
 """
 import argparse
@@ -17,7 +20,12 @@ import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 KINDS = {"domain_banner": "16:9", "domain_icon": "1:1", "simulation_icon": "1:1", "boss_exam_badge": "1:1",
-         "ui_background": "16:9", "concept_illustration": "4:3"}
+         "ui_background": "16:9", "concept_illustration": "4:3",
+         # visual expansion (docs/art_plan.json)
+         "environment": "16:9", "story_page": "16:9", "landing": "16:9", "character": "1:1", "scene": "1:1",
+         "achievement": "1:1", "family_cover": "4:3", "topic_illustration": "4:3"}
+PREFIX = {"environment": "env-", "story_page": "story-", "landing": "landing-", "character": "char-", "scene": "scene-",
+          "achievement": "achv-", "family_cover": "fam-", "topic_illustration": "topic-"}
 
 
 def slug(nid):
@@ -45,6 +53,8 @@ def main():
             errors.append(f"{i}: prompt too short")
         if "text" not in x.get("negative_prompt", ""):
             errors.append(f"{i}: negative prompt must ban text")
+        if x.get("kind") in PREFIX and "no text" not in x.get("prompt", "").lower():
+            errors.append(f"{i}: the model takes no negative prompt, so the prompt itself must say no text")
         if x.get("path") != f"site/assets/art/{i}.webp":
             errors.append(f"{i}: path should be site/assets/art/{i}.webp")
     have = set(ids)
@@ -57,7 +67,8 @@ def main():
     code = "".join(open(os.path.join(ROOT, "site", "app", f), encoding="utf-8").read()
                    for f in sorted(os.listdir(os.path.join(ROOT, "site", "app"))) if f.endswith(".js"))
     for m in re.finditer(r"artImg\(\s*['\"`]([a-z]+)-", code):
-        if m.group(1) not in {"banner", "icon", "sim", "boss", "bg", "concept"}:
+        if m.group(1) not in {"banner", "icon", "sim", "boss", "bg", "concept", "env", "story", "scene", "topic", "char",
+                              "fam", "landing", "achv"}:
             errors.append(f"site/app asks for art with an unknown prefix {m.group(1)}-")
     rec_path = os.path.join(ROOT, "data", "art.json")
     rec = json.load(open(rec_path, encoding="utf-8")).get("assets", {}) if os.path.exists(rec_path) else {}
@@ -66,6 +77,41 @@ def main():
             errors.append(f"data/art.json records {i}, which is not in the manifest")
         if not str(r.get("url", "")).startswith("https://"):
             errors.append(f"data/art.json: {i} needs an https url")
+    # the visual-expansion plan: every planned id is generated or explicitly dropped
+    plan_path = os.path.join(ROOT, "docs", "art_plan.json")
+    planned = generated = dropped = 0
+    if os.path.exists(plan_path):
+        plan = json.load(open(plan_path, encoding="utf-8")).get("assets", [])
+        pids = [x.get("id") for x in plan]
+        if len(pids) != len(set(pids)):
+            errors.append("docs/art_plan.json ids are not unique")
+        for x in plan:
+            i, st = x.get("id", ""), x.get("status")
+            pre = PREFIX.get(x.get("kind"))
+            if pre is None or not i.startswith(pre):
+                errors.append(f"art_plan {i}: kind {x.get('kind')} needs the prefix {pre}")
+            if x.get("aspect") != KINDS.get(x.get("kind")):
+                errors.append(f"art_plan {i}: aspect {x.get('aspect')}, expected {KINDS.get(x.get('kind'))}")
+            if len(x.get("alt", "")) < 10:
+                errors.append(f"art_plan {i}: needs alt text")
+            if re.search(r"#[0-9a-fA-F]{3,6}\b", x.get("prompt", "")):
+                errors.append(f"art_plan {i}: prompt uses a hex colour; use colour names")
+            if st == "generated":
+                generated += 1
+                if not str(rec.get(i, {}).get("url", "")).startswith("https://"):
+                    errors.append(f"art_plan {i}: marked generated but data/art.json has no https url for it")
+                if i not in have:
+                    errors.append(f"art_plan {i}: generated but missing from the manifest")
+            elif st == "dropped":
+                dropped += 1
+                if not x.get("drop_reason"):
+                    errors.append(f"art_plan {i}: dropped without a drop_reason")
+                if i in rec:
+                    errors.append(f"art_plan {i}: dropped but recorded in data/art.json")
+            else:
+                planned += 1
+                errors.append(f"art_plan {i}: status {st!r}; every planned id must be generated or dropped")
+        print(f"art plan {len(plan)} assets: {generated} generated, {dropped} dropped, {planned} unresolved")
     art_dir = os.path.join(ROOT, "site", "assets", "art")
     files = sorted(os.listdir(art_dir)) if os.path.isdir(art_dir) else []
     for f in files:

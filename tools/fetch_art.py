@@ -16,7 +16,11 @@ import urllib.request
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 WIDTH = {"domain_banner": 1600, "ui_background": 1920, "concept_illustration": 1200,
-         "domain_icon": 512, "simulation_icon": 512, "boss_exam_badge": 512}
+         "domain_icon": 512, "simulation_icon": 512, "boss_exam_badge": 512,
+         # visual expansion (docs/art_plan.json): 16:9 art at 1600 wide, square art at 768, 4:3 cards at 1024
+         "environment": 1600, "story_page": 1600, "landing": 1600, "character": 768, "scene": 768,
+         "achievement": 512, "family_cover": 1024, "topic_illustration": 1024}
+QUALITY = {"topic_illustration": 78, "family_cover": 78}  # the many small cards trade a little quality for size
 
 
 def main():
@@ -54,7 +58,7 @@ def main():
         if im.width > w:
             im = im.resize((w, round(im.height * w / im.width)), Image.LANCZOS)
         os.makedirs(os.path.dirname(out), exist_ok=True)
-        im.save(out, "WEBP", quality=82, method=6)
+        im.save(out, "WEBP", quality=QUALITY.get(man[aid]["kind"], 82), method=6)
         done += 1
         print(f"saved {man[aid]['path']} {im.width}x{im.height} {os.path.getsize(out) // 1024} KB")
     print(f"{done} saved, {skipped} already present, {len(errors)} problems")
