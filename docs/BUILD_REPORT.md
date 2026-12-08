@@ -1,4 +1,4 @@
-# Nexus: the paper world of CS, build report (7 Dec 2026)
+# Nexus: the paper world of CS, build report (8 Dec 2026)
 
 - Live artifact: https://claude.ai/artifact/GLJrHam8KFTTSFWHWQeGSL. It can be installed as a desktop app from its menu.
 - Website project: GitHub `VritantaNextgen/Nexus-OS`, branch `nexus-initial-build`, pushed and ready for a pull request into the default branch.
@@ -20,6 +20,10 @@
   - 112 questions and 120 minutes each; no question is shared between papers, and all are held out of practice.
   - Each paper is weighted towards algorithms and programming, and covers every skill of every island.
   - Section navigation, flags, resume after a reload, and a diagnostic that lists your most-missed skills and links to the island's game.
+- **System Design Studio (8 Dec):** 61 chapters in 10 modules (about 32,000 words of main text, 247 estimates evaluated by the gate, 34 playable architecture diagrams, 241 drills), 18 case studies (about 29,000 words, 188 estimates, 33 diagrams, 97 drills) and 8 games. Each content file was written by one agent and reviewed by another, independent one (66 fixes, logged in `docs/audit/design-*-review.md`).
+- **Algorithm Lab (7–8 Dec):** 451 step-through algorithms in 36 groups. For each group a writer built the algorithms and a spec, a validator wrote an independent Python reference from the spec alone, and a content editor checked every summary, complexity line and step note (audits in `docs/audit/algo-*`).
+- **Storybooks, slides, sketchbook and welcome page (7 Dec):** 8 storybooks of 8 pages, Present mode for every skill, hand-drawn notes, 56 flowcharts, mind maps and thinking prompts, and a welcome page.
+- **Art:** 894 OpenArt images. The artifact bundle takes them by teaching value under a fixed budget so it stays within an artifact's 512 files; the website has them all.
 - **Content:** 128 lectures, 165 free book chapters (51 openly licensed), 79 practice places, 24 GitHub learning repos, 6 Git resources, 45 arXiv papers.
 
 ## How the questions were made and checked
@@ -65,6 +69,11 @@
 | Game engines (determinism, purity, fuzzing, demo win/loss) | 8/8 |
 | Every game level in the browser at 1100, 780, 390 px and dark mode | 0 problems |
 | End-to-end on the website and artifact builds (now also: every one of the 64 chapters renders all its topics, quick check, Try it, palette finds topics) | 0 failures, 0 console errors |
+| System Design content (`verify_design.py`): ids and order, estimates evaluated, diagrams valid, drill bias, related ids, brand neutrality | PASS |
+| Algorithm Lab (`verify_algos.py --catalogue`): 451/451 built, determinism, purity, 30 seeds each, 17,141 reference comparisons | PASS |
+| Sketchbook (`verify_notes.py`): 64 skills, 56 flowcharts well formed | PASS |
+| Game engines and levels: 16 games, including the 8 System Design games | 0 problems |
+| End-to-end, website build: every Lab player, every sketchnote, storybooks, slides, the Studio and its games | 331 checks, 0 failures, 0 console errors |
 | App states, including a broken or expired exam in progress | 0 failures on both builds |
 
 ## Fixed on 4–7 Dec
