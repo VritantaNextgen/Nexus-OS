@@ -19,8 +19,11 @@ WIDTH = {"domain_banner": 1600, "ui_background": 1920, "concept_illustration": 1
          "domain_icon": 512, "simulation_icon": 512, "boss_exam_badge": 512,
          # visual expansion (docs/art_plan.json): 16:9 art at 1600 wide, square art at 768, 4:3 cards at 1024
          "environment": 1600, "story_page": 1600, "landing": 1600, "character": 768, "scene": 768,
-         "achievement": 512, "family_cover": 1024, "topic_illustration": 1024}
-QUALITY = {"topic_illustration": 78, "family_cover": 78}  # the many small cards trade a little quality for size
+         "achievement": 512, "family_cover": 1024, "topic_illustration": 1024,
+         # System Design Studio: 16:9 at 1600, 4:3 topic pictures at 1024, 1:1 module badges at 768
+         "design_topic": 1024, "design_case": 1600, "design_game": 1600, "design_ui": 1600}
+BADGE_WIDTH = 768  # design_ui images with a 1:1 aspect (dz-mod-* module badges)
+QUALITY = {"topic_illustration": 78, "family_cover": 78, "design_topic": 78}  # the many small cards trade a little quality for size
 
 
 def main():
@@ -55,6 +58,8 @@ def main():
             continue
         im = im.convert("RGBA" if im.mode in ("RGBA", "LA", "P") else "RGB")
         w = WIDTH.get(man[aid]["kind"], 1200)
+        if man[aid]["kind"] == "design_ui" and man[aid].get("aspect_ratio") == "1:1":
+            w = BADGE_WIDTH
         if im.width > w:
             im = im.resize((w, round(im.height * w / im.width)), Image.LANCZOS)
         os.makedirs(os.path.dirname(out), exist_ok=True)

@@ -10,6 +10,8 @@
 - docs/art_plan.json (the visual-expansion plan): unique ids that follow the id scheme, alt text on every
   asset, and every planned id is either generated (recorded in data/art.json with an https URL and
   mirrored in the manifest) or explicitly dropped with a reason. Nothing may be left planned or pending.
+- System Design Studio art (kinds design_topic, design_case, design_game, design_ui; ids dz-, dzc-, dzg-) follows
+  the same rules; design_ui badges dz-mod-* are 1:1, every other design_ui image is 16:9.
 --complete also requires every manifest asset to be recorded and downloaded.
 """
 import argparse
@@ -23,9 +25,17 @@ KINDS = {"domain_banner": "16:9", "domain_icon": "1:1", "simulation_icon": "1:1"
          "ui_background": "16:9", "concept_illustration": "4:3",
          # visual expansion (docs/art_plan.json)
          "environment": "16:9", "story_page": "16:9", "landing": "16:9", "character": "1:1", "scene": "1:1",
-         "achievement": "1:1", "family_cover": "4:3", "topic_illustration": "4:3"}
+         "achievement": "1:1", "family_cover": "4:3", "topic_illustration": "4:3",
+         # System Design Studio (docs/DESIGN_BRIEF.md): design_ui covers dz-hero, dz-map (16:9) and dz-mod-* badges (1:1)
+         "design_topic": "4:3", "design_case": "16:9", "design_game": "16:9", "design_ui": ("16:9", "1:1")}
 PREFIX = {"environment": "env-", "story_page": "story-", "landing": "landing-", "character": "char-", "scene": "scene-",
-          "achievement": "achv-", "family_cover": "fam-", "topic_illustration": "topic-"}
+          "achievement": "achv-", "family_cover": "fam-", "topic_illustration": "topic-",
+          "design_topic": "dz-", "design_case": "dzc-", "design_game": "dzg-", "design_ui": "dz-"}
+
+
+def aspect_ok(kind, aspect):
+    want = KINDS.get(kind)
+    return aspect in want if isinstance(want, tuple) else aspect == want
 
 
 def slug(nid):
@@ -47,7 +57,7 @@ def main():
         i = x.get("id")
         if KINDS.get(x.get("kind")) is None:
             errors.append(f"{i}: unknown kind {x.get('kind')}")
-        elif x.get("aspect_ratio") != KINDS[x["kind"]]:
+        elif not aspect_ok(x["kind"], x.get("aspect_ratio")):
             errors.append(f"{i}: aspect ratio {x.get('aspect_ratio')}, expected {KINDS[x['kind']]}")
         if len(x.get("prompt", "")) < 80:
             errors.append(f"{i}: prompt too short")
@@ -55,6 +65,8 @@ def main():
             errors.append(f"{i}: negative prompt must ban text")
         if x.get("kind") in PREFIX and "no text" not in x.get("prompt", "").lower():
             errors.append(f"{i}: the model takes no negative prompt, so the prompt itself must say no text")
+        if x.get("kind") == "design_ui" and (x.get("aspect_ratio") == "1:1") != str(i).startswith("dz-mod-"):
+            errors.append(f"{i}: design_ui badges (dz-mod-*) are 1:1 and every other design_ui image is 16:9")
         if x.get("path") != f"site/assets/art/{i}.webp":
             errors.append(f"{i}: path should be site/assets/art/{i}.webp")
     have = set(ids)
@@ -68,7 +80,7 @@ def main():
                    for f in sorted(os.listdir(os.path.join(ROOT, "site", "app"))) if f.endswith(".js"))
     for m in re.finditer(r"artImg\(\s*['\"`]([a-z]+)-", code):
         if m.group(1) not in {"banner", "icon", "sim", "boss", "bg", "concept", "env", "story", "scene", "topic", "char",
-                              "fam", "landing", "achv"}:
+                              "fam", "landing", "achv", "dz", "dzc", "dzg"}:
             errors.append(f"site/app asks for art with an unknown prefix {m.group(1)}-")
     rec_path = os.path.join(ROOT, "data", "art.json")
     rec = json.load(open(rec_path, encoding="utf-8")).get("assets", {}) if os.path.exists(rec_path) else {}
@@ -90,7 +102,7 @@ def main():
             pre = PREFIX.get(x.get("kind"))
             if pre is None or not i.startswith(pre):
                 errors.append(f"art_plan {i}: kind {x.get('kind')} needs the prefix {pre}")
-            if x.get("aspect") != KINDS.get(x.get("kind")):
+            if not aspect_ok(x.get("kind"), x.get("aspect")):
                 errors.append(f"art_plan {i}: aspect {x.get('aspect')}, expected {KINDS.get(x.get('kind'))}")
             if len(x.get("alt", "")) < 10:
                 errors.append(f"art_plan {i}: needs alt text")
