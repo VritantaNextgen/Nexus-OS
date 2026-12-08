@@ -165,7 +165,14 @@ if os.path.isdir(art_src):
                 ("scene-",), ("dz-hero", "dz-map", "dz-mod-", "dzg-", "dzc-"), ("dz-",), ("topic-",)]
         def tier(f):
             return next((i for i, ps in enumerate(rank) if f.startswith(ps)), None)
-        keep = sorted((f for f in webps if tier(f) is not None), key=lambda f: (tier(f), f))[:ART_CAP]
+        seen = {}
+        def order(f):  # topic illustrations take turns across islands
+            if not f.startswith("topic-"):
+                return (tier(f), 0, f)
+            d = f.split("-")[1]
+            seen[d] = seen.get(d, -1) + 1
+            return (tier(f), seen[d], f)
+        keep = [f for _, f in sorted((order(f), f) for f in webps if tier(f) is not None)][:ART_CAP]
         webps = sorted(keep)
     for f in webps:
         shutil.copy(os.path.join(art_src, f), os.path.join(OUT, "assets", "art", f))
