@@ -433,6 +433,32 @@ strassen|Strassen matrix multiplication (2 × 2 blocks)|dsa.paradigms|table
 fft|Fast Fourier transform (recursive, small sizes)|dsa.paradigms|array
 matrix-exponentiation|Matrix exponentiation for linear recurrences|dsa.paradigms|table"""
 
+G["dist-systems"] = """lamport-clock|Lamport logical clocks|swe.design|table
+vector-clock|Vector clocks and concurrent events|swe.design|table
+raft-election|Raft leader election with terms and votes|swe.design|graph
+raft-log-replication|Raft log replication and commit index|swe.design|table
+gossip-spread|Gossip protocol: rounds to reach every node|swe.design|graph
+heartbeat-failure-detector|Heartbeats and timeout failure detection|swe.design|gantt
+time-ordered-id|Time-ordered unique IDs (timestamp, machine, sequence)|swe.design|table
+rendezvous-hashing|Rendezvous (highest random weight) hashing|swe.design|table
+consistent-hash-vnodes|Consistent hashing with virtual nodes and key movement|swe.design|table
+sliding-window-limiter|Sliding window log and counter rate limiters|swe.design|table
+fixed-window-limiter|Fixed window counter rate limiter and its edge burst|swe.design|table
+circuit-breaker|Circuit breaker states: closed, open, half-open|swe.design|table
+least-connections-lb|Least connections and power of two choices load balancing|swe.design|table
+lsm-compaction|LSM tree: memtable flush and SSTable compaction|swe.design|table
+write-ahead-log|Write-ahead log and crash recovery|swe.design|table
+hinted-handoff|Sloppy quorum with hinted handoff|swe.design|table
+read-repair|Read repair and anti-entropy with version numbers|swe.design|table
+saga-compensation|Saga with compensating actions|swe.design|table
+outbox-pattern|Transactional outbox and relay|swe.design|table
+fencing-token|Leases and fencing tokens|swe.design|gantt
+geohash|Geohash encoding for nearby search|swe.design|table
+quadtree-split|Quadtree insertion and splitting for locations|swe.design|tree
+g-counter-crdt|Grow-only counter CRDT merge|swe.design|table
+hyperloglog-lite|Counting distinct users with HyperLogLog (small registers)|swe.design|table
+backpressure-queue|Bounded queue with backpressure and load shedding|swe.design|array"""
+
 out = []
 for g, block in G.items():
     for line in block.strip().splitlines():

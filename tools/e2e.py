@@ -238,6 +238,82 @@ with sync_playwright() as p:
             route(pg, "#workshop")
             check(f"{tag} leaving a game closes it", pg.locator("#simHost .nxs").count() == 0)
 
+        # ---- system design studio ----
+        DZD = os.path.join(DIST, "data", "design")
+        dz_t = json.load(open(os.path.join(DZD, "topics.json"), encoding="utf-8")) if os.path.exists(os.path.join(DZD, "topics.json")) else None
+        dz_c = json.load(open(os.path.join(DZD, "cases.json"), encoding="utf-8")) if os.path.exists(os.path.join(DZD, "cases.json")) else None
+        dz_g = json.load(open(os.path.join(DZD, "games.json"), encoding="utf-8")) if os.path.exists(os.path.join(DZD, "games.json")) else []
+        pg.click("#dock [data-dock=design]")
+        pg.wait_for_selector("#dzView .dz-home", timeout=8000)
+        pg.wait_for_timeout(300)
+        check(f"{tag} studio: the dock opens the Studio home", view_open(pg, "v-design") and pg.evaluate("location.hash") == "#design" and "System Design Studio" in pg.locator("#dzH").inner_text())
+        check(f"{tag} studio: home lists all 8 games, a Play link for each shipped one", pg.locator("#dzView .dz-game").count() == 8 and pg.locator("#dzView .dz-game a[href^='#design-game-']").count() == len(dz_g), f"{len(dz_g)} shipped")
+        if dz_t:
+            n_mods, n_top = len(dz_t["modules"]), len(dz_t["topics"])
+            check(f"{tag} studio: the path shows every module and chapter", pg.locator("#dzView .dz-mod").count() == n_mods and pg.locator("#dzView .dz-tl a").count() == n_top and pg.locator("#dzView .dz-stop").count() == n_mods)
+            pg.fill("#dzQ", dz_t["topics"][-1]["title"].split(":")[0])
+            pg.wait_for_timeout(150)
+            check(f"{tag} studio: search finds a chapter", pg.locator(f"#dzRes a[href='#design-{dz_t['topics'][-1]['id']}']").count() == 1)
+            pg.fill("#dzQ", "")
+            t = next((x for x in dz_t["topics"] if x.get("diagram") and x["diagram"].get("flows")), dz_t["topics"][0])
+            route(pg, "#design-" + t["id"])
+            pg.wait_for_selector("#dzView .dz-page h1", timeout=6000)
+            check(f"{tag} studio: a chapter opens and is marked read", pg.locator("#dzH").inner_text().strip() == t["title"] and (state(pg).get("design") or {}).get("read", {}).get(t["id"]) == 1)
+            check(f"{tag} studio: drills render, one block per drill", pg.locator("#dzView .dz-drill").count() == len(t.get("drills") or []))
+            if t.get("diagram"):
+                D = t["diagram"]
+                check(f"{tag} studio: the diagram draws every node and a text list of nodes and edges", pg.locator("#dzView .dz-fig .dz-n").first.locator("xpath=..").locator(".dz-n").count() == len(D["nodes"])
+                      and pg.locator("#dzView .dz-fig .dz-alt ol").first.locator("li").count() == len(D["nodes"]) and pg.locator("#dzView .dz-fig .dz-alt ol").nth(1).locator("li").count() == len(D["edges"]))
+                if D.get("flows"):
+                    fig = pg.locator("#dzView .dz-fig").first
+                    fig.locator("[data-fa=next]").click()
+                    pg.wait_for_timeout(100)
+                    check(f"{tag} studio: Next plays the first step of the request", fig.locator(".dz-say").inner_text().startswith("Step 1 of") and fig.locator(".dz-n.on").count() >= 1 and fig.locator(".dz-hot").count() == 1)
+                    fig.locator(".dz-pan").focus()
+                    pg.keyboard.press("ArrowRight")
+                    pg.wait_for_timeout(100)
+                    check(f"{tag} studio: the right arrow key steps the request", fig.locator(".dz-say").inner_text().startswith("Step 2 of") or len(D["flows"][0]["steps"]) < 2)
+                    fig.locator("[data-fa=reset]").click()
+                    check(f"{tag} studio: Restart clears the flow", fig.locator(".dz-hot").count() == 0)
+            if t.get("drills"):
+                d0 = t["drills"][0]
+                box = pg.locator("#dzView .dz-drill").first
+                box.locator(f"[data-da='{d0['answer']}']").click()
+                pg.wait_for_timeout(100)
+                check(f"{tag} studio: a drill gives instant feedback and is recorded", box.locator(".opt.right").count() == 1 and box.locator(".gwhy").is_visible() and (state(pg).get("design") or {}).get("drill", {}).get(f"t:{t['id']}:0") == 1)
+            check(f"{tag} studio: a chapter page does not scroll sideways", pg.evaluate("document.documentElement.scrollWidth<=innerWidth && document.querySelector('#v-design').scrollWidth<=document.querySelector('#v-design').clientWidth+1"))
+            pg.keyboard.press("Escape")
+            pg.wait_for_timeout(250)
+            check(f"{tag} studio: Esc steps back to the Studio home", pg.evaluate("location.hash") == "#design")
+        else:
+            check(f"{tag} studio: without chapter data the home says so and still offers the games", pg.locator("#dzView .empty").count() >= 1 and pg.locator("#dzView .dz-game").count() == 8)
+        if dz_c:
+            c0 = dz_c["cases"][0]
+            route(pg, "#design-case-" + c0["id"])
+            pg.wait_for_selector("#dzView .dz-casep h1", timeout=6000)
+            check(f"{tag} studio: a case study shows requirements, API, data model and its diagram", pg.locator("#dzs-req .dz-rq").count() >= 2 and pg.locator("#dzs-api tbody tr").count() == len(c0.get("api") or [])
+                  and pg.locator("#dzs-data .dz-tbl").count() == len(c0.get("data_model") or []) and pg.locator("#dzs-arch .dz-svg").count() == (1 if c0.get("diagram") else 0))
+            check(f"{tag} studio: deep dives with diagrams draw them too", pg.locator("#dzs-deep .dz-fig").count() == sum(1 for d in c0.get("deep_dives", []) if d.get("diagram")))
+            check(f"{tag} studio: opening a case records it", (state(pg).get("design") or {}).get("cases", {}).get(c0["id"]) == 1)
+        if "scale-quest" in dz_g:
+            route(pg, "#design-game-scale-quest")
+            pg.wait_for_selector("#dzSimHost .nxs svg > *", state="attached", timeout=8000)
+            check(f"{tag} studio: a game opens with its challenges listed", pg.locator("#dzSimSide .lvbtn").count() >= 4)
+            xp0 = state(pg)["xp"]
+            ph = pg.evaluate("(()=>{const r=document.querySelector('#dzSimHost').__nxsim.playDemo('win');return r&&r.phase})()")
+            pg.wait_for_timeout(250)
+            st = state(pg)
+            check(f"{tag} studio: winning a game level pays XP and records it", ph == "won" and st["xp"] >= xp0 + 150 and len(st["sims"].get("scale-quest", {}).get("won", {})) >= 1 and pg.locator("#dzSimHost .nxs-stamp.win").is_visible())
+            route(pg, "#design")
+            check(f"{tag} studio: leaving a game closes it", pg.locator("#dzSimHost").count() == 0)
+        pg.keyboard.press("Control+k")
+        pg.fill("#palQ", "Scale Quest")
+        pg.wait_for_timeout(200)
+        check(f"{tag} studio: the palette finds Studio games", "Scale Quest" in pg.locator("#palList").inner_text())
+        pg.keyboard.press("Escape")
+        route(pg, "#atlas")
+        # ---- end system design studio ----
+
         # ---- code playground: a starter program per skill, run for real ----
         snips = json.load(open(os.path.join(DIST, "data", "snippets.json"), encoding="utf-8")) if os.path.exists(os.path.join(DIST, "data", "snippets.json")) else {}
         for sk in [k for k in ("dsa-hashing", "os-sched", "db-sql") if k.replace("-", ".", 1) in snips]:

@@ -6,7 +6,7 @@ async function loadFiles(){
   Promise.all([get('data/qbank.json'),get('data/mocks.json').catch(()=>null)]).then(([a,m])=>{
     MOCKS=m&&Array.isArray(m.exams)&&m.exams.length===7&&m.exams.every(e=>e&&Array.isArray(e.qids))?m:null;HOLD=new Set(MOCKS?MOCKS.exams.flatMap(e=>e.qids):[]);QB=Array.isArray(a)?a.filter(q=>q&&NODE[q.subtopic]&&Array.isArray(q.options)&&q.options.length===4):[];QIX=Object.fromEntries(QB.map(q=>[q.id,q]));QSTATE='ready';seedReviews();
     renderStats();renderHud();renderToday();renderDock();renderDetail();renderReview();renderGates()}).catch(()=>{QSTATE='failed';renderDetail();renderReview();renderGates()});
-  get('data/art-index.json').then(v=>{if(!v||typeof v!=='object'||Array.isArray(v)||!Object.keys(v).length)return;ARTIX=v;applyArtBg();renderWorkshop();renderGates();if(ROUTE==='skill')renderDetail();if($('#isle')&&$('#isle').innerHTML)renderIsland();if(ROUTE==='sim'&&simCur)renderSimSide(simCur)}).catch(()=>{});
+  get('data/art-index.json').then(v=>{if(!v||typeof v!=='object'||Array.isArray(v)||!Object.keys(v).length)return;ARTIX=v;applyArtBg();renderWorkshop();renderGates();if(ROUTE==='skill')renderDetail();if($('#isle')&&$('#isle').innerHTML)renderIsland();if(ROUTE==='sim'&&simCur)renderSimSide(simCur);if(ROUTE==='design'&&typeof dzArtSwap==='function')dzArtSwap()}).catch(()=>{});
   get('data/guides/index.json').then(v=>{if(Array.isArray(v))GINDEX=v}).catch(()=>{});
   loadAlgIndex().then(()=>{if(ROUTE==='skill')renderRoom()}).catch(()=>{});
   get('data/library.json').then(v=>{LIB=v;renderLibrary()}).catch(()=>{LIB=false;renderLibrary()});

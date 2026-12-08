@@ -109,6 +109,19 @@ for sim in curr["sims"]:
         sim["status"] = "playable"
 for d in DOM:
     shutil.copy(os.path.join(ROOT, "site", "lessons", d + ".js"), os.path.join(OUT, "lessons", d + ".js"))
+# ---------- System Design Studio (site/app/47-design.js): chapters and case studies minified, its games, and which games shipped ----------
+DESIGN_GAMES = ["scale-quest", "cache-clash", "shard-shuffle", "partition-panic", "queue-quay", "outage-drill", "estimate-it", "blueprint-board"]
+os.makedirs(os.path.join(OUT, "data", "design"), exist_ok=True)
+ddir = os.path.join(ROOT, "data", "design")
+for f in (sorted(os.listdir(ddir)) if os.path.isdir(ddir) else []):
+    if f in ("topics.json", "cases.json"):
+        with open(os.path.join(OUT, "data", "design", f), "w", encoding="utf-8") as fh:
+            json.dump(json.load(open(os.path.join(ddir, f), encoding="utf-8")), fh, ensure_ascii=False, separators=(",", ":"))
+shipped = [g for g in DESIGN_GAMES if os.path.exists(os.path.join(ROOT, "site", "sims", g + ".js"))]
+for g in shipped:
+    shutil.copy(os.path.join(ROOT, "site", "sims", g + ".js"), os.path.join(OUT, "sims", g + ".js"))
+with open(os.path.join(OUT, "data", "design", "games.json"), "w", encoding="utf-8") as fh:
+    json.dump(shipped, fh)
 
 # ---------- Algorithm Lab: engine + modules, and an index the app lists without loading every module ----------
 import subprocess
@@ -141,12 +154,22 @@ for x in json.load(open(os.path.join(ROOT, "docs", "openart_batch_manifest.json"
         art_alt[x["id"]] = "Paper illustration: " + scene
 if os.path.isdir(art_src):
     os.makedirs(os.path.join(OUT, "assets", "art"), exist_ok=True)
-    for f in sorted(os.listdir(art_src)):
-        # an artifact holds at most 512 files, so its bundle leaves out the Lab family covers and the
-        # welcome-page art (the welcome page is site-only); the app falls back to drawings there
-        if f.endswith(".webp") and not (a.target == "artifact" and f.startswith(("fam-", "landing-"))):
-            shutil.copy(os.path.join(art_src, f), os.path.join(OUT, "assets", "art", f))
-            art_index[f[:-5]] = {"s": "assets/art/" + f, "a": art_alt.get(f[:-5], "")}
+    webps = sorted(f for f in os.listdir(art_src) if f.endswith(".webp"))
+    if a.target == "artifact":
+        # an artifact holds at most 512 files, so its bundle takes pictures by teaching value until a fixed
+        # budget is used: the app's own art, game backdrops, badges and cast, storybooks, sketchbook scenes,
+        # the System Design Studio, then topic illustrations. Lab family covers and the welcome page's art
+        # (the welcome page is site-only) are left out. Every place without a picture draws its fallback.
+        ART_CAP = 392
+        rank = [("bg-", "banner-", "icon-", "boss-", "sim-", "concept-"), ("env-", "achv-", "char-"), ("story-",),
+                ("scene-",), ("dz-hero", "dz-map", "dz-mod-", "dzg-", "dzc-"), ("dz-",), ("topic-",)]
+        def tier(f):
+            return next((i for i, ps in enumerate(rank) if f.startswith(ps)), None)
+        keep = sorted((f for f in webps if tier(f) is not None), key=lambda f: (tier(f), f))[:ART_CAP]
+        webps = sorted(keep)
+    for f in webps:
+        shutil.copy(os.path.join(art_src, f), os.path.join(OUT, "assets", "art", f))
+        art_index[f[:-5]] = {"s": "assets/art/" + f, "a": art_alt.get(f[:-5], "")}
 with open(os.path.join(OUT, "data", "art-index.json"), "w", encoding="utf-8") as fh:
     json.dump(art_index, fh, separators=(",", ":"))
 if a.target == "artifact":
@@ -468,5 +491,8 @@ if a.target == "site":
     assert sw.count("/*@PRECACHE@*/[]") == 1 and sw.count("@VERSION@") == 1
     open(os.path.join(OUT, "sw.js"), "w", encoding="utf-8").write(sw.replace("/*@PRECACHE@*/[]", J(pre)).replace("@VERSION@", ver))
 
+if a.target == "artifact":
+    nfiles = sum(len(fs) for _, _, fs in os.walk(OUT))
+    assert nfiles <= 512, f"the artifact bundle has {nfiles} files; an artifact holds at most 512 (lower ART_CAP)"
 size = sum(os.path.getsize(os.path.join(dp, f)) for dp, _, fs in os.walk(OUT) for f in fs)
 print(f"built {a.target} -> {os.path.relpath(OUT, ROOT)}: {len(bank)} questions, {len(curr['nodes'])} skills, {len(urls)} pages, {size // 1024} KB total")

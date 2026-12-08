@@ -23,7 +23,7 @@ const SHORT={prog:'Programming',dsa:'Algorithms',db:'Databases',os:'OS',net:'Net
 /* ---------- state ---------- */
 const SAMPLE_LV={'prog.types':4,'prog.control':4,'prog.pointers':3,'prog.heap':2,'prog.oop':3,'dsa.complexity':3,'dsa.linear':2,'db.model':4,'db.algebra':2,'os.process':3,'os.sched':2,'os.threads':1,'net.layers':3,'net.addressing':2,'net.cpu':2,'sec.principles':3,'sec.crypto':1,'swe.sdlc':3,'swe.web':2,'auto.scripting':3,'auto.data':1};
 const W0=[{id:'P1',arr:0,burst:8,pri:3},{id:'P2',arr:1,burst:4,pri:1},{id:'P3',arr:2,burst:9,pri:4},{id:'P4',arr:3,burst:5,pri:2},{id:'P5',arr:4,burst:2,pri:5}];
-function fresh(sample){const pts={};N.forEach(n=>pts[n.id]=sample?(SAMPLE_LV[n.id]||0)*2:0);return{v:1,sample,pts,xp:sample?2120:0,streak:sample?6:0,last:sample?addDays(today(),-1):'',seen:{},box:{},due:{},won:{},exams:{},exlive:null,guide:{},lab:{},story:{},hi:0,lessons:{},notes:{},cnt:{answers:0,tutor:0,sweeps:0,videos:0,simwins:0,runs:0},sims:{},code:{},day:{date:'',lessons:0,answers:0,reviews:0},ach:{},broke:{},seeded:!sample,sel:'os',node:'os.sched',k:{algo:'SRTF',q:3,mode:'sandbox',c:0,procs:W0.map(p=>({...p}))},upd:0}}
+function fresh(sample){const pts={};N.forEach(n=>pts[n.id]=sample?(SAMPLE_LV[n.id]||0)*2:0);return{v:1,sample,pts,xp:sample?2120:0,streak:sample?6:0,last:sample?addDays(today(),-1):'',seen:{},box:{},due:{},won:{},exams:{},exlive:null,guide:{},lab:{},design:{read:{},drill:{},cases:{}},story:{},hi:0,lessons:{},notes:{},cnt:{answers:0,tutor:0,sweeps:0,videos:0,simwins:0,runs:0},sims:{},code:{},day:{date:'',lessons:0,answers:0,reviews:0},ach:{},broke:{},seeded:!sample,sel:'os',node:'os.sched',k:{algo:'SRTF',q:3,mode:'sandbox',c:0,procs:W0.map(p=>({...p}))},upd:0}}
 const KEY='nexus-paper-world-v1';
 let S=null;try{S=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){S=null}
 if(!S||S.v!==1)S=fresh(false); // a new learner starts with a clean world
@@ -39,6 +39,7 @@ function migrate(){const f=fresh(false);if(!S||typeof S!=='object'||Array.isArra
   ['date','lessons','answers','reviews'].forEach(k=>{if(typeof S.day[k]!==typeof f.day[k])S.day[k]=f.day[k]});
   {const x=S.exlive;if(x&&!(typeof x==='object'&&Number.isInteger(x.k)&&x.k>=0&&x.k<7&&Array.isArray(x.ids)&&Array.isArray(x.ans)&&Array.isArray(x.flag)&&x.ids.length&&x.ids.length===x.ans.length&&x.ids.length===x.flag.length&&x.ids.every(i=>typeof i==='string')&&x.ans.every(a=>Number.isInteger(a)&&a>=-1&&a<=3)&&isFinite(x.end)))S.exlive=null;else if(x){x.flag=x.flag.map(Boolean);x.i=Number.isInteger(x.i)&&x.i>=0&&x.i<x.ids.length?x.i:0}}
   for(const k in S.lab){if(S.lab[k]!==1)delete S.lab[k]}
+  {const z=S.design;['read','drill','cases'].forEach(k=>{if(!z[k]||typeof z[k]!=='object'||Array.isArray(z[k]))z[k]={};for(const i in z[k])if(z[k][i]!==1&&!(k==='drill'&&z[k][i]===0))delete z[k][i]})}
   for(const k in S.story){const r=S.story[k];if(!DOM[k]||!r||typeof r!=='object'||Array.isArray(r)||!Number.isInteger(r.p)||r.p<0||r.p>40)delete S.story[k];else r.done=r.done?1:0}S.hi=S.hi?1:0;
   for(const k in S.guide){if(!NODE[k]||!Array.isArray(S.guide[k]))delete S.guide[k];else S.guide[k]=[...new Set(S.guide[k].filter(x=>typeof x==='string'))]}
   if(!DOM[S.sel])S.sel=f.sel;if(!NODE[S.node])S.node=f.node;

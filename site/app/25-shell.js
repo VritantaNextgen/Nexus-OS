@@ -31,6 +31,7 @@ function parseRoute(){
   if((m=/^notes-(.+)$/.exec(h))&&SLUG2[m[1]])return{v:'notes',id:SLUG2[m[1]]};if((m=/^flows-([a-z]+)$/.exec(h))&&DOM[m[1]])return{v:'notes',d:m[1]};
   if(h==='stories')return{v:'story',d:null};if((m=/^story-([a-z]+)(?:-(\d+))?$/.exec(h))&&DOM[m[1]])return{v:'story',d:m[1],p:m[2]!=null?+m[2]:null};if((m=/^present-(.+)$/.exec(h))&&SLUG2[m[1]])return{v:'present',id:SLUG2[m[1]]};
   if(h==='review')return{v:'journal',review:true};
+  if(h==='design')return{v:'design'};if((m=/^design-(case|game)-([a-z0-9-]+)$/.exec(h)))return{v:'design',k:m[1],id:m[2]};if((m=/^design-([a-z0-9-]+)$/.exec(h)))return{v:'design',k:'topic',id:m[1]};
   if(VIEWS.includes(h))return{v:h};
   return{v:'atlas'};
 }
@@ -47,6 +48,7 @@ function applyRoute(){
   if(r.v==='lab')openLab(r.id||null);else if(typeof labStop==='function')labStop();
   if(r.v==='notes')renderNotesView(r);
   if(r.v==='story')openStory(r.d,r.p);if(r.v==='present')openPresent(r.id);else closePresent();
+  if(r.v==='design')openDesign(r);else if(typeof dzLeave==='function')dzLeave();
   if(r.v==='research')renderPapers();
   if(r.v==='library'){LT=S.sel;renderLibrary()}
   if(r.v!=='skill'&&lessonInst){lessonInst.destroy();lessonInst=null;curLesson=null}
@@ -60,7 +62,7 @@ addEventListener('hashchange',applyRoute);
 
 function renderDock(){
   const due=dueIds().length,on=ROUTE==='island'||ROUTE==='skill'?'atlas':ROUTE==='sim'?'workshop':ROUTE;
-  $('#dock').innerHTML=[['atlas','Atlas'],['journal','Journal'],['workshop','Workshop'],['lab','Lab'],['research','Research'],['library','Library'],['search','Search']].map(([k,l])=>`<button type="button" data-dock="${k}" ${k===on?'aria-current="page"':''}>${ic(k)}<span>${l}</span>${k==='journal'&&due?`<b class="badge" aria-label="${due} reviews due">${due}</b>`:''}</button>`).join('');
+  $('#dock').innerHTML=[['atlas','Atlas'],['journal','Journal'],['workshop','Workshop'],['lab','Lab'],['design','Studio'],['research','Research'],['library','Library'],['search','Search']].map(([k,l])=>`<button type="button" data-dock="${k}" ${k===on?'aria-current="page"':''}>${ic(k)}<span>${l}</span>${k==='journal'&&due?`<b class="badge" aria-label="${due} reviews due">${due}</b>`:''}</button>`).join('');
 }
 $('#dock').addEventListener('click',e=>{const b=e.target.closest('[data-dock]');if(!b)return;const k=b.dataset.dock;if(k==='search')openPalette();else if(k==='atlas'&&ROUTE==='atlas')flyTo(camHome());else go(k)});
 $('#hud .brand').addEventListener('click',e=>{if(ROUTE==='atlas'){e.preventDefault();flyTo(camHome())}});
@@ -122,13 +124,14 @@ addEventListener('beforeinstallprompt',e=>{e.preventDefault();INSTALL=e});
 function toggleMenu(force){
   const m=$('#menu'),open=force!=null?force:m.hidden;m.hidden=!open;if(!open)return;
   m.innerHTML=`${INSTALL?'<button type="button" data-m="install">Install Nexus as an app</button>':''}${DESK?`<button type="button" data-m="desk">${DESK.state==='installed'?'Open the desktop app':'Install as a desktop app'}</button>`:''}
-<button type="button" data-m="about">${CFG.site?'About Nexus (welcome page)':'Show the welcome note'}</button><button type="button" data-m="stories">Storybooks</button><button type="button" data-m="journal">Journal and progress</button><button type="button" data-m="shortcuts">Keyboard shortcuts</button><button type="button" data-m="reset">${S.sample?'Start fresh (clear sample progress)':'Reset progress'}</button>`;
+<button type="button" data-m="about">${CFG.site?'About Nexus (welcome page)':'Show the welcome note'}</button><button type="button" data-m="stories">Storybooks</button><button type="button" data-m="design">System Design Studio</button><button type="button" data-m="journal">Journal and progress</button><button type="button" data-m="shortcuts">Keyboard shortcuts</button><button type="button" data-m="reset">${S.sample?'Start fresh (clear sample progress)':'Reset progress'}</button>`;
   m.querySelector('button')?.focus();
 }
 $('#menu').addEventListener('click',async e=>{const b=e.target.closest('[data-m]');if(!b)return;const k=b.dataset.m;toggleMenu(false);
   if(k==='install'&&INSTALL){INSTALL.prompt();INSTALL=null}
   if(k==='desk'&&DESK){try{DESK.state==='installed'?await DESK.api.install.open?.():await DESK.api.install.request()}catch(err){toast('The desktop install did not go through.')}}
   if(k==='journal')go('journal');
+  if(k==='design')go('design');
   if(k==='shortcuts')toast('Ctrl K or / to search. Esc to step back. Arrow keys move through a lesson. + and - zoom the map.');
   if(k==='reset'){go('journal');setTimeout(()=>$('#player [data-go=reset]')?.click(),120)}});
 document.addEventListener('click',e=>{if(!$('#menu').hidden&&!e.target.closest('#menu,[data-h=menu]'))toggleMenu(false)});

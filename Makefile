@@ -7,6 +7,7 @@ verify:            ## data gates: curriculum DAG, question bank, lectures
 	python3 tools/build_mocks.py --check
 	python3 tools/verify_art.py --complete
 	python3 tools/verify_guides.py
+	python3 tools/verify_design.py
 	python3 tools/verify_notes.py
 	python3 tools/verify_algos.py --catalogue
 	python3 tools/verify_lectures.py

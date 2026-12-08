@@ -2,8 +2,9 @@
 let PAL=[],palSel=0,palLast=null;
 function palIndex(){
   const items=[];
-  [['atlas','Atlas','See the whole world'],['journal','Journal','Progress, reviews, achievements and mock exams'],['review','Review queue','Answer the questions that are due'],['workshop','Workshop','Simulations, including Kernel Command'],['lab','Algorithm Lab','Step through every algorithm with its pseudocode'],['research','Research shelf','The newest papers for each island'],['library','Free library','Docs, books, standards and open data']].forEach(([r,t,s])=>items.push({k:'Go to',t,s,r}));
+  [['atlas','Atlas','See the whole world'],['journal','Journal','Progress, reviews, achievements and mock exams'],['review','Review queue','Answer the questions that are due'],['workshop','Workshop','Simulations, including Kernel Command'],['lab','Algorithm Lab','Step through every algorithm with its pseudocode'],['design','System Design Studio','Chapters, case studies, diagrams and games for designing large systems'],['research','Research shelf','The newest papers for each island'],['library','Free library','Docs, books, standards and open data']].forEach(([r,t,s])=>items.push({k:'Go to',t,s,r}));
   CURR.sims.filter(x=>x.status==='playable').forEach(x=>items.push({k:'Game',t:x.name,s:`${DOM[x.domain].name}: ${x.pitch}`,r:'sim-'+x.id,c:DOM[x.domain].color}));
+  if(typeof dzPalItems==='function')dzPalItems(items);
   (ALGIX||[]).forEach(r=>{const n=NODE[r[3]];if(n)items.push({k:'Algorithm',t:r[1],s:`${r[4]} · ${DOM[n.d].name}`,r:'lab-'+r[0],c:DOM[n.d].color,x:n.s})});
   (GINDEX||[]).forEach(([sid,tid,title])=>{const n=NODE[sid];if(n)items.push({k:'Topic',t:title,s:`${DOM[n.d].name} · ${n.s}`,r:'skill-'+slugOf(sid),g:tid,c:DOM[n.d].color})});
   D.forEach(d=>items.push({k:'Island',t:d.name,s:d.full,r:'island-'+d.id,c:d.color,x:d.topics}));
@@ -17,7 +18,7 @@ function palIndex(){
 function palSearch(q){
   const toks=q.toLowerCase().split(/\s+/).filter(Boolean);
   if(!toks.length)return PAL.filter(i=>i.k==='Go to'||i.k==='Island').slice(0,14);
-  const rank={Skill:0,Algorithm:1,Topic:1,Island:2,Game:3,'Go to':4,Lecture:5,Chapter:5,GitHub:6,Git:7,Paper:8};
+  const rank={Skill:0,Algorithm:1,Topic:1,Design:1,'Case study':1,Island:2,Game:3,'Go to':4,Lecture:5,Chapter:5,GitHub:6,Git:7,Paper:8};
   return PAL.map(i=>{if(!toks.every(t=>i.h.includes(t)))return null;const tl=i.t.toLowerCase(),nl=(i.n||'').toLowerCase();return{i,s:(tl.startsWith(toks[0])||nl.startsWith(toks[0])?0:tl.includes(toks[0])?1:2)*10+(rank[i.k]??9)}}).filter(Boolean).sort((a,b)=>a.s-b.s).slice(0,30).map(x=>x.i);
 }
 function palRender(){
@@ -45,6 +46,6 @@ document.addEventListener('keydown',e=>{
   if(typing||!$('#exam').hidden)return;
   if(e.key==='/'){e.preventDefault();openPalette();return}
   if(e.key==='Escape'){if(!$('#palette').hidden){closePalette();return}if(!$('#menu').hidden){toggleMenu(false);return}
-    if(ROUTE==='skill')go('island-'+S.sel);else if(ROUTE!=='atlas')go('atlas');return}
+    if(ROUTE==='skill')go('island-'+S.sel);else if(ROUTE==='design'&&location.hash!=='#design')go('design');else if(ROUTE!=='atlas')go('atlas');return}
   if(ROUTE==='atlas'||ROUTE==='island'){if(e.key==='+'||e.key==='='){const r=svgMap.getBoundingClientRect();zoomAt(r.left+r.width/2,r.top+r.height/2,.8)}if(e.key==='-'){const r=svgMap.getBoundingClientRect();zoomAt(r.left+r.width/2,r.top+r.height/2,1.25)}}
 });
