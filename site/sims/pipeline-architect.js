@@ -492,13 +492,15 @@
     return { g, h };
   }
   function canaryPanel(x, y, w, s) {
-    const p = s.pipe, h = 168, cx = x + 46, cw = w - 64, cy = y + 42, ch = 82, mx = 15;
+    // "normal: about 1%" shares the title row only when both fit in a wide fallback font (about 0.6 em a character)
+    const one = (17 * 15 + 16 * 13) * 0.6 + 40 <= w, dy = one ? 0 : 20;
+    const p = s.pipe, h = 168 + dy, cx = x + 46, cw = w - 64, cy = y + 42 + dy, ch = 82, mx = 15;
     let g = panel(x, y, w, h, 'Canary error rate');
     const Y = (e) => cy + ch - (ch * Math.min(e, mx)) / mx;
     g += `<line x1="${cx}" y1="${f1(cy + ch)}" x2="${f1(cx + cw)}" y2="${f1(cy + ch)}" stroke="var(--line)" stroke-width="2"/><line x1="${cx}" y1="${cy}" x2="${cx}" y2="${f1(cy + ch)}" stroke="var(--line)" stroke-width="2"/>`;
     g += L(cx - 6, cy + 9, '15%', { anchor: 'end', halo: false, fill: 'var(--mute)' }) + L(cx - 6, cy + ch + 4, '0', { anchor: 'end', halo: false, fill: 'var(--mute)' });
     g += `<line x1="${cx}" y1="${f1(Y(1))}" x2="${f1(cx + cw)}" y2="${f1(Y(1))}" stroke="var(--good)" stroke-width="2" stroke-dasharray="6 5"/>`;
-    g += L(x + w - 14, y + 25, 'normal: about 1%', { anchor: 'end', fill: 'var(--good)', weight: 800, halo: false });
+    g += one ? L(x + w - 14, y + 25, 'normal: about 1%', { anchor: 'end', fill: 'var(--good)', weight: 800, halo: false }) : L(x + 14, y + 45, 'normal: about 1%', { anchor: 'start', fill: 'var(--good)', weight: 800, halo: false });
     const qs = p.flight.filter((q) => p.stages[q.at] === 'canary' && q.built && q.err.length);
     qs.forEach((q, j) => {
       const pts = q.err.map((e, i) => [cx + ((i + 0.5) * cw) / 4, Y(e)]), last = pts[pts.length - 1], col = q.err[q.err.length - 1] > 3 ? BAD : '#5a7ec8';

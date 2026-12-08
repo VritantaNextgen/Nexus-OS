@@ -138,6 +138,10 @@
   /* ---------------- view ---------------- */
   const NX = root.NX, L_ = NX.label, f1 = (v) => Math.round(v * 10) / 10;
   const KC = ['#f0b43c', '#e07a5f', '#e88cb0', '#8e6cc2', '#5a7ec8', '#3a9e98', '#a8794c'], kcol = (k) => (k >= 100 ? '#a9a39a' : KC[Math.min(6, Math.floor(Math.log2(k + 1)))]);
+  /** characters that fit in w px at this font size, sized for wide fallback fonts (about 0.6 em a character) */
+  const fitN = (w, size) => Math.max(8, Math.floor(w / (size * 0.6))), tw = (t, size) => String(t).length * size * 0.6;
+  /** panel heading that wraps when the font is wide; returns the markup and the extra height it took */
+  const heading = (x, y, w, t) => { const n = NX.wrap(t, fitN(w - 28, 15)).length; return { g: NX.para(x + 14, y + 24, t, fitN(w - 28, 15), { anchor: 'start', size: 15, weight: 800, halo: false, lh: 20 }), dy: (n - 1) * 20 }; };
   const kname = (k) => (k >= 100 ? 'old' : '#' + (k + 1));
   function cylinder(I, x, y, r, h, fill, label) {
     const c = I.P(x, y, 0), t = I.P(x, y, h), rx = r * I.s, ry = rx / 2;
@@ -174,28 +178,34 @@
   }
   function histPanel(x, y, w, h, s, L) {
     let g = NX.sheet(x, y, w, h); const H = s.hist, n = Math.max(L.ticks || 20, H.length);
-    g += L_(x + 14, y + 24, 'Each tick: hits and database reads', { anchor: 'start', size: 15, weight: 800, halo: false });
-    const px = x + 14, pw = w - 28, py = y + 40, ph = h - 70, max = Math.max(L.req + (L.scanN || 0), 10), bw = pw / n, Y = (v) => py + ph - (v / max) * ph;
+    const hd = heading(x, y, w, 'Each tick: hits and database reads'); g += hd.g;
+    // legend: one row when it fits, else the limit gets its own row under hits and database reads
+    const oneRow = 82 + tw('database reads', 13) + 16 + tw(`limit ${L.cap}`, 13) <= w - 28, legH = oneRow ? 0 : 20;
+    const px = x + 14, pw = w - 28, py = y + 40 + hd.dy, ph = h - 70 - hd.dy - legH, max = Math.max(L.req + (L.scanN || 0), 10), bw = pw / n, Y = (v) => py + ph - (v / max) * ph;
     g += `<line x1="${px}" y1="${py + ph}" x2="${px + pw}" y2="${py + ph}" stroke="var(--line)" stroke-width="2"/><line x1="${px}" y1="${f1(Y(L.cap))}" x2="${px + pw}" y2="${f1(Y(L.cap))}" stroke="var(--red)" stroke-width="1.6" stroke-dasharray="5 4"/>`;
     H.forEach((p, i) => { const x0 = px + i * bw + 1.5, ww = Math.max(2, bw - 3); g += `<rect x="${f1(x0)}" y="${f1(Y(p.hits))}" width="${f1(ww)}" height="${f1(py + ph - Y(p.hits))}" fill="#5f9d5f" opacity=".75"/><rect x="${f1(x0 + ww * 0.2)}" y="${f1(Y(Math.min(max, p.db)))}" width="${f1(ww * 0.6)}" height="${f1(py + ph - Y(Math.min(max, p.db)))}" fill="${p.over ? '#c94b5f' : '#3a9e98'}"/>`; });
-    g += `<rect x="${px}" y="${y + h - 22}" width="12" height="12" fill="#5f9d5f" opacity=".75"/>` + L_(px + 18, y + h - 11, 'hits', { anchor: 'start', size: 13, fill: 'var(--mute)', halo: false }) + `<rect x="${px + 64}" y="${y + h - 22}" width="12" height="12" fill="#3a9e98"/>` + L_(px + 82, y + h - 11, 'database reads', { anchor: 'start', size: 13, fill: 'var(--mute)', halo: false }) + L_(x + w - 14, y + h - 11, `limit ${L.cap}`, { anchor: 'end', size: 13, fill: 'var(--red)', halo: false });
+    const ly = y + h - 11 - legH;
+    g += `<rect x="${px}" y="${ly - 11}" width="12" height="12" fill="#5f9d5f" opacity=".75"/>` + L_(px + 18, ly, 'hits', { anchor: 'start', size: 13, fill: 'var(--mute)', halo: false }) + `<rect x="${px + 64}" y="${ly - 11}" width="12" height="12" fill="#3a9e98"/>` + L_(px + 82, ly, 'database reads', { anchor: 'start', size: 13, fill: 'var(--mute)', halo: false });
+    g += oneRow ? L_(x + w - 14, ly, `limit ${L.cap}`, { anchor: 'end', size: 13, fill: 'var(--red)', halo: false }) : `<line x1="${px}" y1="${y + h - 15}" x2="${px + 12}" y2="${y + h - 15}" stroke="var(--red)" stroke-width="2" stroke-dasharray="4 3"/>` + L_(px + 18, y + h - 11, `limit ${L.cap} reads a tick`, { anchor: 'start', size: 13, fill: 'var(--red)', halo: false });
     return g;
   }
   function lastPanel(x, y, w, h, s) {
     let g = NX.sheet(x, y, w, h); const L = Ldef(s), R = s.lastReq || [];
-    g += L_(x + 14, y + 24, 'Last tick, read by read', { anchor: 'start', size: 15, weight: 800, halo: false });
+    const hd = heading(x, y, w, 'Last tick, read by read'); g += hd.g;
     if (!R.length) return g + L_(x + w / 2, y + h / 2 + 6, 'Press Run or Step', { size: 14, fill: 'var(--mute)', halo: false });
-    const per = Math.max(5, Math.floor((w - 28) / 46)), cw = (w - 28) / per, rows = Math.ceil(Math.min(R.length, per * 5) / per), ch = Math.min(34, (h - 60) / Math.max(1, rows));
-    R.slice(0, per * 5).forEach((r, i) => { const cx = x + 14 + (i % per) * cw, cy = y + 38 + Math.floor(i / per) * ch, col = r[1] === 'h' ? '#5f9d5f' : r[1] === 'w' ? '#f0b43c' : r[1] === 's' ? '#6b2c91' : '#c94b5f';
+    // the legend takes one row when it fits, two otherwise; the grid of reads fills the space above it
+    const legOne = tw('green hit · red miss · amber waited · purple stale', 13) <= w - 28, legH = legOne ? 24 : 42;
+    const per = Math.max(5, Math.floor((w - 28) / 46)), cw = (w - 28) / per, rows = Math.ceil(Math.min(R.length, per * 5) / per), ch = Math.min(34, (h - 38 - hd.dy - legH - 4) / Math.max(1, rows));
+    R.slice(0, per * 5).forEach((r, i) => { const cx = x + 14 + (i % per) * cw, cy = y + 38 + hd.dy + Math.floor(i / per) * ch, col = r[1] === 'h' ? '#5f9d5f' : r[1] === 'w' ? '#f0b43c' : r[1] === 's' ? '#6b2c91' : '#c94b5f';
       g += `<rect x="${f1(cx + 2)}" y="${f1(cy)}" width="${f1(cw - 4)}" height="${f1(ch - 5)}" rx="6" fill="${col}" opacity="${r[1] === 'h' ? 0.85 : 1}"/>` + L_(cx + cw / 2, cy + ch / 2 + 2, r[0] >= 100 ? 'old' : '#' + (r[0] + 1), { size: 13, weight: 800, fill: '#fff', halo: false }); });
     const leg = (t, yy) => L_(x + 14, yy, t, { anchor: 'start', size: 13, fill: 'var(--mute)', halo: false });
-    g += w >= 420 ? leg('green hit · red miss · amber waited · purple stale', y + h - 10) : leg('green hit · red miss', y + h - 26) + leg('amber waited · purple stale', y + h - 9);
+    g += legOne ? leg('green hit · red miss · amber waited · purple stale', y + h - 10) : leg('green hit · red miss', y + h - 26) + leg('amber waited · purple stale', y + h - 9);
     return g;
   }
   function curvePanel(x, y, w, h, s) {
     let g = NX.sheet(x, y, w, h);
-    g += L_(x + 14, y + 24, 'Best hit ratio for each cache size', { anchor: 'start', size: 15, weight: 800, halo: false });
-    const px = x + 40, pw = w - 56, py = y + 40, ph = h - 76, X = (n) => px + ((n - 1) / 15) * pw, Y = (v) => py + ph - v * ph;
+    const hd = heading(x, y, w, 'Best hit ratio for each cache size'); g += hd.g;
+    const px = x + 46, pw = w - 62, py = y + 46 + hd.dy, ph = h - 82 - hd.dy, X = (n) => px + ((n - 1) / 15) * pw, Y = (v) => py + ph - v * ph;
     let d = ''; for (let n = 1; n <= 16; n++) d += (n > 1 ? 'L' : 'M') + f1(X(n)) + ',' + f1(Y(engine._ideal(n)));
     g += `<line x1="${px}" y1="${py + ph}" x2="${px + pw}" y2="${py + ph}" stroke="var(--line)" stroke-width="2"/><path d="${d}" fill="none" stroke="var(--ink)" stroke-width="2.5"/>`;
     const hv = engine._ideal(s.size); g += `<circle cx="${f1(X(Math.min(16, s.size)))}" cy="${f1(Y(hv))}" r="7" fill="#f0b43c" stroke="var(--sheet)" stroke-width="2"/>`;

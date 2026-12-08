@@ -533,7 +533,12 @@
   /* ---------- flat sheets: the mechanism behind the scene ---------- */
   const sheet = (W, h, title, sub) => NX.sheet(0, 0, W, h, { stroke: 'var(--line)' }) + NX.label(14, 28, title, { anchor: 'start', size: 16, weight: 800, halo: false, font: 'd' }) + (sub ? NX.label(W - 14, 28, sub, { anchor: 'end', size: 13, fill: 'var(--mute)', halo: false }) : '');
   function pRules(s, W, ctx) {
-    const rh = 36, h = 52 + s.rules.length * rh + 6, can = s.tools.includes('rules') && !ctx.ended, short = W < 400;
+    const can = s.tools.includes('rules') && !ctx.ended, short = W < 400;
+    // each rule's hit count (or "never runs") sits on the rule's row only when both fit in a wide fallback font
+    // (about 0.6 em a character); otherwise every row gets a second line for it
+    const status = (id, i) => (shadowed(s.rules, i) ? 'never runs' : `${s.hits[id]} hit${s.hits[id] === 1 ? '' : 's'}`);
+    const fits = s.rules.every((id, i) => { const R = RULES[id]; return 42 + (R.act.length + 1 + (short ? R.short : R.text).length) * 14 * 0.6 + 12 + status(id, i).length * 13 * 0.6 <= W - 14 - (can ? 74 : 0); });
+    const rh = fits ? 36 : 54, h = 52 + s.rules.length * rh + 6;
     let g = '';
     s.rules.forEach((id, i) => {
       const R = RULES[id], y = 42 + i * rh, dead = shadowed(s.rules, i), text = short ? R.short : R.text;
@@ -541,7 +546,7 @@
       g += NX.label(14, y + 21, `#${i + 1}`, { anchor: 'start', size: 13, fill: 'var(--mute)', halo: false });
       g += rich(42, y + 21, [[R.act.toUpperCase() + ' ', R.act === 'allow' ? 'var(--good)' : 'var(--red)'], [text, dead ? 'var(--mute)' : 'var(--ink)']], { weight: 800 });
       if (dead) g += `<line x1="40" y1="${y + 16}" x2="${f1(44 + (R.act.length + 1 + text.length) * 7.6)}" y2="${y + 16}" stroke="var(--mute)" stroke-width="1.6"/>`;
-      g += NX.label(W - 14 - (can ? 74 : 0), y + 21, dead ? 'never runs' : `${s.hits[id]} hit${s.hits[id] === 1 ? '' : 's'}`, { anchor: 'end', size: 13, fill: 'var(--mute)', halo: false });
+      g += fits ? NX.label(W - 14 - (can ? 74 : 0), y + 21, status(id, i), { anchor: 'end', size: 13, fill: 'var(--mute)', halo: false }) : NX.label(42, y + 41, status(id, i), { anchor: 'start', size: 13, fill: 'var(--mute)', halo: false });
       if (can) [-1, 1].forEach((dir, k) => {
         const x = W - 14 - (k ? 32 : 68), ok = dir < 0 ? i > 0 : i < s.rules.length - 1, by = y + 3;
         const tri = dir < 0 ? `M${x + 15},${by + 8} L${x + 22},${by + 19} L${x + 8},${by + 19} Z` : `M${x + 15},${by + 19} L${x + 22},${by + 8} L${x + 8},${by + 8} Z`;

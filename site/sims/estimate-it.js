@@ -306,15 +306,17 @@
   const NX = root.NX;
   const f1 = (v) => (Math.round(v * 10) / 10).toString();
   const L = (x, y, t, o = {}) => NX.label(x, y, t, { size: 13, ...o });
+  /** characters that fit in w px at this font size, sized for wide fallback fonts (about 0.6 em a character) */
+  const fitN = (w, size) => Math.max(8, Math.floor(w / (size * 0.6)));
   const GOLD = '#f0b43c', OK = '#3a9e98', BAD = '#c94b5f', BLUE = '#5a7ec8';
   const rect = (x, y, w, h, fill, o = {}) => `<rect x="${f1(x)}" y="${f1(y)}" width="${f1(Math.max(0, w))}" height="${f1(Math.max(0, h))}" rx="${o.rx ?? 3}" fill="${fill}"${o.extra || ''}/>`;
   const btn = (a, label, o = {}) => `<button type="button" data-a="${a}"${o.p ? ` data-p='${JSON.stringify(o.p)}'` : ''}${o.pressed != null ? ` aria-pressed="${!!o.pressed}"` : ''}${o.off ? ' disabled' : ''}>${NX.esc(label)}</button>`;
   const tape = (x, y, w) => `<rect x="${f1(x + w / 2 - 28)}" y="${f1(y - 7)}" width="56" height="14" rx="2" fill="var(--tape)" transform="rotate(-2 ${f1(x + w / 2)} ${f1(y)})"/>`;
   const opCol = (b) => (b.top[0] === '÷' ? BLUE : b.top[0] === '×' ? GOLD : '#a8794c');
 
-  const qH = (R, w) => 58 + NX.wrap(R.q, Math.max(24, Math.floor((w - 28) / 8))).length * 21 + 24;
+  const qH = (R, w) => 58 + NX.wrap(R.q, fitN(w - 28, 15)).length * 21 + 24;
   function question(s, x, y, w, H) {
-    const R = cur(s), chars = Math.max(24, Math.floor((w - 28) / 8)), lines = NX.wrap(R.q, chars), h = H || qH(R, w);
+    const R = cur(s), chars = fitN(w - 28, 15), lines = NX.wrap(R.q, chars), h = H || qH(R, w);
     let g = NX.sheet(x, y, w, h) + tape(x, y, w);
     const head = s.mode === 'challenge' ? `Round ${s.round + 1} of 3` : LEVELS[s.topic].title;
     g += L(x + 14, y + 28, head, { anchor: 'start', size: 15, weight: 800, halo: false });
@@ -325,7 +327,7 @@
   }
   function tray(s, x, y, w, narrow, R = cur(s)) {
     const cols = narrow ? (w >= 380 ? 2 : 1) : w >= 900 ? 4 : w >= 640 ? 3 : 2, gap = 10, cw = (w - (cols - 1) * gap) / cols;
-    const subChars = Math.max(14, Math.floor((cw - 20) / 7.2));
+    const subChars = fitN(cw - 28, 13);
     const cards = R.blocks.map((b) => ({ b, lines: NX.wrap(b.sub, subChars).slice(0, 2) }));
     const rowH = Math.max(...cards.map((c) => 40 + c.lines.length * 17)) + 4;
     let g = L(x, y + 14, R.sub ? 'The blocks' : 'Blocks: tap one to add it to your chain', { anchor: 'start', weight: 800, halo: false, fill: 'var(--mute)' });
@@ -346,15 +348,15 @@
   function chainPanel(s, x, y, w, narrow, rows) {
     const R = cur(s), ids = R.chain, rh = narrow ? 44 : 30, h = chainH(rows, narrow);
     let g = NX.sheet(x, y, w, h) + L(x + 14, y + 27, 'Your chain', { anchor: 'start', size: 15, weight: 800, halo: false });
-    if (!ids.length) g += L(x + 14, y + 60, 'Empty: start with the thing you are counting.', { anchor: 'start', halo: false, fill: 'var(--mute)' });
+    if (!ids.length) g += NX.para(x + 14, y + 60, 'Empty: start with the thing you are counting.', fitN(w - 28, 13), { anchor: 'start', size: 13, lh: 18, halo: false, fill: 'var(--mute)' });
     let acc = { v: 1, d: {} };
     ids.forEach((id, i) => {
       const b = blk(R, id); acc = { v: acc.v * b.v, d: mul(acc.d, b.d) };
       const yy = y + 58 + i * rh;
       g += rect(x + 14, yy - 13, 6, 18, opCol(b), { rx: 2 });
       const left = `${b.top} ${b.sub}`, right = `= ${say(acc.v, acc.d)}`;
-      if (narrow) { g += L(x + 28, yy, left.length > 40 ? left.slice(0, 39) + '…' : left, { anchor: 'start', halo: false, weight: 700 }) + L(x + 28, yy + 18, right, { anchor: 'start', halo: false, fill: 'var(--mute)', weight: 700 }); }
-      else { const maxL = Math.floor((w * 0.55) / 7.4); g += L(x + 28, yy, left.length > maxL ? left.slice(0, maxL - 1) + '…' : left, { anchor: 'start', halo: false, weight: 700 }) + L(x + w - 14, yy, right, { anchor: 'end', halo: false, weight: 800 }); }
+      if (narrow) { const maxN = fitN(w - 42, 13); g += L(x + 28, yy, left.length > maxN ? left.slice(0, maxN - 1) + '…' : left, { anchor: 'start', halo: false, weight: 700 }) + L(x + 28, yy + 18, right, { anchor: 'start', halo: false, fill: 'var(--mute)', weight: 700 }); }
+      else { const maxL = Math.max(8, fitN(w - 54, 13) - right.length); g += L(x + 28, yy, left.length > maxL ? left.slice(0, maxL - 1) + '…' : left, { anchor: 'start', halo: false, weight: 700 }) + L(x + w - 14, yy, right, { anchor: 'end', halo: false, weight: 800 }); }
     });
     const match = ids.length && dimKey(acc.d) === dimKey(R.ask);
     g += L(x + 14, y + h - 16, ids.length ? (match ? `Units match: ${unitName(R.ask)}` : `Units now: ${unitName(acc.d)}`) : `Goal units: ${unitName(R.ask)}`, { anchor: 'start', halo: false, weight: 800, fill: ids.length ? (match ? 'var(--good)' : '#a86d00') : 'var(--mute)' });
@@ -380,12 +382,12 @@
   }
   const SUP = { '-': '⁻', 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' };
   const sup = (p) => String(p).split('').map((ch) => SUP[ch]).join('');
-  const refLines = (R, w) => NX.wrap('Reference chain: ' + refIds(R).map((id) => { const b = blk(R, id); return `${b.top} ${b.sub}`; }).join(', then '), Math.max(26, Math.floor((w - 28) / 7.4)));
-  const verdictH = (R, w) => 46 + ((w < 460 ? 4 : 2) + refLines(R, w).length + 3) * 20 + 14;
+  const refLines = (R, w) => NX.wrap('Reference chain: ' + refIds(R).map((id) => { const b = blk(R, id); return `${b.top} ${b.sub}`; }).join(', then '), fitN(w - 28, 13));
+  const verdictH = (R, w) => { const n = fitN(w - 28, 13); return 46 + ((n < 48 ? 2 : 1) + (n < 76 ? 2 : 1) + (n < 40 ? 1 : 0) + refLines(R, w).length + 3) * 20 + 14; };
   function verdict(s, x, y, w, H) {
     const R = cur(s);
-    if (!R.sub) { const h = H || 80; return { g: NX.sheet(x, y, w, h, { fill: 'none', stroke: 'var(--line)', dash: '6 5', shadow: false }) + L(x + 14, y + 28, 'The reference appears here', { anchor: 'start', size: 15, weight: 800, halo: false, fill: 'var(--mute)' }) + NX.wrap('when you submit: its chain, the ratio and the order of magnitude.', Math.max(26, Math.floor((w - 28) / 7.4))).map((ln, i) => L(x + 14, y + 52 + i * 20, ln, { anchor: 'start', halo: false, fill: 'var(--mute)', weight: 600 })).join(''), h }; }
-    const J = judge(R), refs = refIds(R), chars = Math.max(26, Math.floor((w - 28) / 7.4));
+    if (!R.sub) { const h = H || 80; return { g: NX.sheet(x, y, w, h, { fill: 'none', stroke: 'var(--line)', dash: '6 5', shadow: false }) + L(x + 14, y + 28, 'The reference appears here', { anchor: 'start', size: 15, weight: 800, halo: false, fill: 'var(--mute)' }) + NX.wrap('when you submit: its chain, the ratio and the order of magnitude.', fitN(w - 28, 13)).map((ln, i) => L(x + 14, y + 52 + i * 20, ln, { anchor: 'start', halo: false, fill: 'var(--mute)', weight: 600 })).join(''), h }; }
+    const J = judge(R), refs = refIds(R), chars = fitN(w - 28, 13);
     const head = R.sub.ok ? 'Within tolerance' : R.sub.unitsOk ? `Off by ${sig(Math.max(J.ratio, 1 / J.ratio), 2)}×` : 'Wrong units';
     const lines = [...NX.wrap(`You: ${say(J.v, J.d)}`, chars), ...NX.wrap(`Reference: ${say(J.ref, R.ask)} (exact for these numbers)`, chars)];
     const chain = NX.wrap('Reference chain: ' + refs.map((id) => { const b = blk(R, id); return `${b.top} ${b.sub}`; }).join(', then '), chars);
@@ -401,19 +403,19 @@
   /** Slot heights are the largest any round of this level needs, so the stage never jumps while you play. */
   function render(ctx, s) {
     const W = ctx.w, pad = ctx.narrow ? 12 : 16, fw = W - 2 * pad, RS = s.rounds, stack = ctx.narrow || W < 860;
-    const rows = Math.max(...RS.map((R) => R.max)), lw = stack ? fw : Math.round(fw * 0.56), rw = stack ? fw : fw - lw - 18;
+    const rows = Math.max(...RS.map((R) => R.max)), lw = stack ? fw : Math.round(fw * 0.56), rw = stack ? fw : fw - lw - 18, tall = ctx.narrow || rw < 640;
     const Hq = Math.max(...RS.map((R) => qH(R, lw))), Hv = Math.max(...RS.map((R) => verdictH(R, rw))), Ht = Math.max(...RS.map((R) => tray(s, 0, 0, lw, ctx.narrow, R).h));
     let y = pad, g = '';
     if (stack) {
       g += question(s, pad, y, fw, Hq).g; y += Hq + 14;
-      g += chainPanel(s, pad, y, fw, ctx.narrow, rows).g; y += chainH(rows, ctx.narrow) + 14;
+      g += chainPanel(s, pad, y, fw, tall, rows).g; y += chainH(rows, tall) + 14;
       g += verdict(s, pad, y, fw, Hv).g; y += Hv + 14;
       const Ru = ruler(s, pad, y, fw); g += Ru.g; y += Ru.h + 14;
       g += tray(s, pad, y, fw, ctx.narrow).g; y += Ht + 14;
     } else {
       const rx = pad + lw + 18;
       g += question(s, pad, y, lw, Hq).g;
-      let ry = y; g += chainPanel(s, rx, ry, rw, false, rows).g; ry += chainH(rows, false) + 14;
+      let ry = y; g += chainPanel(s, rx, ry, rw, tall, rows).g; ry += chainH(rows, tall) + 14;
       g += verdict(s, rx, ry, rw, Hv).g; ry += Hv + 14;
       const Ru = ruler(s, rx, ry, rw); g += Ru.g; ry += Ru.h + 14;
       g += tray(s, pad, y + Hq + 18, lw, false).g;

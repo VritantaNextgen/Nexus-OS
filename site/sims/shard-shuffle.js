@@ -148,22 +148,27 @@
   /* ---------------- view ---------------- */
   const NX = root.NX, L_ = NX.label, f1 = (v) => Math.round(v * 10) / 10;
   const SC = ['#3a9e98', '#e07a5f', '#5a7ec8', '#f0b43c', '#8e6cc2', '#e88cb0', '#a8794c', '#5f9d5f'];
+  /** characters that fit in w px at this font size, sized for wide fallback fonts (about 0.6 em a character) */
+  const fitN = (w, size) => Math.max(8, Math.floor(w / (size * 0.6)));
   const heat = (v, cap) => (v > cap ? '#c94b5f' : v > cap * 0.8 ? '#f0b43c' : null);
   function ringPanel(x, y, w, h, s, L) {
     let g = NX.sheet(x, y, w, h); const c = s.c;
     const title = c.strat === 'ring' ? `Hash ring · ${c.vn} point${c.vn > 1 ? 's' : ''} per shard` : c.strat === 'mod' ? `hash(user) mod ${c.n}` : 'Range by time';
-    g += L_(x + 14, y + 24, title, { anchor: 'start', size: 15, weight: 800, halo: false });
+    const dy = (NX.wrap(title, fitN(w - 28, 15)).length - 1) * 20;
+    g += NX.para(x + 14, y + 24, title, fitN(w - 28, 15), { anchor: 'start', size: 15, weight: 800, halo: false, lh: 20 });
+    y += dy; h -= dy;
     if (c.strat === 'time') {
       const bx = x + 16, bw = w - 32, by = y + 52, seg = bw / c.n;
       for (let i = 0; i < c.n; i++) g += `<rect x="${f1(bx + i * seg + 2)}" y="${by}" width="${f1(seg - 4)}" height="44" rx="6" fill="${SC[i]}" opacity="${i === c.n - 1 ? 1 : 0.35}"/>` + L_(bx + i * seg + seg / 2, by + 27, `S${i + 1}`, { size: 14, weight: 800, fill: NX.onCol(SC[i]), halo: false });
       g += NX.arrow(bx + 4, by + 70, bx + bw - 6, by + 70, { color: 'var(--mute)', width: 2 }) + L_(bx, by + 92, 'older posts', { anchor: 'start', size: 13, fill: 'var(--mute)', halo: false }) + L_(bx + bw, by + 92, 'now', { anchor: 'end', size: 13, fill: 'var(--mute)', halo: false });
-      g += NX.para(x + 16, by + 124, 'Every new post belongs to the newest range, so one shard takes all the writes while the others sit idle.', Math.max(24, Math.floor((w - 32) / 7.6)), { anchor: 'start', size: 14, halo: false });
+      g += NX.para(x + 16, by + 124, 'Every new post belongs to the newest range, so one shard takes all the writes while the others sit idle.', fitN(w - 32, 14), { anchor: 'start', size: 14, halo: false });
       return g;
     }
     if (c.strat === 'mod') {
-      const per = 8, cw = (w - 28) / per, ch = Math.min(30, (h - 56) / 6.4);
+      const cap = NX.wrap('48 users, each a tile coloured by its shard', fitN(w - 28, 13));
+      const per = 8, cw = (w - 28) / per, ch = Math.min(30, (h - 56 - (cap.length - 1) * 18) / 6.4);
       s.own.slice(0, NK).forEach((sh, i) => { const cx = x + 14 + (i % per) * cw, cy = y + 40 + Math.floor(i / per) * ch; g += `<rect x="${f1(cx + 1.5)}" y="${f1(cy)}" width="${f1(cw - 3)}" height="${f1(ch - 4)}" rx="5" fill="${SC[sh]}"/>` + (cw > 34 ? L_(cx + cw / 2, cy + ch / 2 + 3, `S${sh + 1}`, { size: 13, weight: 800, fill: NX.onCol(SC[sh]), halo: false }) : ''); });
-      g += L_(x + 14, y + h - 12, '48 users, each a tile coloured by its shard', { anchor: 'start', size: 13, fill: 'var(--mute)', halo: false });
+      cap.forEach((ln, i) => { g += L_(x + 14, y + h - 12 - (cap.length - 1 - i) * 18, ln, { anchor: 'start', size: 13, fill: 'var(--mute)', halo: false }); });
       return g;
     }
     const cx = x + w / 2, cy = y + 38 + (h - 50) / 2, R = Math.min(w, h - 50) / 2 - 26, pts = engine._ring(c.n, c.vn), P = (a, r) => [cx + r * Math.sin((a * Math.PI) / 180), cy - r * Math.cos((a * Math.PI) / 180)];
@@ -190,7 +195,8 @@
     }
     items.sort((a, b) => a.d - b.d).forEach((it) => { g += it.g; });
     const lp = I.P(0.65, 2.35, L.cap * unit); tags.push(L_(lp[0] - 8, lp[1] + 5, `limit ${L.cap}`, { anchor: 'end', size: 13, weight: 800, fill: 'var(--red)' }));
-    if (L.reads) { const fp = I.P(GX - 0.3, 3.3, 0); tags.push(L_(fp[0] + 8, fp[1] + 4, 'F: followers, 2 ticks behind', { anchor: 'start', size: 13, fill: 'var(--mute)' }).replace(/x="([\d.]+)"/, (q, v) => `x="${Math.min(+v, Wd - 190)}"`)); }
+    // followers legend in the empty corner under the grid's lower-left edge, clear of the shard names
+    if (L.reads) tags.push(L_(12, H - 10, 'F: followers, 2 ticks behind', { anchor: 'start', size: 13, fill: 'var(--mute)' }));
     return { g: g + tags.join(''), h: H };
   }
   function barsNarrow(s, Wd, L, y0) {

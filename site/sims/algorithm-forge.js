@@ -529,7 +529,7 @@
   const FCOL = [CORAL, '#5a7ec8', PLUM];
   const f1 = (v) => Math.round(v * 10) / 10;
   const T = (x, y, text, o = {}) => NX.label(x, y, text, { anchor: 'start', halo: false, size: 13, ...o });
-  const chars = (w, size) => Math.max(10, Math.floor((w - 28) / (size * 0.53)));
+  const chars = (w, size) => Math.max(10, Math.floor((w - 28) / (size * 0.6)));
   const btn = (a, p, label, on, dis) => `<button type="button" data-a="${a}" data-p='${JSON.stringify(p)}' aria-pressed="${!!on}"${dis ? ' disabled' : ''}>${label}</button>`;
   const sel = (a, p, opts, cur, aria, ph) => `<select data-a="${a}" data-p='${JSON.stringify(p)}' aria-label="${aria}">${cur == null ? `<option value="" selected disabled>${ph || 'choose…'}</option>` : ''}${opts.map(([v, t]) => `<option value="${v}"${v === cur ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
 

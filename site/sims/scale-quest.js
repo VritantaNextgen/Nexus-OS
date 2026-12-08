@@ -148,6 +148,8 @@
   const NX = root.NX, L_ = NX.label, f1 = (v) => Math.round(v * 10) / 10;
   const heat = (u) => (u < 0.6 ? '#5f9d5f' : u < 0.85 ? '#f0b43c' : '#c94b5f');
   const pctS = (u) => (u > 9.99 ? '999%+' : Math.round(u * 100) + '%');
+  /** characters that fit in w px at this font size, sized for wide fallback fonts (about 0.6 em a character) */
+  const fitN = (w, size) => Math.max(8, Math.floor(w / (size * 0.6)));
   const short = (n) => (n >= 1e6 ? r1(n / 1e6) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n));
   function cylinder(I, x, y, r, h, fill, o = {}) {
     const c = I.P(x, y, 0), t = I.P(x, y, h), rx = r * I.s, ry = rx / 2;
@@ -158,19 +160,23 @@
   function curve(x, y, w, h, s, L) {
     const m = s.now, u = Math.min(1.05, m.u[m.bn]), Sv = { lb: K.S.lb, app: K.S.app, cache: K.S.cache, read: K.S.read, write: K.S.write }[m.bn];
     let g = NX.sheet(x, y, w, h);
-    const px = x + 46, pw = w - 62, py = y + 46, ph = h - 92, yMax = Sv * 12;
+    const tn = { lb: 'balancer', app: 'app server', cache: 'cache', read: 'DB reads', write: 'DB writes' }[m.bn];
+    // caption wraps under wide fallback fonts; the plot shrinks to leave it room below the axis labels
+    const cap = NX.wrap(`${tn}: ${pctS(m.u[m.bn])} busy, ${Math.round(T(Sv, Math.min(m.u[m.bn], 0.97)))} ms each`, fitN(w - 28, 13)), capH = cap.length * 18;
+    const head = 'Latency rises sharply near full', headH = NX.wrap(head, fitN(w - 28, 15)).length * 20;
+    const px = x + 30, pw = w - 46, py = y + 36 + headH, ph = h - 78 - headH - capH, yMax = Sv * 12;
     const X = (r) => px + (r / 1.05) * pw, Y = (t) => py + ph - Math.min(1, t / yMax) * ph;
-    g += L_(x + 14, y + 25, 'Latency rises sharply near full', { anchor: 'start', size: 15, weight: 800, halo: false });
+    g += NX.para(x + 14, y + 25, head, fitN(w - 28, 15), { anchor: 'start', size: 15, weight: 800, halo: false, lh: 20 });
     g += `<line x1="${px}" y1="${py + ph}" x2="${px + pw}" y2="${py + ph}" stroke="var(--line)" stroke-width="2"/><line x1="${px}" y1="${py}" x2="${px}" y2="${py + ph}" stroke="var(--line)" stroke-width="2"/>`;
     g += `<rect x="${f1(X(0.85))}" y="${py}" width="${f1(X(1.05) - X(0.85))}" height="${ph}" fill="var(--red)" opacity=".08"/>`;
     let d = ''; for (let i = 0; i <= 60; i++) { const r = (i / 60) * 0.985, t = Sv / (1 - r); d += (i ? 'L' : 'M') + f1(X(r)) + ',' + f1(Y(t)); }
     g += `<path d="${d}" fill="none" stroke="var(--ink)" stroke-width="2.5"/>`;
     const cy = Y(T(Sv, Math.min(u, 0.985)));
     g += `<circle cx="${f1(X(u))}" cy="${f1(cy)}" r="7" fill="${heat(u)}" stroke="var(--sheet)" stroke-width="2"/>`;
-    g += L_(px, py + ph + 20, '0%', { size: 13, fill: 'var(--mute)', halo: false }) + L_(X(1), py + ph + 20, '100% busy', { size: 13, fill: 'var(--mute)', halo: false, anchor: 'end' });
-    g += L_(px - 6, py + 10, `${yMax} ms`, { size: 13, fill: 'var(--mute)', anchor: 'end', halo: false }).replace(/x="([\d.]+)"/, (q, v) => `x="${Math.max(x + 40, +v)}"`);
-    const tn = { lb: 'balancer', app: 'app server', cache: 'cache', read: 'DB reads', write: 'DB writes' }[m.bn];
-    g += L_(x + 14, y + h - 12, `${tn}: ${pctS(m.u[m.bn])} busy, ${Math.round(T(Sv, Math.min(m.u[m.bn], 0.97)))} ms each`, { anchor: 'start', size: 13, weight: 800, fill: heat(m.u[m.bn]), halo: false });
+    // axis labels: the y maximum sits above the axis top, the x ends sit just under the axis, the caption below them
+    g += L_(px + 6, py - 8, `${yMax} ms`, { size: 13, fill: 'var(--mute)', anchor: 'start', halo: false });
+    g += L_(px, py + ph + 18, '0%', { size: 13, fill: 'var(--mute)', halo: false, anchor: 'start' }) + L_(X(1), py + ph + 18, '100% busy', { size: 13, fill: 'var(--mute)', halo: false, anchor: 'end' });
+    cap.forEach((ln, i) => { g += L_(x + 14, py + ph + 42 + i * 18, ln, { anchor: 'start', size: 13, weight: 800, fill: heat(m.u[m.bn]), halo: false }); });
     return g;
   }
   function timeline(x, y, w, h, s, L) {

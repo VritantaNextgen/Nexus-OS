@@ -684,7 +684,7 @@
       if (!held.length) o += NX.label(fc[0], fc[1] + 9, 'unlocked', { size: 13, fill: '#ffffff', halo: false, weight: 700 });
       const tp = I.P(bx + bw / 2, by + bd / 2, bh);
       o += chip(tp[0] - (row.w ? 52 : 0), tp[1] - 62, `${r} = ${row.c}`, { mid: true, w: 84, h: 32, size: 16, fill: PAPER, ink: DARK, weight: 800 });
-      if (row.w) o += chip(tp[0] + 52, tp[1] - 62, `${row.v}`, { mid: true, w: 60, h: 32, size: 16, fill: NX.mix(TC[row.w], '#ffffff', 0.7), stroke: TC[row.w], dash: '5 4', ink: DARK, weight: 800 }) + NX.label(tp[0] + 58, tp[1] - 70, `${row.w}, uncommitted`, { size: 13, fill: INK, weight: 800 }) + NX.label(tp[0] - 56, tp[1] - 70, 'committed', { size: 13, fill: INK, weight: 800 });
+      if (row.w) o += chip(tp[0] + 52, tp[1] - 62, `${row.v}`, { mid: true, w: 60, h: 32, size: 16, fill: NX.mix(TC[row.w], '#ffffff', 0.7), stroke: TC[row.w], dash: '5 4', ink: DARK, weight: 800 }) + NX.label(Math.min(tp[0] + 58, vw - 6 - `${row.w}, uncommitted`.length * 13 * 0.3), tp[1] - 70, `${row.w}, uncommitted`, { size: 13, fill: INK, weight: 800 }) + NX.label(tp[0] - 56, tp[1] - 70, 'committed', { size: 13, fill: INK, weight: 800 });
       lk.q[r].forEach((e, j) => { o += I.token(bx + 0.5 + j * 0.9, by + bd + 1.45, 0.4, TC[e.t], { label: e.t, r: Math.max(14, I.s * 0.34) }); });
       if (lk.q[r].length) { const qp = I.P(bx + 0.5 + (lk.q[r].length - 1) * 0.9, by + bd + 1.45, 0.4); o += LS(qp[0] + Math.max(14, I.s * 0.34) + 8, qp[1] + 5, lk.q[r].length > 1 ? 'waiting, in order' : 'waiting', { size: 13, fill: INK }); }
     });
