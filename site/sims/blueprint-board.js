@@ -402,13 +402,30 @@
       const outs = s.edges.filter((e) => e.a === sel.id || e.b === sel.id);
       if (outs.length) c += '<h4>Links (tap to remove)</h4>' + outs.map((e) => btn('link', `${K[node(s, e.a).k].n} → ${K[node(s, e.b).k].n}`, { p: { a: e.a, b: e.b } })).join('');
     }
-    c += '<h4>Test it</h4>' + btn('run', 'Run traffic', { off: done(s) });
-    return c;
+    return '<h4>Test it</h4>' + btn('run', 'Run traffic', { off: done(s) }) + c;
+  }
+  /* The requirements checklist as steps: the next unmet one shows its hint, and the kit rings the part to pick. */
+  function guide(s, ctx) {
+    const C = caseOf(s), R = rubric(s), steps = C.rubric.map((r, i) => ({ t: R[i] ? r.text : r.hint, done: !!R[i] }));
+    steps.push({ t: done(s) ? 'No load tests left: press Reset to try again.' : 'Every requirement is met: tap "Run traffic" to load-test it.', done: false });
+    const k = R.findIndex((x) => !x), r = k >= 0 ? C.rubric[k] : null, t = tool(ctx);
+    let next = null;
+    if (!r) next = '.nxs-ctl [data-a="run"]';
+    else { const want = r.t === 'via' ? r.v[0] : r.t === 'path' ? r.p[r.p.length - 1] : r.t === 'aside' ? 'cache' : r.t === 'repl' ? 'replica' : r.t === 'count' ? null : null;
+      if (want && C.kinds.includes(want) && !s.nodes.some((x) => x.k === want) && t !== want) next = `.nxs-ctl [data-ui*='"tool":"${want}"']`; }
+    return { steps, next };
   }
   NX.registerSim({
     id: ID, title: 'Blueprint Board', engine,
+    howto: {
+      tap: 'Pick a part in the panel and tap a cell on the board to place it. Then pick Link: tap the part that makes a call, then the part it calls. Select a part to give it more instances.',
+      win: 'Meet every requirement in the checklist (the steps above the controls show the next one), then pass the load test with Run traffic before the tries run out.',
+      sandboxWin: 'No score here: pick a case, build it and run traffic as often as you like.',
+      terms: [['load balancer', 'spreads calls over several copies of a service'], ['cache-aside', 'the service reads the cache first and the database only on a miss'], ['instance', 'one running copy of a part'], ['replica', 'a read-only copy of a database']],
+    },
     sandbox: 'Free play: pick any case, build its architecture, and run traffic as often as you like.',
     view: {
+      guide,
       render(ctx, s) {
         const out = ctx.narrow ? narrow(ctx, s) : wide(ctx, s), R = rubric(s), C = caseOf(s);
         const say = s.msg || `${C.brief} Pick a part, tap a cell to place it, then use Link to connect the caller to what it calls.`;

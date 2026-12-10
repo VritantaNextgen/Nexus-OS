@@ -13,7 +13,11 @@ const skPlain=s=>String(s??'').replace(/==|\*\*|`/g,'').replace(/(^|[\s(])_([^_]
 const SKFONT='"Caveat","Segoe Print","Bradley Hand","Chalkboard SE","Noteworthy",system-ui,sans-serif';
 let skCtx=null;
 const skTW=(t,px)=>{if(!skCtx){const c=document.createElement('canvas');skCtx=c.getContext&&c.getContext('2d')}if(!skCtx)return String(t).length*px*.58;skCtx.font=`600 ${px}px ${SKFONT}`;return skCtx.measureText(t).width};
-function skWrap(t,w,px){const out=[];let cur='';for(const word of String(t).split(/\s+/).filter(Boolean)){const nx=cur?cur+' '+word:word;if(!cur||skTW(nx,px)<=w)cur=nx;else{out.push(cur);cur=word}}if(cur)out.push(cur);return out.length?out:['']}
+/* a word too long for the line is split after a hyphen or slash, or cut with a hyphen, so text never leaves its box */
+function skSplitWord(word,w,px,m){if(m(word,px)<=w)return[word];const parts=[];let cur='';
+  for(const piece of word.split(/(?<=[-/])/)){if(m(piece,px)>w){for(const ch of piece){if(cur&&m(cur+ch+'-',px)>w){parts.push(cur+(/[-/]$/.test(cur)?'':'-'));cur=''}cur+=ch}}else if(cur&&m(cur+piece,px)>w){parts.push(cur);cur=piece}else cur+=piece}
+  if(cur)parts.push(cur);return parts}
+function skWrap(t,w,px,m=skTW){const out=[];let cur='';for(const word of String(t).split(/\s+/).filter(Boolean).flatMap(x=>skSplitWord(x,w,px,m))){const nx=cur?cur+' '+word:word;if(!cur||m(nx,px)<=w)cur=nx;else{out.push(cur);cur=word}}if(cur)out.push(cur);return out.length?out:['']}
 const skTxt=(x,y,lines,px,o={})=>`<text class="skt${o.cls?' '+o.cls:''}" x="${x}" y="${y}" font-size="${px}" text-anchor="${o.anchor||'middle'}">${lines.map((l,i)=>`<tspan x="${x}" dy="${i?Math.round(px*1.12):0}">${esc(l)}</tspan>`).join('')}</text>`;
 
 /* ---- the pen: wobbly lines, boxes, ellipses and arrows, deterministic from a seed ---- */
@@ -82,13 +86,38 @@ function skDoodle(k,seed,px=34,cls){const P=skPen(seed),ops=SKDOOD[k]||SKDOOD.st
 const skNum=(k,seed)=>{const P=skPen(seed);return`<svg class="sknum" viewBox="0 0 34 34" width="30" height="30" aria-hidden="true"><path d="${P.ell(17,17,13,12,1.2)}"/><text x="17" y="23" text-anchor="middle">${k}</text></svg>`};
 const skCurl=seed=>{const P=skPen(seed);return`<svg class="skcurl" viewBox="0 0 40 24" width="34" height="20" aria-hidden="true"><path d="${P.curveArrow([[36,3],[26,6],[16,16],[4,18]])}"/></svg>`};
 
-/* ---- mini diagrams: chain, stack, tree, cycle, vs, grid, cells ---- */
-function skDiagram(D,seed){
+/* ---- mini diagrams: chain, stack, tree, cycle, vs, grid, cells ----
+   Each is drawn twice: the wide drawing, and a narrow one for phones (chains and cycles in one column, stacks with their
+   side notes underneath, trees as an indented outline, a "vs" pair one above the other). skFigFit shows the one whose
+   text stays >= 12 px in the width the page has; a table or a row of cells that still cannot fit scrolls with a cue. */
+function skDiagram(D,seed,nar){
   if(!D||!D.type)return'';
   const P=skPen(seed),fs=17,lh=Math.round(fs*1.12);let g='',W=0,H=0,alt='';
   const hl=new Set((D.hl||[]).map(String));
+  const col1=(items,loop)=>{const n=items.length,bw=220,gx=loop&&n>1?30:0,L=items.map(t=>skWrap(t,bw-16,fs)),pos=[];let y=12;
+    items.forEach((t,i)=>{const h=L[i].length*lh+20;pos.push({x:12+gx,y,h});box(12+gx,y,bw,h,L[i],{hot:hl.has(String(i)),round:D.type==='cycle'});y+=h+30});
+    for(let i=0;i<n-1;i++){const a=pos[i],b=pos[i+1];g+=skP(P.arrow(a.x+bw/2,a.y+a.h+4,b.x+bw/2,b.y-5),'ska')}
+    if(gx){const a=pos[n-1],b=pos[0];g+=skP(P.curveArrow([[a.x-4,a.y+a.h/2],[16,a.y+a.h/2-8],[9,(a.y+b.y+b.h)/2],[16,b.y+b.h/2+8],[b.x-5,b.y+b.h/2]]),'ska')}
+    W=24+gx+bw;H=y-30+12};
   const box=(x,y,w,h,lines,o={})=>{g+=`<g class="${o.cls||'skn'}">${o.noFill?'':skP(P.fillRect(x,y,w,h),'skf'+(o.hot?' hot':''))}${skP(o.round?P.stadium(x,y,w,h):P.rect(x,y,w,h,.9))}${skTxt(x+w/2,y+(h-(lines.length-1)*lh)/2+fs*.36,lines,fs)}</g>`};
-  if(D.type==='chain'){const it=D.items,n=it.length,cols=n<=3?n:n===4?2:3,bw=n<=2?150:122,gx=40,gy=40,L=it.map(t=>skWrap(t,bw-16,fs)),rows=Math.ceil(n/cols);
+  if(nar&&(D.type==='chain'||D.type==='cycle')){col1(D.items,D.type==='cycle'||D.loop);if(D.type==='cycle'&&D.center){g+=skTxt(W/2+15,H+18,skWrap(D.center,W-30,15),15,{cls:'sknote'});H+=18+skWrap(D.center,W-30,15).length*17}
+    alt=D.type==='cycle'?'Cycle: '+D.items.join(' then ')+', then round again':D.items.join(', then ')+(D.loop?', and back to the start':'')}
+  else if(nar&&D.type==='stack'){const it=D.items,bw=220,side=D.side||[],L=it.map(t=>skWrap(t,bw-18,fs));let y=(D.top?30:12);
+    if(D.top)g+=skTxt(12,20,skWrap(D.top,bw,15),15,{anchor:'start',cls:'sknote'}),y+=(skWrap(D.top,bw,15).length-1)*17;
+    it.forEach((t,i)=>{const h=L[i].length*lh+18;box(12,y,bw,h,L[i],{hot:hl.has(String(i))});y+=h;
+      if(side[i]){const sl=skWrap(side[i],bw-26,15);g+=skP(P.curveArrow([[22,y+14],[20,y+8],[22,y+3]]),'ska thin')+skTxt(32,y+17,sl,15,{anchor:'start',cls:'sknote'});y+=sl.length*17+8}y+=(D.gap||6)});
+    if(D.bottom){const bl=skWrap(D.bottom,bw,15);g+=skTxt(12,y+14,bl,15,{anchor:'start',cls:'sknote'});y+=bl.length*17+4}
+    W=24+bw;H=y+8;alt=(D.top?D.top+': ':'')+it.map((t,i)=>t+(side[i]?' ('+side[i]+')':'')).join('; ')}
+  else if(nar&&D.type==='tree'){const rows=[];const walk=(t,dep,par)=>{const me={t:t.t,dep,par,kids:[]};rows.push(me);(t.c||[]).forEach(c=>me.kids.push(walk(c,dep+1,me)));return me};walk(D.root,0,null);
+    let y=12;rows.forEach(n=>{n.x=12+n.dep*22;n.w=Math.max(120,214-n.dep*22);n.L=skWrap(n.t,n.w-14,fs);n.h=n.L.length*lh+14;n.y=y;y+=n.h+12});
+    rows.forEach(n=>{if(!n.kids.length)return;const last=n.kids[n.kids.length-1],x=n.x+12;let d=P.line(x,n.y+n.h+1,x,last.y+last.h/2,.5);n.kids.forEach(k=>{d+=P.line(x,k.y+k.h/2,k.x-3,k.y+k.h/2,.4)});g+=skP(d,'ska')});
+    rows.forEach(n=>box(n.x,n.y,n.w,n.h,n.L,{round:true,hot:hl.has(n.t)}));W=24+214;H=y;
+    const say=n=>n.t+(n.kids.length?' (children: '+n.kids.map(say).join(', ')+')':'');alt='Tree: '+say(rows[0])}
+  else if(nar&&D.type==='vs'){const cw=230,side=(c,y)=>{const tl=skWrap(c.t,cw-8,19);g+=skTxt(12+cw/2,y+16,tl,19,{cls:'skth'});y+=tl.length*21+4;g+=skP(P.one(26,y,cw-2,y-1,1),'ska hl');y+=16;
+      c.items.forEach(t=>{const l=skWrap(t,cw-22,16);g+=skP(P.ell(19,y+1,2.4,2.4,.3),'skdot')+skTxt(28,y+6,l,16,{anchor:'start'});y+=l.length*18+8});return y};
+    const y1=side(D.a,14);g+=skP(P.line(12,y1+18,12+cw/2-26,y1+18,1),'ska thin')+skP(P.ell(12+cw/2,y1+18,17,14,1),'ska')+skTxt(12+cw/2,y1+24,['vs'],17,{cls:'skth'})+skP(P.line(12+cw/2+26,y1+18,12+cw,y1+18,1),'ska thin');
+    H=side(D.b,y1+42)+8;W=24+cw;alt=`${D.a.t}: ${D.a.items.join('; ')}. Versus ${D.b.t}: ${D.b.items.join('; ')}`}
+  else if(D.type==='chain'){const it=D.items,n=it.length,cols=n<=3?n:n===4?2:3,bw=n<=2?150:122,gx=40,gy=40,L=it.map(t=>skWrap(t,bw-16,fs)),rows=Math.ceil(n/cols);
     const rh=[];for(let r=0;r<rows;r++)rh[r]=Math.max(...L.slice(r*cols,r*cols+cols).map(l=>l.length*lh+20));
     const pos=it.map((_,i)=>{const r=Math.floor(i/cols),c=r%2?cols-1-i%cols:i%cols;return{x:12+c*(bw+gx),y:12+rh.slice(0,r).reduce((a,b)=>a+b+gy,0),h:rh[r],r}});
     W=24+cols*bw+(cols-1)*gx;H=24+rh.reduce((a,b)=>a+b,0)+(rows-1)*gy+(D.loop?34:0);
@@ -128,15 +157,23 @@ function skDiagram(D,seed){
     rows.forEach((r,i)=>{for(let c=0;c<nc;c++){if((i===0&&D.head)||hl.has(`${i-(D.head?1:0)},${c}`))g+=skP(P.fillRect(X(c),y,cw[c],rh[i]),'skf'+(i===0&&D.head?'':' hot'));g+=skTxt(X(c)+cw[c]/2,y+rh[i]/2-(Ls[i][c].length-1)*9+6,Ls[i][c],16,{cls:i===0&&D.head?'skth':''})}y+=rh[i]});
     H=y+12;let d=P.rect(12,12,W-24,y-12,.8);let yy=12;rh.slice(0,-1).forEach(h=>{yy+=h;d+=P.one(12,yy,W-12,yy,.8)});for(let c=1;c<nc;c++)d+=P.one(X(c),12,X(c),y,.8);g=skP(d,'skgrid')+g;
     alt='Table. '+rows.map(r=>r.join(' | ')).join('. ')}
-  else if(D.type==='cells'){const it=D.items,cw=Math.max(50,...it.map(t=>skTW(String(t),fs)+18)),top=D.ptr?54:14;
-    if(D.title)g+=skTxt(12,top-8-(D.ptr?30:0)+(D.ptr?0:8),[D.title],15,{anchor:'start',cls:'sknote'});
+  else if(D.type==='cells'){const it=D.items,cw=Math.max(50,...it.map(t=>skTW(String(t),fs)+18)),top=D.ptr?54:D.title?34:14;
+    if(D.title)g+=skTxt(12,D.ptr?16:20,[D.title],15,{anchor:'start',cls:'sknote'});
     it.forEach((t,i)=>{const x=12+i*cw;if(hl.has(String(i)))g+=skP(P.fillRect(x,top,cw,42),'skf hot');g+=skTxt(x+cw/2,top+27,[String(t)],fs);if(D.labels&&D.labels[i]!=null)g+=skTxt(x+cw/2,top+62,[String(D.labels[i])],14,{cls:'sknote'})});
     let d=P.rect(12,top,cw*it.length,42,.8);for(let i=1;i<it.length;i++)d+=P.one(12+i*cw,top,12+i*cw,top+42,.7);g=skP(d)+g;
     if(D.ptr){const x=12+D.ptr.at*cw+cw/2;g+=skP(P.arrow(x+40,12,x+4,top-5),'ska')+skTxt(x+46,22,[D.ptr.text],15,{anchor:'start',cls:'sknote'})}
     W=Math.max(24+cw*it.length,D.ptr?12+D.ptr.at*cw+cw/2+60+skTW(D.ptr.text,15):0);H=top+(D.labels?74:56);
     alt=(D.title?D.title+': ':'')+it.map((t,i)=>D.labels&&D.labels[i]!=null?`${D.labels[i]} = ${t}`:t).join(', ')+(D.ptr?`. ${D.ptr.text} points at ${it[D.ptr.at]}`:'')}
-  W=Math.ceil(W);H=Math.ceil(H);
-  return`<svg class="skd" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="min-width:${Math.round(Math.min(W,300,W*.8))}px" role="img" aria-label="${esc('Diagram. '+skPlain(alt))}">${g}</svg>`}
+  W=Math.ceil(W);H=Math.ceil(H);const fmin=D.type==='vs'||D.type==='grid'?16:D.type==='cells'?(D.labels||D.title||D.ptr?14:17):D.type==='stack'&&(D.top||D.bottom||(D.side||[]).some(Boolean))?15:D.type==='cycle'&&D.center?16:17;
+  return`<svg class="skd ${nar?'nr':'wd'}" data-fs="${fmin}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc('Diagram. '+skPlain(alt))}">${g}</svg>`}
+
+/* show the drawing whose text stays >= 12 px here; if even the narrow one cannot, let it scroll with a cue */
+function skFigFit(fig){const wd=fig.querySelector('.skd.wd'),nr=fig.querySelector('.skd.nr');if(!wd||!nr)return;const cs=getComputedStyle(fig),cw=fig.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);if(cw<=0)return;
+  const vb=s=>s.viewBox.baseVal.width,px=s=>Math.min(1,cw/vb(s))*(+s.dataset.fs||17),useW=px(wd)>=12,on=useW?wd:nr,off=useW?nr:wd;
+  off.style.display='none';on.style.display='block';if(fig.firstElementChild!==on)fig.prepend(on);on.style.maxWidth=on===nr?Math.round(vb(nr)*1.12)+'px':'';on.style.minWidth=px(on)<12?Math.ceil(vb(on)*12/(+on.dataset.fs||17))+'px':'';
+  const sc=fig.scrollWidth>fig.clientWidth+1;fig.classList.toggle('scrolls',sc);fig.tabIndex=sc?0:-1;if(sc)fig.setAttribute('aria-label','Diagram: scroll sideways to see all of it');else fig.removeAttribute('aria-label');fig.classList.toggle('end',sc&&fig.scrollLeft+fig.clientWidth>=fig.scrollWidth-2)}
+const skFigRO=typeof ResizeObserver==='function'?new ResizeObserver(es=>es.forEach(e=>e.target.isConnected&&skFigFit(e.target))):null;
+function skFigMount(host){host.querySelectorAll('.skp-fig').forEach(f=>{skFigFit(f);skFigRO&&skFigRO.observe(f);f.addEventListener('scroll',()=>f.classList.toggle('end',f.scrollLeft+f.clientWidth>=f.scrollWidth-2),{passive:true})})}
 
 /* ---- the notes page ---- */
 function skPage(n,o,big){
@@ -146,17 +183,35 @@ function skPage(n,o,big){
 <p class="skp-big">${skInline(o.big)}</p>
 <h4 class="skp-h">Key ideas</h4>
 <ol class="skp-keys">${o.keys.map((k,i)=>`<li>${skNum(i+1,s+'n'+i)}<div class="skp-k">${skInline(k.t)}</div>${k.m?`<p class="skp-m">${skCurl(s+'c'+i)}<span><span class="vh">Margin note: </span>${skInline(k.m)}</span></p>`:''}</li>`).join('')}</ol>
-${o.diagram?`<figure class="skp-fig">${skDiagram(o.diagram,s+'g')}${o.diagram.caption?`<figcaption>${skInline(o.diagram.caption)}</figcaption>`:''}</figure>`:''}
+${o.diagram?`<figure class="skp-fig">${skDiagram(o.diagram,s+'g')}${skDiagram(o.diagram,s+'g',true)}<span class="skfig-cue" aria-hidden="true">scroll →</span>${o.diagram.caption?`<figcaption>${skInline(o.diagram.caption)}</figcaption>`:''}</figure>`:''}
 <div class="skp-pair"><div class="skp-rem">${skBox(s+'r')}<b class="skp-lbl">${skDoodle('star',s+'s',26)}Remember this</b><p>${skInline(o.remember)}</p></div>
 <div class="skp-trap">${skBox(s+'t')}<b class="skp-lbl">${skDoodle('warn',s+'w',26)}Common trap</b><p class="skp-no"><span class="tag">Not this:</span> <s>${skInline(o.trap.wrong)}</s></p><p class="skp-yes"><span class="tag">But this:</span> ${skInline(o.trap.right)}</p></div></div>
 <div class="skp-sticky"><b class="skp-lbl">${skDoodle('chat',s+'f',26)}Explain it to a friend</b><p>${skInline(o.friend)}</p></div>
 </article>`}
 
-/* ---- flowcharts: layered layout, hand-drawn, pannable, walkable and readable as a list ---- */
-function skFlowLayout(f){
-  const NW=176,GX=40,GY=54,fs=17,lh=19,out={},byId={};f.nodes.forEach(x=>{byId[x.id]=x;out[x.id]=[]});f.edges.forEach(e=>out[e.from]&&out[e.from].push(e));
-  const st={},back=new Set(),post=[];const dfs=id=>{st[id]=1;for(const e of out[id]){if(st[e.to]===1)back.add(e);else if(!st[e.to])dfs(e.to)}st[id]=2;post.push(id)};dfs(f.start);
+/* ---- flowcharts: two layouts drawn from the same graph, hand-drawn, walkable and readable as a list.
+   Wide: layered ranks spread sideways (desktop columns). Tall: top-to-bottom rows at most two nodes wide, for phones
+   and narrow columns; long charts grow downwards, never sideways. A card measures its width and takes the wide
+   layout only when its text stays >= 14 px, so no chart needs a sideways pan. Edge labels are placed by
+   skLabels, which tries spots along the edge and takes the first that touches no node and no other label. ---- */
+function skFlowGraph(f){const out={},byId={};f.nodes.forEach(x=>{byId[x.id]=x;out[x.id]=[]});f.edges.forEach(e=>out[e.from]&&out[e.from].push(e));
+  const st={},back=new Set(),post=[];const dfs=id=>{st[id]=1;for(const e of out[id]){if(st[e.to]===1)back.add(e);else if(!st[e.to]&&byId[e.to])dfs(e.to)}st[id]=2;post.push(id)};dfs(f.start);
   const topo=post.reverse(),rank={[f.start]:0};topo.forEach(id=>{rank[id]=rank[id]||0;out[id].forEach(e=>{if(!back.has(e))rank[e.to]=Math.max(rank[e.to]||0,rank[id]+1)})});
+  return{out,byId,back,topo,rank,reach:new Set(topo)}}
+const SKLPX=14;let SKLF='';
+const skLW=(t,px)=>{if(!SKLF)SKLF=(getComputedStyle(document.documentElement).getPropertyValue('--ft')||'').trim()||'system-ui,sans-serif';skTW('',px);if(!skCtx)return String(t).length*px*.62;skCtx.font=`800 ${px}px ${SKLF}`;return skCtx.measureText(t).width};
+/* items: [{t, c:[[x,y,anchor 'c'|'l'|'r'],...]}]; boxes: node rectangles. Returns the label SVG and the space it used. */
+function skLabels(items,boxes){
+  const ov=(a,b)=>Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x))*Math.max(0,Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y));
+  const busy=boxes.map(r=>({x:r.x-3,y:r.y-3,w:r.w+6,h:r.h+6}));let svg='',maxX=0,maxY=0;const lh=Math.round(SKLPX*1.15);
+  items.forEach(it=>{if(!it.t)return;const lines=skWrap(it.t,it.max||132,SKLPX,skLW),w=Math.ceil(Math.max(...lines.map(l=>skLW(l,SKLPX))))+12,h=lines.length*lh+7;
+    const c0=it.c[0]||[0,0,'c'],ring=[];for(const r of[14,24,36,50,66])for(const[dx,dy]of[[0,-1],[0,1],[1,0],[-1,0],[1,-1],[-1,-1],[1,1],[-1,1]])ring.push([c0[0]+dx*(r+w/2),c0[1]+dy*r,c0[2]]);
+    let best=null,bo=Infinity;for(const[cx,cy,an]of it.c.concat(ring)){const x=an==='l'?cx:an==='r'?cx-w:cx-w/2,r={x,y:cy-h/2,w,h};const o=busy.reduce((a,b)=>a+ov(r,b),0)+(x<2||r.y<2?1e6:0);if(o<bo){bo=o;best=r;if(!o)break}}
+    if(!best)return;busy.push({x:best.x-2,y:best.y-2,w:best.w+4,h:best.h+4});maxX=Math.max(maxX,best.x+w);maxY=Math.max(maxY,best.y+h);
+    svg+=`<g class="skfl"><rect x="${Math.round(best.x)}" y="${Math.round(best.y)}" width="${w}" height="${h}" rx="5"/>${skTxt(Math.round(best.x+w/2),Math.round(best.y+4+SKLPX*.8),lines,SKLPX)}</g>`});
+  return{svg,maxX,maxY}}
+function skFlowLayout(f){
+  const G=skFlowGraph(f),{out,byId,back,topo}=G,rank={...G.rank},NW=176,GX=40,GY=54,fs=17,lh=19;
   const indeg={};f.edges.forEach(e=>indeg[e.to]=(indeg[e.to]||0)+1);const side=new Set();
   topo.forEach(id=>{if(byId[id].type!=='decision')return;const fw=out[id].filter(e=>!back.has(e)),main=fw.filter(e=>byId[e.to].type!=='end'),ends=fw.filter(e=>byId[e.to].type==='end'&&indeg[e.to]===1&&!out[e.to].length);
     if(main.length===1&&ends.length&&ends.length<=2)ends.forEach(e=>{rank[e.to]=rank[id];side.add(e.to)})});
@@ -175,41 +230,126 @@ function skFlowLayout(f){
   const minx=Math.min(...topo.map(id=>x[id]));let y=16;const pos={};
   ranks.forEach(ids=>{if(!ids)return;const h=Math.max(...ids.map(hOf));ids.forEach(id=>pos[id]={x:x[id]-minx+16,y:y+(h-hOf(id))/2,w:NW,h:hOf(id)});y+=h+GY});
   const nb=back.size,W=Math.max(...topo.map(id=>pos[id].x+NW))+16+(nb?30+nb*16:0),H=y-GY+18;
-  return{pos,L,back,out,W,H,NW,fs,lh,byId,topo,reach:new Set(topo)}}
-function skFlowSvg(f){
-  const Lo=skFlowLayout(f),P=skPen(f.id),{pos,L,back,W,H,NW,fs,lh}=Lo;let edges='',nodes='',labels='',bi=0;const xr=Math.max(...Object.values(pos).map(p=>p.x+p.w));
-  const lab=(x,y,t,anchor='start')=>{if(!t)return;const tw=skTW(t,15)+10,x0=anchor==='middle'?x-tw/2:x-4;labels+=`<g class="skfl"><rect x="${x0}" y="${y-14}" width="${tw}" height="19" rx="4"/>${skTxt(anchor==='middle'?x:x+1,y,[t],15,{anchor})}</g>`};
-  f.edges.forEach(e=>{const a=pos[e.from],b=pos[e.to];if(!a||!b)return;const dec=Lo.byId[e.from].type==='decision';
-    if(back.has(e)){const X=xr+18+bi++*16,y1=a.y+a.h/2,y2=b.y+b.h/2;edges+=skP(P.curveArrow([[a.x+a.w+2,y1],[X-4,y1+2],[X,(y1+y2)/2],[X-4,y2-2],[b.x+b.w+5,y2]]),'ska');lab(X+4,(y1+y2)/2+5,e.label);return}
+  return{kind:'wide',pos,L,back,out,W,H,fs,lh,byId,topo,reach:G.reach}}
+/* the wide layout's edges and label spots */
+function skFlowWideEdges(f,Lo,P){const{pos,back}=Lo;let edges='',bi=0;const items=[];const xr=Math.max(...Object.values(pos).map(p=>p.x+p.w));
+  f.edges.forEach(e=>{const a=pos[e.from],b=pos[e.to];if(!a||!b)return;const dec=Lo.byId[e.from].type==='decision',it={t:e.label,c:[]};items.push(it);
+    if(back.has(e)){const X=xr+18+bi++*16,y1=a.y+a.h/2,y2=b.y+b.h/2;edges+=skP(P.curveArrow([[a.x+a.w+2,y1],[X-4,y1+2],[X,(y1+y2)/2],[X-4,y2-2],[b.x+b.w+5,y2]]),'ska');
+      it.c=[[X+4,(y1+y2)/2,'l'],[X+4,y1+14,'l'],[X+4,y2-14,'l'],[X-4,(y1+y2)/2,'r']];return}
     const ax=a.x+a.w/2,bx=b.x+b.w/2;
-    if(Math.abs((a.y+a.h/2)-(b.y+b.h/2))<3){const s=bx>ax?1:-1,sx=ax+s*a.w/2,sy=a.y+a.h/2,ex=s>0?b.x-5:b.x+b.w+5;edges+=skP(P.arrow(sx+s*2,sy,ex,sy),'ska');lab(s>0?sx+5:ex+3,sy-6,e.label);return}
-    if(Math.abs(ax-bx)<4){edges+=skP(P.arrow(ax,a.y+a.h+2,bx,b.y-5),'ska');lab(ax+8,a.y+a.h+17,e.label)}
-    else if(dec&&b.y>a.y&&Math.abs(bx-ax)>a.w*.6){const s=bx>ax?1:-1,sx=ax+s*a.w/2,sy=a.y+a.h/2;edges+=skP(P.curveArrow([[sx+s*2,sy],[bx-s*12,sy+3],[bx,sy+20],[bx,b.y-5]]),'ska');lab(s>0?sx+6:sx-6-skTW(e.label||'',15)-4,sy-6,e.label)}
-    else{const my=(a.y+a.h+b.y)/2;edges+=skP(P.curveArrow([[ax,a.y+a.h+2],[ax+(bx-ax)*.15,my-4],[bx-(bx-ax)*.15,my+4],[bx,b.y-5]]),'ska');lab(ax+(bx-ax)*.35,my-6,e.label,'middle')}});
+    if(Math.abs((a.y+a.h/2)-(b.y+b.h/2))<3){const s=bx>ax?1:-1,sx=ax+s*a.w/2,sy=a.y+a.h/2,ex=s>0?b.x-5:b.x+b.w+5;edges+=skP(P.arrow(sx+s*2,sy,ex,sy),'ska');
+      const m=(sx+ex)/2;it.c=[[m,sy-12,'c'],[m,sy+12,'c'],[m,sy,'c'],[sx+s*4,sy-12,s>0?'l':'r']];return}
+    if(Math.abs(ax-bx)<4){edges+=skP(P.arrow(ax,a.y+a.h+2,bx,b.y-5),'ska');const m=(a.y+a.h+b.y)/2;it.c=[[ax+6,m,'l'],[ax-6,m,'r'],[ax,m,'c'],[ax+6,a.y+a.h+12,'l'],[ax+6,b.y-14,'l']]}
+    else if(dec&&b.y>a.y&&Math.abs(bx-ax)>a.w*.6){const s=bx>ax?1:-1,sx=ax+s*a.w/2,sy=a.y+a.h/2;edges+=skP(P.curveArrow([[sx+s*2,sy],[bx-s*12,sy+3],[bx,sy+20],[bx,b.y-5]]),'ska');
+      const an=s>0?'l':'r';it.c=[[sx+s*6,sy-12,an],[sx+s*6,sy+14,an],[bx+6,(sy+20+b.y)/2,'l'],[bx-6,(sy+20+b.y)/2,'r'],[bx,(sy+20+b.y)/2,'c']]}
+    else{const y1=a.y+a.h,my=(y1+b.y)/2;edges+=skP(P.curveArrow([[ax,y1+2],[ax+(bx-ax)*.15,my-4],[bx-(bx-ax)*.15,my+4],[bx,b.y-5]]),'ska');
+      const at=t=>[ax+(bx-ax)*t,y1+(b.y-y1)*t];it.c=[];[.35,.5,.2,.65,.8,.12,.9].forEach(t=>{const[x,y]=at(t);it.c.push([x,y,'c'],[x+6,y,'l'],[x-6,y,'r'])})}});
+  return{edges,items}}
+/* the tall layout: rows of at most two nodes, siblings side by side, skipped rows and loops run in side gutters */
+function skFlowTall(f,PW){
+  const G=skFlowGraph(f),{out,byId,back,topo,rank}=G,fs=15,lh=17,GAP=14;
+  /* a decision's one-off result (an end reached only from it) sits beside the decision, so the main line runs straight on */
+  const indeg={},side={},pair={};f.edges.forEach(e=>indeg[e.to]=(indeg[e.to]||0)+1);
+  topo.forEach(id=>{if(byId[id].type!=='decision')return;const fw=out[id].filter(e=>!back.has(e)),main=fw.filter(e=>byId[e.to].type!=='end'),ends=fw.filter(e=>byId[e.to].type==='end'&&indeg[e.to]===1&&!out[e.to].length);
+    const lw=t=>Math.max(...String(t).split(/\s+/).map(x=>skTW(x,fs))),e=ends.find(e=>lw(byId[e.to].text)+26<=(PW-60)*.6);
+    if(main.length&&e){side[e.to]=id;pair[id]=e.to;rank[e.to]=rank[id]}});
+  const ranks=[];topo.forEach(id=>(ranks[rank[id]]=ranks[rank[id]]||[]).push(id));
+  const inE={};f.edges.forEach(e=>{if(!back.has(e))(inE[e.to]=inE[e.to]||[]).push(e)});
+  const ord={},rows=[];let k=0;
+  ranks.forEach(ids=>{if(!ids)return;
+    const key=id=>{const ps=(inE[id]||[]).filter(e=>ord[e.from]!=null);if(!ps.length)return[1e9,0,id];const e=ps.reduce((a,b)=>ord[a.from]<=ord[b.from]?a:b);return[ord[e.from],out[e.from].indexOf(e),e.from]};
+    ids=ids.filter(id=>!side[id]);const ks=Object.fromEntries(ids.map(id=>[id,key(id)])),srt=[...ids].sort((a,b)=>ks[a][0]-ks[b][0]||ks[a][1]-ks[b][1]);
+    const groups=[];srt.forEach(id=>{const g=groups[groups.length-1];if(g&&ks[g[0]][2]===ks[id][2])g.push(id);else groups.push([id])});
+    let cur=[];const flush=()=>{if(cur.length){cur.forEach(id=>ord[id]=k++);rows.push(cur);cur=[]}};
+    groups.forEach(g=>{if(g.length===2&&cur.length===1)flush();g.forEach(id=>{if(pair[id]){flush();cur=[id,pair[id]];flush();rows[rows.length-1].side=1;return}cur.push(id);if(cur.length===2)flush()})});flush()});
+  const rowOf={},col={};rows.forEach((r,i)=>r.forEach((id,j)=>{rowOf[id]=i;col[id]=r.length===1?'c':j?'r':'l'}));
+  /* which edges run in a gutter, on which side, in which lane */
+  const gut=[],lanes={L:[],R:[]};
+  f.edges.forEach(e=>{if(!byId[e.from]||!byId[e.to]||rowOf[e.from]==null||rowOf[e.to]==null)return;const a=rowOf[e.from],b=rowOf[e.to];if(!back.has(e)&&(b===a+1||(b===a&&side[e.to]===e.from)))return;
+    const cf=col[e.from],ct=col[e.to],s=cf==='l'?'L':cf==='r'?'R':ct==='l'?'L':ct==='r'?'R':back.has(e)?'R':'L',lo=Math.min(a,b),hi=Math.max(a,b);
+    let j=lanes[s].findIndex(ls=>ls.every(([p,q])=>hi<p||lo>q));if(j<0){j=lanes[s].length;lanes[s].push([])}lanes[s][j].push([lo,hi]);gut.push({e,s,j,a,b})});
+  const GL=lanes.L.length?6+lanes.L.length*9:4,GR=lanes.R.length?6+lanes.R.length*9:4,A=PW-GL-GR,SG=50;
+  const pad=id=>byId[id].type==='decision'?34:22,L={},pos={},sw=id=>Math.max((A-SG)*.38,Math.min((A-SG)*.5,Math.max(...byId[id].text.split(/\s+/).map(x=>skTW(x,fs)))+30));
+  rows.forEach(r=>r.forEach((id,j)=>{const t=byId[id].text,w=r.length===1?Math.min(A,Math.max(A*.62,skTW(t,fs)+pad(id))):r.side?(j?sw(r[1]):A-SG-sw(r[1])):(A-GAP)/2;L[id]=skWrap(t,w-pad(id),fs);pos[id]={w,h:L[id].length*lh+(byId[id].type==='decision'?24:18)}}));
+  /* gaps between rows: room for labels and for gutter edges crossing over */
+  const dlab=new Array(rows.length+1).fill(0),cross=new Array(rows.length+1).fill(0);
+  f.edges.forEach(e=>{if(e.label&&!back.has(e)&&rowOf[e.to]===rowOf[e.from]+1)dlab[rowOf[e.from]+1]=1});
+  const ex={},en={};gut.forEach(g=>{const ge=g.a+1,gi=g.b;g.ge=ge;g.gi=gi;g.ke=ex[ge]=(ex[ge]||0)+1;g.ki=en[gi]=(en[gi]||0)+1;if(g.e.label)dlab[ge]=1});
+  for(let i=0;i<=rows.length;i++)cross[i]=(ex[i]||0)+(en[i]||0);
+  const gapH=i=>i===0?(cross[0]?14+cross[0]*9:10):i===rows.length?(cross[i]?18+cross[i]*9+(dlab[i]?22:0):12):30+(dlab[i]?22:0)+cross[i]*9;
+  const gapTop=[];let y=0;rows.forEach((r,i)=>{gapTop[i]=y;y+=gapH(i);const h=Math.max(...r.map(id=>pos[id].h));
+    r.forEach((id,j)=>{const p=pos[id];p.x=r.length===1?GL+(A-p.w)/2:j?GL+A-p.w:GL;p.y=y+(h-p.h)/2});y+=h});
+  gapTop[rows.length]=y;y+=gapH(rows.length);
+  return{kind:'tall',pos,L,back,out,W:PW,H:Math.ceil(y),fs,lh,byId,topo,reach:G.reach,rows,rowOf,gut,GL,GR,gapTop,gapH,side}}
+function skFlowTallEdges(f,Lo,P){const{pos,back,rowOf,gut,GL,GR,W,gapTop,gapH}=Lo;let edges='';const items=[];
+  const cl=(v,a,b)=>Math.max(a,Math.min(b,v)),gmid=i=>gapTop[i]+gapH(i)/2;
+  f.edges.forEach(e=>{const a=pos[e.from],b=pos[e.to];if(!a||!b||back.has(e))return;
+    if(Lo.side[e.to]===e.from){const y=Math.min(a.y+a.h/2,b.y+b.h/2),x1=a.x+a.w+2,x2=b.x-5;edges+=skP(P.arrow(x1,y,x2,y),'ska');const mx=(x1+x2)/2;
+      items.push({t:e.label,max:Math.max(70,Lo.W/2-24),c:[[mx,y,'c'],[mx,y-14,'c'],[mx,y+14,'c'],[x1+4,a.y-12,'l'],[x1+4,a.y+a.h+12,'l']]});return}
+    if(rowOf[e.to]!==rowOf[e.from]+1)return;
+    const sx=cl(b.x+b.w/2,a.x+16,a.x+a.w-16),tx=cl(sx,b.x+16,b.x+b.w-16),y1=a.y+a.h+2,y2=b.y-5;
+    edges+=skP(Math.abs(sx-tx)<2?P.arrow(sx,y1,tx,y2):P.curveArrow([[sx,y1],[sx,y1+(y2-y1)*.38],[tx,y2-(y2-y1)*.38],[tx,y2]]),'ska');
+    const mx=(sx+tx)/2,my=(y1+y2)/2;items.push({t:e.label,max:Math.max(70,Lo.W/2-24),c:[[mx,my,'c'],[mx+7,my,'l'],[mx-7,my,'r'],[mx,y1+11,'c'],[mx,y2-11,'c'],[sx+7,y1+11,'l'],[sx-7,y1+11,'r']]})});
+  gut.forEach(g=>{const{e,s,j}=g,a=pos[e.from],b=pos[e.to];const X=s==='L'?GL-7-j*11:W-GR+7+j*11;
+    const sx=s==='L'?a.x+12:a.x+a.w-12,tx=s==='L'?b.x+12:b.x+b.w-12,ye=gapTop[g.ge]+7+(g.ke-1)*9,yi=gapTop[g.gi]+gapH(g.gi)-7-(g.ki-1)*9;
+    const pts=[[sx,a.y+a.h+2],[sx,ye],[X,ye],[X,yi],[tx,yi],[tx,b.y-5]];edges+=skP(P.poly(pts,false,.5)+P.head(tx,b.y-5,Math.PI/2),'ska');
+    const inA=s==='L'?'l':'r',outA=s==='L'?'r':'l',c=[[sx+(s==='L'?6:-6),ye,inA],[sx+(s==='L'?-6:6),ye,outA],[tx+(s==='L'?6:-6),yi,inA]];
+    const lo=Math.min(g.ge,g.gi),hi=Math.max(g.ge,g.gi);for(let i=lo;i<=hi;i++)c.push([X+(s==='L'?6:-6),gmid(i),inA]);
+    items.push({t:e.label,max:Math.max(70,Lo.W/2-24),c})});
+  return{edges,items}}
+function skFlowSvg(f,mode,PW){
+  const Lo=mode==='tall'?skFlowTall(f,PW):skFlowLayout(f),P=skPen(f.id),{pos,L,fs,lh}=Lo;let nodes='';
+  const{edges,items}=mode==='tall'?skFlowTallEdges(f,Lo,P):skFlowWideEdges(f,Lo,P);
+  const lb=skLabels(items,Object.values(pos)),W=Math.ceil(Math.max(Lo.W,lb.maxX+6)),H=Math.ceil(Math.max(Lo.H,lb.maxY+6));
   f.nodes.forEach(nd=>{const p=pos[nd.id];if(!p)return;const{x,y,w,h}=p,t=nd.type;let sh,fl;
     if(t==='decision'){const pts=[[x+14,y],[x+w-14,y],[x+w,y+h/2],[x+w-14,y+h],[x+14,y+h],[x,y+h/2]];sh=P.poly(pts,true,.8);fl=P.fillPoly(pts)}
     else if(t==='start'||t==='end'){sh=P.stadium(x,y,w,h,.9);fl=P.fillRect(x+6,y,w-12,h)}else{sh=P.rect(x,y,w,h,.8);fl=P.fillRect(x,y,w,h)}
     nodes+=`<g class="skfn t-${t}" data-fn="${esc(nd.id)}">${skP(fl,'skf')}${skP(sh)}${skTxt(x+w/2,y+(h-(L[nd.id].length-1)*lh)/2+fs*.36,L[nd.id],fs)}</g>`});
-  return{svg:`<svg class="skfsvg" viewBox="0 0 ${Math.ceil(W)} ${Math.ceil(H)}" width="${Math.ceil(W)}" height="${Math.ceil(H)}" style="min-width:${Math.round(Math.min(W,W*.78))}px" role="img" aria-label="${esc('Flowchart: '+f.title+'. A step-by-step text version follows.')}">${edges}${nodes}${labels}</svg>`,Lo}}
+  return{svg:`<svg class="skfsvg ${Lo.kind}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc('Flowchart: '+f.title+'. A step-by-step text version follows.')}">${edges}${nodes}${lb.svg}</svg>`,Lo}}
 function skFlowList(f,Lo){const order=[f.start,...Lo.topo.filter(id=>id!==f.start)],num=Object.fromEntries(order.map((id,i)=>[id,i+1]));
   return`<ol class="skf-list">${order.map(id=>{const nd=Lo.byId[id],ex=Lo.out[id];return`<li value="${num[id]}"><b>${nd.type==='decision'?'Ask: ':nd.type==='end'?'Result: ':nd.type==='start'?'Start: ':''}</b>${esc(nd.text)}${ex.length?` <span class="muted">${ex.map(e=>`${e.label?esc(e.label[0].toUpperCase()+e.label.slice(1))+': go':'Then go'} to step ${num[e.to]}`).join('. ')}.</span>`:' <span class="muted">(end)</span>'}</li>`}).join('')}</ol>`}
-function skFlowCard(f,o={}){const d=DOM[o.d||'prog'],{svg,Lo}=skFlowSvg(f);
+/* a one-line key to the shapes, shown once above a list of charts */
+function skFlowKey(){const P=skPen('key'),i=(d,cls)=>`<svg class="skk ${cls}" viewBox="0 0 40 22" width="34" height="19" aria-hidden="true"><path class="skf" d="${d[1]}"/><path class="sks" d="${d[0]}"/></svg>`;
+  const hex=[[7,2],[33,2],[38,11],[33,20],[7,20],[2,11]];
+  return`<p class="skf-key"><span>${i([P.stadium(2,3,36,16,.4),P.fillRect(5,3,30,16)],'t-start')}Rounded: start or result</span><span>${i([P.poly(hex,true,.4),P.fillPoly(hex)],'t-decision')}Hexagon: a question; follow the arrow that matches your answer</span><span>${i([P.rect(3,3,34,16,.4),P.fillRect(3,3,34,16)],'t-step')}Box: a step to do</span><span>Arrows show the order. Walk through a chart to follow it one step at a time.</span></p>`}
+function skFlowCard(f,o={}){const d=DOM[o.d||'prog'],G=skFlowGraph(f);
   const sk=(f.skills||[]).filter(id=>NODE[id]);
   return`<section class="skflow" id="fl-${esc(f.id)}" data-flow="${esc(f.id)}" style="--dc:${d.color}">
 <div class="skf-h"><h4>${esc(f.title)}</h4><span class="skf-kind">${f.kind==='process'?'Process':'Decision'}</span></div>${f.intro?`<p class="skf-intro">${skInline(f.intro)}</p>`:''}
-<div class="skf-pan" tabindex="0" role="region" aria-label="${esc(f.title)}: drag or scroll sideways to pan">${svg}</div>
-<div class="skf-tools"><button type="button" class="btn sm" data-fwalk="${esc(f.id)}">Walk through it</button><button type="button" class="btn sm ghost" data-ffit aria-pressed="false">Fit to width</button>${o.skills&&sk.length?`<span class="skf-used">Used in ${sk.map(id=>`<a href="#skill-${slugOf(id)}">${esc(NODE[id].s)}</a>`).join(', ')}</span>`:''}</div>
+<div class="skf-pan" role="region" aria-label="${esc(f.title)}: flowchart"></div>
+<div class="skf-tools"><button type="button" class="btn sm" data-fwalk="${esc(f.id)}">Walk through it</button>${o.skills&&sk.length?`<span class="skf-used">Used in ${sk.map(id=>`<a href="#skill-${slugOf(id)}">${esc(NODE[id].s)}</a>`).join(', ')}</span>`:''}</div>
 <div class="skf-walk" hidden aria-live="polite"></div>
-<details class="skf-text"><summary>Read it as a numbered list</summary>${skFlowList(f,Lo)}</details></section>`}
-function skPanStart(host){requestAnimationFrame(()=>host.querySelectorAll('.skflow').forEach(card=>{const pan=card.querySelector('.skf-pan'),[f]=skFlowFind(card.dataset.flow);if(!pan||!f||pan.scrollWidth<=pan.clientWidth+2)return;
-  const g=card.querySelector(`.skfn[data-fn="${CSS.escape(f.start)}"]`),sv=pan.querySelector('svg');if(!g||!sv)return;const b=g.getBBox(),k=sv.getBoundingClientRect().width/sv.viewBox.baseVal.width;pan.scrollLeft=Math.max(0,(b.x+b.width/2)*k-pan.clientWidth/2)}))}
+<details class="skf-text"><summary>Read it as a numbered list</summary>${skFlowList(f,G)}</details></section>`}
+/* draw each card's chart for the width it has, and again when that width changes */
+function skFlowDraw(card){const pan=card.querySelector('.skf-pan'),[f]=skFlowFind(card.dataset.flow);if(!pan||!f)return;
+  const cs=getComputedStyle(pan),cw=Math.floor(pan.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight))||Math.min(innerWidth-48,900);
+  if(!card._wide){const Lo=skFlowLayout(f),P=Lo.pos,crosses=f.edges.some(e=>{const a=P[e.from],b=P[e.to];if(!a||!b||Lo.back.has(e))return false;const x1=a.x+a.w/2,y1=a.y+a.h,x2=b.x+b.w/2,y2=b.y;
+      return Object.entries(P).some(([id,r])=>{if(id===e.from||id===e.to)return false;for(let t=.1;t<.95;t+=.05){const x=x1+(x2-x1)*t,y=y1+(y2-y1)*t;if(x>r.x+4&&x<r.x+r.w-4&&y>r.y+4&&y<r.y+r.h-4)return true}return false})});
+    card._wide=crosses?Infinity:Lo.W} // a wide drawing whose arrows would cut through boxes is never used: the tall one routes around them
+  const wide=card._wide,mode=cw>=wide*.82?'wide':'tall',PW=Math.max(260,Math.min(560,cw)),key=mode+(mode==='tall'?PW:'');
+  if(card._key===key)return;card._key=key;pan.innerHTML=skFlowSvg(f,mode,PW).svg;card.dataset.layout=mode;
+  const w=card.querySelector('.skf-walk');if(w&&!w.hidden&&w.dataset.cur)card.querySelectorAll('.skfn').forEach(g=>g.classList.toggle('on',g.dataset.fn===w.dataset.cur))}
+const skFlowRO=typeof ResizeObserver==='function'?new ResizeObserver(es=>es.forEach(e=>{const c=e.target.closest('.skflow');if(c&&c.isConnected)skFlowDraw(c)})):null;
+function skPanStart(host){host.querySelectorAll('.skflow').forEach(card=>{skFlowDraw(card);const pan=card.querySelector('.skf-pan');if(skFlowRO&&pan)skFlowRO.observe(pan)})}
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{skCtx=null;document.querySelectorAll('.skflow').forEach(c=>{c._key=null;c._wide=null;skFlowDraw(c)})});
 function skFlowFind(id){for(const d in SKF){const f=(SKF[d].flows||[]).find(x=>x.id===id);if(f)return[f,d]}return[]}
+/* the scroller a node lives in: the view, or the page */
+const skScroller=el=>{for(let p=el.parentElement;p;p=p.parentElement){const s=getComputedStyle(p);if(/(auto|scroll)/.test(s.overflowY)&&p.scrollHeight>p.clientHeight+2)return p}return document.scrollingElement};
+/* keep the highlighted node and its instruction on screen together: the instruction pins above the dock,
+   and the chart scrolls (both ways) so the node sits in the space left between the top bar and the instruction */
+function skWalkReveal(card,id){const g=card.querySelector(`.skfn[data-fn="${CSS.escape(id)}"]`),w=card.querySelector('.skf-walk'),pan=card.querySelector('.skf-pan');if(!g||!w)return;
+  const dock=document.getElementById('dock'),dr=dock&&dock.getClientRects().length?dock.getBoundingClientRect():null,db=dr&&dr.top<innerHeight&&getComputedStyle(dock).visibility!=='hidden'?innerHeight-dr.top:0;
+  card.style.setProperty('--skw-b',Math.round(db+8)+'px');const sm=REDUCED?'auto':'smooth';
+  if(pan&&pan.scrollWidth>pan.clientWidth+1){const b=g.getBoundingClientRect(),pr=pan.getBoundingClientRect();pan.scrollTo({left:Math.max(0,pan.scrollLeft+b.left+b.width/2-pr.left-pan.clientWidth/2),behavior:sm})}
+  const sc=skScroller(card),root=sc===document.scrollingElement,sr=root?{top:0}:sc.getBoundingClientRect(),hud=document.getElementById('hud');
+  const top=Math.max(root?0:sr.top,hud&&hud.getClientRects().length?hud.getBoundingClientRect().bottom:0,root?0:sr.top+Math.min(parseFloat(getComputedStyle(sc).paddingTop)||0,90))+8;
+  const bottom=innerHeight-db-8-w.offsetHeight-12,b=g.getBoundingClientRect(),want=top+Math.max(0,(bottom-top-b.height)/2),dy=b.top-want;
+  if(Math.abs(dy)>4)(root?window:sc).scrollBy({top:dy,behavior:sm})}
 function skWalk(card,f,id){const w=card.querySelector('.skf-walk'),nd=f.nodes.find(x=>x.id===id);if(!nd||!w)return;const ex=f.edges.filter(e=>e.from===id);
   card.querySelectorAll('.skfn').forEach(g=>g.classList.toggle('on',g.dataset.fn===id));
-  w.hidden=false;w.dataset.cur=id;
+  w.hidden=false;w.dataset.cur=id;card.classList.add('walking');
   w.innerHTML=`<p class="skw-k">${nd.type==='decision'?'Ask yourself':nd.type==='end'?'Where you land':nd.type==='start'?'Start here':'Do this'}</p><p class="skw-t">${esc(nd.text)}</p><div class="acts">${ex.length?ex.map(e=>`<button type="button" class="btn sm${ex.length>1?' ghost':''}" data-fgo="${esc(e.to)}">${esc(e.label||'Next')}</button>`).join(''):''}<button type="button" class="btn sm ghost" data-fgo="${esc(f.start)}">${ex.length?'Start again':'Walk it again'}</button><button type="button" class="btn sm ghost" data-fstop>Close</button></div>`;
-  const g=card.querySelector(`.skfn[data-fn="${CSS.escape(id)}"]`),pan=card.querySelector('.skf-pan');
-  if(g&&pan&&pan.scrollWidth>pan.clientWidth){const b=g.getBBox(),sv=pan.querySelector('svg'),k=sv.getBoundingClientRect().width/sv.viewBox.baseVal.width;pan.scrollTo({left:Math.max(0,(b.x+b.width/2)*k-pan.clientWidth/2),behavior:REDUCED?'auto':'smooth'})}}
+  requestAnimationFrame(()=>skWalkReveal(card,id))}
 
 /* ---- mind map: the skill in the middle, guide topics grouped into branches; a topic opens in the guide ---- */
 function skBranches(o,G){const ts=G.topics,ix=Object.fromEntries(ts.map((t,i)=>[t.id,i]));
@@ -264,33 +404,43 @@ function skFill(box,n,tab,full){
     if(!o){box.innerHTML='<p class="empty">No sketchnotes for this skill yet.</p>';return}
     const flowsFor=()=>((fl||SKF[n.d]||{}).flows||[]).filter(f=>(f.skills||[]).includes(n.id)),G=gd&&gd[n.id];
     const mm=()=>G&&Array.isArray(G.topics)&&G.topics.length?skMindMap(n,o,G):'<p class="empty">The guide for this skill has no topics to map yet.</p>';
-    const fls=()=>{const fs=flowsFor(),all=((fl||SKF[n.d]||{}).flows||[]).length;return(fs.length?fs.map(f=>skFlowCard(f,{d:n.d})).join(''):'<p class="empty">No flowchart for this skill yet.</p>')+`<p class="small" style="margin-top:12px"><a href="#flows-${n.d}">See all ${all} ${esc(DOM[n.d].name)} flowcharts</a></p>`};
-    if(full){box.innerHTML=`<div class="sknv-grid"><div>${skPage(n,o,true)}</div><div>${skThink(n,o)}</div></div><h2 class="sknv-h">Mind map</h2>${mm()}<h2 class="sknv-h">Flowcharts</h2><div class="skflows">${fls()}</div>`;skMMMount(box);skPanStart(box);return}
+    const fls=()=>{const fs=flowsFor(),all=((fl||SKF[n.d]||{}).flows||[]).length;return(fs.length?skFlowKey()+fs.map(f=>skFlowCard(f,{d:n.d})).join(''):'<p class="empty">No flowchart for this skill yet.</p>')+`<p class="small" style="margin-top:12px"><a href="#flows-${n.d}">See all ${all} ${esc(DOM[n.d].name)} flowcharts</a></p>`};
+    if(full){box.innerHTML=`<div class="sknv-grid"><div>${skPage(n,o,true)}</div><div>${skThink(n,o)}</div></div><h2 class="sknv-h">Mind map</h2>${mm()}<h2 class="sknv-h">Flowcharts</h2><div class="skflows">${fls()}</div>`;skMMMount(box);skPanStart(box);skFigMount(box);return}
     box.innerHTML=tab==='notes'?skPage(n,o):tab==='think'?skThink(n,o):tab==='map'?mm():fls();
-    if(tab==='map')skMMMount(box);if(tab==='flows')skPanStart(box);
+    if(tab==='map')skMMMount(box);if(tab==='flows')skPanStart(box);if(tab==='notes')skFigMount(box);
   }).catch(()=>{if(box.isConnected)box.innerHTML='<p class="empty">The sketchbook didn’t load. Check your connection, then reload.</p>'})}
-function renderNotesView(r){
+function renderNotesView(r){document.body.classList.remove('skprinting');
   const host=$('#notesView');if(!host)return;
   if(r.id){const n=NODE[r.id],d=DOM[n.d];S.sel=n.d;if(S.node!==n.id){S.node=n.id;RTAB='learn'}
     host.style.setProperty('--dc',d.color);
     host.innerHTML=`<nav class="crumb" aria-label="Breadcrumb"><a href="#atlas">Atlas</a><span aria-hidden="true">/</span><a href="#island-${d.id}">${esc(d.name)}</a><span aria-hidden="true">/</span><a href="#skill-${slugOf(n.id)}">${esc(n.s)}</a><span aria-hidden="true">/</span><h1 tabindex="-1" id="ntH">Sketchbook</h1></nav>
-<div class="acts" style="margin:0 0 16px"><a class="btn sm" href="#skill-${slugOf(n.id)}">Back to the lesson</a><a class="btn sm ghost" href="#flows-${d.id}">All ${esc(d.name)} flowcharts</a></div><div id="nvBody"><p class="muted">Opening the sketchbook…</p></div>`;
+<div class="acts" style="margin:0 0 16px"><a class="btn sm" href="#skill-${slugOf(n.id)}">Back to the lesson</a><a class="btn sm ghost" href="#flows-${d.id}">All ${esc(d.name)} flowcharts</a><button type="button" class="btn sm ghost" data-skprint="one">Print this page</button><button type="button" class="btn sm ghost" data-skprint="all">Print all ${byDom(d.id).length} ${esc(d.name)} pages</button></div><div id="nvBody"><p class="muted">Opening the sketchbook…</p></div>`;
     skFill($('#nvBody'),n,'all',true);return}
   const d=DOM[r.d];S.sel=d.id;host.style.setProperty('--dc',d.color);
   host.innerHTML=`<nav class="crumb" aria-label="Breadcrumb"><a href="#atlas">Atlas</a><span aria-hidden="true">/</span><a href="#island-${d.id}">${esc(d.name)}</a><span aria-hidden="true">/</span><h1 tabindex="-1" id="ntH">Flowcharts</h1></nav><p class="lead">Decisions and processes from ${esc(d.full)}. Walk through any chart step by step, or read it as a list.</p><div id="nvBody"><p class="muted">Unrolling the charts…</p></div>`;
   skFlows(d.id).then(j=>{const b=$('#nvBody');if(!b||ROUTE!=='notes')return;const fs=(j&&j.flows)||[];
-    b.innerHTML=fs.length?`<nav class="skf-toc" aria-label="Flowcharts on this island">${fs.map(f=>`<a class="chip" href="#fl-${esc(f.id)}" data-fjump="${esc(f.id)}">${esc(f.title)}</a>`).join('')}</nav><div class="skflows wide">${fs.map(f=>skFlowCard(f,{d:d.id,skills:true})).join('')}</div>`:'<p class="empty">No flowcharts for this island yet.</p>';skPanStart(b)})
+    b.innerHTML=fs.length?`<nav class="skf-toc" aria-label="Flowcharts on this island">${fs.map(f=>`<a class="chip" href="#fl-${esc(f.id)}" data-fjump="${esc(f.id)}">${esc(f.title)}</a>`).join('')}</nav>${skFlowKey()}<div class="skflows wide">${fs.map(f=>skFlowCard(f,{d:d.id,skills:true})).join('')}</div>`:'<p class="empty">No flowcharts for this island yet.</p>';skPanStart(b)})
   .catch(()=>{const b=$('#nvBody');if(b)b.innerHTML='<p class="empty">The flowcharts didn’t load. Check your connection, then reload.</p>'})}
+/* print or save as PDF: the sketchnote page of one skill, or of every skill on the island, one sheet of paper each.
+   The pages are laid out off screen at the printed width first, and each is scaled down just enough to fit its sheet. */
+const SKPRINT_H=930; // A4 minus 12 mm margins is about 1035 CSS px tall at 186 mm (703 px) wide; the rest is headroom for print font metrics
+function skPrint(which){const n=NODE[S.node];if(!n)return;const v=$('#v-notes');let box=$('#skPrint');if(!box){box=document.createElement('div');box.id='skPrint';box.setAttribute('aria-hidden','true');v.appendChild(box)}
+  skNotes(n.d).then(nt=>{const ids=which==='all'?byDom(n.d).map(x=>x.id).filter(id=>nt[id]):[n.id];
+    box.innerHTML=ids.map(id=>`<div class="skprint-sheet">${skPage(NODE[id],nt[id],false)}</div>`).join('');
+    box.querySelectorAll('.skprint-sheet').forEach(sh=>{const pg=sh.firstElementChild;pg.style.zoom='';const h=pg.getBoundingClientRect().height;if(h>SKPRINT_H)pg.style.zoom=String(Math.floor(SKPRINT_H/h*100)/100)});
+    document.body.classList.add('skprinting');const done=()=>{document.body.classList.remove('skprinting');removeEventListener('afterprint',done)};addEventListener('afterprint',done);
+    window.print()})
+  .catch(()=>toast('The sketchnotes didn’t load, so there is nothing to print yet.'))}
 function skOpenTopic(tid){const n=NODE[S.node],el=document.getElementById('gt-'+tid);
   if(ROUTE==='skill'&&RTAB==='learn'&&el){el.open=true;markRead(n.id,tid);el.scrollIntoView({block:'start',behavior:REDUCED?'auto':'smooth'});const s=el.querySelector('summary');s&&s.focus({preventScroll:true});return}
   GOPEN=tid;RTAB='learn';if(ROUTE==='skill')renderDetail();else go('skill-'+slugOf(n.id))}
 document.addEventListener('click',e=>{
   const t=e.target.closest('[data-sktab]');if(t){SKTAB=t.dataset.sktab;const n=NODE[S.node];document.querySelectorAll('[data-sktab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.sktab===SKTAB)));const b=$('#skBody');if(b){b.innerHTML='<p class="muted">Turning the page…</p>';skFill(b,n,SKTAB,false)}return}
   const mt=e.target.closest('[data-mmt]');if(mt){skOpenTopic(mt.dataset.mmt);return}
+  const pr=e.target.closest('[data-skprint]');if(pr){skPrint(pr.dataset.skprint);return}
   const fw=e.target.closest('[data-fwalk]');if(fw){const card=fw.closest('.skflow'),[f]=skFlowFind(fw.dataset.fwalk);if(f&&card){skWalk(card,f,f.start);card.querySelector('.skf-walk button')?.focus()}return}
   const fg=e.target.closest('[data-fgo]');if(fg){const card=fg.closest('.skflow'),[f]=skFlowFind(card&&card.dataset.flow);if(f){skWalk(card,f,fg.dataset.fgo);card.querySelector('.skf-walk button')?.focus()}return}
-  const fs=e.target.closest('[data-fstop]');if(fs){const card=fs.closest('.skflow');card.querySelector('.skf-walk').hidden=true;card.querySelectorAll('.skfn.on').forEach(g=>g.classList.remove('on'));card.querySelector('[data-fwalk]')?.focus();return}
-  const ff=e.target.closest('[data-ffit]');if(ff){const on=ff.getAttribute('aria-pressed')!=='true';ff.setAttribute('aria-pressed',String(on));ff.closest('.skflow').classList.toggle('fit',on);return}
+  const fs=e.target.closest('[data-fstop]');if(fs){const card=fs.closest('.skflow');card.querySelector('.skf-walk').hidden=true;card.classList.remove('walking');card.querySelectorAll('.skfn.on').forEach(g=>g.classList.remove('on'));card.querySelector('[data-fwalk]')?.focus();return}
   const fj=e.target.closest('[data-fjump]');if(fj){e.preventDefault();const el=document.getElementById('fl-'+fj.dataset.fjump);if(el){el.scrollIntoView({block:'start',behavior:REDUCED?'auto':'smooth'});el.querySelector('h4')?.setAttribute('tabindex','-1');el.querySelector('h4')?.focus({preventScroll:true})}}});
 /* Esc in the sketchbook steps back to the skill room (or the island), not all the way to the atlas */
 addEventListener('keydown',e=>{if(e.key!=='Escape'||ROUTE!=='notes')return;const tg=e.target,typing=tg&&(tg.tagName==='INPUT'||tg.tagName==='TEXTAREA'||tg.isContentEditable);

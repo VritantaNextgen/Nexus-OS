@@ -804,6 +804,17 @@
   }
   NX.registerSim({
     id: ID, title: 'Algorithm Forge', engine,
+    howto: {
+      tap: 'Pick the algorithm in the panel, then press Step for one unit of work or Run to watch it go. The counters under the scene count the work.',
+      win: 'Meet the numbers in the goal: the counter must stay within the limit when the algorithm finishes.',
+      levels: [
+        { tap: 'Pick an algorithm (BFS, DFS or Dijkstra), then press Run or Step. Mud tiles cost 3 to cross; grass costs 1.', win: 'Reach the crystal by the cheapest path within 70 expansions.' },
+        { tap: "Pick A*'s heuristic h, then press Run: lane B runs Dijkstra beside it for comparison.", win: 'A* must find the cheapest path in at most 40 expansions.' },
+        { tap: 'Pick your sort, predict how its comparison count grows, then press Run.', win: 'Finish the nearly sorted row in at most 24 comparisons and predict the growth right.' },
+        { tap: 'Run each mystery forge as n doubles, name each growth curve in the selects, then type your guess for the marked forge at n = 64.', win: 'Name every curve right and land within 10% at n = 64.' },
+      ],
+      terms: [['expansion', 'taking one tile off the frontier and looking at its neighbours'], ['heuristic', "A*'s guess of the cost still to go; admissible means it never guesses too high"], ['comparison', 'one check of two items in a sort']],
+    },
     sandbox: 'Race search algorithms across weighted terrain, race sorts on the same row, and watch work grow as n doubles. Each Step is one unit of work.',
     view: {
       tickMs: 380,

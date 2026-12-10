@@ -322,7 +322,8 @@
     g += L(x + 14, y + 28, head, { anchor: 'start', size: 15, weight: 800, halo: false });
     if (s.mode === 'challenge') s.rounds.forEach((Rr, i) => { const cx = x + w - 20 - (2 - i) * 22; g += `<circle cx="${cx}" cy="${y + 23}" r="7" fill="${Rr.sub ? (Rr.sub.ok ? OK : BAD) : i === s.round ? GOLD : 'var(--tint)'}" stroke="var(--line)" stroke-width="1.5"/>`; });
     lines.forEach((ln, i) => { g += L(x + 14, y + 54 + i * 21, ln, { anchor: 'start', size: 15, weight: 600, halo: false }); });
-    g += L(x + 14, y + 54 + lines.length * 21 + 6, `Answer in ${unitName(R.ask)}, ${tolText(R)}.`, { anchor: 'start', halo: false, fill: 'var(--mute)', weight: 700 });
+    const ans = `Answer in ${unitName(R.ask)}, ${tolText(R)}.`;
+    g += L(x + 14, y + 54 + lines.length * 21 + 6, ans.length > fitN(w - 28, 13) ? `Answer ${tolText(R)}.` : ans, { anchor: 'start', halo: false, fill: 'var(--mute)', weight: 700 });
     return { g, h };
   }
   function tray(s, x, y, w, narrow, R = cur(s)) {
@@ -407,11 +408,12 @@
     const Hq = Math.max(...RS.map((R) => qH(R, lw))), Hv = Math.max(...RS.map((R) => verdictH(R, rw))), Ht = Math.max(...RS.map((R) => tray(s, 0, 0, lw, ctx.narrow, R).h));
     let y = pad, g = '';
     if (stack) {
+      // phone order: the question, then the blocks you tap, then the chain they build, then the verdict
       g += question(s, pad, y, fw, Hq).g; y += Hq + 14;
+      g += tray(s, pad, y, fw, ctx.narrow).g; y += Ht + 14;
       g += chainPanel(s, pad, y, fw, tall, rows).g; y += chainH(rows, tall) + 14;
       g += verdict(s, pad, y, fw, Hv).g; y += Hv + 14;
       const Ru = ruler(s, pad, y, fw); g += Ru.g; y += Ru.h + 14;
-      g += tray(s, pad, y, fw, ctx.narrow).g; y += Ht + 14;
     } else {
       const rx = pad + lw + 18;
       g += question(s, pad, y, lw, Hq).g;
@@ -432,14 +434,32 @@
   }
   NX.registerSim({
     id: ID, title: 'Estimate It', engine,
+    howto: {
+      tap: 'Read the question, then tap blocks to build a chain: start with what you count, then multiply or divide by rates and time. Undo or Clear to change it. Submit when the chain says "Units match".',
+      win: 'Each of the three rounds must land within the tolerance in the goal; one miss ends the level and shows the reference chain.',
+      sandboxWin: 'No score here: pick a topic, build a chain, submit and compare with the reference, then try "Another one".',
+      terms: [['chain', 'numbers multiplied left to right; their units cancel like fractions'], ['QPS', 'queries (requests) a second'], ['order of magnitude', 'the power of ten: 3,000 and 9,000 are both "thousands"']],
+    },
     sandbox: 'Practise any kind of estimate with fresh numbers: build the chain from blocks, watch the units cancel, then submit.',
     view: {
+      /* first-run steps for every round: build, match the units, submit, move on */
+      guide(s) {
+        const R = cur(s), mine = evalChain(R, R.chain), match = R.chain.length > 0 && dimKey(mine.d) === dimKey(R.ask), more = R.sub && R.sub.ok && (s.mode === 'sandbox' || s.round < 2);
+        const steps = [
+          { t: 'Read the question, then tap the block for the thing you are counting.', done: R.chain.length > 0 },
+          { t: `Tap blocks that multiply or divide by rates and time until the units read “${unitName(R.ask)}”.`, done: match || !!R.sub },
+          { t: 'Units match: tap "Submit estimate".', done: !!R.sub },
+        ];
+        if (more) steps.push({ t: s.mode === 'sandbox' ? 'Tap "Another one" for fresh numbers.' : 'Tap "Next round".', done: false });
+        const k = steps.findIndex((x) => !x.done);
+        return { steps, next: k === 2 ? '.nxs-ctl [data-a="submit"]' : k === 3 ? '.nxs-ctl [data-a="next"]' : null };
+      },
       render(ctx, s) {
         const out = render(ctx, s), R = cur(s), mine = evalChain(R, R.chain);
         const done = s.rounds.filter((x) => x.sub && x.sub.ok).length;
         return {
           svg: out.svg, h: out.h, controls: controls(s),
-          say: s.msg || 'Read the question, then tap blocks to build the estimate. Each block carries its units, so the chain tells you when the units match.',
+          say: (s.msg || 'Read the question, then tap blocks to build the estimate. Each block carries its units, so the chain tells you when the units match.') + (R.chain.length && !R.sub ? ` Chain so far: ${say(mine.v, mine.d)}.` : ''),
           stats: [
             { label: 'your chain so far', value: R.chain.length ? say(mine.v, mine.d).split(' ').slice(0, 2).join(' ') : '–' },
             { label: 'blocks in the chain', value: R.chain.length },

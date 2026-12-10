@@ -207,6 +207,11 @@
   }
   NX.registerSim({
     id: ID, title: 'Shard Shuffle', engine,
+    howto: {
+      tap: 'Choose how to partition users, how many shards and ring points to use, then press Run. Each bar is one shard\'s load this tick.',
+      win: 'No shard goes over its capacity line for the ticks in the goal (and you move no more data than allowed).',
+      terms: [['shard', 'one database server holding part of the data'], ['partition key', 'what decides which shard a user lands on'], ['consistent-hash ring', 'shards own arcs of a circle, so adding one moves only a slice of the data'], ['virtual nodes', 'extra points per shard on the ring, to even out the arcs']],
+    },
     sandbox: 'Spread 48 users over shards. Try each strategy, add shards, change virtual nodes and split a hot key; watch the load on each shard and how much data moves.',
     view: {
       tickMs: 900,

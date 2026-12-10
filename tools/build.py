@@ -51,6 +51,7 @@ for name in ("library.json", "papers.json", "lectures.json", "reading.json", "mo
     shutil.copy(os.path.join(ROOT, "data", name), os.path.join(OUT, "data", name))
 # ---------- guides: one file per island, plus a small index of topic titles for search ----------
 guide_index = []
+guide_by_dom = {}
 gdir = os.path.join(ROOT, "data", "guides")
 if os.path.isdir(gdir):
     os.makedirs(os.path.join(OUT, "data", "guides"), exist_ok=True)
@@ -62,8 +63,63 @@ if os.path.isdir(gdir):
             for sid, sk in g.items():
                 for t in sk.get("topics", []):
                     guide_index.append([sid, t["id"], t["title"]])
+            guide_by_dom[f[:-5]] = g
+# ---------- study path, revision sheets, interview shelf and projects (site/app/48-path.js) ----------
+# One deterministic order of all skills: longest-prerequisite-chain depth first (foundations first), then island
+# order, then the skill's place on its island. Every prerequisite comes earlier. The page gets it inside CURR.
+_depth = {}
+def _dep(i, seen=()):
+    assert i not in seen, f"prerequisite cycle at {i}"
+    if i not in _depth:
+        _depth[i] = 1 + max((_dep(p, seen + (i,)) for p in NODE[i]["pre"]), default=-1)
+    return _depth[i]
+_dord = {d["id"]: k for k, d in enumerate(curr["domains"])}
+_nix = {n["id"]: k for k, n in enumerate(curr["nodes"])}
+PATH = sorted(NODE, key=lambda i: (_dep(i), _dord[NODE[i]["d"]], _nix[i]))
+_pos = {i: k for k, i in enumerate(PATH)}
+assert len(PATH) == len(NODE) and all(_pos[p] < _pos[i] for i in PATH for p in NODE[i]["pre"]), "study path breaks a prerequisite"
+PATH_LV = ["Foundations", "Core", "Advanced"]
+_plv = {i: 0 if _depth[i] <= 2 else 1 if _depth[i] <= 4 else 2 for i in PATH}
+_ntop = {}
+for sid, _, _ in guide_index:
+    _ntop[sid] = _ntop.get(sid, 0) + 1
+_studio = []
+try:  # the Studio's modules, with chapter counts and their first chapter, so the path can place them
+    _dz = json.load(open(os.path.join(ROOT, "data", "design", "topics.json"), encoding="utf-8"))
+    for m in _dz.get("modules", []):
+        ts = [t for t in _dz.get("topics", []) if t.get("module") == m["id"]]
+        if ts:
+            _studio.append([m["id"], m["title"], [t["id"] for t in ts]])
+except (OSError, ValueError, KeyError, TypeError):
+    _studio = []
+curr["path"] = {"order": PATH, "level": [_plv[i] for i in PATH], "topics": {i: _ntop.get(i, 0) for i in PATH}, "studio": _studio}
+if os.path.isdir(gdir):
+    # the guide index: topic titles for search, plus each skill's prerequisites and next step on the path ("You need / Next")
+    _skills = {i: {"step": k + 1, "level": PATH_LV[_plv[i]], "pre": [[p, NODE[p]["t"]] for p in NODE[i]["pre"]],
+                   "next": [PATH[k + 1], NODE[PATH[k + 1]]["t"]] if k + 1 < len(PATH) else None} for k, i in enumerate(PATH)}
     with open(os.path.join(OUT, "data", "guides", "index.json"), "w", encoding="utf-8") as fh:
-        json.dump(guide_index, fh, ensure_ascii=False, separators=(",", ":"))
+        json.dump({"topics": guide_index, "skills": _skills}, fh, ensure_ascii=False, separators=(",", ":"))
+# revision sheets: every topic's summary and key terms per island, plus the hand-written formula sheets, in ONE file
+_sheets = {"formulas": {}, "islands": {}}
+if os.path.exists(os.path.join(ROOT, "data", "sheets.json")):
+    _sheets["formulas"] = json.load(open(os.path.join(ROOT, "data", "sheets.json"), encoding="utf-8")).get("islands", {})
+for d in [x["id"] for x in curr["domains"]]:
+    g = guide_by_dom.get(d, {})
+    _sheets["islands"][d] = [{"id": n["id"], "t": [[t.get("title", ""), t.get("summary", ""), [[x.get("term", ""), x.get("def", "")] for x in t.get("terms", []) or []]]
+                                                    for t in g.get(n["id"], {}).get("topics", [])]} for n in curr["nodes"] if n["d"] == d]
+with open(os.path.join(OUT, "data", "sheets.json"), "w", encoding="utf-8") as fh:
+    json.dump(_sheets, fh, ensure_ascii=False, separators=(",", ":"))
+# the interview shelf and the projects, written by the content authors; either may be missing (the views say so)
+_shelf = {}
+for k in ("interview", "projects"):
+    f = os.path.join(ROOT, "data", k + ".json")
+    try:
+        _shelf[k] = json.load(open(f, encoding="utf-8")) if os.path.exists(f) else None
+    except ValueError as e:
+        print(f"warning: data/{k}.json does not parse ({e}); the {k} view will say it is missing")
+        _shelf[k] = None
+with open(os.path.join(OUT, "data", "shelf.json"), "w", encoding="utf-8") as fh:
+    json.dump(_shelf, fh, ensure_ascii=False, separators=(",", ":"))
 # ---------- sketchbook: hand-drawn notes per island and flowcharts per island (site/app/43-notes.js), minified ----------
 for sub in ("notes", "flows"):
     sdir = os.path.join(ROOT, "data", sub)

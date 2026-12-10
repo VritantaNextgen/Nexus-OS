@@ -353,7 +353,7 @@
     const cy = 140, ch = 46, cw = bw, n = s.h.e.length, bwid = cw / 40;
     g += `<line x1="14" y1="${cy + ch}" x2="${14 + cw}" y2="${cy + ch}" stroke="var(--line)" stroke-width="2"/>`;
     s.h.e.forEach((e, i) => { const hh = ch * Math.min(1, e * 2); g += rect(14 + (40 - n + i) * bwid + 1, cy + ch - hh, Math.max(1, bwid - 2), hh, e > Ld.slo.err ? BAD : OK, { rx: 1 }); });
-    g += L(14, cy + ch + 18, 'failed share each second (full height = 50%)', { anchor: 'start', halo: false, fill: 'var(--mute)', weight: 600 });
+    g += L(14, cy + ch + 18, w < 330 ? 'failed share a second (top = 50%)' : 'failed share each second (full height = 50%)', { anchor: 'start', halo: false, fill: 'var(--mute)', weight: 600 });
     return { g, h };
   }
   function cylinder(I, x, y, r, hgt, fill, o = {}) {
@@ -435,6 +435,15 @@
     return { svg: g, h: Math.ceil(y + pad - 14) };
   }
   function controls(s) {
+    const c = controlsFlat(s);
+    if (s.mode !== 'sandbox') return c;
+    // the sandbox unlocks about thirty options: trouble first, the defences folded under one heading
+    const cut = c.indexOf('<h4>Timeout on recommendation calls</h4>');
+    if (cut < 0) return c;
+    return `<details data-k="trouble" open><summary>Make trouble <small>traffic and incidents</small></summary><div class="nxs-in">${c.slice(0, cut)}</div></details>`
+      + `<details data-k="def"><summary>Defences <small>timeouts, retries, breaker, bulkhead, failover, rate limit</small></summary><div class="nxs-in">${c.slice(cut)}</div></details>`;
+  }
+  function controlsFlat(s) {
     let c = '';
     if (has(s, 'traffic')) c += `<h4>Traffic: ${s.base} pages a second</h4><input type="range" min="50" max="600" step="50" value="${s.base}" data-a="traffic" aria-label="Pages a second">`;
     if (has(s, 'incidents')) c += '<h4>Start an incident</h4>' + btn('inc', 'Slow recs', { p: { value: 'slow' }, pressed: !!s.inc.slow }) + btn('inc', 'Weak recs', { p: { value: 'weak' }, pressed: !!s.inc.weak }) + btn('inc', 'Recs down', { p: { value: 'dark' }, pressed: !!s.inc.dark }) + btn('inc', 'Scraper', { p: { value: 'scraper' }, pressed: !!s.inc.scraper }) + btn('inc', 'Busy database', { p: { value: 'surge' }, pressed: !!s.inc.surge }) + btn('inc', 'Kill the primary', { p: { value: 'kill' }, off: !!s.db.dead });
@@ -449,9 +458,27 @@
   }
   NX.registerSim({
     id: ID, title: 'Outage Drill', engine,
+    howto: {
+      tap: 'Choose the defences in the panel (timeout, retries, breaker, bulkhead …), then press Run. Each second the service handles pages; the meters show threads in use, errors and latency.',
+      win: 'Keep errors and p95 under the limits in the goal until the clock runs out.',
+      sandboxWin: 'No score here. Open "Make trouble" to start an incident, then open "Defences" and see which one stops it.',
+      terms: [['timeout', 'how long a call may wait before giving up'], ['retry storm', 'every layer retrying at once multiplies the load on a sick service'], ['circuit breaker', 'stops calling a failing service for a while and answers without it'], ['bulkhead', 'caps the threads one dependency may use so the rest keep working']],
+    },
     sandbox: 'Free play: a service with 100 worker threads, a database, recommendations and payments. Break things and try every defence.',
     view: {
       tickMs: 600,
+      /* level 1 is guided: watch the pool fill, then give the slow calls a deadline */
+      guide(s) {
+        if (s.mode !== 'challenge' || s.level !== 0) return null;
+        const t0 = engine.create({ mode: 'challenge', level: 0 }).tr;
+        const steps = [
+          { t: 'Press Run (or Step) and watch the worker threads as recommendations slow down from second 5.', done: s.t > 0 },
+          { t: 'Threads are stuck waiting. Pick a timeout under "Timeout on recommendation calls" so a slow call gives up.', done: s.tr !== t0 },
+          { t: `Keep it running to second ${LEVELS[0].T}: errors under 2% and p95 under 800 ms.`, done: false },
+        ];
+        const k = steps.findIndex((x) => !x.done);
+        return { steps, next: k === 0 ? '.nxs-acts [data-host="run"]' : k === 1 ? '.nxs-ctl [data-a="timeout"]' : null };
+      },
       render(ctx, s) {
         const out = ctx.narrow ? narrow(ctx, s) : wide(ctx, s), n = s.now || {}, T = s.tot;
         const S = inScope(s), Ld = lv(s);

@@ -23,7 +23,7 @@ const SHORT={prog:'Programming',dsa:'Algorithms',db:'Databases',os:'OS',net:'Net
 /* ---------- state ---------- */
 const SAMPLE_LV={'prog.types':4,'prog.control':4,'prog.pointers':3,'prog.heap':2,'prog.oop':3,'dsa.complexity':3,'dsa.linear':2,'db.model':4,'db.algebra':2,'os.process':3,'os.sched':2,'os.threads':1,'net.layers':3,'net.addressing':2,'net.cpu':2,'sec.principles':3,'sec.crypto':1,'swe.sdlc':3,'swe.web':2,'auto.scripting':3,'auto.data':1};
 const W0=[{id:'P1',arr:0,burst:8,pri:3},{id:'P2',arr:1,burst:4,pri:1},{id:'P3',arr:2,burst:9,pri:4},{id:'P4',arr:3,burst:5,pri:2},{id:'P5',arr:4,burst:2,pri:5}];
-function fresh(sample){const pts={};N.forEach(n=>pts[n.id]=sample?(SAMPLE_LV[n.id]||0)*2:0);return{v:1,sample,pts,xp:sample?2120:0,streak:sample?6:0,last:sample?addDays(today(),-1):'',seen:{},box:{},due:{},won:{},exams:{},exlive:null,guide:{},lab:{},design:{read:{},drill:{},cases:{}},story:{},hi:0,lessons:{},notes:{},cnt:{answers:0,tutor:0,sweeps:0,videos:0,simwins:0,runs:0},sims:{},code:{},day:{date:'',lessons:0,answers:0,reviews:0},ach:{},broke:{},seeded:!sample,sel:'os',node:'os.sched',k:{algo:'SRTF',q:3,mode:'sandbox',c:0,procs:W0.map(p=>({...p}))},upd:0}}
+function fresh(sample){const pts={};N.forEach(n=>pts[n.id]=sample?(SAMPLE_LV[n.id]||0)*2:0);return{v:1,sample,pts,xp:sample?2120:0,streak:sample?6:0,last:sample?addDays(today(),-1):'',seen:{},box:{},due:{},won:{},exams:{},exlive:null,guide:{},lab:{},design:{read:{},drill:{},cases:{}},story:{},hi:0,lessons:{},notes:{},cnt:{answers:0,tutor:0,sweeps:0,videos:0,simwins:0,runs:0},sims:{},code:{},day:{date:'',lessons:0,answers:0,reviews:0,play0:-1,rv:0},ach:{},broke:{},seeded:!sample,sel:'os',node:'os.sched',k:{algo:'SRTF',q:3,mode:'sandbox',c:0,procs:W0.map(p=>({...p}))},path:{track:'full',weeks:16,solved:{},proj:{}},upd:0}}
 const KEY='nexus-paper-world-v1';
 let S=null;try{S=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){S=null}
 if(!S||S.v!==1)S=fresh(false); // a new learner starts with a clean world
@@ -36,7 +36,7 @@ function migrate(){const f=fresh(false);if(!S||typeof S!=='object'||Array.isArra
   ['answers','tutor','sweeps','videos','simwins','runs'].forEach(k=>{if(typeof S.cnt[k]!=='number'||!isFinite(S.cnt[k]))S.cnt[k]=0});
   for(const id in S.code){const c=S.code[id];if(!c||typeof c!=='object')delete S.code[id];else for(const l in c)if(typeof c[l]!=='string')delete c[l]}
   for(const id in S.sims){const r=S.sims[id];if(!r||typeof r!=='object'||typeof r.won!=='object'||typeof r.best!=='object'||!r.won||!r.best)delete S.sims[id]}
-  ['date','lessons','answers','reviews'].forEach(k=>{if(typeof S.day[k]!==typeof f.day[k])S.day[k]=f.day[k]});
+  ['date','lessons','answers','reviews','play0','rv'].forEach(k=>{if(typeof S.day[k]!==typeof f.day[k])S.day[k]=f.day[k]});
   {const x=S.exlive;if(x&&!(typeof x==='object'&&Number.isInteger(x.k)&&x.k>=0&&x.k<7&&Array.isArray(x.ids)&&Array.isArray(x.ans)&&Array.isArray(x.flag)&&x.ids.length&&x.ids.length===x.ans.length&&x.ids.length===x.flag.length&&x.ids.every(i=>typeof i==='string')&&x.ans.every(a=>Number.isInteger(a)&&a>=-1&&a<=3)&&isFinite(x.end)))S.exlive=null;else if(x){x.flag=x.flag.map(Boolean);x.i=Number.isInteger(x.i)&&x.i>=0&&x.i<x.ids.length?x.i:0}}
   for(const k in S.lab){if(S.lab[k]!==1)delete S.lab[k]}
   {const z=S.design;['read','drill','cases'].forEach(k=>{if(!z[k]||typeof z[k]!=='object'||Array.isArray(z[k]))z[k]={};for(const i in z[k])if(z[k][i]!==1&&!(k==='drill'&&z[k][i]===0))delete z[k][i]})}
@@ -47,9 +47,12 @@ function migrate(){const f=fresh(false);if(!S||typeof S!=='object'||Array.isArra
   if(!Array.isArray(k.procs)||!k.procs.length||k.procs.length>8||!k.procs.every(okP))k.procs=f.k.procs;
   if(!['FCFS','SJF','SRTF','RR','Priority'].includes(k.algo))k.algo=f.k.algo;
   if(!Number.isInteger(k.q)||k.q<1||k.q>20)k.q=f.k.q;if(!['sandbox','challenge'].includes(k.mode))k.mode=f.k.mode;if(!Number.isInteger(k.c)||k.c<0)k.c=0;
+  {const p=S.path;if(!['full','placement','design'].includes(p.track))p.track='full';if(![8,16,24].includes(p.weeks))p.weeks=16;['solved','proj'].forEach(k=>{if(!p[k]||typeof p[k]!=='object'||Array.isArray(p[k]))p[k]={};for(const i in p[k])if(p[k][i]!==1)delete p[k][i]})} // study path (48-path.js)
   for(const id in S.due)if(typeof S.due[id]!=='string')delete S.due[id];
   for(const id in S.box)if(!Number.isInteger(S.box[id])||S.box[id]<1||S.box[id]>5)delete S.box[id]}
-function dayLog(){const t=today();if(S.day.date!==t)S.day={date:t,lessons:0,answers:0,reviews:0};return S.day}
+/* today's path: play0 is the play count when the day began (-1 = not taken yet), rv = reviews were due at some point today */
+const playCount=()=>Object.keys(S.lab||{}).length+(S.cnt.simwins||0)+Object.keys(S.won||{}).length;
+function dayLog(){const t=today();if(S.day.date!==t)S.day={date:t,lessons:0,answers:0,reviews:0,play0:-1,rv:0};if(!(S.day.play0>=0))S.day.play0=playCount();return S.day}
 const level=id=>Math.min(4,Math.floor((S.pts[id]||0)/2));
 const locked=id=>NODE[id].pre.some(p=>level(p)<2);
 const domPct=d=>byDom(d).reduce((s,n)=>s+level(n.id),0)/32;
@@ -79,4 +82,9 @@ const qPractice=id=>qFor(id).filter(q=>!HOLD.has(q.id));
 const slugOf=id=>id.replace(/[._]/g,'-');
 const SIMDEF=Object.fromEntries((CURR.sims||[]).map(s=>[s.id,s]));
 const SLUG2=Object.fromEntries(N.map(n=>[slugOf(n.id),n.id]));
+/* theme: 'system' follows the device, 'light' and 'dark' pin it (set from the menu, kept on this device) */
+const THEMES=['system','light','dark'];
+const themeNow=()=>{let t='system';try{t=localStorage.getItem('nexus-theme')||'system'}catch(e){}return THEMES.includes(t)?t:'system'};
+function applyTheme(t){const r=document.documentElement;if(t==='light'||t==='dark')r.dataset.theme=t;else delete r.dataset.theme}
+applyTheme(themeNow());
 const REDUCED=matchMedia('(prefers-reduced-motion: reduce)').matches;

@@ -130,7 +130,13 @@ function openStory(d,p){
   .catch(()=>{if(STCUR&&STCUR.d===d)v.innerHTML=`<div class="vin"><p class="empty">This story didn’t load. Check your connection, then reload. <a href="#island-${d}">Back to the island</a></p></div>`});
 }
 function stTurn(k){if(!STCUR)return;const st=STORIES[STCUR.d];if(!st)return;const p=Math.max(0,Math.min(stLast(st),STCUR.p+k));if(p===STCUR.p)return;STCUR.p=p;stRender(k)}
-function stSave(st){const d=STCUR.d,r=S.story[d]||{p:0,done:0};r.p=STCUR.p;if(STCUR.p===stLast(st)&&!r.done){r.done=1;S.xp+=40;toast('Story finished: +40 XP')}S.story[d]=r;save()}
+/* finishing a book: the reward and any achievement it unlocks are stamped on the end page itself, not shown as toasts,
+   so nothing floats over the recap the student came to read */
+function stSave(st){const d=STCUR.d,r=S.story[d]||{p:0,done:0};r.p=STCUR.p;S.story[d]=r;
+  if(STCUR.p===stLast(st)&&!r.done){r.done=1;S.xp+=40;const had=new Set(Object.keys(S.ach||{})),was=achReady;achReady=false;try{save()}finally{achReady=was}
+    const got=ACH.filter(a=>S.ach&&S.ach[a[0]]&&!had.has(a[0])).map(a=>a[1]),bk=$('#v-story .bk-r .st-kicker');
+    if(bk)bk.insertAdjacentHTML('afterend',`<p class="st-stamp" role="status"><b>Story finished: +40 XP</b>${got.map(t=>`<span>Achievement: ${esc(t)}</span>`).join('')}</p>`);if(typeof refreshProgress==='function')refreshProgress();return}
+  save()}
 function stPageHtml(st,d,p){
   const dm=DOM[d],n=st.pages.length,L=stLast(st);
   if(p===0)return{pic:artOr('story-'+d+'-1',stCover(d,st),'st-art',`Cover of ${st.title}`),
@@ -143,7 +149,7 @@ function stPageHtml(st,d,p){
   const pg=st.pages[p-1],sk=NODE[pg.skill];
   return{pic:artOr(pg.art||`story-${d}-${p}`,stScene(d,pg,p,st),'st-art',pg.alt),
     side:`<div class="st-think"><b>Think</b><p>${esc(pg.think.q)}</p><details><summary>Show one answer</summary><p>${esc(pg.think.a)}</p></details></div>`,
-    txt:`<p class="st-kicker">Page ${p} of ${n}</p><h2 class="st-title">${esc(pg.title)}</h2><div class="st-text">${String(pg.text||'').split(/\n\n+/).map(x=>`<p>${esc(x)}</p>`).join('')}</div>
+    txt:`<p class="st-kicker">Page ${p} of ${n}</p><h2 class="st-title">${esc(pg.title)}</h2><a class="st-tothink" href="#" data-bk="think">Think question below <span aria-hidden="true">↓</span></a><div class="st-text">${String(pg.text||'').split(/\n\n+/).map(x=>`<p>${esc(x)}</p>`).join('')}</div>
 ${sk?`<a class="chip st-skill" href="#skill-${slugOf(sk.id)}"><span class="dot" style="--dc:${dm.color}"></span>This page teaches: ${esc(sk.s)} <span aria-hidden="true">→</span></a>`:''}`};
 }
 function stRender(dir){
@@ -162,10 +168,10 @@ function stRender(dir){
   if(dir&&!REDUCED){b.classList.remove('turn-next','turn-prev');void b.offsetWidth;b.classList.add(dir>0?'turn-next':'turn-prev');clearTimeout(STTURN);STTURN=setTimeout(()=>b.classList.remove('turn-next','turn-prev'),700)}
   if(fk){const f=v.querySelector(`.bk-nav [data-bk=${fk}]`);(f&&!f.disabled?f:v.querySelector('.bk-nav [data-bk]:not(:disabled)'))?.focus({preventScroll:true})}
   else if(fresh)v.querySelector('h1')?.focus({preventScroll:true});
-  if(dir&&v.scrollTop>b.offsetTop)v.scrollTo({top:Math.max(0,b.offsetTop-70),behavior:REDUCED?'auto':'smooth'});
+  if(dir&&v.scrollTop>4)v.scrollTo({top:0,behavior:REDUCED?'auto':'smooth'}); // back to the top: breadcrumb, title and the new page start clear of the top bar
   stSave(st);
 }
-$('#v-story').addEventListener('click',e=>{const b=e.target.closest('[data-bk]');if(!b||!STCUR)return;const k=b.dataset.bk;if(k==='next')stTurn(1);if(k==='prev')stTurn(-1);if(k==='restart'){STCUR.p=0;stRender(-1)}});
+$('#v-story').addEventListener('click',e=>{const b=e.target.closest('[data-bk]');if(!b||!STCUR)return;const k=b.dataset.bk;if(k==='think'){e.preventDefault();const t=$('#v-story .st-think');if(t){t.scrollIntoView({block:'center',behavior:REDUCED?'auto':'smooth'});t.querySelector('summary')?.focus({preventScroll:true})}return}if(k==='next')stTurn(1);if(k==='prev')stTurn(-1);if(k==='restart'){STCUR.p=0;stRender(-1)}});
 {let sx=null,sy=0;const v=$('#v-story');
   v.addEventListener('pointerdown',e=>{if(!e.target.closest('.book')||e.target.closest('a,button,summary,details p'))return;sx=e.clientX;sy=e.clientY});
   v.addEventListener('pointerup',e=>{if(sx==null)return;const dx=e.clientX-sx,dy=e.clientY-sy;sx=null;if(Math.abs(dx)>50&&Math.abs(dx)>1.5*Math.abs(dy))stTurn(dx<0?1:-1)});

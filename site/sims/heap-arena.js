@@ -539,6 +539,13 @@
 
   NX.registerSim({
     id: ID, title: 'Heap & Pointer Arena', engine,
+    howto: {
+      tap: 'Tap a pointer name (p, q, r …) under "Pointers in", then use the buttons under "With p": give it a new block, copy another pointer into it, follow it, or free it. "call" pushes a function frame on the stack.',
+      win: 'Finish what the goal asks with no leak (a block nothing points to), no double free and no read through a dangling pointer. A slip ends the level at once and the verdict says why.',
+      sandboxWin: 'No score here: build, follow and free blocks and see what goes wrong. A segfault or a double free ends the run; press Try again.',
+      terms: [['stack frame', 'the local variables of one running function; they vanish when it returns'], ['heap block', 'memory from malloc or new that lives until it is freed'], ['leak', 'a block nothing points to any more, so it can never be freed'], ['dangling pointer', 'a pointer to a block that was already freed']],
+      levels: [{}, {}, {}, { terms: [['first fit', 'malloc takes the first gap big enough']] }, { terms: [['vptr / vtable', "an object's first word points to its class's table of methods; that table decides which speak() runs"]] }],
+    },
     sandbox: 'Pointers live in stack frames; blocks live on the heap. Allocate, copy, follow, link and free, call helper(), and make objects speak. Watch for leaks, dangling pointers and fragmentation.',
     view: { render },
   });

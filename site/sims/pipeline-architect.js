@@ -793,6 +793,12 @@
 
   NX.registerSim({
     id: ID, title: 'Pipeline Architect', engine,
+    howto: {
+      tap: 'Pipeline levels: tap a stage on the belt to select it, then move it earlier or later, or add a stage from the panel. Service levels: add replicas, pick the load balancer, switch the cache. Then press Run.',
+      win: 'Meet the goal while commits or traffic flow: no bug reaches users, or latency and errors stay under the limits.',
+      levels: [{ tap: 'Each check catches one kind of bug. Select a stage on the belt and move it, or add a missing check, so every bug is stopped before Deploy. Then press Run.', win: 'All six commits ship and no bug reaches users.' }, {}, {}, {}, {}, {}],
+      terms: [['stage', 'one step of the pipeline: build, a test, a scan or deploy'], ['canary', 'a release sent to a few users first, to watch for errors'], ['p95', 'the latency 95 in 100 requests beat'], ['idempotency key', 'an ID that lets a repeated request be recognised and done only once']],
+    },
     sandbox: 'Free play. Build any pipeline and watch random commits ride it, or switch to the service and push traffic, slow payments and every lever.',
     view: {
       tickMs: 650,

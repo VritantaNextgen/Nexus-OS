@@ -6,7 +6,7 @@ Checks, per domain file:
 - every topic is complete: id (slug, unique within the skill), title, level, body of at least 150 words,
   an analogy, an example (lang, code, output; JavaScript, Python, SQL, C, C++, Java and Bash examples are
   compiled and run, and must print exactly the recorded output), at least 2 mistakes, at least 2 key terms,
-  a quick check with 4 distinct options, a valid answer and a reason, a summary, and a non-empty `covers`;
+  a quick check with 4 distinct options, a valid answer and a reason, a summary, and a `covers` list (empty only for topics beyond the audited syllabus);
 - coverage: every topic in docs/audit/coverage-<domain>.json (core, important and advanced) is named, word for
   word, in the `covers` list of some guide topic of that domain, so no topic of the reference syllabus is skipped;
 - brand neutrality: no universities, exam boards or certification names.
@@ -112,8 +112,9 @@ def main():
                 if words(t.get("summary")) < 12:
                     errors.append(f"{where}: summary missing or too short")
                 cov = t.get("covers")
-                if not isinstance(cov, list) or not cov:
-                    errors.append(f"{where}: covers must list the audit topics it teaches")
+                if not isinstance(cov, list) or not all(isinstance(x, str) and x for x in cov):
+                    # an empty list is allowed: a topic beyond the audited syllabus (content gaps wave)
+                    errors.append(f"{where}: covers must be a list of the audit topics it teaches (may be empty)")
                 else:
                     covered.update(cov)
                 blob = json.dumps(t, ensure_ascii=False)

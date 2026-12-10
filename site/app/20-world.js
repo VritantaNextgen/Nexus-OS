@@ -1,6 +1,6 @@
 /* ---------- world: the pannable, zoomable paper sky ---------- */
 const svgMap=$('#map');
-let LYT=null,cam=null,camTw=0;
+let LYT=null,cam=null,camTw=0,VISWL=false;
 const PANEL_W=440;
 const layoutFor=()=>innerWidth/innerHeight<0.95?LAY.n:LAY.w;
 function drawWorld(){
@@ -30,11 +30,26 @@ function vis(){
   // side layout: laptops, and phones held sideways (short and wide), keep panels beside the world, not under it
   const side=W>=900||(W>H&&H<=520);
   if(ROUTE==='island'){if(side){const p=$('#ipanel');r.w=Math.max(160,(p.offsetWidth?p.offsetLeft:W-PANEL_W-16)-8) /* offsetLeft ignores the slide-in transform */}else r.h=Math.max(140,H*0.42-top)}
-  else if(ROUTE==='atlas'){const t=$('#today'),b=t&&t.offsetHeight?t.getBoundingClientRect():null;if(b&&b.width){if(side){r.x=b.right+12;r.w=W-r.x}else r.h=Math.max(120,b.top-8-top)}}
+  else if(ROUTE==='atlas'){
+    // on phones the welcome note (first run) and the chips sit under the top bar: frame the islands below them
+    const w=VISWL?$('#welcome'):null,wb=w&&!w.hidden&&!w.classList.contains('side')?w.getBoundingClientRect():null;
+    if(wb&&wb.height&&!side){r.y=wb.bottom+6;r.h=Math.max(120,r.h-(r.y-top))}
+    else if(VISWL&&!side){const pc=$('#pathChip'),cb=pc&&pc.offsetHeight?pc.getBoundingClientRect().bottom+6:0;if(cb>r.y){r.h=Math.max(120,r.h-(cb-r.y));r.y=cb}}
+    const t=$('#today'),b=t&&t.offsetHeight?t.getBoundingClientRect():null;
+    // Today's path opened on a phone lies over the bottom of the map rather than shrinking it below a readable size
+    if(b&&b.width){if(side){r.x=b.right+12;r.w=W-r.x}else r.h=Math.max(W<600&&!t.classList.contains('min')?Math.min(r.h,H*.5):120,b.top-8-r.y)}}
   return{W,H,r};
 }
 function camFor(cx,cy,ww,wh,fill=.92){const{W,H,r}=vis(),k=Math.max(ww/(r.w*fill),wh/(r.h*fill)),sx=r.x+r.w/2,sy=r.y+r.h/2;return{x:cx-sx*k,y:cy-sy*k,w:W*k,h:H*k}}
-const camHome=()=>camFor(LYT.W/2,LYT.H/2+18*LYT.s,LYT.W,LYT.H+40,1);
+// when the screen is taller than the islands need, the spare room goes to the sky above them, not to an empty cloud floor below
+const camHome0=()=>{const c=camFor(LYT.W/2,LYT.H/2+18*LYT.s,LYT.W,LYT.H+40,1),{W,r}=vis(),k=c.w/W,floor=LYT.H+60*LYT.s,bot=c.y+(r.y+r.h)*k;if(bot>floor)c.y-=bot-floor;return c};
+// the phone welcome note (or the chips under the top bar) only move the frame when the islands would otherwise sit under them
+function islTop(){const r=svgMap.getBoundingClientRect(),g=[...svgMap.querySelectorAll('.isl')];if(!cam||!r.width||!g.length)return null;const k=cam.w/r.width;return Math.min(...g.map(e=>cam.y+(e.getBoundingClientRect().top-r.top)*k))}
+const camHome=()=>{const c=camHome0();if(ROUTE!=='atlas')return c;
+  const w=$('#welcome'),pc=$('#pathChip'),ob=w&&!w.hidden&&w.offsetHeight&&!w.classList.contains('side')?w:pc&&pc.offsetHeight?pc:null;if(!ob)return c;
+  const t=islTop(),wb=ob.getBoundingClientRect().bottom;if(t!=null&&(t-c.y)/(c.w/(svgMap.clientWidth||innerWidth))>=wb+4)return c;
+  // on a short phone there is not enough sky left below the note: keep the islands readable and let the note sit over the top ones
+  VISWL=true;try{const v=vis();return v.r.h<v.H*.4?c:camHome0()}finally{VISWL=false}};
 const camIsland=d=>{const i=D.findIndex(x=>x.id===d),[x,y]=LYT.pos[i],s=LYT.s;return camFor(x,y+20*s,720*s,600*s)};
 function setCam(c){cam=c;svgMap.setAttribute('viewBox',`${c.x.toFixed(1)} ${c.y.toFixed(1)} ${c.w.toFixed(1)} ${c.h.toFixed(1)}`)}
 function flyTo(c,ms=800){

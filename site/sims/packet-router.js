@@ -940,9 +940,53 @@
     return { svg: g, h: Math.ceil(H), controls: c, say, stats: st };
   }
 
+  /* A guided first level: numbered steps and a ring on the next thing to tap (the kit draws both). */
+  function guide(s, ctx) {
+    const ui = ctx.ui || {}, tool = TOOLS[ui.tool] ? ui.tool : 'pick', q = (v) => `'${JSON.stringify(v).replace(/'/g, "\\'")}'`;
+    const sentBy = (a, b) => s.okBy[a + '>' + b] || Object.values(s.pk).some((p) => p.from === a && p.to === b);
+    if (s.mode === 'sandbox') {
+      const A = X.Dv(s, 'A'), B = X.Dv(s, 'B'), C = X.Dv(s, 'C');
+      if (!A || !B || !C) return null;
+      const steps = [{ t: 'Tap "A → B" under Traffic: two desks on the same switch.', done: sentBy('A', 'B') },
+        { t: 'Press Run and watch ARP ask for B, then the packet cross the switch.', done: !!s.okBy['A>B'] },
+        { t: 'Now tap "A → C": C sits in another subnet behind SW2. Run it and read why it fails.', done: sentBy('A', 'C') }];
+      const k = steps.findIndex((x) => !x.done);
+      const next = k === 0 ? `.nxs-ctl [data-a="send"][data-p=${q({ from: 'A', to: 'B' })}]` : k === 1 ? '.nxs-acts [data-host="run"]' : k === 2 ? `.nxs-ctl [data-a="send"][data-p=${q({ from: 'A', to: 'C' })}]` : null;
+      return { steps, next };
+    }
+    if (s.level !== 0) return null;
+    const sw = s.dev.find((d) => d.k === 'switch'), linked = (id) => !!sw && X.linksOf(s, id).some((l) => X.other(l, id) === sw.id);
+    const from = X.MEDIA[tool] && ui.from && ui.fromNb === s.nb ? ui.from : null;
+    const steps = [
+      { t: 'Tap "Switch" under Build, then tap an empty floor tile to place it.', done: !!sw },
+      { t: 'Tap "Copper", then tap desk A and then the switch.', done: linked('A') },
+      { t: 'Cable desk B the same way: tap B, then the switch.', done: linked('B') },
+      { t: 'Cable desk C too, so every desk is on the LAN.', done: linked('C') },
+      { t: 'Predict where the switch sends A\'s first frame (under Predict).', done: !!s.quiz && s.quiz.pick >= 0 },
+      { t: 'Tap "Send A → B", then press Run and watch it arrive.', done: !!s.okBy['A>B'] },
+      { t: 'Tap "Send B → A" and press Run again.', done: !!s.okBy['B>A'] },
+    ];
+    const k = steps.findIndex((x) => !x.done);
+    let next = null;
+    if (k === 0) next = tool === 'switch' ? '.nxs-stage [data-a="place"]' : `.nxs-ctl [data-ui*='"tool":"switch"']`;
+    else if (k >= 1 && k <= 3) {
+      const id = 'ABC'[k - 1];
+      next = tool !== 'copper' ? `.nxs-ctl [data-ui*='"tool":"copper"']` : !from ? `.nxs-stage [data-ui*='"from":"${id}"']` : from === id ? `.nxs-stage [data-a="link"][data-p*='"b":"${sw.id}"']` : `.nxs-stage [data-ui*='"from":null']`;
+    } else if (k === 4) next = '.nxs-ctl [data-a="answer"]';
+    else if (k === 5 || k === 6) { const [a, b] = k === 5 ? ['A', 'B'] : ['B', 'A']; next = sentBy(a, b) ? '.nxs-acts [data-host="run"]' : `.nxs-ctl [data-a="send"][data-p=${q({ from: a, to: b })}]`; }
+    return { steps, next };
+  }
+
   NX.registerSim({
     id: ID, title: 'Packet Router Tycoon', engine,
+    howto: {
+      tap: 'Pick a tool under Build (Switch, Router, a cable type), then tap the floor or a device. With Pick, tap a device or cable to configure it. Send queues a packet; Run or Step moves it hop by hop.',
+      win: 'Deliver the packets the goal asks for. Three dropped packets lose the level, and the verdict names why each one died.',
+      sandboxWin: 'No score here. Try: send A → B, then A → C across the two subnets and read why it fails until a router joins them.',
+      levels: [{ tap: 'Follow the numbered steps above the controls: place a switch, cable A, B and C to it, then send and press Run.' }, {}, {}, {}],
+      terms: [['switch', 'joins cables into one LAN and learns which MAC address sits behind each port'], ['router', 'joins different subnets; every port is its own subnet'], ['MAC table', "the switch's list of which address is on which port"], ['ARP', 'a broadcast asking "who has this IP?" so a host can learn its MAC'], ['subnet /24', 'addresses that share their first three numbers']],
+    },
     sandbox: 'Lay switches, routers and cables, address the desks, and send. Watch MAC tables fill, ARP ask, and routers rewrite the Ethernet header while IP rides through.',
-    view: { tickMs: 560, render },
+    view: { tickMs: 560, render, guide },
   });
 })(typeof window !== 'undefined' ? window : globalThis);

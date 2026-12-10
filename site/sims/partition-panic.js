@@ -217,13 +217,18 @@
     const cut = cutNow(s, L); let g = '', y = 10;
     [0, 1].forEach((side) => { const ids = s.nodes.map((n, i) => i).filter((i) => s.nodes[i].side === side); if (!ids.length) return;
       g += L_(12, y + 16, side ? 'Right data centre' : 'Left data centre', { anchor: 'start', size: 14, weight: 800, fill: SIDE[side], halo: false }); y += 24;
-      ids.forEach((i) => { const nd = s.nodes[i], top = nd.h.length ? nd.h[nd.h.length - 1] : 0; g += NX.sheet(12, y, Wd - 24, 38, { shadow: false }) + L_(24, y + 25, `${NAMES[i]} holds ${top ? '#' + top : 'nothing yet'}`, { anchor: 'start', size: 14, weight: 800, halo: false }) + L_(Wd - 22, y + 25, nd.r > 100 ? `slow ${nd.r} ms` : nd.ap ? `applies ${nd.ap} ms late` : '', { anchor: 'end', size: 13, fill: 'var(--mute)', halo: false }); y += 44; });
+      ids.forEach((i) => { const nd = s.nodes[i], top = nd.h.length ? nd.h[nd.h.length - 1] : 0; g += NX.sheet(12, y, Wd - 24, 38, { shadow: false }) + L_(24, y + 25, `${NAMES[i]} holds ${top ? '#' + top : Wd < 380 ? 'nothing' : 'nothing yet'}`, { anchor: 'start', size: 14, weight: 800, halo: false }) + L_(Wd - 22, y + 25, nd.r > 100 ? `slow ${nd.r} ms` : nd.ap ? (Wd < 380 ? `${nd.ap >= 1000 ? (nd.ap / 1000).toFixed(1) + ' s' : nd.ap + ' ms'} late` : `applies ${nd.ap} ms late`) : '', { anchor: 'end', size: 13, fill: 'var(--mute)', halo: false }); y += 44; });
       if (!side && cut) { g += `<line x1="12" y1="${y + 6}" x2="${Wd - 12}" y2="${y + 6}" stroke="var(--red)" stroke-width="4" stroke-dasharray="10 6"/>` + L_(Wd / 2, y + 26, 'partition: the sides cannot talk', { size: 14, weight: 800, fill: 'var(--red)', halo: false }); y += 36; }
       y += 6; });
     return { g, h: y };
   }
   NX.registerSim({
     id: ID, title: 'Partition Panic', engine,
+    howto: {
+      tap: 'Use the + and − buttons to set W and R, choose what happens when a quorum is out of reach, then press Run. Cut the link to split the replicas.',
+      win: 'Over the ticks in the goal: no stale read and no lost write, and enough requests still succeed.',
+      terms: [['N', 'how many replicas keep a copy of each value'], ['W', 'how many replicas must confirm a write before it counts'], ['R', 'how many replicas a read asks'], ['quorum', 'enough replicas to answer; if R + W > N, every read overlaps the latest write'], ['CP / AP', 'refuse requests to stay correct, or accept them and risk staleness']],
+    },
     sandbox: 'One key on replicas in two data centres. Choose how many replicas a write (W) and a read (R) wait for, cut the network, and choose what happens when a quorum is out of reach.',
     view: {
       tickMs: 1000,
@@ -234,7 +239,7 @@
         else if (Wd >= 980) { const pw = Math.min(360, Math.round(Wd * 0.33)), a = scene(ctx, s, Wd - pw - 18, L); svg = a.g + quorumPanel(Wd - pw - 8, 56, pw, 196, s) + logPanel(Wd - pw - 8, 266, pw, 214, s, L); h = Math.max(a.h, 492); }
         else { const a = scene(ctx, s, Wd, L), pw = Math.round((Wd - 30) / 2); svg = a.g + quorumPanel(10, a.h + 4, pw, 196, s) + logPanel(20 + pw, a.h + 4, pw, 196, s, L); h = a.h + 212; }
         const rw = (k) => `<button type="button" data-a="${k}" data-p='{"value":${s[k] - 1}}' ${s[k] <= 1 || ctx.ended ? 'disabled' : ''} aria-label="Lower ${k}">−</button><button type="button" data-a="${k}" data-p='{"value":${s[k] + 1}}' ${s[k] >= s.n || ctx.ended ? 'disabled' : ''}>${k === 'W' ? 'Write' : 'Read'} quorum ${k} = ${s[k]} +</button>`;
-        let controls = `<h4>Quorums (N = ${s.n})</h4>${rw('W')}${rw('R')}`;
+        let controls = `<h4>Quorums (N = ${s.n} copies): a read sees the newest write when R + W > N</h4>${rw('W')}${rw('R')}`;
         if (!lk('mode')) controls += `<h4>When a quorum is out of reach</h4><button type="button" data-a="mode" data-p='{"value":"cp"}' aria-pressed="${s.cmode === 'cp'}" ${dis}>Refuse (CP)</button><button type="button" data-a="mode" data-p='{"value":"ap"}' aria-pressed="${s.cmode === 'ap'}" ${dis}>Accept anyway (AP)</button>`;
         if (!lk('merge')) controls += `<h4>When the network heals</h4><button type="button" data-a="merge" data-p='{"value":"lww"}' aria-pressed="${s.merge === 'lww'}" ${dis}>Last writer wins</button><button type="button" data-a="merge" data-p='{"value":"merge"}' aria-pressed="${s.merge === 'merge'}" ${dis}>Merge both sides</button>`;
         if (!lk('cut')) controls += `<h4>Network</h4><button type="button" data-a="cut" aria-pressed="${s.cut}" ${dis}>${s.cut ? 'Heal the link' : 'Cut the link'}</button>`;

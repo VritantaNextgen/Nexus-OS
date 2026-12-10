@@ -244,6 +244,11 @@
   }
   NX.registerSim({
     id: ID, title: 'Scale Quest', engine,
+    howto: {
+      tap: 'Add parts in the panel (servers, a load balancer, a cache, replicas …), then press Run or Step. Each step the traffic grows; red parts are overloaded.',
+      win: 'Reach the target users while p95 latency, errors and the monthly bill stay inside the limits in the goal.',
+      terms: [['p95', 'the response time 95 in 100 requests beat'], ['load balancer', 'spreads requests over several servers'], ['replica', 'a read-only copy of the database'], ['CDN', 'servers near users that hand out images and scripts']],
+    },
     sandbox: 'Traffic grows each step from a thousand users towards fifteen million. Add parts where the heat is, and watch p95, errors and the bill.',
     view: {
       tickMs: 900,

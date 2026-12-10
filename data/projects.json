@@ -1,0 +1,1616 @@
+{
+ "projects": [
+  {
+   "id": "prog-dynamic-array",
+   "domain": "prog",
+   "title": "A growable array and string builder in C",
+   "level": "starter",
+   "summary": "Build the data structure behind every list type: a resizable array with amortised O(1) append, plus a string builder on top of it. You will manage memory by hand and prove there are no leaks or out-of-bounds accesses.",
+   "skills": [
+    "prog.types",
+    "prog.pointers",
+    "prog.heap",
+    "dsa.complexity"
+   ],
+   "milestones": [
+    {
+     "title": "Fixed-capacity array",
+     "tasks": [
+      "Define a struct holding a pointer, a length and a capacity.",
+      "Write init, push, get and free functions; get must reject out-of-range indices.",
+      "Write a test program using assert() for each function."
+     ],
+     "check": "The test program prints 'all tests passed' and exits with status 0."
+    },
+    {
+     "title": "Growth by doubling",
+     "tasks": [
+      "When push finds the array full, reallocate to twice the capacity.",
+      "Count how many element copies resizing performs.",
+      "Push one million integers and print copies divided by pushes."
+     ],
+     "check": "The copies-per-push ratio stays below 2, showing amortised O(1) appends."
+    },
+    {
+     "title": "Insert, remove and shrink",
+     "tasks": [
+      "Add insert-at-index and remove-at-index that shift elements.",
+      "Shrink to half capacity when the array becomes a quarter full (not half, to avoid thrashing).",
+      "Test edge cases: empty array, index 0, last index, a single element."
+     ],
+     "check": "Randomised test: 10,000 random operations mirrored on a simple reference array always agree."
+    },
+    {
+     "title": "String builder",
+     "tasks": [
+      "Build a string builder on top of the array: append, append formatted text and to_cstring.",
+      "Keep the buffer NUL-terminated at all times.",
+      "Use it to join 100,000 words with commas."
+     ],
+     "check": "The joined output's length and first and last words match what you expect, computed independently."
+    },
+    {
+     "title": "Memory safety proof",
+     "tasks": [
+      "Compile with -fsanitize=address,undefined (or run under a leak checker).",
+      "Run every test and the benchmarks.",
+      "Fix every report, then add a deliberately broken test to confirm the tools catch it."
+     ],
+     "check": "The sanitiser run reports zero errors and zero leaked bytes on the real tests."
+    }
+   ],
+   "stretch": [
+    "Make the array generic with void pointers and an element size.",
+    "Compare growth factors 1.5 and 2 for speed and wasted memory."
+   ],
+   "rubric": [
+    "All operations correct, including edge cases, with tests.",
+    "Amortised analysis explained and backed by the copy counter.",
+    "Zero sanitiser errors or leaks.",
+    "Clear ownership rules documented in the header file."
+   ]
+  },
+  {
+   "id": "prog-memory-allocator",
+   "domain": "prog",
+   "title": "Write your own malloc and free",
+   "level": "core",
+   "summary": "Implement a general-purpose memory allocator over one big region: block headers, a free list, splitting, coalescing and alignment. You will see fragmentation happen and measure it.",
+   "skills": [
+    "prog.heap",
+    "prog.pointers",
+    "prog.types",
+    "os.memory"
+   ],
+   "milestones": [
+    {
+     "title": "Bump allocator",
+     "tasks": [
+      "Reserve a 1 MB arena (a static array or one large OS allocation).",
+      "Implement my_malloc that hands out the next free bytes, aligned to 16, and returns NULL when full.",
+      "my_free does nothing yet."
+     ],
+     "check": "A test allocates blocks of random sizes and confirms every pointer is 16-byte aligned and no two blocks overlap."
+    },
+    {
+     "title": "Headers and a free list",
+     "tasks": [
+      "Put a header (size, free flag) before each block.",
+      "Keep freed blocks in a linked free list; my_malloc uses first fit before growing.",
+      "Write a heap-walk debug function that prints every block."
+     ],
+     "check": "After allocating A, B, C and freeing B, a same-size request returns B's address again."
+    },
+    {
+     "title": "Splitting and coalescing",
+     "tasks": [
+      "Split a large free block when the request is much smaller.",
+      "On free, merge with adjacent free neighbours (use a footer or walk the heap).",
+      "Add my_realloc that grows in place when the next block is free."
+     ],
+     "check": "Allocating 100 blocks, freeing all, then requesting one block of the combined size succeeds (no fragmentation left)."
+    },
+    {
+     "title": "Stress test",
+     "tasks": [
+      "Write a driver doing 100,000 random malloc/free/realloc operations.",
+      "Fill each block with a pattern derived from its ID and verify it before freeing.",
+      "Check heap invariants (sizes add up, no two adjacent free blocks) after every operation."
+     ],
+     "check": "The stress test finishes with zero pattern mismatches and zero invariant violations."
+    },
+    {
+     "title": "Measure fragmentation",
+     "tasks": [
+      "Report peak memory used versus peak bytes requested.",
+      "Implement best fit and next fit as options.",
+      "Compare the three policies on the same random trace."
+     ],
+     "check": "A short table shows utilisation for each policy, and you can explain why they differ."
+    }
+   ],
+   "stretch": [
+    "Segregated free lists by size class.",
+    "Thread safety with a lock, then per-thread caches.",
+    "A buddy allocator variant."
+   ],
+   "rubric": [
+    "Correctness under the stress test.",
+    "Clear block layout diagram in the README.",
+    "Measured comparison of fit policies.",
+    "Code handles alignment, zero-size requests and double frees sensibly."
+   ]
+  },
+  {
+   "id": "prog-thread-pool",
+   "domain": "prog",
+   "title": "A thread pool with futures and a concurrent job runner",
+   "level": "capstone",
+   "summary": "Build the concurrency engine many servers rely on: a bounded blocking queue, a pool of worker threads, futures for results and errors, cancellation and clean shutdown, then prove it is race-free and measure its speed-up.",
+   "skills": [
+    "prog.concurrency",
+    "os.sync",
+    "os.threads",
+    "prog.oop"
+   ],
+   "milestones": [
+    {
+     "title": "Bounded blocking queue",
+     "tasks": [
+      "Implement put and take with one mutex and two condition variables (not full, not empty).",
+      "Wait in while loops to handle spurious wake-ups.",
+      "Test with 4 producers and 4 consumers moving 1,000,000 numbers."
+     ],
+     "check": "The sum of consumed numbers equals the sum produced, on every one of 20 repeated runs."
+    },
+    {
+     "title": "Worker pool",
+     "tasks": [
+      "Start N workers that take tasks from the queue and run them.",
+      "Implement submit(task) and shutdown(wait=True) that lets queued tasks finish.",
+      "Make submit after shutdown fail clearly."
+     ],
+     "check": "Submitting 10,000 tasks that each increment an atomic counter gives exactly 10,000 after shutdown."
+    },
+    {
+     "title": "Futures",
+     "tasks": [
+      "submit returns a future with result(timeout) and done().",
+      "Exceptions raised inside a task are stored and re-raised by result().",
+      "Add a helper that waits for all futures in a list."
+     ],
+     "check": "Tests show a result is returned, an exception propagates to the caller, and a timeout fires on a slow task."
+    },
+    {
+     "title": "Cancellation and back-pressure",
+     "tasks": [
+      "Allow cancelling tasks that have not started.",
+      "When the queue is full, submit blocks, or rejects according to a policy.",
+      "Add a shutdown(now) that cancels pending tasks."
+     ],
+     "check": "A test fills the queue, confirms the chosen policy happens, and confirms cancelled tasks never run."
+    },
+    {
+     "title": "Race detection and soak test",
+     "tasks": [
+      "Build with a thread sanitiser, or run the stress tests 100 times.",
+      "Add random sleeps inside tasks to shake out ordering bugs.",
+      "Fix every reported race."
+     ],
+     "check": "The sanitiser reports no data races and the 100-run soak test never fails or hangs."
+    },
+    {
+     "title": "Speed-up study",
+     "tasks": [
+      "Run a CPU-bound workload (for example, counting primes in ranges) with 1, 2, 4 and 8 workers.",
+      "Plot speed-up and compare it with Amdahl's law for your measured serial fraction.",
+      "Repeat with an I/O-bound workload."
+     ],
+     "check": "A chart and short write-up explain where speed-up stops and why."
+    }
+   ],
+   "stretch": [
+    "Work stealing between per-worker queues.",
+    "Scheduled and periodic tasks.",
+    "Priority tasks."
+   ],
+   "rubric": [
+    "No races, deadlocks or lost tasks under stress.",
+    "Clean API with documented guarantees.",
+    "Measured speed-up with an Amdahl's law explanation.",
+    "Tests cover shutdown, exceptions, timeouts and cancellation."
+   ]
+  },
+  {
+   "id": "dsa-sort-bench",
+   "domain": "dsa",
+   "title": "Sorting algorithms, verified and benchmarked",
+   "level": "starter",
+   "summary": "Implement the classic sorts yourself, prove they are correct with randomised tests, and measure how their comparison counts grow, so Big-O stops being abstract.",
+   "skills": [
+    "dsa.sorting",
+    "dsa.complexity"
+   ],
+   "milestones": [
+    {
+     "title": "Four sorts",
+     "tasks": [
+      "Implement insertion sort, merge sort, quicksort (random pivot) and heapsort.",
+      "Each takes a list and returns a sorted list, with a comparison counter."
+     ],
+     "check": "Each sort returns the same result as the built-in sort on 1,000 random lists of random lengths, including empty lists and duplicates."
+    },
+    {
+     "title": "Stability check",
+     "tasks": [
+      "Sort (key, original index) pairs by key only.",
+      "Detect whether equal keys keep their original order."
+     ],
+     "check": "Your report correctly marks insertion sort and merge sort as stable and heapsort as unstable, with a concrete counterexample."
+    },
+    {
+     "title": "Growth measurement",
+     "tasks": [
+      "Count comparisons for n = 1,000 to 64,000 (doubling).",
+      "Divide counts by n^2 and by n log2 n."
+     ],
+     "check": "For merge sort and heapsort the n log n ratio stays roughly constant; for insertion sort the n^2 ratio does."
+    },
+    {
+     "title": "Adversarial inputs",
+     "tasks": [
+      "Run each sort on sorted, reversed, all-equal and few-distinct inputs.",
+      "Try quicksort with a first-element pivot on sorted input."
+     ],
+     "check": "You show the first-element pivot degrading to about n^2/2 comparisons on sorted input, and the random pivot not."
+    },
+    {
+     "title": "Write-up",
+     "tasks": [
+      "Summarise results in a table and one chart.",
+      "Recommend a sort for small arrays, nearly sorted data and linked lists, with reasons."
+     ],
+     "check": "Every recommendation is backed by a number from your own measurements."
+    }
+   ],
+   "stretch": [
+    "Add counting sort and radix sort and find where they win.",
+    "Implement a hybrid that switches to insertion sort below a threshold, and tune the threshold."
+   ],
+   "rubric": [
+    "All sorts pass the randomised tests.",
+    "Measurements match theory, with anomalies explained.",
+    "Clear chart and table.",
+    "Clean, readable implementations."
+   ]
+  },
+  {
+   "id": "dsa-route-planner",
+   "domain": "dsa",
+   "title": "Route planner with BFS, Dijkstra and A*",
+   "level": "core",
+   "summary": "Load a road graph, find fewest-hop and shortest routes, and compare how much work Dijkstra and A* do. Correctness is checked against an all-pairs reference.",
+   "skills": [
+    "dsa.graphs",
+    "dsa.heaps",
+    "dsa.complexity"
+   ],
+   "milestones": [
+    {
+     "title": "Graph loading",
+     "tasks": [
+      "Read nodes (id, x, y) and weighted edges from CSV files into an adjacency list.",
+      "Validate the input: unknown node ids, negative weights, duplicate edges."
+     ],
+     "check": "Loading a small hand-made file prints the right node and edge counts, and bad files give clear errors."
+    },
+    {
+     "title": "Fewest hops with BFS",
+     "tasks": [
+      "Implement BFS returning the path with the fewest edges.",
+      "Return 'no route' for disconnected nodes."
+     ],
+     "check": "On a 6-node example you can draw by hand, the path matches your drawing."
+    },
+    {
+     "title": "Dijkstra with a heap",
+     "tasks": [
+      "Implement Dijkstra with a binary heap and path reconstruction.",
+      "Count how many nodes are settled."
+     ],
+     "check": "On 200 random small graphs, Dijkstra's distances equal Floyd-Warshall's for every source and destination pair."
+    },
+    {
+     "title": "A* search",
+     "tasks": [
+      "Add A* using straight-line distance as the heuristic (make sure it never overestimates).",
+      "Count nodes expanded for the same queries."
+     ],
+     "check": "A* returns the same distances as Dijkstra on every test query while expanding fewer nodes on average, reported as a number."
+    },
+    {
+     "title": "Command-line tool",
+     "tasks": [
+      "Accept from, to and algorithm options and print the route, its length and nodes expanded.",
+      "Add timing for 1,000 random queries on a large generated grid graph."
+     ],
+     "check": "The tool runs end to end, and the timing table shows each algorithm's average query time."
+    }
+   ],
+   "stretch": [
+    "Bidirectional Dijkstra.",
+    "Turn restrictions or time-dependent weights.",
+    "Render the explored nodes as an image."
+   ],
+   "rubric": [
+    "Distances verified against an independent reference.",
+    "A* heuristic justified as admissible.",
+    "Clean separation between graph loading, algorithms and the CLI.",
+    "Measured comparison of work done."
+   ]
+  },
+  {
+   "id": "dsa-autocomplete",
+   "domain": "dsa",
+   "title": "Autocomplete and spelling suggestion engine",
+   "level": "capstone",
+   "summary": "Combine a trie, heaps and dynamic programming into a fast engine that completes prefixes by popularity and suggests corrections for misspelled words, with measured latency.",
+   "skills": [
+    "dsa.trees",
+    "dsa.heaps",
+    "dsa.paradigms",
+    "dsa.hashing"
+   ],
+   "milestones": [
+    {
+     "title": "Trie",
+     "tasks": [
+      "Build a trie from a word-frequency list (at least 50,000 words).",
+      "Support insert, exact lookup and 'all words with this prefix'."
+     ],
+     "check": "Prefix results match a brute-force filter over the word list on 1,000 random prefixes."
+    },
+    {
+     "title": "Top-k completions",
+     "tasks": [
+      "Return the k most frequent completions of a prefix.",
+      "Store the best few completions at each node, or search with a heap, and justify the choice."
+     ],
+     "check": "Results equal sorting all prefix matches by frequency, on 1,000 random prefixes."
+    },
+    {
+     "title": "Spelling suggestions",
+     "tasks": [
+      "Compute edit distance with dynamic programming.",
+      "Search the trie while carrying one DP row per node, pruning branches whose minimum exceeds the limit.",
+      "Return words within distance 2, ranked by distance, then frequency."
+     ],
+     "check": "Suggestions equal a brute-force edit distance scan over the whole dictionary for 200 misspellings."
+    },
+    {
+     "title": "Persistence",
+     "tasks": [
+      "Serialise the trie to a compact file and load it back.",
+      "Measure load time compared with rebuilding from the word list."
+     ],
+     "check": "A loaded trie gives identical answers to a freshly built one on all test queries."
+    },
+    {
+     "title": "Performance",
+     "tasks": [
+      "Measure p50 and p99 latency for completion and suggestion queries.",
+      "Profile the slowest path and optimise one thing."
+     ],
+     "check": "A before-and-after table shows the improvement, and p99 completion latency is under 5 ms on your machine."
+    }
+   ],
+   "stretch": [
+    "Support phrases (multi-word completion).",
+    "Keyboard-distance weighting for typos.",
+    "A small web front end."
+   ],
+   "rubric": [
+    "Every feature verified against a brute-force reference.",
+    "Complexity of each operation stated and measured.",
+    "Thoughtful data-structure trade-offs documented.",
+    "Latency numbers with a profiling story."
+   ]
+  },
+  {
+   "id": "db-library-schema",
+   "domain": "db",
+   "title": "Design and query a library database",
+   "level": "starter",
+   "summary": "Model a lending library from scratch: an ER design, a normalised schema with constraints in SQLite, seed data and a set of queries whose answers you verify by hand.",
+   "skills": [
+    "db.model",
+    "db.normal",
+    "db.sql",
+    "db.index"
+   ],
+   "milestones": [
+    {
+     "title": "ER model",
+     "tasks": [
+      "List entities (book, copy, member, loan, author) and relationships with cardinalities.",
+      "Draw the ER diagram, including the many-to-many between books and authors."
+     ],
+     "check": "Every requirement sentence you wrote maps to an entity, attribute or relationship in the diagram."
+    },
+    {
+     "title": "Normalised schema",
+     "tasks": [
+      "Translate the model into tables with primary and foreign keys.",
+      "Write the functional dependencies and show each table is in 3NF (ideally BCNF)."
+     ],
+     "check": "For each table you can name its keys and show that no non-key attribute depends on part of a key or on another non-key attribute."
+    },
+    {
+     "title": "DDL with constraints",
+     "tasks": [
+      "Create the tables in SQLite with NOT NULL, UNIQUE, CHECK and foreign keys (enable foreign key enforcement).",
+      "Write a seed script with about 50 rows across the tables."
+     ],
+     "check": "Inserting a loan for a missing member, or a negative fine, is rejected by the database itself."
+    },
+    {
+     "title": "Ten queries",
+     "tasks": [
+      "Write queries covering inner and left joins, GROUP BY with HAVING, a subquery, NULL handling and a window function.",
+      "Example: members with overdue loans and the total fines per member."
+     ],
+     "check": "For each query you computed the expected result by hand from the seed data first, and the output matches."
+    },
+    {
+     "title": "Indexes",
+     "tasks": [
+      "Use EXPLAIN QUERY PLAN on the two slowest queries.",
+      "Add indexes that change the plan from a scan to an index search."
+     ],
+     "check": "The query plan output before and after shows the index being used."
+    }
+   ],
+   "stretch": [
+    "Add a reservations queue.",
+    "Write triggers that compute fines on return.",
+    "Load 1 million rows and time the queries."
+   ],
+   "rubric": [
+    "Schema correctly normalised, with stated dependencies.",
+    "Constraints enforced by the database.",
+    "Queries correct against hand-computed results.",
+    "Index choices justified with query plans."
+   ]
+  },
+  {
+   "id": "db-bplus-tree",
+   "domain": "db",
+   "title": "A B+ tree index stored in a file",
+   "level": "core",
+   "summary": "Implement the structure behind database indexes: fixed-size pages on disk, a B+ tree with node splits, point lookups and range scans over linked leaves, surviving restarts.",
+   "skills": [
+    "db.index",
+    "dsa.trees",
+    "os.fs_admin"
+   ],
+   "milestones": [
+    {
+     "title": "Page manager",
+     "tasks": [
+      "Treat a file as an array of 4 KB pages: read_page(n), write_page(n, bytes), allocate_page().",
+      "Keep page 0 as a header with the root page number and the page count."
+     ],
+     "check": "A test writes known bytes to 100 pages, reopens the file and reads identical bytes back."
+    },
+    {
+     "title": "Node format",
+     "tasks": [
+      "Define leaf pages (keys, values, next-leaf pointer) and internal pages (keys, child page numbers).",
+      "Write serialise and deserialise functions with a fixed maximum fan-out."
+     ],
+     "check": "Round-trip tests: deserialise(serialise(node)) equals the node for random nodes, including full ones."
+    },
+    {
+     "title": "Insert with splits",
+     "tasks": [
+      "Insert into the correct leaf; split full leaves and push the separator key up.",
+      "Split internal nodes and grow a new root when needed."
+     ],
+     "check": "After inserting 100,000 random keys, a validator confirms sorted keys in every node, all leaves at the same depth and correct separator keys."
+    },
+    {
+     "title": "Lookup and range scan",
+     "tasks": [
+      "Implement get(key) and range(lo, hi) by walking linked leaves."
+     ],
+     "check": "On 10,000 random lookups and 1,000 random ranges, results equal a Python dict and a sorted list."
+    },
+    {
+     "title": "Persistence and statistics",
+     "tasks": [
+      "Close and reopen the file and run the queries again.",
+      "Count pages read per lookup and report the tree height."
+     ],
+     "check": "Results after reopening are identical, and pages read per lookup equal the tree height (about 3 for 100,000 keys)."
+    }
+   ],
+   "stretch": [
+    "Deletion with borrow and merge.",
+    "A small LRU buffer pool.",
+    "Bulk loading from sorted data."
+   ],
+   "rubric": [
+    "Validator-proven structural invariants.",
+    "Randomised tests against a reference map.",
+    "Clear on-disk format documentation.",
+    "Page-access counts explained with fan-out arithmetic."
+   ]
+  },
+  {
+   "id": "db-transactional-kv",
+   "domain": "db",
+   "title": "A transactional key-value store with a write-ahead log",
+   "level": "capstone",
+   "summary": "Build a tiny database engine with atomic, durable transactions: a write-ahead log, crash recovery, a lock manager using strict two-phase locking, and deadlock detection.",
+   "skills": [
+    "db.txn",
+    "db.isolation",
+    "db.locking",
+    "os.deadlock"
+   ],
+   "milestones": [
+    {
+     "title": "Key-value core",
+     "tasks": [
+      "Implement get, put and delete with a simple command-line or socket interface.",
+      "Persist a snapshot file on clean shutdown."
+     ],
+     "check": "Data written, then the program shut down cleanly and restarted, is all still there."
+    },
+    {
+     "title": "Write-ahead log",
+     "tasks": [
+      "Append every change to a log and flush it (fsync) before acknowledging.",
+      "On start-up, replay the log on top of the last snapshot."
+     ],
+     "check": "A script that kills the process at random moments 50 times never loses an acknowledged write."
+    },
+    {
+     "title": "Transactions",
+     "tasks": [
+      "Add BEGIN, COMMIT and ROLLBACK; log records carry a transaction id.",
+      "Recovery applies only transactions with a COMMIT record."
+     ],
+     "check": "Killing the process in the middle of a multi-key transaction leaves either all of its keys or none after restart."
+    },
+    {
+     "title": "Lock manager with strict 2PL",
+     "tasks": [
+      "Take shared locks for reads and exclusive locks for writes, released at commit or abort.",
+      "Run clients concurrently."
+     ],
+     "check": "A test with two concurrent increment loops on the same key ends with exactly the expected total (no lost updates), and no client ever reads uncommitted data."
+    },
+    {
+     "title": "Deadlock detection",
+     "tasks": [
+      "Maintain a wait-for graph and check for cycles when a transaction blocks.",
+      "Abort the youngest transaction in a cycle and report it to the client."
+     ],
+     "check": "A scripted scenario where two transactions lock A then B and B then A is resolved by aborting one, and the other commits."
+    },
+    {
+     "title": "Checkpointing",
+     "tasks": [
+      "Periodically write a snapshot and truncate the log.",
+      "Measure recovery time with and without checkpoints."
+     ],
+     "check": "Recovery time stays bounded as the log grows, shown in a small table."
+    }
+   ],
+   "stretch": [
+    "MVCC snapshot reads.",
+    "Range locks to prevent phantoms.",
+    "Replication of the log to a follower."
+   ],
+   "rubric": [
+    "Durability proven with kill tests.",
+    "Isolation proven with concurrency tests.",
+    "Deadlocks detected and resolved.",
+    "Design document explaining log format and recovery steps."
+   ]
+  },
+  {
+   "id": "os-process-monitor",
+   "domain": "os",
+   "title": "A command-line system monitor",
+   "level": "starter",
+   "summary": "Write a small 'top'-like tool that reads process and system information from the operating system, computes CPU and memory usage and raises alerts.",
+   "skills": [
+    "os.process",
+    "os.fs_admin",
+    "auto.scripting"
+   ],
+   "milestones": [
+    {
+     "title": "List processes",
+     "tasks": [
+      "Read each process's id, name, state and resident memory (on Linux from /proc; elsewhere with a cross-platform library).",
+      "Print a table sorted by memory."
+     ],
+     "check": "Your top three processes by memory match what the system's own process viewer shows."
+    },
+    {
+     "title": "CPU usage",
+     "tasks": [
+      "Sample CPU time counters twice, one second apart, and compute per-process CPU %.",
+      "Show system-wide CPU and memory usage."
+     ],
+     "check": "Running a busy loop in another terminal makes that process appear at the top with close to 100% of one core."
+    },
+    {
+     "title": "Refresh and filters",
+     "tasks": [
+      "Refresh every N seconds, clearing the screen.",
+      "Filter by user or name and choose the sort column."
+     ],
+     "check": "Filtering by your own username shows only your processes."
+    },
+    {
+     "title": "Disks and alerts",
+     "tasks": [
+      "Show usage of each mounted file system.",
+      "Log a warning when CPU, memory or disk usage stays above a threshold for 30 seconds."
+     ],
+     "check": "Filling a temporary file system or running a stress loop produces exactly one alert line in the log, not one per sample."
+    }
+   ],
+   "stretch": [
+    "Show a process tree (parent-child).",
+    "Let the user send a signal to a process from the tool."
+   ],
+   "rubric": [
+    "Numbers agree with the OS's own tools.",
+    "Correct CPU % computation explained.",
+    "Robust when processes exit between samples.",
+    "Readable output and clear code structure."
+   ]
+  },
+  {
+   "id": "os-tiny-shell",
+   "domain": "os",
+   "title": "A tiny Unix shell",
+   "level": "core",
+   "summary": "Implement a shell that runs programs with fork and exec, supports built-ins, redirection, pipes and background jobs, and handles signals correctly.",
+   "skills": [
+    "os.process",
+    "os.threads",
+    "prog.control",
+    "os.fs_admin"
+   ],
+   "milestones": [
+    {
+     "title": "Read-eval loop",
+     "tasks": [
+      "Print a prompt, read a line and split it into arguments (handle quotes).",
+      "Run the program with fork, exec and wait; print an error for unknown commands."
+     ],
+     "check": "Typing 'ls -l' lists files and 'nosuchcmd' prints an error without exiting the shell."
+    },
+    {
+     "title": "Built-ins",
+     "tasks": [
+      "Implement cd, pwd, exit and an 'export' for environment variables.",
+      "Explain why cd must be a built-in (it changes the shell's own process)."
+     ],
+     "check": "'cd /tmp' followed by 'pwd' prints /tmp."
+    },
+    {
+     "title": "Redirection",
+     "tasks": [
+      "Support < file, > file and >> file using dup2 in the child before exec."
+     ],
+     "check": "'echo hi > out.txt' then 'cat < out.txt' prints hi, and >> appends instead of overwriting."
+    },
+    {
+     "title": "Pipes",
+     "tasks": [
+      "Support pipelines of any length with pipe() and dup2.",
+      "Close unused pipe ends so readers see end-of-file."
+     ],
+     "check": "'cat /etc/passwd | grep root | wc -l' prints the same number as in a standard shell."
+    },
+    {
+     "title": "Jobs and signals",
+     "tasks": [
+      "Run commands ending in & in the background and print their PIDs.",
+      "Reap finished background jobs (no zombies) and add a 'jobs' built-in.",
+      "Ctrl-C must stop the foreground job, not the shell."
+     ],
+     "check": "After running 'sleep 1 &' and waiting, the process table shows no zombie children, and Ctrl-C during 'sleep 100' returns to the prompt."
+    },
+    {
+     "title": "Scripted tests",
+     "tasks": [
+      "Write a test runner that feeds command files to your shell and compares output with expected files."
+     ],
+     "check": "All test files pass, covering every feature above."
+    }
+   ],
+   "stretch": [
+    "Command history and line editing.",
+    "Conditional chains with && and ||.",
+    "Globbing with *."
+   ],
+   "rubric": [
+    "Correct process handling with no zombies or leaked file descriptors.",
+    "Signals handled correctly.",
+    "Automated tests for every feature.",
+    "Code organised into parsing and execution."
+   ]
+  },
+  {
+   "id": "os-kernel-simulator",
+   "domain": "os",
+   "title": "CPU scheduler and virtual memory simulator",
+   "level": "capstone",
+   "summary": "Build a simulator that runs workloads through classic scheduling, paging and deadlock-avoidance algorithms and reports metrics, verified against hand-computed textbook cases.",
+   "skills": [
+    "os.sched",
+    "os.memory",
+    "os.replace",
+    "os.deadlock"
+   ],
+   "milestones": [
+    {
+     "title": "Workload format and event loop",
+     "tasks": [
+      "Define a file format for processes (arrival, CPU and I/O bursts, priority).",
+      "Write a discrete-event loop with a simulated clock."
+     ],
+     "check": "A one-process workload produces the obvious timeline."
+    },
+    {
+     "title": "Scheduling algorithms",
+     "tasks": [
+      "Implement FCFS, SJF, SRTF, priority, Round Robin with a configurable quantum and a multilevel feedback queue.",
+      "Report waiting, turnaround and response time per process, plus averages, and a Gantt chart."
+     ],
+     "check": "For five textbook examples you solved by hand, every metric matches exactly."
+    },
+    {
+     "title": "Page replacement",
+     "tasks": [
+      "Implement FIFO, LRU, Optimal and Clock on reference strings with a given frame count.",
+      "Count page faults."
+     ],
+     "check": "Fault counts match hand calculations, including FIFO showing Belady's anomaly on 1 2 3 4 1 2 5 1 2 3 4 5 (9 faults with 3 frames, 10 with 4)."
+    },
+    {
+     "title": "Address translation",
+     "tasks": [
+      "Simulate a two-level page table and a small TLB.",
+      "Translate a trace of virtual addresses and report TLB hit rate and effective access time."
+     ],
+     "check": "Translations of a hand-made trace are correct, and the hit rate rises when the trace has more locality."
+    },
+    {
+     "title": "Banker's algorithm",
+     "tasks": [
+      "Implement the safety algorithm and request handling.",
+      "Print the safe sequence or explain why a request must wait."
+     ],
+     "check": "On classic examples, your tool finds the same safe sequence (or one valid alternative) as your hand solution."
+    },
+    {
+     "title": "Comparison report",
+     "tasks": [
+      "Run each scheduling algorithm on CPU-heavy, I/O-heavy and mixed workloads.",
+      "Write which algorithm you would pick for each and why."
+     ],
+     "check": "The report cites your own measured averages for every claim."
+    }
+   ],
+   "stretch": [
+    "Multi-core scheduling with per-core queues.",
+    "Working-set based frame allocation.",
+    "A visual timeline in the browser."
+   ],
+   "rubric": [
+    "All algorithms verified against hand-solved cases.",
+    "Clean modular design (scheduler and memory are separate).",
+    "Metrics computed with clear definitions.",
+    "Insightful comparison report."
+   ]
+  },
+  {
+   "id": "net-subnet-planner",
+   "domain": "net",
+   "title": "Subnet and VLSM planner",
+   "level": "starter",
+   "summary": "Write a tool that analyses IPv4 networks in CIDR notation and splits an address block into right-sized subnets for a list of departments, checked against a standard library.",
+   "skills": [
+    "net.addressing",
+    "net.routing"
+   ],
+   "milestones": [
+    {
+     "title": "CIDR analysis",
+     "tasks": [
+      "Parse an address like 192.168.10.77/26 using integer bit operations (not a library).",
+      "Print the network, broadcast, first and last host, mask and host count."
+     ],
+     "check": "For 30 random prefixes, every field matches Python's ipaddress module."
+    },
+    {
+     "title": "Input validation",
+     "tasks": [
+      "Reject bad octets, prefix lengths above 32 and malformed text with clear messages.",
+      "Handle /31 and /32 correctly."
+     ],
+     "check": "A table of 15 invalid inputs all produce the intended error message."
+    },
+    {
+     "title": "VLSM allocation",
+     "tasks": [
+      "Given a block and a list of required host counts, allocate subnets largest first, aligned to their size.",
+      "Report wasted addresses."
+     ],
+     "check": "For 172.16.0.0/22 with needs of 300, 120, 60 and 2 x 2 hosts, the plan fits, nothing overlaps and every subnet is aligned."
+    },
+    {
+     "title": "Overlap and fit checks",
+     "tasks": [
+      "Detect when a plan cannot fit in the block and say how many addresses are missing.",
+      "Check any user-supplied list of subnets for overlaps."
+     ],
+     "check": "Deliberately overlapping inputs are caught, and an impossible plan is rejected with the shortfall."
+    },
+    {
+     "title": "Export",
+     "tasks": [
+      "Write the plan as CSV and as a readable table.",
+      "Include a summary-route (supernet) for the whole plan."
+     ],
+     "check": "The exported CSV opens in a spreadsheet with one row per subnet."
+    }
+   ],
+   "stretch": [
+    "IPv6 support with :: compression.",
+    "Suggest the smallest block that fits a list of needs."
+   ],
+   "rubric": [
+    "Results verified against a trusted library.",
+    "Correct alignment and no overlaps.",
+    "Helpful errors for bad input.",
+    "Clear explanation of the bit arithmetic."
+   ]
+  },
+  {
+   "id": "net-reliable-udp",
+   "domain": "net",
+   "title": "Reliable file transfer over UDP",
+   "level": "core",
+   "summary": "Design a protocol that delivers a file intact over UDP, which may drop, duplicate or reorder packets: sequence numbers, checksums, acknowledgements, timeouts and a sliding window.",
+   "skills": [
+    "net.transport",
+    "net.layers",
+    "sec.crypto"
+   ],
+   "milestones": [
+    {
+     "title": "Packet format",
+     "tasks": [
+      "Define a header: type, sequence number, length and checksum.",
+      "Write pack and unpack functions and a CRC32 or Internet checksum."
+     ],
+     "check": "Unit tests show corrupted packets (one flipped bit) are always detected."
+    },
+    {
+     "title": "Stop-and-wait",
+     "tasks": [
+      "Send one chunk, wait for its ACK, and retransmit after a timeout.",
+      "Use one-bit sequence numbers so duplicates are discarded."
+     ],
+     "check": "A 1 MB file transfers over localhost and its SHA-256 hash matches the original."
+    },
+    {
+     "title": "Unreliable channel simulator",
+     "tasks": [
+      "Add a proxy (or a flag) that drops, duplicates, delays and reorders a configurable percentage of packets."
+     ],
+     "check": "With 10% loss and reordering, stop-and-wait still delivers a file with a matching hash."
+    },
+    {
+     "title": "Sliding window",
+     "tasks": [
+      "Implement Go-Back-N or Selective Repeat with a configurable window size.",
+      "Handle sequence number wrap-around."
+     ],
+     "check": "The file hash still matches under 10% loss, and throughput at window 16 is several times higher than stop-and-wait (show measurements)."
+    },
+    {
+     "title": "Adaptive timeout and measurements",
+     "tasks": [
+      "Estimate RTT and set the timeout with a smoothed mean plus four deviations.",
+      "Plot throughput against window size and loss rate."
+     ],
+     "check": "A chart shows throughput for each setting, with a short explanation of the shape."
+    }
+   ],
+   "stretch": [
+    "Congestion control with slow start and AIMD.",
+    "Connection set-up and teardown handshakes.",
+    "Encrypt chunks with authenticated encryption."
+   ],
+   "rubric": [
+    "Integrity proven by hashes under adverse conditions.",
+    "Protocol documented with diagrams.",
+    "Measured performance with analysis.",
+    "Robust handling of duplicates, reordering and wrap-around."
+   ]
+  },
+  {
+   "id": "net-http-from-sockets",
+   "domain": "net",
+   "title": "An HTTP server and DNS-resolving client from raw sockets",
+   "level": "capstone",
+   "summary": "Build both ends of the web stack without frameworks: a concurrent HTTP/1.1 server and a client that resolves names by building DNS queries itself, then load-test the server.",
+   "skills": [
+    "net.app",
+    "net.transport",
+    "swe.web",
+    "net.layers"
+   ],
+   "milestones": [
+    {
+     "title": "Request parsing",
+     "tasks": [
+      "Accept TCP connections and parse the request line, headers and body (using Content-Length).",
+      "Respond with correct status lines and headers."
+     ],
+     "check": "Requests from a browser and from curl both receive valid responses, and malformed requests get 400."
+    },
+    {
+     "title": "Static files",
+     "tasks": [
+      "Serve files from a directory with correct content types.",
+      "Return 404 for missing files and block path traversal (../)."
+     ],
+     "check": "An HTML page with CSS and images renders correctly in a browser, and a request for /../secret returns 403 or 404."
+    },
+    {
+     "title": "Concurrency and keep-alive",
+     "tasks": [
+      "Handle many clients with threads or an event loop.",
+      "Support persistent connections and idle timeouts."
+     ],
+     "check": "100 concurrent clients each fetching 50 files all succeed with matching file hashes."
+    },
+    {
+     "title": "DNS client",
+     "tasks": [
+      "Build a DNS query packet for an A record by hand and send it over UDP to a resolver.",
+      "Parse the answer section, including compressed names."
+     ],
+     "check": "For 10 domain names, your resolved addresses match the system resolver's answers."
+    },
+    {
+     "title": "HTTP client",
+     "tasks": [
+      "Use your DNS client and a TCP socket to fetch a URL and save the body.",
+      "Follow redirects up to a limit."
+     ],
+     "check": "Fetching a page from your own server saves a file identical to the original."
+    },
+    {
+     "title": "Load test and logging",
+     "tasks": [
+      "Add access logs with timing.",
+      "Load-test the server and report requests per second and p95 latency."
+     ],
+     "check": "A table shows throughput and latency at several concurrency levels, with the bottleneck identified."
+    }
+   ],
+   "stretch": [
+    "TLS using a standard library.",
+    "Chunked transfer encoding.",
+    "Caching with ETag and 304 responses."
+   ],
+   "rubric": [
+    "Standards-correct responses for real clients.",
+    "Safe file handling with no path traversal.",
+    "DNS parsing verified against the system resolver.",
+    "Measured performance with analysis."
+   ]
+  },
+  {
+   "id": "sec-password-lab",
+   "domain": "sec",
+   "title": "Password strength and hashing lab",
+   "level": "starter",
+   "summary": "Explore why password storage needs salts and slow hashes by building a strength checker and a small offline cracking experiment against hashes you create yourself.",
+   "skills": [
+    "sec.crypto",
+    "sec.access",
+    "sec.principles"
+   ],
+   "milestones": [
+    {
+     "title": "Strength checker",
+     "tasks": [
+      "Estimate entropy from length and character classes.",
+      "Penalise passwords found in a list of common passwords and simple patterns (keyboard rows, years).",
+      "Return a score and a reason."
+     ],
+     "check": "Common passwords score lowest, and a random 16-character password scores highest, on a test table you wrote."
+    },
+    {
+     "title": "Hash comparison",
+     "tasks": [
+      "Hash test passwords with plain SHA-256, salted SHA-256 and a slow password hash (bcrypt, scrypt or Argon2).",
+      "Time 10,000 hashes of each."
+     ],
+     "check": "A table shows the slow hash is thousands of times slower per guess than SHA-256."
+    },
+    {
+     "title": "Offline attack on your own data",
+     "tasks": [
+      "Create 100 test accounts with passwords drawn partly from a common-password list.",
+      "Run a dictionary attack against each storage scheme."
+     ],
+     "check": "Unsalted hashes fall with one pass of hashing, salted ones need a pass per account, and the slow hash makes the attack time impractical, shown with measured numbers."
+    },
+    {
+     "title": "Recommendations",
+     "tasks": [
+      "Write a one-page storage policy: algorithm, parameters, salt handling, rehashing on login and rate limiting."
+     ],
+     "check": "Every recommendation is justified by one of your measurements."
+    }
+   ],
+   "stretch": [
+    "Add a check against a k-anonymity breached-password service design.",
+    "Add TOTP-based second-factor generation and verification."
+   ],
+   "rubric": [
+    "Correct use of salts and slow hashes.",
+    "Experiments run only on your own generated data.",
+    "Clear measurements.",
+    "Sound written policy."
+   ]
+  },
+  {
+   "id": "sec-password-vault",
+   "domain": "sec",
+   "title": "A password vault with proper key derivation",
+   "level": "core",
+   "summary": "Build a command-line password manager that derives a key from a master password and stores entries with authenticated encryption, then try to break it.",
+   "skills": [
+    "sec.crypto",
+    "sec.access",
+    "sec.appsec",
+    "sec.principles"
+   ],
+   "milestones": [
+    {
+     "title": "Threat model",
+     "tasks": [
+      "List assets, attackers (stolen file, shoulder surfer, malware) and what the vault does and does not protect against."
+     ],
+     "check": "Each later design choice references a threat in this list."
+    },
+    {
+     "title": "Key derivation",
+     "tasks": [
+      "Derive a 256-bit key from the master password with Argon2id, scrypt or PBKDF2 and a random 16-byte salt.",
+      "Store the salt and parameters in the file header."
+     ],
+     "check": "The same password and salt always derive the same key, and changing one character changes it completely."
+    },
+    {
+     "title": "Authenticated encryption",
+     "tasks": [
+      "Encrypt the vault with AES-GCM or ChaCha20-Poly1305 using a fresh random nonce per write.",
+      "Authenticate the header as associated data."
+     ],
+     "check": "Flipping any single byte of the saved file makes opening it fail with an integrity error, tested for every byte position of a small vault."
+    },
+    {
+     "title": "Vault operations",
+     "tasks": [
+      "add, get, list, delete and change-master-password commands.",
+      "Never print secrets unless asked; clear them from the clipboard after a timeout."
+     ],
+     "check": "Scripted tests cover every command, including a wrong master password, which fails without revealing anything."
+    },
+    {
+     "title": "Self-review",
+     "tasks": [
+      "Check for secrets in logs, temporary files and exceptions.",
+      "Run a static analyser and a dependency vulnerability check."
+     ],
+     "check": "A short report lists what you checked, what you found and what you fixed."
+    }
+   ],
+   "stretch": [
+    "A password generator with configurable rules.",
+    "Sync between devices with conflict handling.",
+    "Lock the vault after inactivity."
+   ],
+   "rubric": [
+    "Correct, standard primitives with unique nonces.",
+    "Tamper detection proven by tests.",
+    "Threat model matches the implementation.",
+    "No secret leakage in logs or errors."
+   ]
+  },
+  {
+   "id": "sec-hardening-ids",
+   "domain": "sec",
+   "title": "Break, fix and monitor a web application",
+   "level": "capstone",
+   "summary": "On your own machine, attack a deliberately vulnerable mini web app, fix every flaw with tests that prove the exploit no longer works, then build a log-based detector and write an incident report.",
+   "skills": [
+    "sec.appsec",
+    "sec.network",
+    "sec.forensics",
+    "sec.access"
+   ],
+   "milestones": [
+    {
+     "title": "Vulnerable app",
+     "tasks": [
+      "Build a small local app with login, a search page, comments and per-user invoices.",
+      "Introduce SQL injection, stored XSS, CSRF and an IDOR on purpose, and document each."
+     ],
+     "check": "Each vulnerability has a written exploit that works against your local app (never against systems you do not own)."
+    },
+    {
+     "title": "Exploit tests",
+     "tasks": [
+      "Turn each exploit into an automated test that currently succeeds."
+     ],
+     "check": "Running the test suite shows four failing security tests (the exploits succeed)."
+    },
+    {
+     "title": "Fixes",
+     "tasks": [
+      "Use parameterised queries, contextual output encoding, CSRF tokens with SameSite cookies, and server-side ownership checks.",
+      "Add security headers and a Content Security Policy."
+     ],
+     "check": "All four exploit tests now fail to exploit (they pass), and normal functionality tests still pass."
+    },
+    {
+     "title": "Detection",
+     "tasks": [
+      "Log authentication events and requests in a structured format.",
+      "Write a detector that flags brute-force logins, injection patterns and access to other users' resources."
+     ],
+     "check": "Replaying your attack traffic raises the expected alerts, and a day of normal traffic you generated raises no more than a handful of false positives."
+    },
+    {
+     "title": "Incident report",
+     "tasks": [
+      "Simulate a breach and reconstruct it from your logs.",
+      "Write a timeline, root cause, impact and lessons learned."
+     ],
+     "check": "A reader can follow the attack step by step from the timeline, with log lines cited."
+    }
+   ],
+   "stretch": [
+    "Add rate limiting with account lockout.",
+    "Add multi-factor login.",
+    "Feed alerts into a dashboard."
+   ],
+   "rubric": [
+    "Every vulnerability proven, fixed and regression-tested.",
+    "Defence in depth, not one fix per bug.",
+    "Detector tuned for low false positives.",
+    "Professional incident report."
+   ]
+  },
+  {
+   "id": "swe-portfolio-site",
+   "domain": "swe",
+   "title": "An accessible, responsive portfolio site",
+   "level": "starter",
+   "summary": "Hand-build a personal portfolio with semantic HTML, responsive CSS and a little JavaScript, managed in git with small commits, and checked for accessibility.",
+   "skills": [
+    "swe.web",
+    "swe.vcs"
+   ],
+   "milestones": [
+    {
+     "title": "Semantic structure",
+     "tasks": [
+      "Write the pages with header, nav, main, section and footer elements and a proper heading hierarchy.",
+      "Add descriptive alt text to every image."
+     ],
+     "check": "An HTML validator reports no errors, and the page outline reads sensibly with CSS turned off."
+    },
+    {
+     "title": "Responsive layout",
+     "tasks": [
+      "Use flexbox or grid and media queries for phone, tablet and desktop widths.",
+      "Avoid fixed pixel widths for containers."
+     ],
+     "check": "At 360 px, 768 px and 1280 px wide there is no horizontal scrolling and text stays readable."
+    },
+    {
+     "title": "Interactivity",
+     "tasks": [
+      "Add a project filter by technology using event delegation.",
+      "Make it work with the keyboard alone."
+     ],
+     "check": "Every filter button can be reached with Tab and activated with Enter, and the list updates."
+    },
+    {
+     "title": "Accessibility and performance",
+     "tasks": [
+      "Run an automated accessibility and performance audit in your browser's developer tools.",
+      "Fix contrast, labels and oversized images."
+     ],
+     "check": "The audit reports no accessibility errors, and the page loads in under 2 seconds on a throttled connection."
+    },
+    {
+     "title": "Version control",
+     "tasks": [
+      "Develop in a git repository with small, well-described commits.",
+      "Use a branch and a pull request for one feature."
+     ],
+     "check": "The history tells the story of the site, one logical change per commit."
+    }
+   ],
+   "stretch": [
+    "Dark mode with a saved preference.",
+    "A contact form with client-side and server-side validation."
+   ],
+   "rubric": [
+    "Semantic, valid HTML.",
+    "Responsive at all sizes.",
+    "Keyboard accessible.",
+    "Clean git history."
+   ]
+  },
+  {
+   "id": "swe-rest-api-ci",
+   "domain": "swe",
+   "title": "A REST API with tests and continuous integration",
+   "level": "core",
+   "summary": "Design, build and test a REST API for a task tracker, with validation, pagination, authentication and a CI pipeline that runs on every push.",
+   "skills": [
+    "swe.api",
+    "swe.testing",
+    "swe.devops",
+    "swe.vcs"
+   ],
+   "milestones": [
+    {
+     "title": "API design",
+     "tasks": [
+      "Write an OpenAPI description of resources (projects, tasks), methods, status codes and error format before coding."
+     ],
+     "check": "A teammate (or you, a day later) can describe every endpoint's behaviour from the spec alone."
+    },
+    {
+     "title": "Endpoints and validation",
+     "tasks": [
+      "Implement CRUD with input validation and correct codes (201, 204, 400, 404, 409).",
+      "Return a consistent JSON error body."
+     ],
+     "check": "Sending an invalid body returns 400 with a field-level message, and fetching a missing task returns 404."
+    },
+    {
+     "title": "Persistence and migrations",
+     "tasks": [
+      "Store data in a relational database with versioned migrations.",
+      "Add cursor pagination and filtering by status."
+     ],
+     "check": "Paging through 1,000 tasks returns each exactly once, even when new tasks are added while paging."
+    },
+    {
+     "title": "Tests",
+     "tasks": [
+      "Unit-test the business logic and integration-test each endpoint against a test database.",
+      "Measure coverage."
+     ],
+     "check": "The suite runs with one command, passes, and covers at least 85% of lines, including error paths."
+    },
+    {
+     "title": "Continuous integration",
+     "tasks": [
+      "Add a pipeline that installs dependencies, lints and runs the tests on every push and pull request.",
+      "Block merging when it fails."
+     ],
+     "check": "A pull request that breaks a test shows a failing check, and fixing it turns the check green."
+    },
+    {
+     "title": "Authentication",
+     "tasks": [
+      "Add token-based authentication and ensure users can only see their own projects."
+     ],
+     "check": "A test proves user A gets 404 or 403 for user B's task ids."
+    }
+   ],
+   "stretch": [
+    "Rate limiting with 429 responses.",
+    "Idempotency keys for task creation.",
+    "Deploy automatically to a staging server."
+   ],
+   "rubric": [
+    "Spec-first, consistent API design.",
+    "Meaningful tests including failure cases.",
+    "Working CI that gates merges.",
+    "Object-level authorisation."
+   ]
+  },
+  {
+   "id": "swe-scalable-shortener",
+   "domain": "swe",
+   "title": "A URL shortener that scales",
+   "level": "capstone",
+   "summary": "Build a URL shortener, then scale it like a production service: containers, a cache, several replicas behind a load balancer, load tests, monitoring and failure drills.",
+   "skills": [
+    "swe.design",
+    "swe.devops",
+    "swe.cloud_ai",
+    "swe.api"
+   ],
+   "milestones": [
+    {
+     "title": "Core service",
+     "tasks": [
+      "POST a long URL to get a short code; GET the code to be redirected.",
+      "Generate codes from a counter encoded in base 62, with input validation and expiry."
+     ],
+     "check": "Integration tests cover creation, redirect, unknown codes (404) and expired links."
+    },
+    {
+     "title": "Containers",
+     "tasks": [
+      "Containerise the service and database and start everything with one compose command."
+     ],
+     "check": "On a fresh machine, one command brings the system up and the tests pass against it."
+    },
+    {
+     "title": "Caching",
+     "tasks": [
+      "Add cache-aside for code lookups with a TTL.",
+      "Expose cache hit and miss counters."
+     ],
+     "check": "Under a read-heavy load test, the hit rate exceeds 90% and database queries per second drop accordingly."
+    },
+    {
+     "title": "Horizontal scaling",
+     "tasks": [
+      "Run three replicas behind a load balancer.",
+      "Load-test at increasing request rates."
+     ],
+     "check": "A table shows throughput and p95 latency for one versus three replicas."
+    },
+    {
+     "title": "Observability",
+     "tasks": [
+      "Add health checks, structured logs and metrics for latency, traffic, errors and saturation.",
+      "Build a simple dashboard and one alert rule."
+     ],
+     "check": "Stopping the database makes the health check fail and the alert fire within a minute."
+    },
+    {
+     "title": "Failure drills",
+     "tasks": [
+      "Kill a replica during a load test; then make the cache unavailable.",
+      "Write a short postmortem for each drill."
+     ],
+     "check": "With one replica down, the error rate stays near zero, and with the cache down the service still works, more slowly."
+    }
+   ],
+   "stretch": [
+    "Analytics events through a queue.",
+    "Custom aliases with collision handling.",
+    "Rate limiting per client."
+   ],
+   "rubric": [
+    "Clear design document with capacity estimates.",
+    "Measured scaling results.",
+    "Working monitoring and alerting.",
+    "Failure drills with honest postmortems."
+   ]
+  },
+  {
+   "id": "auto-file-organiser",
+   "domain": "auto",
+   "title": "A safe file organiser script",
+   "level": "starter",
+   "summary": "Write a script that tidies a messy downloads folder: classify files, rename them with patterns, and move them, with a dry-run mode, logging and the ability to run twice safely.",
+   "skills": [
+    "auto.scripting",
+    "auto.regex",
+    "auto.debug"
+   ],
+   "milestones": [
+    {
+     "title": "Scan and classify",
+     "tasks": [
+      "Walk a folder and classify files by extension into documents, images, archives and others.",
+      "Read rules from a small config file."
+     ],
+     "check": "Run on a test folder you generated with 50 files, the printed classification matches your expectations."
+    },
+    {
+     "title": "Dry run",
+     "tasks": [
+      "Print every planned move and rename without touching anything.",
+      "Make dry run the default; require a flag to apply changes."
+     ],
+     "check": "After a dry run, a checksum listing of the test folder is unchanged."
+    },
+    {
+     "title": "Renaming with regex",
+     "tasks": [
+      "Normalise names: lower case, spaces to hyphens, and dates like 03-15-2024 to 2024-03-15.",
+      "Resolve name collisions by adding a counter."
+     ],
+     "check": "Unit tests for the renaming function cover 15 tricky names, including collisions and names without extensions."
+    },
+    {
+     "title": "Apply, log and run twice",
+     "tasks": [
+      "Apply the plan, log every action with a timestamp, and write an undo file.",
+      "Running the script a second time must change nothing."
+     ],
+     "check": "The second run reports zero actions, and running the undo file restores the original folder exactly (checksums match)."
+    }
+   ],
+   "stretch": [
+    "Detect duplicate files by hash.",
+    "Schedule it to run nightly."
+   ],
+   "rubric": [
+    "Never loses or overwrites a file.",
+    "Idempotent and undoable.",
+    "Well-tested renaming logic.",
+    "Clear logs."
+   ]
+  },
+  {
+   "id": "auto-etl-pipeline",
+   "domain": "auto",
+   "title": "An ETL pipeline from messy files to a clean database",
+   "level": "core",
+   "summary": "Extract data from messy CSV and JSON files, clean and validate it, load it idempotently into SQLite, and produce a data-quality report on a schedule.",
+   "skills": [
+    "auto.data",
+    "auto.regex",
+    "db.sql",
+    "auto.workflow"
+   ],
+   "milestones": [
+    {
+     "title": "Extract",
+     "tasks": [
+      "Read CSV files (with quoted commas and different encodings) and a JSON export of nested records.",
+      "Record the source file and row number for every record."
+     ],
+     "check": "Row counts read equal the row counts in the files, checked with an independent count."
+    },
+    {
+     "title": "Transform and validate",
+     "tasks": [
+      "Normalise dates, phone numbers and currency amounts with regular expressions and parsers.",
+      "Deduplicate on a natural key and validate types, ranges and required fields.",
+      "Send invalid rows to a quarantine file with the reason."
+     ],
+     "check": "Every input row ends up either loaded or quarantined with a reason, and the two counts add up to the total."
+    },
+    {
+     "title": "Load idempotently",
+     "tasks": [
+      "Create the target schema and upsert on natural keys inside a transaction."
+     ],
+     "check": "Running the pipeline twice on the same input leaves identical table contents (compare a checksum of a sorted dump)."
+    },
+    {
+     "title": "Quality report",
+     "tasks": [
+      "Produce a report: rows in, loaded, quarantined by reason, null rates per column and freshness."
+     ],
+     "check": "Introducing 10 known bad rows into the input shows exactly 10 extra quarantined rows with the right reasons."
+    },
+    {
+     "title": "Schedule and monitor",
+     "tasks": [
+      "Run it on a schedule with logging, a lock against overlapping runs and an alert on failure."
+     ],
+     "check": "A deliberately broken input file produces a failure alert, and the next good run succeeds without manual cleanup."
+    }
+   ],
+   "stretch": [
+    "Incremental loads using a high-water mark.",
+    "Unit tests for each transform function.",
+    "Load into a columnar file format for analytics."
+   ],
+   "rubric": [
+    "Nothing is silently dropped.",
+    "Idempotent loads proven.",
+    "Validation rules documented.",
+    "Operational logging and alerting."
+   ]
+  },
+  {
+   "id": "auto-weekly-report",
+   "domain": "auto",
+   "title": "An automated weekly business report system",
+   "level": "capstone",
+   "summary": "Orchestrate a pipeline that pulls data, builds pivot-style summaries and charts, writes a spreadsheet and a formatted report, and delivers it every week, with retries, backfills and tests.",
+   "skills": [
+    "auto.reports",
+    "auto.workflow",
+    "auto.spreadsheet",
+    "auto.office"
+   ],
+   "milestones": [
+    {
+     "title": "Task graph",
+     "tasks": [
+      "Model the job as a DAG: extract, transform, aggregate, chart, render, deliver.",
+      "Write a small runner (or use an orchestrator) that runs tasks in dependency order and passes outputs along."
+     ],
+     "check": "A dry run prints the tasks in a valid topological order, and a task with an unmet dependency never starts."
+    },
+    {
+     "title": "Aggregations",
+     "tasks": [
+      "Compute pivot-style summaries: revenue by region and week, top 10 products, week-over-week change.",
+      "Verify them against a pivot table you build by hand in a spreadsheet on a small sample."
+     ],
+     "check": "Your numbers match the hand-built pivot exactly on the sample data."
+    },
+    {
+     "title": "Charts and spreadsheet",
+     "tasks": [
+      "Generate trend and comparison charts.",
+      "Write a spreadsheet with a summary sheet, data sheets, formulas for totals and formatted headers."
+     ],
+     "check": "Opening the spreadsheet shows working formulas (changing a value updates the total) and readable charts."
+    },
+    {
+     "title": "Formatted report",
+     "tasks": [
+      "Fill a document or HTML template with the week's figures, charts and commentary placeholders.",
+      "Export it to PDF."
+     ],
+     "check": "The PDF for a past week shows the same figures as the spreadsheet for that week."
+    },
+    {
+     "title": "Reliability",
+     "tasks": [
+      "Schedule weekly runs with retries and exponential backoff, a lock against overlap and alerting on final failure.",
+      "Support backfilling any past week by parameter."
+     ],
+     "check": "Backfilling three past weeks produces three reports identical to separate single runs, and a simulated network failure is retried and then succeeds."
+    },
+    {
+     "title": "Tests and hand-over",
+     "tasks": [
+      "Unit-test the aggregations and integration-test the whole DAG on fixture data.",
+      "Write a runbook: how to rerun, backfill and fix common failures."
+     ],
+     "check": "The test suite passes, and someone else can rerun a failed week using only the runbook."
+    }
+   ],
+   "stretch": [
+    "Email or chat delivery with a preview.",
+    "Anomaly flags on unusual week-over-week changes.",
+    "Parameterised reports per region."
+   ],
+   "rubric": [
+    "Numbers verified against an independent hand calculation.",
+    "Reliable scheduling with retries and backfills.",
+    "Polished, readable outputs.",
+    "Tests and a usable runbook."
+   ]
+  }
+ ]
+}

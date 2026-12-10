@@ -671,14 +671,14 @@
     let o = '';
     /* --- the vault: one strongbox per row, padlocks on the front, the queue on the floor --- */
     const vw = nar ? W : Math.round(W * 0.55), nr = rows.length, gwI = nr === 2 ? 7.0 : 3.8, gdI = 3.6;
-    const I = NX.isoFit(vw, gwI, gdI, 2.0, 18, nr === 1 ? 52 : 42), vOff = 40, vh = I.h + vOff;
+    const I = NX.isoFit(vw, gwI, gdI, 2.0, 18, nr === 1 ? 52 : 42), vOff = vw < 340 ? 66 : 40, vh = I.h + vOff;
     o += `<g transform="translate(0,${vOff})">`;
     o += I.tile(0, 0, gwI, gdI, NX.shade('#b8a98c', 0), { stroke: '#fff', sw: 1 }) + I.tile(0.12, 0.12, gwI - 0.24, gdI - 0.24, '#a89878');
     for (let gx = 1; gx < gwI; gx += 1) o += I.link([gx, 0.12, 0], [gx, gdI - 0.12, 0], { color: '#97876a', width: 1 });
     for (let gy = 1; gy < gdI; gy += 1) o += I.link([0.12, gy, 0], [gwI - 0.12, gy, 0], { color: '#97876a', width: 1 });
     rows.forEach((r, i) => {
       const bx = 0.45 + i * 3.6, by = 0.35, bw = 2.2, bd = 1.25, bh = 1.15, row = lk.rows[r], L = lk.locks[r];
-      o += I.block(bx, by, 0, bw, bd, bh, STEEL, { label: `row ${r}`, size: 15 });
+      o += I.block(bx, by, 0, bw, bd, bh, STEEL, { label: vw < 340 && nr > 1 ? r : `row ${r}`, size: 15 });
       const held = (L.X ? [['X', L.X]] : []).concat(L.S.map((h) => ['S', h])), fc = I.P(bx + bw / 2, by + bd, bh * 0.5);
       held.forEach(([m, who], j) => { o += padlock(fc[0] - (held.length - 1) * 26 + j * 52, fc[1] + 4, m, who); });
       if (!held.length) o += NX.label(fc[0], fc[1] + 9, 'unlocked', { size: 13, fill: '#ffffff', halo: false, weight: 700 });
@@ -804,6 +804,18 @@
 
   NX.registerSim({
     id: ID, title: 'Query Dungeon & Locksmith', engine,
+    howto: {
+      tap: 'In the dungeon, tap "Insert" buttons to add keys, then pick a plan: use the index or scan the whole table. In the locksmith, tap each transaction\'s next step and watch who waits for whose lock.',
+      win: 'Do what the goal says with the fewest page reads, or with every transaction committed and the totals right.',
+      levels: [
+        { tap: 'Tap "Insert" until a page splits (watch the tree grow a level), then tap "Use the index" to find the row.', win: 'A split must have happened and the search must take at most 3 page reads.' },
+        { tap: 'For each query, choose "Use the index" or "Scan the whole table".', win: 'Pick the cheaper plan for all four queries.' },
+        { tap: 'Step the transfer and the audit (T1, T2 buttons), then change the isolation level and restart.', win: 'Show the dirty read once, then block it so the audit totals 200.' },
+        { tap: 'Pick an isolation level, then step both tellers.', win: 'Both deposits land and A ends at 150.' },
+        { tap: 'Step the three transactions until they wait on each other, tap "Find the cycle", abort one and retry it.', win: 'All three commit with A at 110 and B at 90.' },
+      ],
+      terms: [['page', 'one block of the index or table read from disk'], ['B+ tree', 'an index whose pages split as they fill, keeping every search a few reads deep'], ['isolation level', 'how much one transaction may see of another\'s unfinished work'], ['deadlock', 'two transactions each waiting for a lock the other holds']],
+    },
     sandbox: 'Two rooms. In the dungeon, grow a B+ tree index and race it against a full table scan. In the locksmith, run transactions under an isolation level and watch the locks.',
     view: { render: (ctx, s) => (s.room === 'dungeon' ? dungeon(ctx, s) : locks(ctx, s)) },
   });

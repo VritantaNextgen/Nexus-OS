@@ -101,6 +101,8 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const col = (k) => KIND[k] || 'var(--sheet)';
   const f1 = (v) => Math.round(v * 10) / 10;
+  // wide content scrolls sideways inside .al-scroll; the player adds the edge fades and keeps the lit cell in view
+  const scroller = (inner, cls) => `<div class="al-sw${cls ? ' ' + cls : ''}"><div class="al-scroll">${inner}</div></div>`;
   const legendOf = (kinds, L) => {
     const used = [...new Set(kinds.filter((k) => KIND[k]))];
     if (!used.length) return '';
@@ -124,12 +126,12 @@
       const cellsHtml = cells.map((v, i) => {
         const k = hl[i];
         const bar = bars ? `<b class="al-bar" style="height:${f1(8 + 72 * Math.abs(v) / max)}px;background:${k ? col(k) : 'var(--al-bar)'}"></b>` : '';
-        return `<div class="al-cell${bars ? ' tall' : ''}" style="width:${cw}px">${bar}<span class="al-v" style="${!bars && k ? `background:${col(k)};color:#fff` : ''}">${esc(v === null ? '·' : v)}</span>${r.idx === false ? '' : `<small>${i}</small>`}<em>${(byIdx[i] || []).map(esc).join(' ')}</em></div>`;
+        return `<div class="al-cell${bars ? ' tall' : ''}${k ? ' hl' : ''}"${k ? ` data-k="${esc(k)}"` : ''} style="width:${cw}px">${bar}<span class="al-v" style="${!bars && k ? `background:${col(k)};color:#fff` : ''}">${esc(v === null ? '·' : v)}</span>${r.idx === false ? '' : `<small>${i}</small>`}<em>${(byIdx[i] || []).map(esc).join(' ')}</em></div>`;
       }).join('');
       const tail = byIdx[n] ? `<div class="al-cell" style="width:${cw}px"><span class="al-v ghost"></span><small></small><em>${byIdx[n].map(esc).join(' ')}</em></div>` : '';
       return `<div class="al-row">${r.label ? `<div class="al-rl">${esc(r.label)}</div>` : ''}<div class="al-cells">${cellsHtml}${tail}${!cells.length ? '<span class="al-empty">empty</span>' : ''}</div></div>`;
     }).join('');
-    return { html: `<div class="al-arr">${html}</div>`, kinds };
+    return { html: scroller(`<div class="al-arr">${html}</div>`), kinds };
   }
 
   function layoutCircle(ids, w, h) {
@@ -181,18 +183,18 @@
       const c = cells[i] == null ? '.' : String(cells[i]), k = hl[i];
       const bg = k ? col(k) : fill[c] || 'var(--sheet)';
       const t = tx[i] != null ? tx[i] : c === 'Q' ? '♛' : c === 'S' ? 'S' : c === 'G' ? 'G' : /^[A-Za-z0-9]$/.test(c) && c !== '.' ? c : '';
-      s += `<span style="width:${cs}px;height:${cs}px;background:${bg};color:${k || c === '#' || c === 'S' || c === 'G' ? '#fff' : 'var(--ink)'};font-size:${Math.max(10, cs * 0.42)}px">${esc(t)}</span>`;
+      s += `<span${k ? ` class="hl" data-k="${esc(k)}"` : ''} style="width:${cs}px;height:${cs}px;background:${bg};color:${k || c === '#' || c === 'S' || c === 'G' ? '#fff' : 'var(--ink)'};font-size:${f1(Math.max(11, cs * 0.42))}px">${esc(t)}</span>`;
     }
-    return { html: s + '</div>', kinds };
+    return { html: scroller(s + '</div>'), kinds };
   }
 
   function viewTable(st) {
     const hl = st.hl || {}, kinds = Object.values(hl);
     const cols = st.cols || [], rows = st.rows || [], rl = st.rowLabels;
-    let s = `<div class="al-tw"><table class="al-tab">`;
+    let s = `<table class="al-tab${rl ? ' rl' : ''}">`;
     if (cols.length) s += `<thead><tr>${rl ? `<th>${esc(st.corner || '')}</th>` : ''}${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>`;
-    s += '<tbody>' + rows.map((r, i) => `<tr>${rl ? `<th>${esc(rl[i])}</th>` : ''}${r.map((v, j) => { const k = hl[i + ',' + j]; return `<td style="${k ? `background:${col(k)};color:#fff;font-weight:800` : ''}">${esc(v == null ? '' : v)}</td>`; }).join('')}</tr>`).join('') + '</tbody></table></div>';
-    return { html: s, kinds };
+    s += '<tbody>' + rows.map((r, i) => `<tr>${rl ? `<th>${esc(rl[i])}</th>` : ''}${r.map((v, j) => { const k = hl[i + ',' + j], txt = String(v == null ? '' : v); const cl = [k ? 'hl' : '', txt.length > 22 ? 'long' : ''].filter(Boolean).join(' '); return `<td${cl ? ` class="${cl}"` : ''}${k ? ` data-k="${esc(k)}"` : ''} style="${k ? `background:${col(k)};color:#fff;font-weight:800` : ''}">${esc(txt)}</td>`; }).join('')}</tr>`).join('') + '</tbody></table>';
+    return { html: scroller(s, 'al-tw'), kinds };
   }
 
   function viewTree(st, w) {
@@ -212,7 +214,8 @@
       ch.forEach((c) => walk(c, d + 1));
       pos[id] = [(pos[ch[0]][0] + pos[ch[ch.length - 1]][0]) / 2, d];
     })(root, 0);
-    const W = Math.max(280, Math.min(Math.max(w, 300), 900)), unit = Math.min(64, (W - 40) / Math.max(1, next)), Hh = 60 + depth * 64;
+    // never squeeze nodes below a readable width: a wide tree scrolls sideways instead
+    const need = 40 + next * 50, W = Math.max(240, Math.min(w, 900), need), unit = Math.min(64, (W - 40) / Math.max(1, next)), Hh = 60 + depth * 64;
     const X = (x) => 20 + x * unit + Math.max(0, (W - 40 - next * unit) / 2), Y = (d) => 30 + d * 64;
     let g = `<svg viewBox="0 0 ${W} ${Hh}" class="al-svg" role="img" aria-label="tree">`;
     Object.values(nodes).forEach((n) => (n.children || []).forEach((c, i) => {
@@ -225,15 +228,19 @@
       const k = hl[n.id], x = X(pos[n.id][0]), y = Y(pos[n.id][1]), lab = String(n.label), bw = Math.max(34, lab.length * 9 + 14);
       const base = n.color === 'red' ? '#c8202f' : n.color === 'black' ? '#2b2420' : 'var(--sheet)';
       const fill = k ? col(k) : base, ink = k || n.color ? '#fff' : 'var(--ink)';
-      g += `<rect x="${f1(x - bw / 2)}" y="${f1(y - 16)}" width="${f1(bw)}" height="32" rx="${lab.length > 3 ? 8 : 16}" fill="${fill}" stroke="${k && n.color ? 'var(--ink)' : 'var(--ink)'}" stroke-width="${k && n.color ? 4 : 2.5}"/><text x="${f1(x)}" y="${f1(y + 5)}" class="al-nl" fill="${ink}">${esc(lab)}</text>`;
+      g += `${k ? `<g class="hl" data-k="${esc(k)}">` : '<g>'}<rect x="${f1(x - bw / 2)}" y="${f1(y - 16)}" width="${f1(bw)}" height="32" rx="${lab.length > 3 ? 8 : 16}" fill="${fill}" stroke="${k && n.color ? 'var(--ink)' : 'var(--ink)'}" stroke-width="${k && n.color ? 4 : 2.5}"/><text x="${f1(x)}" y="${f1(y + 5)}" class="al-nl" fill="${ink}">${esc(lab)}</text>`;
       if (n.note != null) g += `<text x="${f1(x)}" y="${f1(y + 30)}" class="al-nd">${esc(n.note)}</text>`;
+      g += '</g>';
     });
-    return { html: g + '</svg>', kinds };
+    g += '</svg>';
+    return { html: W > Math.max(w, 240) + 1 ? scroller(g.replace('class="al-svg"', `class="al-svg" style="width:${W}px;max-width:none"`)) : g, kinds };
   }
 
   function viewGantt(st, w) {
     const segs = st.segments || [], T = Math.max(1, st.end != null ? st.end : segs.reduce((m, s) => Math.max(m, s.end), 0));
-    const W = Math.max(280, Math.min(w, 760)), unit = (W - 20) / T, kinds = segs.map((s) => s.kind).filter(Boolean);
+    // the shortest piece gets at least 24 px so its label and tick stay readable; a long timeline scrolls sideways
+    const minSeg = segs.reduce((m, s) => (s.end > s.start ? Math.min(m, s.end - s.start) : m), T);
+    const W = Math.round(Math.max(Math.max(280, Math.min(w, 760)), Math.min(4000, 20 + T * Math.min(60, 24 / minSeg)))), unit = (W - 20) / T, kinds = segs.map((s) => s.kind).filter(Boolean);
     const pal = ['#5a7ec8', '#e88cb0', '#5fae8c', '#e2a23b', '#9a7fd1', '#d9694f', '#4fb0c6', '#a3a04a'];
     const cmap = {};
     let ci = 0;
@@ -247,8 +254,9 @@
     const ticks = new Set([0, T]);
     segs.forEach((s) => { ticks.add(s.start); ticks.add(s.end); });
     [...ticks].sort((a, b) => a - b).forEach((t) => { g += `<text x="${f1(10 + t * unit)}" y="70" class="al-nd">${esc(t)}</text>`; });
-    if (st.now != null) g += `<line x1="${f1(10 + st.now * unit)}" y1="6" x2="${f1(10 + st.now * unit)}" y2="58" stroke="var(--red)" stroke-width="3"/>`;
-    return { html: g + '</svg>', kinds };
+    if (st.now != null) g += `<line class="hl" x1="${f1(10 + st.now * unit)}" y1="6" x2="${f1(10 + st.now * unit)}" y2="58" stroke="var(--red)" stroke-width="3"/>`;
+    g += '</svg>';
+    return { html: W > Math.max(280, Math.min(w, 760)) + 1 ? scroller(g.replace('class="al-svg"', `class="al-svg" style="width:${W}px;max-width:none"`)) : g, kinds };
   }
 
   const RENDER = { array: viewArray, graph: viewGraph, grid: viewGrid, table: viewTable, tree: viewTree, gantt: viewGantt };

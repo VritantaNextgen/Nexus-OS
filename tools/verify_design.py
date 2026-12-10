@@ -17,6 +17,7 @@ Checks data/design/topics.json and data/design/cases.json:
 - brand neutrality: no companies, products, tutorial sites, universities or certification bodies.
 
 Usage: python3 tools/verify_design.py [--topics-only] [--cases-only]
+       python3 tools/verify_design.py --render [390,320]   # measure every diagram in dist/ in a browser at phone widths
 Without flags both files must exist; a missing cases.json fails unless --topics-only is given.
 """
 import argparse
@@ -121,6 +122,7 @@ SLUG = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 # Minimum sizes. Topics follow the brief; case minimums are deliberately modest.
 TOPIC_BODY_WORDS = (350, 900)
 TOPIC_DRILLS = (3, 5)
+TOPIC_ANSWER_WORDS = (40, 180)  # interview_answers: one model answer per interview question
 CASE_MIN = {"functional": 3, "nonfunctional": 3, "out_of_scope": 1, "estimates": 3, "api": 2, "data_model": 1,
             "walkthrough_words": 250, "deep_dives": 2, "deep_dive_words": 80, "bottlenecks": 2, "tradeoffs": 3,
             "extensions": 2, "mistakes": 3, "drills": 4}
@@ -492,6 +494,26 @@ class Gate:
             self.tradeoffs(where, t.get("tradeoffs"))
             self.str_list(where, t.get("mistakes"), 3, "mistakes")
             self.str_list(where, t.get("interview"), 3, "interview")
+            ia = t.get("interview_answers")  # optional: a short model answer per interview question, same order
+            if ia is not None:
+                if not isinstance(ia, list) or len(ia) != len(t.get("interview") or []):
+                    self.err(where, "interview_answers, when given, must be a list as long as interview, in the same order")
+                else:
+                    for k, ans in enumerate(ia):
+                        if not isinstance(ans, str) or not 8 <= words(ans) <= 220:
+                            self.err(where, f"interview_answers[{k}] must be a short model answer (8-220 words)")
+            # model answers: one per interview question, same order, 40-180 words each, markdown (no HTML);
+            # brand neutrality is covered by self.brand(where, t) below, which scans every field but `related`
+            qs, ans = t.get("interview"), t.get("interview_answers")
+            if not isinstance(ans, list) or not isinstance(qs, list) or len(ans) != len(qs):
+                self.err(where, f"interview_answers must be a list with one answer per interview question "
+                                f"({len(qs) if isinstance(qs, list) else 0})")
+            else:
+                for i, a in enumerate(ans):
+                    n = self.text(f"{where} interview answer {i + 1}", a, TOPIC_ANSWER_WORDS[0], "answer")
+                    if n > TOPIC_ANSWER_WORDS[1]:
+                        self.err(f"{where} interview answer {i + 1}",
+                                 f"answer has {n} words, limit {TOPIC_ANSWER_WORDS[1]}")
             self.drills(where, t.get("drills"), TOPIC_DRILLS[0], TOPIC_DRILLS[1], acc)
             self.related(where, t.get("related"), refs, ("skills", "topics"))
             if tid in (t.get("related") or {}).get("topics", []):
@@ -586,11 +608,117 @@ def load_refs():
             "topics": {t[0] for t in TOPICS}, "cases": set(CASES)}
 
 
+# ---------------------------------------------------------------- rendering (owned by the Studio): --render
+RENDER_JS = r"""
+() => {
+  const out = [], figs = [...document.querySelectorAll('#dzView .dz-fig')];
+  const R = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+  const hit = (a, b, m) => a[0] < b[2] - m && a[2] > b[0] + m && a[1] < b[3] - m && a[3] > b[1] + m;
+  const inside = (a, b, m) => a[0] >= b[0] - m && a[1] >= b[1] - m && a[2] <= b[2] + m && a[3] <= b[3] + m;
+  const v = document.querySelector('#v-design');
+  if (document.documentElement.scrollWidth > innerWidth + 1 || v.scrollWidth > v.clientWidth + 1) out.push('the page scrolls sideways');
+  let minFs = 99;
+  figs.forEach((f, fi) => {
+    const tag = `figure ${fi + 1}`, svg = f.querySelector('svg.dz-svg'), pan = f.querySelector('.dz-pan');
+    if (!svg) { out.push(`${tag}: no drawing`); return; }
+    if (!svg.classList.contains('dz-ph')) out.push(`${tag}: not the phone layout`);
+    if (pan.scrollWidth > pan.clientWidth + 1) out.push(`${tag}: pans sideways (${pan.scrollWidth} > ${pan.clientWidth})`);
+    const S = R(svg), k = (S[2] - S[0]) / svg.viewBox.baseVal.width;
+    const nodes = [...svg.querySelectorAll('.dz-n')].map(n => ({ id: n.dataset.n, box: R(n.querySelector('.dz-box')), text: n.querySelector('.dz-nl') ? R(n.querySelector('.dz-nl')) : null, cnt: n.querySelector('.dz-cnt rect') ? R(n.querySelector('.dz-cnt rect')) : null }));
+    const labs = [...svg.querySelectorAll('.dz-el')].map(g => ({ box: R(g.querySelector('rect')), t: g.textContent }));
+    svg.querySelectorAll('text').forEach(t => {
+      const fs = parseFloat(getComputedStyle(t).fontSize) * k; minFs = Math.min(minFs, fs);
+      if (fs < 11) out.push(`${tag}: text "${t.textContent.slice(0, 24)}" renders at ${fs.toFixed(1)} px`);
+      if (!inside(R(t), S, 1)) out.push(`${tag}: text "${t.textContent.slice(0, 24)}" spills out of the drawing`);
+    });
+    nodes.forEach((a, i) => {
+      if (a.text && !inside(a.text, a.box, 2)) out.push(`${tag}: label of ${a.id} spills out of its box`);
+      nodes.slice(i + 1).forEach(b => { if (hit(a.box, b.box, -2)) out.push(`${tag}: nodes ${a.id} and ${b.id} overlap`); });
+      nodes.forEach(b => { if (b !== a && a.cnt && hit(a.cnt, b.box, 0)) out.push(`${tag}: the count of ${a.id} covers ${b.id}`); });
+    });
+    labs.forEach((l, i) => {
+      nodes.forEach(n => { if (hit(l.box, n.box, 0)) out.push(`${tag}: edge label "${l.t}" covers node ${n.id}`); if (n.cnt && hit(l.box, n.cnt, 0)) out.push(`${tag}: edge label "${l.t}" covers the count of ${n.id}`); });
+      labs.slice(i + 1).forEach(m => { if (hit(l.box, m.box, 0)) out.push(`${tag}: edge labels "${l.t}" and "${m.t}" overlap`); });
+    });
+    /* every edge stays clear of the nodes it does not join */
+    svg.querySelectorAll('.dz-e[data-e]').forEach(p => {
+      const [a, b] = p.dataset.e.split('|'), L = p.getTotalLength(), M = p.getScreenCTM();
+      for (let d = 0; d <= L; d += 3) {
+        const q = p.getPointAtLength(d), x = M.a * q.x + M.c * q.y + M.e, y = M.b * q.x + M.d * q.y + M.f;
+        const n = nodes.find(n => n.id !== a && n.id !== b && x > n.box[0] + 3 && x < n.box[2] - 3 && y > n.box[1] + 3 && y < n.box[3] - 3);
+        if (n) { out.push(`${tag}: edge ${a} to ${b} runs through node ${n.id}`); break; }
+      }
+    });
+  });
+  return { figs: figs.length, problems: out, minFs: figs.length ? minFs : null };
+}
+"""
+
+
+def render_check(widths, dist=None):
+    """Open every chapter and case with a diagram in a browser at phone widths and measure each drawing:
+    phone layout in use, no sideways panning, every SVG text renders at 11 px or more and stays inside
+    the drawing and its node, no nodes, edge labels or count badges overlap, and no edge runs through a node."""
+    import functools, http.server, socketserver, threading
+    from playwright.sync_api import sync_playwright
+    dist = os.path.abspath(dist or os.path.join(ROOT, "dist"))
+    tp = json.load(open(os.path.join(dist, "data", "design", "topics.json"), encoding="utf-8"))
+    cs = json.load(open(os.path.join(dist, "data", "design", "cases.json"), encoding="utf-8"))
+    pages = [("#design-" + t["id"], 1) for t in tp["topics"] if t.get("diagram")]
+    pages += [("#design-case-" + c["id"], (1 if c.get("diagram") else 0) + sum(1 for d in c.get("deep_dives", []) if d.get("diagram"))) for c in cs["cases"]]
+    pages = [p for p in pages if p[1]]
+    class Q(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *x): pass
+    srv = socketserver.TCPServer(("127.0.0.1", 0), functools.partial(Q, directory=dist))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/index.html"
+    bad, total, minfs = 0, 0, {}
+    with sync_playwright() as p:
+        b = p.chromium.launch(args=["--no-sandbox"])
+        for w in widths:
+            ctx = b.new_context(viewport={"width": w, "height": 844}, has_touch=True, is_mobile=True)
+            ctx.route("**/fonts.googleapis.com/**", lambda r: r.abort())
+            pg = ctx.new_page(); errs = []
+            pg.on("pageerror", lambda e: errs.append(str(e)[:200]))
+            pg.goto(url, wait_until="networkidle")
+            for route, n in pages:
+                pg.evaluate("h=>location.hash=h", route)
+                try:
+                    pg.wait_for_function("n=>document.querySelectorAll('#dzView .dz-fig svg.dz-svg').length>=n", arg=n, timeout=8000)
+                except Exception:
+                    pass  # counted below as a missing drawing
+                pg.wait_for_timeout(120)
+                r = pg.evaluate(RENDER_JS)
+                total += r["figs"]
+                if r["minFs"] is not None:
+                    minfs[w] = min(minfs.get(w, 99), r["minFs"])
+                if r["figs"] != n:
+                    r["problems"].append(f"{r['figs']} drawings, expected {n}")
+                for msg in r["problems"]:
+                    bad += 1
+                    print(f" - [{w}] {route}: {msg}")
+            for e in errs:
+                bad += 1
+                print(f" - [{w}] page error: {e}")
+            ctx.close()
+        b.close()
+    srv.shutdown()
+    print(f"  render {total} drawings measured at {', '.join(map(str, widths))} px; smallest text "
+          + ", ".join(f"{minfs[w]:.1f} px at {w}" for w in widths if w in minfs))
+    print("PASS" if not bad else f"FAIL ({bad} problems)")
+    return bad == 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--topics-only", action="store_true", help="skip cases.json (while it is being written)")
     ap.add_argument("--cases-only", action="store_true", help="skip topics.json")
+    ap.add_argument("--render", nargs="?", const="390,320", metavar="WIDTHS",
+                    help="instead of the data checks, measure every diagram in the built app (dist/) at these phone widths (default 390,320)")
+    ap.add_argument("--dist", help="built app folder for --render (default dist/)")
     a = ap.parse_args()
+    if a.render:
+        sys.exit(0 if render_check([int(x) for x in a.render.split(",")], a.dist) else 1)
     g = Gate()
     refs = load_refs()
     for name, skip, fn in (("topics", a.cases_only, g.topics), ("cases", a.topics_only, g.cases)):

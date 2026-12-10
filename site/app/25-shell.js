@@ -10,6 +10,8 @@ const ICON={
   library:'<path d="M4 4h4v16H4zM10 4h4v16h-4z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 5.5l3.5-1 3 15-3.5 1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
   search:'<circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M15 15l5.5 5.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
   menu:'<circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/>',
+  path:'<circle cx="5" cy="18" r="2.4" fill="currentColor"/><circle cx="19" cy="6" r="2.4" fill="currentColor"/><path d="M7.4 18H14a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="1 4"/>',
+  out:'<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
   close:'<path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
   flame:'<path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 2-7 2 1 3 3 3 5 1-3 1-6 1-9z" fill="currentColor"/>',
 };
@@ -32,6 +34,7 @@ function parseRoute(){
   if(h==='stories')return{v:'story',d:null};if((m=/^story-([a-z]+)(?:-(\d+))?$/.exec(h))&&DOM[m[1]])return{v:'story',d:m[1],p:m[2]!=null?+m[2]:null};if((m=/^present-(.+)$/.exec(h))&&SLUG2[m[1]])return{v:'present',id:SLUG2[m[1]]};
   if(h==='review')return{v:'journal',review:true};
   if(h==='design')return{v:'design'};if((m=/^design-(case|game)-([a-z0-9-]+)$/.exec(h)))return{v:'design',k:m[1],id:m[2]};if((m=/^design-([a-z0-9-]+)$/.exec(h)))return{v:'design',k:'topic',id:m[1]};
+  {const pr=typeof pathParse==='function'?pathParse(h):null;if(pr)return pr} // #path, #interview, #projects, #sheet-<island> (48-path.js)
   if(VIEWS.includes(h))return{v:h};
   return{v:'atlas'};
 }
@@ -49,6 +52,7 @@ function applyRoute(){
   if(r.v==='notes')renderNotesView(r);
   if(r.v==='story')openStory(r.d,r.p);if(r.v==='present')openPresent(r.id);else closePresent();
   if(r.v==='design')openDesign(r);else if(typeof dzLeave==='function')dzLeave();
+  if(typeof pathRoute==='function')pathRoute(r); // 48-path.js
   if(r.v==='research')renderPapers();
   if(r.v==='library'){LT=S.sel;renderLibrary()}
   if(r.v!=='skill'&&lessonInst){lessonInst.destroy();lessonInst=null;curLesson=null}
@@ -60,31 +64,89 @@ function applyRoute(){
 }
 addEventListener('hashchange',applyRoute);
 
+/* the dock's places; the title says what each one is (the glossary in the menu says it too) */
+const DOCK=[['atlas','Atlas','Atlas: the map of all eight islands'],['journal','Journal','Journal: your progress, reviews and mock exams'],['workshop','Workshop','Workshop: the eight island games'],['lab','Lab','Algorithm Lab: watch algorithms run step by step'],['design','Studio','System Design Studio: designing large systems'],['research','Research','Research: new papers for each island'],['library','Library','Library: free books, docs and courses'],['search','Search','Search everything (Ctrl K)']];
 function renderDock(){
   const due=dueIds().length,on=ROUTE==='island'||ROUTE==='skill'?'atlas':ROUTE==='sim'?'workshop':ROUTE;
-  $('#dock').innerHTML=[['atlas','Atlas'],['journal','Journal'],['workshop','Workshop'],['lab','Lab'],['design','Studio'],['research','Research'],['library','Library'],['search','Search']].map(([k,l])=>`<button type="button" data-dock="${k}" ${k===on?'aria-current="page"':''}>${ic(k)}<span>${l}</span>${k==='journal'&&due?`<b class="badge" aria-label="${due} reviews due">${due}</b>`:''}</button>`).join('');
+  $('#dock').innerHTML=DOCK.map(([k,l,t])=>`<button type="button" data-dock="${k}" title="${esc(t)}" ${k===on?'aria-current="page"':''}>${ic(k)}<span>${l}</span>${k==='journal'&&due?`<b class="badge" aria-label="${due} reviews due">${due}</b>`:''}</button>`).join('');
 }
 $('#dock').addEventListener('click',e=>{const b=e.target.closest('[data-dock]');if(!b)return;const k=b.dataset.dock;if(k==='search')openPalette();else if(k==='atlas'&&ROUTE==='atlas')flyTo(camHome());else go(k)});
 $('#hud .brand').addEventListener('click',e=>{if(ROUTE==='atlas'){e.preventDefault();flyTo(camHome())}});
 
 function renderHud(){
   const lvn=Math.floor(S.xp/500)+1,into=S.xp%500,due=dueIds().length,st=streakNow();
-  $('#hudStats').innerHTML=`<button type="button" class="hchip due" data-h="review" ${due?'':'hidden'}>${due} to review</button><span class="hchip streak" title="Day streak">${ic('flame',18)}${st}</span><button type="button" class="hlvl" data-h="journal" aria-label="Level ${lvn}, ${S.xp} XP"><b>${lvn}</b><span class="hxp"><i style="width:${into/5}%"></i></span></button>`;
+  $('#hudStats').innerHTML=`<button type="button" class="hchip due" data-h="review" aria-label="${due} ${due===1?'question':'questions'} to review" ${due?'':'hidden'}>${due}<span class="hdl"> to review</span><span class="hds"> due</span></button><button type="button" class="hchip streak" data-gloss="streak" title="Streak: days in a row you have studied" aria-label="Streak: ${st} ${st===1?'day':'days'} in a row. What is a streak?">${ic('flame',18)}${st}</button><button type="button" class="hlvl" data-h="journal" title="Level ${lvn}: every 500 XP (experience points) is a new level" aria-label="Level ${lvn}, ${S.xp} XP. Open the journal"><b>${lvn}</b><span class="hxp"><i style="width:${into/5}%"></i></span></button>`;
 }
 $('#hud').addEventListener('click',e=>{const b=e.target.closest('[data-h]');if(!b)return;const h=b.dataset.h;
   if(h==='review')go('review');if(h==='journal')go('journal');if(h==='search')openPalette();if(h==='menu')toggleMenu();if(h==='continue')go('skill-'+slugOf(nextSkill()))});
 
 {let m=null;try{m=localStorage.getItem('nexus-today-min')}catch(err){}if(m==='1'||(m===null&&(innerWidth<700||innerHeight<560)))$('#today').classList.add('min')}
+/* today's path: three small goals, each a button that takes you to do it. Nothing counts as done before you act:
+   the third goal is clearing reviews when any were due today, otherwise watching one algorithm run (or clearing a game level) */
+function todayGoals(){
+  const d=dayLog(),due=dueIds().length;if(due&&!d.rv)d.rv=1;
+  const play=Math.max(0,playCount()-d.play0);
+  return[{k:'lesson',ok:d.lessons>=1,t:'Finish one lesson',n:`${Math.min(d.lessons,1)}/1`},
+    {k:'practise',ok:d.answers>=5,t:'Answer five questions',n:`${Math.min(d.answers,5)}/5`},
+    d.rv?{k:'review',ok:!due,t:due?`Clear your reviews (${due} due)`:'Reviews cleared',n:due?`${due} left`:'done'}
+      :{k:'play',ok:play>0,t:'Watch one algorithm run in the Lab',n:`${Math.min(play,1)}/1`}];
+}
 function renderToday(){
-  const d=dayLog(),due=dueIds().length,next=NODE[nextSkill()];
-  const goals=[[d.lessons>=1,'Finish one lesson',`${Math.min(d.lessons,1)}/1`],[d.answers>=5,'Answer five questions',`${Math.min(d.answers,5)}/5`],[due===0,due?`Clear your reviews (${due} due)`:'Review queue is clear','']];
-  const done=goals.filter(g=>g[0]).length;
-  $('#today').innerHTML=`<button type="button" class="tday-h" data-t="toggle" aria-expanded="${!$('#today').classList.contains('min')}"><span class="ring" style="--p:${done/3*100}%"><b>${done}/3</b></span><span><b>Today's path</b><small>${done===3?'All done. See you tomorrow.':'Three small steps keep the streak alive.'}</small></span></button>
-<ul>${goals.map(g=>`<li class="${g[0]?'ok':''}">${esc(g[1])}${g[2]?`<span>${g[2]}</span>`:''}</li>`).join('')}</ul>
-<button type="button" class="btn" data-t="go" style="width:100%">Continue: ${esc(next.s)}</button>`;
+  const el=$('#today'),g=todayGoals(),next=NODE[nextSkill()],done=g.filter(x=>x.ok).length,min=el.classList.contains('min');
+  el.innerHTML=`<button type="button" class="tday-h" data-t="toggle" aria-expanded="${!min}" aria-label="Today's path: ${done} of 3 done. ${min?'Show':'Hide'} the steps"><span class="ring" style="--p:${done/3*100}%"><b>${done}/3</b></span><span class="tday-t"><b>Today's path</b><small>${done===3?'All done. See you tomorrow.':'Three small steps a day keep your streak (days in a row) going.'}</small></span><svg class="tday-c" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+<ul>${g.map(x=>`<li class="${x.ok?'ok':''}"><button type="button" data-t="g-${x.k}"><span class="tg">${esc(x.t)}${x.ok?'<span class="sr"> (done)</span>':''}</span><span class="tn">${esc(x.n)}</span></button></li>`).join('')}</ul>
+<button type="button" class="btn tday-go" data-t="go" title="Continue: ${esc(next.t)}"><span>Continue: ${esc(next.s)}</span></button>`;
   $('#hudCont').textContent=`Continue: ${next.s}`;
 }
-$('#today').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(!b)return;if(b.dataset.t==='toggle'){const m=$('#today').classList.toggle('min');try{localStorage.setItem('nexus-today-min',m?'1':'0')}catch(err){}renderToday();if(ROUTE==='atlas')flyTo(camHome())}else go('skill-'+slugOf(nextSkill()))});
+function goNext(tab){const id=nextSkill();if(tab){S.node=id;RTAB=tab}go('skill-'+slugOf(id));if(tab)setTimeout(()=>{const d=$('#detail');d&&d.scrollIntoView({block:'start',behavior:REDUCED?'auto':'smooth'})},REDUCED?60:520)}
+$('#today').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(!b)return;const t=b.dataset.t;
+  if(t==='toggle'){const m=$('#today').classList.toggle('min');try{localStorage.setItem('nexus-today-min',m?'1':'0')}catch(err){}renderToday();if(ROUTE==='atlas')flyTo(camHome());$('#today [data-t=toggle]')?.focus();return}
+  if(t==='g-practise')goNext('practice');else if(t==='g-review')go('review');else if(t==='g-play')go('lab');else goNext()});
+
+/* ---------- the atlas's Study path chip (the #path view itself lives in 48-path.js) ---------- */
+{const a=document.createElement('a');a.id='pathChip';a.className='glass';a.href='#path';a.innerHTML=`${ic('path',20)}<span>Study path</span>`;document.body.appendChild(a)}
+
+/* ---------- bar heights for every module: --hud-h is the top bar's bottom edge (with its shadow), --dock-h the space the dock takes at the bottom ---------- */
+function barVars(){const r=document.documentElement.style,h=$('#hud').getBoundingClientRect(),k=$('#dock').getBoundingClientRect();
+  if(h.height)r.setProperty('--hud-h',Math.ceil(h.bottom+2)+'px');if(k.height)r.setProperty('--dock-h',Math.ceil(innerHeight-k.top+6)+'px')}
+{const ro=new ResizeObserver(barVars);ro.observe($('#hud'));ro.observe($('#dock'));addEventListener('resize',barVars)}
+
+/* ---------- glossary and "what is Nexus": a panel inside the app. Any element with data-gloss="<term>" opens it at that term ---------- */
+const GLOSS=[
+  ['atlas','Atlas','The map you start on. Eight floating paper islands, one for each part of computer science.'],
+  ['island','Island','One area of computer science, such as Networks or Databases. Each island holds eight skills, a storybook and a game.'],
+  ['skill','Skill','One topic, such as pointers or CPU scheduling. Each skill has a short lesson, a written chapter, practice questions and notes.'],
+  ['fold','Folds','How deeply you know a skill, counted 0 to 8. Finishing the lesson and answering its questions add folds. Every two folds is the next level: Seen, Practised, Proficient, Mastered. A skill unlocks when the skills before it reach Practised.'],
+  ['break','Break it','A switch in many lessons that makes the idea go wrong on purpose, so you can see what the rule protects you from.'],
+  ['xp','XP','Experience points. Lessons, answers, games and the Lab give XP. Every 500 XP is a new level.'],
+  ['streak','Streak','How many days in a row you have studied. Do any lesson or answer any question today to keep it going. Miss a day and it starts again from one.'],
+  ['today','Today’s path','Three small goals for today: one lesson, five answers, and either your reviews or one algorithm in the Lab.'],
+  ['review','Review queue','Questions you missed come back after a few days, then after longer gaps once you get them right. The Journal shows what is due.'],
+  ['boss','Boss gates','The seven full-length mock exams in the Journal. Each is timed, opens as your overall mastery grows, and ends with a report that sends you to the islands to work on.'],
+  ['path','Study path','A suggested order through all eight islands, from your first skill to interview practice.'],
+  ['workshop','Workshop','The eight island games, each with a free sandbox and challenge levels, plus a code playground.'],
+  ['lab','Lab','The Algorithm Lab: watch an algorithm run one step at a time, with its pseudocode lit up line by line.'],
+  ['studio','Studio','The System Design Studio: chapters, case studies and diagrams on designing large systems.'],
+  ['flow','Flowcharts','Each island’s ideas drawn as hand-made flowcharts and mind maps, linked from the island and each skill.'],
+  ['story','Storybooks','A short illustrated story for each island that explains its big ideas in plain words.'],
+];
+function openGloss(term){
+  let g=$('#gloss');
+  if(!g){g=document.createElement('dialog');g.id='gloss';g.className='sheet';g.setAttribute('aria-labelledby','glH');document.body.appendChild(g);
+    g.addEventListener('click',e=>{if(e.target===g||e.target.closest('[data-gx]'))g.close();const w=e.target.closest('[data-gw]');if(w){g.close();WLFORCE=true;go('atlas');setTimeout(()=>typeof renderWelcome==='function'&&renderWelcome(),80)}})}
+  g.innerHTML=`<button type="button" class="btn sm ghost icon x" data-gx="1" aria-label="Close">${ic('close',18)}</button>
+<h2 id="glH">What is Nexus?</h2><p>Nexus is a free place to learn computer science by doing. The subject is drawn as eight paper islands, and every island teaches the same way:</p>
+<ol class="wl-steps"><li><b>Play</b><span>a lesson or a game</span></li><li><b>Read</b><span>the chapter and the story</span></li><li><b>Test</b><span>practice and mock exams</span></li></ol>
+<p class="gl-next">New to computing? Start on the Programming island, or follow the <a href="#path" data-gx="1">study path</a>.</p>
+<h3>Words Nexus uses</h3><dl class="gl-list">${GLOSS.map(([k,t,x])=>`<div id="gl-${k}"><dt>${esc(t)}</dt><dd>${esc(x)}</dd></div>`).join('')}</dl>
+<div class="acts">${CFG.site?'<a class="btn ghost" href="welcome/">The full welcome page</a>':''}<button type="button" class="btn ghost" data-gw="1">Show the welcome note again</button><button type="button" class="btn" data-gx="1">Back to studying</button></div>`;
+  if(!g.open)g.showModal();
+  const t=term&&g.querySelector('#gl-'+term);
+  g.querySelector('[data-gx]').focus({preventScroll:true});if(t){t.classList.add('hit');t.scrollIntoView({block:'center'})}else g.scrollTop=0
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-gloss]');if(b){e.preventDefault();openGloss(b.dataset.gloss)}});
+/* the welcome note's "What is Nexus?" opens the panel here instead of leaving the app (the note stays open behind it) */
+document.addEventListener('click',e=>{const b=e.target.closest('[data-wl=tour]');if(b&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){e.preventDefault();e.stopPropagation();openGloss()}},true);
 
 let toastT=0;
 function toast(text,kind){const box=$('#toasts'),el=document.createElement('div');el.className='toast'+(kind?' '+kind:'');el.textContent=text;box.appendChild(el);setTimeout(()=>{el.classList.add('out');setTimeout(()=>el.remove(),400)},3200)}
@@ -123,11 +185,17 @@ let INSTALL=null,DESK=null;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();INSTALL=e});
 function toggleMenu(force){
   const m=$('#menu'),open=force!=null?force:m.hidden;m.hidden=!open;if(!open)return;
-  m.innerHTML=`${INSTALL?'<button type="button" data-m="install">Install Nexus as an app</button>':''}${DESK?`<button type="button" data-m="desk">${DESK.state==='installed'?'Open the desktop app':'Install as a desktop app'}</button>`:''}
-<button type="button" data-m="about">${CFG.site?'About Nexus (welcome page)':'Show the welcome note'}</button><button type="button" data-m="stories">Storybooks</button><button type="button" data-m="design">System Design Studio</button><button type="button" data-m="journal">Journal and progress</button><button type="button" data-m="shortcuts">Keyboard shortcuts</button><button type="button" data-m="reset">${S.sample?'Start fresh (clear sample progress)':'Reset progress'}</button>`;
+  const th=themeNow();
+  m.innerHTML=`<a href="#path" data-m="path" class="mi-path">${ic('path',20)}Study path: what to learn, in order</a>
+<button type="button" data-m="about">What is Nexus? (about and words)</button>${INSTALL?'<button type="button" data-m="install">Install Nexus as an app</button>':''}${DESK?`<button type="button" data-m="desk">${DESK.state==='installed'?'Open the desktop app':'Install as a desktop app'}</button>`:''}
+<div class="mtheme" role="group" aria-label="Theme"><span>Theme</span>${THEMES.map(t=>`<button type="button" data-m="theme-${t}" aria-pressed="${t===th}">${t[0].toUpperCase()+t.slice(1)}</button>`).join('')}</div>
+<button type="button" data-m="stories">Storybooks</button><button type="button" data-m="design">System Design Studio</button><button type="button" data-m="journal">Journal and progress</button><button type="button" data-m="shortcuts">Keyboard shortcuts</button><button type="button" data-m="reset">${S.sample?'Start fresh (clear sample progress)':'Reset progress'}</button>`;
   m.querySelector('button')?.focus();
 }
-$('#menu').addEventListener('click',async e=>{const b=e.target.closest('[data-m]');if(!b)return;const k=b.dataset.m;toggleMenu(false);
+$('#menu').addEventListener('click',async e=>{const b=e.target.closest('[data-m]');if(!b)return;const k=b.dataset.m;
+  if(k.startsWith('theme-')){const t=k.slice(6);try{localStorage.setItem('nexus-theme',t)}catch(err){}applyTheme(t);$('#menu').querySelectorAll('[data-m^=theme-]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));toast(t==='system'?'Theme follows your device.':`Theme: ${t}.`);return}
+  toggleMenu(false);
+  if(k==='about'){e.stopImmediatePropagation();openGloss();return}
   if(k==='install'&&INSTALL){INSTALL.prompt();INSTALL=null}
   if(k==='desk'&&DESK){try{DESK.state==='installed'?await DESK.api.install.open?.():await DESK.api.install.request()}catch(err){toast('The desktop install did not go through.')}}
   if(k==='journal')go('journal');

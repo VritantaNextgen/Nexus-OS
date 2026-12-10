@@ -9,11 +9,11 @@ Every island has a game where the learner changes live system variables and sees
   'use strict';
   const engine = { /* pure, no DOM */ };
   if (typeof module !== 'undefined' && module.exports) { module.exports = engine; return; }   // node tests stop here
-  root.NX.registerSim({ id: engine.id, title, sandbox, engine, view: { render(ctx, state) { … } } });
+  root.NX.registerSim({ id: engine.id, title, sandbox, engine, howto: { … }, view: { render(ctx, state) { … }, guide(state, ctx) { … } } });
 })(typeof window !== 'undefined' ? window : globalThis);
 ```
 
-Do not edit `simkit.js`, `lessons/kit.js` or any other file. Put helpers inside your own file.
+Do not edit `simkit.js` (the games fixer owns it), `lessons/kit.js` or any other file. Put helpers inside your own file.
 
 ## Engine (pure, deterministic, tested headless)
 
@@ -43,10 +43,33 @@ Sandbox is free play: no win needed, but a loss is allowed for a dramatic failur
 - `svg`: markup for a stage `w` wide and `h` tall. Draw with the kit: `NX.label`, `NX.para`, `NX.box`, `NX.sheet`, `NX.arrow`, `NX.token`, `NX.zone`, `NX.tick`, `NX.crack`, and the isometric helpers `NX.isoFit(w, gridW, gridD, maxHeight, pad, maxScale)` / `NX.iso(ox, oy, scale)`, which return `P(x,y,z)`, `tile`, `block`, `link`, `token`, `depth`. Physical things (servers, routers, memory cells, tables, machines) are isometric paper blocks; panels, tables of values and timelines are flat sheets. Draw back to front (sort by `depth`).
 - `controls`: HTML buttons, selects and range inputs. An element with `data-a="type"` and optional `data-p='{"json":"payload"}'` dispatches `{type, …payload}` (plus `value` from an input or select). An element with `data-ui='{"tool":"router"}'` only changes `ctx.ui`. Group with `<h4>` labels.
 - Clickable SVG shapes use the same `data-a` / `data-p` / `data-ui` attributes and an `aria-label`; the host makes them keyboard-reachable. Two-step moves (pick a tool, then a tile; pick a device, then another to link) keep the pick in `ctx.ui`.
-- `say`: one or two plain sentences explaining what just happened and why. This is the teaching voice.
+- `say`: one or two plain sentences explaining what just happened and why. This is the teaching voice. On a phone it shows about three lines above the controls, next to the verdict, so lead with the news.
 - `stats`: up to 4 `{label, value}` numbers that matter (packets delivered, page reads, p95 latency …).
 
 Rules the checker enforces: text at least 13 px; no text overlapping text; nothing outside the stage; no sideways page scroll; works from 300 to 1240 px wide (below 600 use a simpler, stacked layout, fewer labels, larger tap targets); every control is a real button, input or select; no console errors. Colours: the island colour and `NX.PALETTE` for accents; CSS variables (`var(--ink)`, `var(--sheet)`, `var(--tint)`, `var(--line)`, `var(--mute)`, `var(--good)`, `var(--red)`, `var(--kraft)`) for neutrals so dark mode works. Never put light text on a light fill: `NX.onCol(hex)` picks ink or white.
+
+## How to play card (`howto`, optional but every shipped sim has one)
+
+Before the first run of each level (and the sandbox) the host shows a three-step card: **Goal** (the level's `goal`, or `sandbox`), **What to tap** and **How you win**, plus a one-line glossary. The learner dismisses it with Start; the `?` button in the level bar reopens it. Seen cards are remembered in `localStorage['nxs-howto-seen']`; a host can pass `howto: false` to `NX.playSim` to skip them.
+
+```js
+howto: {
+  tap: 'Which controls to use, in one or two sentences.',
+  win: 'What winning looks like, in words a newcomer understands.',
+  sandboxWin: 'What a good sandbox run looks like (optional).',
+  terms: [['R', 'how many replicas a read asks'], …],          // the glossary: every term the goals use
+  levels: [{ tap, win, terms }, …],                            // optional per-level overrides, same index as engine.levels
+  sandbox: { tap, win },                                       // optional sandbox overrides
+}
+```
+
+## Guided steps (`view.guide`, optional)
+
+`view.guide(state, ctx)` returns `null` or `{ steps: [{ t, done }], next }`. The host shows "Step k of n: …" for the first step not done, with progress dots, above the controls, and rings `next` (a CSS selector inside the host, for example `.nxs-ctl [data-ui*='"tool":"switch"']` or `.nxs-acts [data-host="run"]`): an HTML control gets a dashed outline, an SVG element a ring drawn over the scene. Use it for a first level that must teach the mechanics (Packet Router, Macro Factory, Zero-Trust and Outage Drill level 1) or a checklist that comes from data the sim already has (Blueprint Board's requirements, Estimate It's units). It must be pure and cheap: it runs on every render. Never let it change the state.
+
+## The host on a phone
+
+Below 900 px the host is "compact": the action sheet (verdict stamp, XP note, goal line, guided step, the `say` line, Run/Step/Reset, Fit and the fold toggle, then your `controls`) is sticky above the app's bottom dock and takes at most about half the screen; `controls` scroll inside it. The scene scales down to fit what is left, never below 85% (so 13 px text stays at least 11 px); "Fit" shows the whole scene at once. So keep `controls` short and grouped under `<h4>` headings, put the control the learner needs first at the top, and fold rarely used groups into `<details data-k="…"><summary>…</summary><div class="nxs-in">…</div></details>` (the host keeps each one open or closed across renders). Run, Step and Reset belong to the host, not to `controls`.
 
 ## Teaching bar
 

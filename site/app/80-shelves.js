@@ -1,11 +1,14 @@
 /* ---------- research + library ---------- */
 let PT='all',LT=null;
 const filt=(sel,cur,attr)=>`<button class="chip" ${attr}="all" aria-pressed="${cur==='all'}">All islands</button>`+D.map(d=>`<button class="chip" ${attr}="${d.id}" aria-pressed="${cur===d.id}" style="--dc:${d.color}"><span class="dot"></span>${esc(d.name)}</button>`).join('');
+/* the snapshot's true age: "refreshed daily" only while it is fresh */
+function shelfAge(d){const p=String(d||'').slice(0,10).split('-').map(Number);if(p.length<3||!p[0])return'Snapshot of recent arXiv papers';const days=Math.round((new Date(new Date().toDateString())-new Date(p[0],p[1]-1,p[2]))/864e5);
+  return days<=1?`Refreshed daily from arXiv, last update ${nice(d)}`:`Last updated ${nice(d)}, ${days} days ago; the daily refresh has not run since`}
 function renderPapers(){
   const fromDb=FEED&&Array.isArray(FEED.papers),src=fromDb?FEED.papers:Array.isArray(FILEPAPERS)?FILEPAPERS:[];
   const st=$('#feedState');st.classList.toggle('off',!fromDb);
-  st.classList.toggle('off',!fromDb&&!(FEEDSTATE==='site'&&src.length));
-  st.lastChild.textContent=fromDb?`Live feed, refreshed ${nice(String(FEED.updated||'').slice(0,10))}`:FEEDSTATE==='site'&&src.length?`Refreshed daily from arXiv, last update ${nice(FILEDATE)}`:FEEDSTATE==='connecting'?'Connecting to the live feed':src.length?'Snapshot; live feed unavailable here':'Feed unavailable';
+  st.classList.toggle('off',!fromDb&&!(FEEDSTATE==='site'&&src.length));st.classList.toggle('stale',!fromDb&&FEEDSTATE==='site'&&!!src.length&&!/^Refreshed/.test(shelfAge(FILEDATE)));
+  st.lastChild.textContent=fromDb?`Live feed, refreshed ${nice(String(FEED.updated||'').slice(0,10))}`:FEEDSTATE==='site'&&src.length?shelfAge(FILEDATE):FEEDSTATE==='connecting'?'Connecting to the live feed':src.length?'Snapshot; live feed unavailable here':'Feed unavailable';
   $('#pFilters').innerHTML=filt('p',PT,'data-pt');
   const list=src.filter(p=>p&&DOM[p.d]&&(PT==='all'||p.d===PT)).sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,PT==='all'?12:12);
   $('#papers').innerHTML=list.length?list.map((p,i)=>{const d=DOM[p.d],u=safeUrl(p.url);return`<article class="paper sheet" style="--dc:${d.color}"><div class="pmeta"><span class="dot"></span>${esc(d.name)}<span>${esc(nice(p.date))}</span>${p.cat?`<span>${esc(p.cat)}</span>`:''}</div><h3>${u?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(p.title)}</a>`:esc(p.title)}</h3><p class="au">${esc(p.authors)}</p><p class="g">${esc(p.gist)}</p><div class="acts tut"><button class="btn sm ghost" data-pex="${i}">How does this connect to my skills?</button></div><div class="pt"></div></article>`}).join(''):`<p class="empty">${FEEDSTATE==='connecting'?'Fetching the newest papers…':'No papers on the shelf yet. The daily refresh fills it.'}</p>`;

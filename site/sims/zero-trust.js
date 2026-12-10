@@ -118,7 +118,7 @@
         W('esc', 'Lee: refund $900', { role: 'analyst', perm: 'refund', phished: 1 }), W('job', 'Lee: weekly report', { role: 'analyst', perm: 'read' })] },
   ];
   const SANDBOX = { tools: ['rules', 'waf', 'param', 'encode', 'rate', 'tls', 'mfa', 'lockout', 'rbac'], budget: 12, focus: 'code', all: 1, d: {}, rules: GOOD_RULES.concat('allow_all'),
-    intro: 'Every defence is unlocked and the traffic is random. Switch things on and off and watch what gets through.' };
+    intro: 'Every defence is unlocked and the traffic is random. Switch things on and off and watch what gets through: a good setup lets no attack in and blocks no real customer.' };
   const POOL = [].concat(...LEVELS.map((L) => L.wave)).filter((it) => it.k !== 'flood').concat([W('flood', ''), W('flood', '')]);
 
   /* ---------- tick: move, judge on arrival, flood, spawn ---------- */
@@ -622,8 +622,9 @@
   function pPolicy(s, W, ctx) {
     const rw = W < 430 ? 96 : 128, cw = (W - 28 - rw) / PERMS.length, can = s.tools.includes('rbac') && !ctx.ended, lp = s.lastPol && s.lastPol.t === s.t ? s.lastPol : null;
     let g = '', y = 50;
-    PERMS.forEach((p, j) => { const x = 14 + rw + (j + 0.5) * cw; PERM_TEXT[p].split(' ').forEach((wd, k) => { g += NX.label(x, y + 4 + k * 16, wd, { size: 13, fill: 'var(--mute)', halo: false }); }); });
-    y += 30;
+    const stag = cw < 56; // narrow: every other column header drops two lines so the words cannot touch
+    PERMS.forEach((p, j) => { const x = 14 + rw + (j + 0.5) * cw, dy = stag && j % 2 ? 32 : 0; PERM_TEXT[p].split(' ').forEach((wd, k) => { g += NX.label(x, y + 4 + dy + k * 16, wd, { size: 13, fill: 'var(--mute)', halo: false }); }); });
+    y += stag ? 62 : 30;
     ROLES.forEach((r) => {
       g += rich(14, y + 23, [[r + ' ', 'var(--ink)'], [PERSON[r], 'var(--mute)']], { size: 14, weight: 800 });
       PERMS.forEach((p, j) => {
@@ -680,8 +681,27 @@
 
   NX.registerSim({
     id: ID, title: 'Zero-Trust Tower Defense', engine, sandbox: SANDBOX.intro,
+    howto: {
+      tap: 'Change the defences in the panel (or, on level 1, the arrows beside each rule in the scene), then press Run and watch each request walk to the shop. Pause and tap a request to name the threat.',
+      win: 'Stop every attack in the wave without blocking real customers. When an attack gets through, the verdict names the rule or defence that let it in.',
+      sandboxWin: 'A good setup lets no attack through and blocks no real customer. Watch the counters under the scene: breaches and blocked customers should both stay at 0.',
+      levels: [{ tap: 'Rules are read from the top; the first rule that matches a request decides. Use the ▲ ▼ arrows beside a rule in the scene to move it, then press Run.', win: "Shoppers and the admin's VPN SSH get in; SSH and port scans from the Internet are blocked." }, {}, {}, {}, {}],
+      terms: [['first match wins', 'a firewall stops reading at the first rule that fits the request'], ['WAF', 'a filter at the edge that blocks requests whose text looks like an attack'], ['MITM', 'someone in the middle pretending to be the shop'], ['least privilege', 'each role gets only what its job needs']],
+    },
     view: {
       tickMs: 700,
+      /* level 1 is guided: read the rules, reorder them, run the wave */
+      guide(s) {
+        if (s.mode !== 'challenge' || s.level !== 0) return null;
+        const moved = s.rules.join() !== LEVELS[0].rules.join(), last = s.rules[s.rules.length - 1] === 'deny_all';
+        const steps = [
+          { t: 'Read the rules from the top: the first rule that matches a request decides, and the rest are never read.', done: moved || s.t > 0 },
+          { t: 'Use the ▲ ▼ buttons beside each rule: the narrow allows and denies go first, "deny all" goes last.', done: last || s.t > 0 },
+          { t: 'Press Run and watch the wave: each request shows which rule let it in or stopped it.', done: s.t > 0 },
+        ];
+        const k = steps.findIndex((x) => !x.done);
+        return { steps, next: k === 2 ? '.nxs-acts [data-host="run"]' : k >= 0 ? '.nxs-stage [data-a="move"]' : null };
+      },
       render(ctx, s) {
         const w = ctx.w, ch = s.mode === 'challenge', keys = ch ? [LEVELS[s.level].focus] : ['rules', ctx.ui.panel || s.focus];
         let g = geo(w), panels = '', H;

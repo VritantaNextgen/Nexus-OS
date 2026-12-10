@@ -227,6 +227,11 @@
   }
   NX.registerSim({
     id: ID, title: 'Cache Clash', engine,
+    howto: {
+      tap: 'Set the cache size, the eviction policy and the time to live in the panel, then press Run. Each tick shoppers read prices; hits come from the cache, misses go to the database.',
+      win: 'Keep database reads (and stale prices) under the limits in the goal for every tick.',
+      terms: [['hit / miss', 'the price was in the cache, or had to be fetched from the database'], ['eviction', 'which item to throw out when the cache is full'], ['LRU / LFU', 'evict the least recently used, or the least often used'], ['TTL', 'how long a copy may live before it must be fetched again']],
+    },
     sandbox: 'Shoppers read product prices; a few products are far more popular. Size the cache, pick an eviction policy and a TTL, and watch hits, database reads and stale prices.',
     view: {
       tickMs: 800,

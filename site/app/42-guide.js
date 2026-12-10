@@ -1,22 +1,32 @@
 /* ---------- Guide: a written chapter per skill, one page per topic (data/guides/<domain>.json) ----------
    Each topic: plain-language explanation, a picture-it analogy, a worked example with its real output
    (and "Try it" in the playground for JavaScript, SQL and Python), common mistakes, key terms, a one-question
-   check and a summary. Guides load per island, only when a skill room of that island opens. */
-let GUIDES={},GWAIT={},GINDEX=null,GOPEN=null,TRY=null;
+   check and a summary. Guides load per island, only when a skill room of that island opens.
+   Reading aids (UX wave): a sticky topic index with "n of N read", a remembered last topic ("Resume"),
+   previous/next at the end of each topic, "You need / Next" chapter links when the guide index has them,
+   code lines that wrap with a hanging indent on phones, and tables that scroll with a visible cue. */
+let GUIDES={},GWAIT={},GINDEX=null,GOPEN=null,TRY=null,GJUMP=null;
+const GOPENED={};/* skill id -> Set of open topic ids, so a re-render (data arriving) keeps what the reader opened */
 const loadGuide=d=>GUIDES[d]?Promise.resolve(GUIDES[d]):GWAIT[d]||(GWAIT[d]=fetch('data/guides/'+d+'.json').then(r=>{if(!r.ok)throw new Error('guide');return r.json()}).then(j=>GUIDES[d]=j).catch(e=>{GWAIT[d]=null;throw e}));
 const GLV={core:'Core',important:'Important',advanced:'Advanced'};
 const PLAYLANG={javascript:'js',js:'js',sql:'sql',python:'py',py:'py'};
 const CODELANG={js:'JavaScript',javascript:'JavaScript',py:'Python',python:'Python',sql:'SQL',c:'C',cpp:'C++',java:'Java',csharp:'C#',bash:'Bash',html:'HTML',css:'CSS',text:'Text',json:'JSON',yaml:'YAML',powershell:'PowerShell'};
 /* a small, safe markdown: everything is escaped first; only these marks become tags */
 function mdInline(s){return esc(s).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/(^|[\s(])_([^_]+)_(?=[\s).,;:!?]|$)/g,'$1<i>$2</i>')}
+/* code as one block per line, so a wrapped line continues with a hanging indent under its own indentation
+   (CSS: pre .cl). Box-drawing diagrams never wrap: they scroll sideways with a cue instead. */
+const GDIAG=/[─│┌┐└┘├┤┬┴┼═║╔╗╚╝]|\+-{3,}|-{3,}\+/;
+function codeLines(src){return String(src??'').replace(/\t/g,'    ').split('\n').map(l=>{const i=Math.min(12,(l.match(/^ */)||[''])[0].length);return`<span class="cl" style="--i:${i}">${l?esc(l):' '}</span>`}).join('')}
+const codeCls=src=>'gcode'+(GDIAG.test(String(src||''))?' nowrap':'');
 function md(t){
   const L=String(t||'').replace(/\r/g,'').split('\n'),out=[];let i=0;
   while(i<L.length){const l=L[i];
-    if(/^```/.test(l)){const lang=l.slice(3).trim();const buf=[];i++;while(i<L.length&&!/^```/.test(L[i]))buf.push(L[i++]);i++;
-      out.push(`<pre class="gcode"${lang?` data-lang="${esc(CODELANG[lang]||lang)}"`:''}><code>${esc(buf.join('\n'))}</code></pre>`);continue}
+    if(/^```/.test(l)){const lang=l.slice(3).trim();const buf=[];i++;while(i<L.length&&!/^```/.test(L[i]))buf.push(L[i++]);i++;const src=buf.join('\n');
+      out.push(`<pre class="${codeCls(src)}"${lang?` data-lang="${esc(CODELANG[lang]||lang)}"`:''}><code>${codeLines(src)}</code></pre>`);continue}
     if(/^\|/.test(l)){const rows=[];while(i<L.length&&/^\|/.test(L[i]))rows.push(L[i++]);
       const cells=r=>{r=r.trim().replace(/^\|/,'').replace(/(?<!\\)\|$/,'');const o=[];let c='',tick=false;for(let j=0;j<r.length;j++){const ch=r[j];if(ch==='\\'&&r[j+1]==='|'){c+='|';j++;continue}if(ch==='`')tick=!tick;if(ch==='|'&&!tick){o.push(c.trim());c='';continue}c+=ch}o.push(c.trim());return o};const body=rows.filter(r=>!/^\|[\s:|-]+\|?$/.test(r));
-      out.push(`<div class="gtable"><table><thead><tr>${cells(body[0]).map(c=>`<th>${mdInline(c)}</th>`).join('')}</tr></thead><tbody>${body.slice(1).map(r=>`<tr>${cells(r).map(c=>`<td>${mdInline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);continue}
+      const td=c=>`<td${/^[\s\d.,:%$+\-−×/x]+$/.test(c)&&/\d/.test(c)?' class="n"':''}>${mdInline(c)}</td>`;
+      out.push(`<div class="gtable" tabindex="0" role="region" aria-label="Table, scrolls sideways if wider than the page"><table><thead><tr>${cells(body[0]).map(c=>`<th>${mdInline(c)}</th>`).join('')}</tr></thead><tbody>${body.slice(1).map(r=>`<tr>${cells(r).map(td).join('')}</tr>`).join('')}</tbody></table></div>`);continue}
     if(/^\s*[-*] /.test(l)){const it=[];while(i<L.length&&/^\s*[-*] /.test(L[i]))it.push(L[i++].replace(/^\s*[-*] /,''));out.push(`<ul>${it.map(x=>`<li>${mdInline(x)}</li>`).join('')}</ul>`);continue}
     if(/^\s*\d+[.)] /.test(l)){const it=[];while(i<L.length&&/^\s*\d+[.)] /.test(L[i]))it.push(L[i++].replace(/^\s*\d+[.)] /,''));out.push(`<ol>${it.map(x=>`<li>${mdInline(x)}</li>`).join('')}</ol>`);continue}
     if(/^#{1,4} /.test(l)){out.push(`<h5>${mdInline(l.replace(/^#+ /,''))}</h5>`);i++;continue}
@@ -24,36 +34,97 @@ function md(t){
     const p=[];while(i<L.length&&L[i].trim()&&!/^(```|\||\s*[-*] |\s*\d+[.)] |#{1,4} )/.test(L[i]))p.push(L[i++]);out.push(`<p>${mdInline(p.join(' '))}</p>`)}
   return out.join('')}
 const gRead=id=>Array.isArray(S.guide[id])?S.guide[id]:[];
-function guideTopicHtml(n,t,k){
-  const ex=t.example,pl=ex&&PLAYLANG[ex.lang],rd=gRead(n.id).includes(t.id),ck=t.check;
-  return`<details class="gtopic" id="gt-${esc(t.id)}" data-gt="${esc(t.id)}"${k===0||GOPEN===t.id?' open':''}>
-<summary><span class="gnum">${k+1}</span><span class="gtitle">${esc(t.title)}</span><span class="lvl lv-${esc(t.level||'core')}">${GLV[t.level]||'Core'}</span>${rd?'<span class="gdone" aria-label="read">✓</span>':''}</summary>
-<div class="gbody">${md(t.body)}
+/* the last topic a reader opened, per skill: kept on this device only */
+const GLKEY='nexus-guide-last';
+const gLast=id=>{try{const m=JSON.parse(localStorage.getItem(GLKEY)||'{}');return m&&typeof m[id]==='string'?m[id]:null}catch(e){return null}};
+function gSetLast(id,tid){try{const m=JSON.parse(localStorage.getItem(GLKEY)||'{}')||{};m[id]=tid;localStorage.setItem(GLKEY,JSON.stringify(m))}catch(e){}}
+function guideTopicHtml(n,t,k,all){
+  const ex=t.example,pl=ex&&PLAYLANG[ex.lang],rd=gRead(n.id).includes(t.id),ck=t.check,tid=esc(t.id),N=all.length,pv=all[k-1],nx=all[k+1];
+  const open=(GOPENED[n.id]?GOPENED[n.id].has(t.id):k===0)||GOPEN===t.id;
+  const long=String(t.body||'').split(/\s+/).length>220,jmp=[ex&&['ex','Example'],t.mistakes&&t.mistakes.length&&['mis','Mistakes'],ck&&['check','Quick check'],t.summary&&['sum','In short']].filter(Boolean);
+  return`<details class="gtopic" id="gt-${tid}" data-gt="${tid}"${open?' open':''}>
+<summary><span class="gnum">${k+1}</span><span class="gtitle">${esc(t.title)}<span class="lvl lv-${esc(t.level||'core')}">${GLV[t.level]||'Core'}</span></span>${rd?'<span class="gdone" aria-label="read">✓</span>':''}</summary>
+<div class="gbody">${long&&jmp.length>1?`<p class="gjmp"><span class="muted">On this page:</span> ${jmp.map(([s,l])=>`<a href="#gt-${tid}-${s}" data-gsec="gt-${tid}-${s}">${l}</a>`).join('')}</p>`:''}${md(t.body)}
 ${t.analogy?`<div class="ganalogy">${ARTIX['topic-'+n.d+'-'+t.id]?artImg('topic-'+n.d+'-'+t.id,'gpic'):''}<b>Picture it</b><p>${mdInline(t.analogy)}</p></div>`:''}
-${ex?`<div class="gex"><div class="gexh"><b>Example</b><span>${esc(CODELANG[ex.lang]||ex.lang||'')}</span>${pl?`<button type="button" class="btn sm" data-try="${esc(t.id)}">Try it yourself</button>`:''}</div>${ex.note?`<p class="small muted">${mdInline(ex.note)}</p>`:''}<pre class="gcode"><code>${esc(ex.code)}</code></pre>${ex.output!=null&&ex.output!==''?`<div class="gout"><b>Output</b><pre><code>${esc(ex.output)}</code></pre></div>`:''}</div>`:''}
-${t.mistakes&&t.mistakes.length?`<h5>Common mistakes</h5><ul class="gmis">${t.mistakes.map(m=>`<li>${mdInline(m)}</li>`).join('')}</ul>`:''}
+${ex?`<div class="gex" id="gt-${tid}-ex"><div class="gexh"><b>Example</b><span>${esc(CODELANG[ex.lang]||ex.lang||'')}</span>${pl?`<button type="button" class="btn sm" data-try="${tid}">Try it yourself</button>`:''}</div>${ex.note?`<p class="small muted">${mdInline(ex.note)}</p>`:''}<pre class="${codeCls(ex.code)}"><code>${codeLines(ex.code)}</code></pre>${ex.output!=null&&ex.output!==''?`<div class="gout"><b>Output</b><pre class="${GDIAG.test(String(ex.output))?'nowrap':''}"><code>${codeLines(ex.output)}</code></pre></div>`:''}</div>`:''}
+${t.mistakes&&t.mistakes.length?`<h5 id="gt-${tid}-mis">Common mistakes</h5><ul class="gmis">${t.mistakes.map(m=>`<li>${mdInline(m)}</li>`).join('')}</ul>`:''}
 ${t.terms&&t.terms.length?`<h5>Key terms</h5><dl class="gterms">${t.terms.map(x=>`<dt>${esc(x.term)}</dt><dd>${mdInline(x.def)}</dd>`).join('')}</dl>`:''}
-${ck?`<div class="gcheck" data-gq="${esc(t.id)}"><h5>Quick check</h5><p>${mdInline(ck.q)}</p><div class="gopts">${ck.options.map((o,j)=>`<button type="button" class="opt" data-ga="${j}">${mdInline(o)}</button>`).join('')}</div><p class="gwhy" hidden></p></div>`:''}
-${t.summary?`<div class="gsum"><b>In short</b><p>${mdInline(t.summary)}</p></div>`:''}</div></details>`}
+${ck?`<div class="gcheck" id="gt-${tid}-check" data-gq="${tid}"><h5>Quick check</h5><p>${mdInline(ck.q)}</p><div class="gopts">${ck.options.map((o,j)=>`<button type="button" class="opt" data-ga="${j}">${mdInline(o)}</button>`).join('')}</div><p class="gwhy" hidden></p></div>`:''}
+${t.summary?`<div class="gsum" id="gt-${tid}-sum"><b>In short</b><p>${mdInline(t.summary)}</p></div>`:''}
+<nav class="gpn" aria-label="Topic ${k+1} of ${N}">${pv?`<button type="button" class="btn sm ghost" data-gjump="${esc(pv.id)}" data-gfrom="${tid}" aria-label="Previous topic: ${esc(pv.title)}">← Previous</button>`:'<span></span>'}<span class="muted small">${k+1} of ${N}</span>${nx?`<button type="button" class="btn sm" data-gjump="${esc(nx.id)}" data-gfrom="${tid}" aria-label="Next topic: ${esc(nx.title)}">Next topic →</button>`:'<span class="muted small">End of chapter</span>'}</nav></div></details>`}
+/* "You need: … · Next: …" for a chapter, only when the build's guide index (or the guide itself) carries
+   pre/next for this skill. Accepts skill ids, [skill, topic] pairs or {skill, topic, title} objects. */
+function guideRel(sid,G){
+  let rec=null;const ix=GINDEX;let pix=null;try{pix=PATHIX}catch(e){pix=null}/* PATHIX: 48-path.js, from index.json "skills" */
+  let pi=null;try{pi=typeof pathInfo==='function'?pathInfo(sid):null}catch(e){pi=null}/* 48-path.js: {step, level, pre:[[id,title]], next:[id,title]|null} */
+  if(G&&(G.pre||G.next))rec=G;
+  else if(pi&&(pi.pre||pi.next))rec=pi;
+  else if(pix&&typeof pix==='object'&&pix[sid])rec=pix[sid];
+  else if(ix&&!Array.isArray(ix)&&typeof ix==='object')rec=(ix.skills&&ix.skills[sid])||ix[sid]||null;
+  else if(Array.isArray(ix))rec=ix.find(e=>e&&!Array.isArray(e)&&typeof e==='object'&&(e.skill===sid||e.sid===sid||e.id===sid)&&(e.pre||e.next))||null;
+  if(!rec||typeof rec!=='object')return null;
+  const tix=Array.isArray(ix)?ix:ix&&Array.isArray(ix.topics)?ix.topics:[];
+  const topicTitle=(s,t)=>{const g=GUIDES[(NODE[s]||{}).d],x=g&&g[s]&&Array.isArray(g[s].topics)&&g[s].topics.find(y=>y.id===t);if(x)return x.title;const r=tix.find(e=>Array.isArray(e)&&e[0]===s&&e[1]===t);return r?r[2]:null};
+  /* an entry: "skill.id", "skill.id#topic", [skill, title], [skill, topic(, title)] or {skill, topic, title} */
+  const one=v=>{let s=null,t=null,ti=null;
+    if(typeof v==='string'){if(NODE[v])s=v;else if(v.includes('#'))[s,t]=v.split('#');else if(NODE[v.replace(/-/g,'.')])s=v.replace(/-/g,'.');else{s=sid;t=v}}
+    else if(Array.isArray(v)){s=v[0];if(typeof v[1]==='string'&&topicTitle(s,v[1])){t=v[1];ti=v[2]||null}else ti=typeof v[1]==='string'?v[1]:null}
+    else if(v&&typeof v==='object'){s=v.skill||v.sid||v.id||null;t=v.topic||v.tid||null;ti=v.title||null}
+    if(!s||!NODE[s])return null;if(t&&!topicTitle(s,t)&&!ti)t=null;
+    return{s,t,title:t?(ti||topicTitle(s,t))+(s!==sid?` (${NODE[s].s})`:''):(ti||NODE[s].t||NODE[s].s)}};
+  const isEntry=v=>Array.isArray(v)&&v.length>=2&&v.length<=3&&typeof v[0]==='string'&&NODE[v[0]]&&typeof v[1]==='string'&&!NODE[v[1]];
+  const list=v=>(isEntry(v)?[v]:Array.isArray(v)?v:v?[v]:[]).map(one).filter(Boolean).slice(0,4);
+  const pre=list(rec.pre),next=list(rec.next);
+  return pre.length||next.length?{pre,next}:null}
+function relLink(r){return r.t&&r.s===S.node?`<a href="#gt-${esc(r.t)}" data-gjump="${esc(r.t)}">${esc(r.title)}</a>`:`<a href="#skill-${slugOf(r.s)}"${r.t?` data-gopen="${esc(r.t)}"`:''}>${esc(r.title)}</a>`}
 function renderGuide(n){
   const box=$('#guideBox');if(!box)return;
   loadGuide(n.d).then(g=>{const G=g&&g[n.id];if(!box.isConnected||S.node!==n.id)return;
     if(!G||!Array.isArray(G.topics)||!G.topics.length){box.innerHTML='';return}
-    const rd=gRead(n.id).filter(x=>G.topics.some(t=>t.id===x)).length,mins=Math.max(1,Math.round(G.topics.reduce((a,t)=>a+String(t.body||'').split(/\s+/).length+80,0)/200));
-    box.innerHTML=`<section class="guide" aria-label="Guide"><div class="ghead"><h4>Guide</h4><span class="muted small">${G.topics.length} topics · about ${mins} min · ${rd} read</span></div>
+    const T=G.topics,mins=Math.max(1,Math.round(T.reduce((a,t)=>a+String(t.body||'').split(/\s+/).length+80,0)/200));
+    const last=gLast(n.id),lk=T.findIndex(t=>t.id===last),rel=guideRel(n.id,G);
+    box.innerHTML=`<section class="guide" id="chapter" aria-labelledby="gH"><div class="ghead"><h4 id="gH" tabindex="-1">Read the chapter</h4><span class="muted small">${T.length} topics · about ${mins} min</span></div>
+${rel?`<p class="grel">${rel.pre.length?`<span><b>You need:</b> ${rel.pre.map(relLink).join(', ')}</span>`:''}${rel.pre.length&&rel.next.length?'<span class="sep" aria-hidden="true"> · </span>':''}${rel.next.length?`<span><b>Next:</b> ${rel.next.map(relLink).join(', ')}</span>`:''}</p>`:''}
 ${G.intro?`<div class="gintro">${md(G.intro)}</div>`:''}
-<nav class="gtoc" aria-label="Topics">${G.topics.map((t,k)=>`<a href="#gt-${esc(t.id)}" data-gjump="${esc(t.id)}" class="chip${gRead(n.id).includes(t.id)?' done':''}"><span class="lvdot lv-${esc(t.level||'core')}"></span>${k+1}. ${esc(t.title)}</a>`).join('')}</nav>
-${G.topics.map((t,k)=>guideTopicHtml(n,t,k)).join('')}</section>`;
-    if(GOPEN){const el=document.getElementById('gt-'+GOPEN);GOPEN=null;if(el){el.open=true;markRead(n.id,el.dataset.gt);el.scrollIntoView({block:'start',behavior:'smooth'})}}
-    else markRead(n.id,G.topics[0].id,true);
+<div class="gbar"><details class="gidx"><summary><span class="gidxl">Topics</span><span class="gcur"></span><span class="gprog" aria-hidden="true"><i></i></span><b class="gcount"></b></summary>
+<ol class="gtoc" aria-label="Topics">${T.map((t,k)=>`<li><a href="#gt-${esc(t.id)}" data-gjump="${esc(t.id)}"><span class="gn">${k+1}</span><span class="gtt">${esc(t.title)}</span><span class="lvdot lv-${esc(t.level||'core')}" title="${GLV[t.level]||'Core'}"></span></a></li>`).join('')}</ol></details>
+${lk>0?`<button type="button" class="btn sm gresume" data-gjump="${esc(last)}" aria-label="Resume at topic ${lk+1}: ${esc(T[lk].title)}">Resume at ${lk+1}</button>`:''}</div>
+${T.map((t,k)=>guideTopicHtml(n,t,k,T)).join('')}</section>`;
+    gProgress(n.id);gFit(box);
+    if(GOPEN){const el=document.getElementById('gt-'+GOPEN);GOPEN=null;if(el){el.open=true;markRead(n.id,el.dataset.gt);gSetLast(n.id,el.dataset.gt);gScroll(el)}}
+    else{markRead(n.id,T[0].id,true);gProgress(n.id);if(GJUMP){const j=GJUMP;GJUMP=null;gScroll(j==='resume'&&lk>0?(document.getElementById('gt-'+last).open=true,document.getElementById('gt-'+last)):box.querySelector('.guide'))}}
   }).catch(()=>{if(box.isConnected)box.innerHTML='<p class="empty">The guide didn’t load. Check your connection, then reload.</p>'})}
-function markRead(id,tid,quiet){const a=gRead(id);if(a.includes(tid))return;S.guide[id]=a.concat(tid);S.cnt.guide=(S.cnt.guide||0)+1;save();if(!quiet){const el=document.querySelector(`#gt-${CSS.escape(tid)} summary`);if(el&&!el.querySelector('.gdone'))el.insertAdjacentHTML('beforeend','<span class="gdone" aria-label="read">✓</span>');const c=document.querySelector(`[data-gjump="${CSS.escape(tid)}"]`);if(c)c.classList.add('done')}}
-document.addEventListener('toggle',e=>{const d=e.target;if(d&&d.classList&&d.classList.contains('gtopic')&&d.open&&ROUTE==='skill')markRead(S.node,d.dataset.gt)},true);
+/* topics read of total, the current (last opened) topic, and the read ticks in the index */
+function gProgress(id){
+  const box=$('#guideBox');if(!box||!box.querySelector('.gidx'))return;const n=NODE[id],G=GUIDES[n.d]&&GUIDES[n.d][id];if(!G)return;
+  const T=G.topics,rd=gRead(id),r=T.filter(t=>rd.includes(t.id)).length,last=gLast(id),k=Math.max(0,T.findIndex(t=>t.id===last));
+  box.querySelector('.gcount').textContent=`${r} of ${T.length} read`;box.querySelector('.gprog i').style.width=Math.round(100*r/T.length)+'%';
+  box.querySelector('.gcur').textContent=last&&T[k]?`${k+1}. ${T[k].title}`:'';
+  box.querySelectorAll('.gtoc a').forEach(a=>{a.classList.toggle('done',rd.includes(a.dataset.gjump));a.classList.toggle('cur',a.dataset.gjump===last);a.toggleAttribute('aria-current',a.dataset.gjump===last)});
+  typeof renderSteps==='function'&&renderSteps()}
+/* wide code and tables: mark the ones that scroll sideways so CSS can show the edge fade and "scroll" hint */
+function gFit(root){(root||document).querySelectorAll('.gtable, pre.gcode, .gout pre').forEach(el=>{if(!el.offsetParent)return;const o=el.scrollWidth>el.clientWidth+2;el.classList.toggle('ovf',o);
+  let h=el.previousElementSibling;if(!(h&&h.classList.contains('ghint'))){if(!o)return;el.insertAdjacentHTML('beforebegin','<p class="ghint" aria-hidden="true">Scroll sideways →</p>');h=el.previousElementSibling}h.hidden=!o})}
+addEventListener('resize',()=>{clearTimeout(gFit.t);gFit.t=setTimeout(()=>ROUTE==='skill'&&gFit($('#guideBox')),200)});
+/* scroll a chapter element so it lands below the app bar and the sticky topic index */
+function gScroll(el){if(!el)return;const d=$('#detail'),inDetail=d&&d.contains(el)&&d.scrollHeight>d.clientHeight+4&&getComputedStyle(d).overflowY!=='visible';
+  const sc=inDetail?d:el.closest('.view')||document.scrollingElement,bar=$('#guideBox .gbar'),barH=bar&&bar.offsetHeight||0;
+  const sTop=sc===document.scrollingElement?0:sc.getBoundingClientRect().top+sc.clientTop,hud=$('#hud'),under=inDetail||!hud?0:Math.max(0,hud.getBoundingClientRect().bottom-sTop);
+  const y=el.getBoundingClientRect().top-sTop+sc.scrollTop-under-barH-10;
+  sc.scrollTo({top:Math.max(0,y),behavior:REDUCED?'auto':'smooth'});const s=el.matches('details')?el.querySelector('summary'):el.querySelector('h4,h5,summary');s&&s.focus&&s.focus({preventScroll:true})}
+function markRead(id,tid,quiet){const a=gRead(id);if(a.includes(tid))return;S.guide[id]=a.concat(tid);S.cnt.guide=(S.cnt.guide||0)+1;save();if(!quiet){const el=document.querySelector(`#gt-${CSS.escape(tid)} summary`);if(el&&!el.querySelector('.gdone'))el.insertAdjacentHTML('beforeend','<span class="gdone" aria-label="read">✓</span>');gProgress(id)}}
+document.addEventListener('toggle',e=>{const d=e.target;if(!d||!d.classList||ROUTE!=='skill')return;
+  if(d.classList.contains('gtopic')){const o=GOPENED[S.node]||(GOPENED[S.node]=new Set(document.querySelector('#guideBox .gtopic')?[...document.querySelectorAll('#guideBox .gtopic[open]')].map(x=>x.dataset.gt):[]));
+    if(d.open){o.add(d.dataset.gt);markRead(S.node,d.dataset.gt);gFit(d)}else o.delete(d.dataset.gt)}},true);
 document.addEventListener('click',e=>{
-  const j=e.target.closest('[data-gjump]');if(j){e.preventDefault();const d=document.getElementById('gt-'+j.dataset.gjump);if(d){d.open=true;d.scrollIntoView({block:'start',behavior:'smooth'})}return}
+  const sm=e.target.closest('#guideBox .gtopic>summary');if(sm&&!sm.parentElement.open){gSetLast(S.node,sm.parentElement.dataset.gt);setTimeout(()=>gProgress(S.node),0)}
+  const j=e.target.closest('[data-gjump]');if(j){e.preventDefault();const d=document.getElementById('gt-'+j.dataset.gjump);
+    if(d){const ix=j.closest('.gidx');if(ix)ix.open=false;if(j.dataset.gfrom){const f=document.getElementById('gt-'+j.dataset.gfrom);if(f&&f!==d)f.open=false}d.open=true;gSetLast(S.node,d.dataset.gt);gProgress(S.node);gScroll(d)}return}
+  const sec=e.target.closest('[data-gsec]');if(sec){e.preventDefault();gScroll(document.getElementById(sec.dataset.gsec));return}
+  const go2=e.target.closest('a[data-gopen]');if(go2){GOPEN=go2.dataset.gopen;RTAB='learn'}
   const tb=e.target.closest('[data-try]');if(tb){const n=NODE[S.node],G=GUIDES[n.d]&&GUIDES[n.d][n.id],t=G&&G.topics.find(x=>x.id===tb.dataset.try);if(!t||!t.example)return;
     TRY={id:n.id,snippet:{title:t.title,lang:PLAYLANG[t.example.lang],code:t.example.code,expect:t.example.output||'',task:'Change the example, predict the output, then run it.'}};
-    RTAB='practice';PMODE='code';renderDetail();const h=$('#playHost');if(h)h.scrollIntoView({block:'start',behavior:'smooth'});return}
+    RTAB='practice';PMODE='code';renderDetail();const h=$('#playHost');if(h)h.scrollIntoView({block:'start',behavior:REDUCED?'auto':'smooth'});return}
   const ga=e.target.closest('.gcheck [data-ga]');if(ga){const box=ga.closest('.gcheck'),n=NODE[S.node],G=GUIDES[n.d]&&GUIDES[n.d][n.id],t=G&&G.topics.find(x=>x.id===box.dataset.gq);if(!t||box.dataset.done)return;
     const k=+ga.dataset.ga,ok=k===t.check.answer;box.dataset.done='1';box.querySelectorAll('[data-ga]').forEach(b=>{const j=+b.dataset.ga;b.disabled=true;if(j===t.check.answer)b.classList.add('right');else if(j===k)b.classList.add('wrong')});
     const w=box.querySelector('.gwhy');w.hidden=false;w.innerHTML=`<b>${ok?'Right.':'Not quite.'}</b> ${mdInline(t.check.why||'')}`;if(ok){S.cnt.gchecks=(S.cnt.gchecks||0)+1;save()}}

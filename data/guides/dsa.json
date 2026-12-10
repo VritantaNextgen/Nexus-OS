@@ -1,6 +1,6 @@
 {
  "dsa.complexity": {
-  "intro": "This chapter teaches you to measure how much work a method does as its input grows, using plain step counts and Big-O notation. You will learn what an algorithm is, how to count steps, how the common growth rates compare in real numbers, and what best, worst and amortized cases mean. After it you can look at a short piece of code, say how its cost grows, and choose between two approaches before you write either.",
+  "intro": "This chapter teaches you to measure how much work a method does as its input grows, using plain step counts and Big-O notation. You will learn what an algorithm is, how to count steps, how the common growth rates compare in real numbers, and what best, worst and amortized cases mean. After it you can look at a short piece of code, say how its cost grows, and choose between two approaches before you write either. The second part lays the mathematical foundations (discrete mathematics): logic and Boolean algebra, quantifiers, proof techniques and induction, sets, relations and functions, counting, graph theory, and probability with expected value, each tied to the algorithms that use it.",
   "topics": [
    {
     "id": "what-is-an-algorithm",
@@ -460,6 +460,642 @@
     "summary": "Two pointers walk a sorted list from both ends, discarding one candidate per step. A search for a pair drops from O(n²) to O(n)."
    },
    {
+    "id": "dm-propositional-logic",
+    "title": "Propositional logic, truth tables and equivalences",
+    "level": "core",
+    "covers": [],
+    "body": "This topic starts the **mathematical foundations** part of the chapter: the discrete mathematics that algorithm analysis and correctness proofs are written in. _Discrete_ means made of separate, countable things (true or false, whole numbers, nodes), not smooth quantities.\n\nA **proposition** is a statement that is either true or false, such as \"7 is prime\" or \"the list is empty\". Logic gives exact rules for combining propositions, so you can decide whether a long condition is true and whether two conditions always agree.\n\n### The connectives\nEach **connective** builds a new proposition from one or two others. Below, p and q are propositions.\n\n| Symbol | Read as | True when | Python |\n|---|---|---|---|\n| ¬p | not p | p is false | `not p` |\n| p ∧ q | p and q | both are true | `p and q` |\n| p ∨ q | p or q | at least one is true | `p or q` |\n| p → q | if p then q | p is false, or q is true | `(not p) or q` |\n| p ↔ q | p if and only if q | both have the same value | `p == q` |\n\nA **truth table** lists every combination of inputs and the result. With n propositions there are 2ⁿ rows.\n\n| p | q | p → q |\n|---|---|---|\n| F | F | T |\n| F | T | T |\n| T | F | F |\n| T | T | T |\n\nThe implication p → q fails in exactly one row: p true and q false. When p is false the implication counts as true (_vacuously true_), because the promise \"if p then q\" was never tested.\n\n### Equivalences\nTwo formulas are **logically equivalent** (≡) when they have the same truth value in every row. Useful ones:\n\n- p → q ≡ ¬p ∨ q\n- p → q ≡ ¬q → ¬p (the **contrapositive**, the basis of a proof technique later)\n- ¬(p ∧ q) ≡ ¬p ∨ ¬q and ¬(p ∨ q) ≡ ¬p ∧ ¬q (**De Morgan's laws**)\n- ¬¬p ≡ p\n\nThe **converse** q → p is _not_ equivalent: \"if it rained, the street is wet\" does not give \"if the street is wet, it rained\". A **tautology** is true in every row (p ∨ ¬p); a **contradiction** is false in every row (p ∧ ¬p).\n\nWhere it is used: simplifying `if` conditions, writing loop exit tests, specifying what a function promises, and SAT solvers that check hardware and software designs. Checking a truth table is mechanical and always works, but needs 2ⁿ rows; the algebraic laws in the next topic simplify faster.",
+    "analogy": "A truth table is a referee's rule card: for every possible combination of what the players did, it states in advance whether the play counts.",
+    "example": {
+     "lang": "python",
+     "code": "from itertools import product\n\ndef implies(p, q):\n    return (not p) or q\n\nprint(\"p q | p->q ~q->~p q->p\")\nfor p, q in product([False, True], repeat=2):\n    a = implies(p, q)\n    b = implies(not q, not p)\n    c = implies(q, p)\n    print(int(p), int(q), \"|\", int(a), \"   \", int(b), \"    \", int(c))\n\ndef equivalent(f, g):\n    return all(f(p, q) == g(p, q) for p, q in product([False, True], repeat=2))\n\nprint(\"contrapositive:\", equivalent(implies, lambda p, q: implies(not q, not p)))\nprint(\"converse:\", equivalent(implies, lambda p, q: implies(q, p)))\nprint(\"De Morgan:\", equivalent(lambda p, q: not (p and q), lambda p, q: (not p) or (not q)))",
+     "output": "p q | p->q ~q->~p q->p\n0 0 | 1     1      1\n0 1 | 1     1      0\n1 0 | 0     0      1\n1 1 | 1     1      1\ncontrapositive: True\nconverse: False\nDe Morgan: True",
+     "note": "The program checks every row, so a True here is a full proof of the equivalence for two variables."
+    },
+    "mistakes": [
+     "Treating \"if p then q\" as false when p is false. An implication with a false premise is true; only true-then-false breaks it.",
+     "Assuming the converse follows. From p → q you cannot conclude q → p; the contrapositive ¬q → ¬p is the form that is equivalent.",
+     "Negating \"a and b\" as \"not a and not b\". De Morgan's law flips the connective: not (a and b) is (not a) or (not b)."
+    ],
+    "terms": [
+     {
+      "term": "proposition",
+      "def": "a statement that is either true or false"
+     },
+     {
+      "term": "connective",
+      "def": "an operator (not, and, or, implies, if and only if) that builds a proposition from others"
+     },
+     {
+      "term": "truth table",
+      "def": "a table giving a formula's value for every combination of its inputs"
+     },
+     {
+      "term": "logically equivalent",
+      "def": "two formulas with the same value in every row of the truth table"
+     },
+     {
+      "term": "contrapositive",
+      "def": "for p → q, the statement ¬q → ¬p, which is equivalent to it"
+     }
+    ],
+    "check": {
+     "q": "A function's contract says: \"if the input list is sorted, the output is sorted\". You run it on an unsorted list and the output is unsorted. What does this tell you about the contract?",
+     "options": [
+      "Nothing against it: a false premise makes the implication true",
+      "The contract is broken, because the output is unsorted",
+      "The contract is proved true for every input",
+      "The converse \"sorted output means sorted input\" now holds"
+     ],
+     "answer": 0,
+     "why": "p → q fails only when p is true and q is false. Here p (sorted input) is false, so this run cannot break the promise. A single run also proves nothing about other inputs, and the converse is a different statement."
+    },
+    "summary": "Propositions are true or false; connectives combine them, and a truth table with 2ⁿ rows decides any formula. p → q is false only when p is true and q is false, and it is equivalent to its contrapositive, not its converse."
+   },
+   {
+    "id": "dm-boolean-algebra",
+    "title": "Boolean algebra laws and simplifying conditions",
+    "level": "important",
+    "covers": [],
+    "body": "**Boolean algebra** is propositional logic written as arithmetic on 0 (false) and 1 (true). It exists so you can simplify a condition or a circuit by rewriting it, the way you simplify 3x + 2x to 5x, instead of drawing a truth table every time.\n\nNotation: A + B means A OR B, A·B (or AB) means A AND B, and A′ means NOT A. So 1 + 1 = 1 here, not 2.\n\n### The laws\n| Law | OR form | AND form |\n|---|---|---|\n| Identity | A + 0 = A | A · 1 = A |\n| Null (domination) | A + 1 = 1 | A · 0 = 0 |\n| Idempotent | A + A = A | A · A = A |\n| Complement | A + A′ = 1 | A · A′ = 0 |\n| Commutative | A + B = B + A | AB = BA |\n| Associative | (A + B) + C = A + (B + C) | (AB)C = A(BC) |\n| Distributive | A(B + C) = AB + AC | A + BC = (A + B)(A + C) |\n| Absorption | A + AB = A | A(A + B) = A |\n| De Morgan | (A + B)′ = A′B′ | (AB)′ = A′ + B′ |\n\nDouble negation: (A′)′ = A. **Duality:** swap + with ·, and 0 with 1, in any law and you get another law. That is why the table has two columns.\n\nWatch the second distributive law, A + BC = (A + B)(A + C). It has no counterpart in ordinary arithmetic, and beginners often doubt it; the example program checks it.\n\n### A worked simplification\nSimplify AB + AB′:\n\n1. AB + AB′ = A(B + B′) by the distributive law;\n2. = A · 1 by the complement law;\n3. = A by the identity law.\n\nIn code, `if (x and y) or (x and not y):` is the same test as `if x:`. Absorption does the same for `if x or (x and y):`, which is just `if x:`.\n\n### How to prove a law\nWith n variables there are only 2ⁿ input combinations, so checking every one is a complete proof. This is called **proof by perfect induction** (a name only; it is not the induction of a later topic). A law that fails in even one row is not a law.\n\nWhere it is used: shortening conditions in code, query optimisers rewriting `WHERE` clauses, and digital circuit design. This is also taught from the hardware angle in CPU architecture: ALU, registers & the instruction cycle (the logic gates topic), and the Algorithm Lab's \"Karnaugh map simplification (up to 4 variables)\" shows a picture-based way to find the smallest form. Algebra suits any number of variables; a Karnaugh map is quicker by hand up to four.",
+    "analogy": "The laws are like tidying rules for a messy sentence: \"I will go if it rains or if it does not rain\" can be rewritten, rule by rule, as simply \"I will go\".",
+    "example": {
+     "lang": "python",
+     "code": "from itertools import product\n\nlaws = {\n    \"absorption  A + A*B = A\": lambda a, b, c: (a | (a & b)) == a,\n    \"distribute  A + B*C = (A+B)*(A+C)\": lambda a, b, c: (a | (b & c)) == ((a | b) & (a | c)),\n    \"De Morgan   (A*B)' = A' + B'\": lambda a, b, c: (1 - (a & b)) == ((1 - a) | (1 - b)),\n    \"combine     A*B + A*B' = A\": lambda a, b, c: ((a & b) | (a & (1 - b))) == a,\n    \"false claim A + B*C = A*B + C\": lambda a, b, c: (a | (b & c)) == ((a & b) | c),\n}\nfor name, law in laws.items():\n    rows = [law(a, b, c) for a, b, c in product([0, 1], repeat=3)]\n    print(f\"{name:36} holds in {sum(rows)}/8 rows\")",
+     "output": "absorption  A + A*B = A              holds in 8/8 rows\ndistribute  A + B*C = (A+B)*(A+C)    holds in 8/8 rows\nDe Morgan   (A*B)' = A' + B'         holds in 8/8 rows\ncombine     A*B + A*B' = A           holds in 8/8 rows\nfalse claim A + B*C = A*B + C        holds in 6/8 rows",
+     "note": "Each law is checked on all 8 rows of three variables. The last line is not a law: it fails in 2 rows."
+    },
+    "mistakes": [
+     "Reading A + A as 2A. In Boolean algebra + is OR, so A + A = A and 1 + 1 = 1.",
+     "Applying ordinary algebra's limits and rejecting A + BC = (A + B)(A + C). It is a true Boolean law; check it on all 8 rows.",
+     "Checking a proposed law on one or two rows and calling it proved. It must hold in every row; one failing row disproves it."
+    ],
+    "terms": [
+     {
+      "term": "Boolean algebra",
+      "def": "algebra on the values 0 and 1 with OR (+), AND (·) and NOT (′)"
+     },
+     {
+      "term": "absorption law",
+      "def": "A + AB = A and A(A + B) = A: a term already covered by a simpler one can be dropped"
+     },
+     {
+      "term": "duality",
+      "def": "swapping + with · and 0 with 1 in a law always gives another valid law"
+     },
+     {
+      "term": "perfect induction",
+      "def": "proving a Boolean identity by checking all 2ⁿ input combinations"
+     }
+    ],
+    "check": {
+     "q": "Which expression is equal to A + A′B for every input?",
+     "options": [
+      "A′ + B",
+      "AB",
+      "B",
+      "A + B"
+     ],
+     "answer": 3,
+     "why": "By the second distributive law, A + A′B = (A + A′)(A + B) = 1 · (A + B) = A + B. Check A = 1, B = 0: the original gives 1, and so does A + B, but A′ + B and B both give 0. AB is refuted at A = 0, B = 1, where the original gives 1 and AB gives 0."
+    },
+    "summary": "Boolean algebra rewrites conditions with laws such as identity, complement, absorption, distribution and De Morgan, each with an AND and OR dual. Any proposed law can be proved or refuted by checking all 2ⁿ rows."
+   },
+   {
+    "id": "dm-predicates-quantifiers",
+    "title": "Predicates and quantifiers: for all and there exists",
+    "level": "core",
+    "covers": [],
+    "body": "A **predicate** is a statement with a variable in it, such as P(x): \"x is even\". It is not true or false until you choose x. The set of values x may take is the **domain**.\n\nA **quantifier** turns a predicate into a proposition by saying how many values must satisfy it:\n\n- **∀x P(x)** (\"for all x, P(x)\"): every x in the domain makes P true.\n- **∃x P(x)** (\"there exists an x with P(x)\"): at least one x does.\n\nOver a finite domain, ∀ is a big AND and ∃ is a big OR. Python's `all()` and `any()` are exactly these.\n\n### Negating a quantifier\nTo deny \"every x works\", you only need one x that fails:\n\n- ¬∀x P(x) ≡ ∃x ¬P(x)\n- ¬∃x P(x) ≡ ∀x ¬P(x)\n\nThe one failing x is called a **counterexample**. This is why a single counterexample disproves a \"for all\" claim, while a thousand examples do not prove one.\n\n### Order matters with nested quantifiers\nTake the domain {1, 2, 3, 4, 5}.\n\n| Statement | Meaning | Value |\n|---|---|---|\n| ∀x ∃y (x + y = 6) | every x has its own partner y | true (y = 6 − x) |\n| ∃y ∀x (x + y = 6) | one y works for every x | false |\n\nIn the first, y may depend on x; in the second, y is chosen first and must work for all x.\n\n### Big-O is a quantified statement\nThe definition from earlier in this chapter, written precisely:\n\nf(n) = O(g(n)) means ∃c > 0 ∃n₀ ∀n ≥ n₀: f(n) ≤ c · g(n).\n\nTo prove 3n + 5 = O(n), pick c = 4 and n₀ = 5. For every n ≥ 5: 3n + 5 ≤ 3n + n = 4n. The quantifier order tells you what you must do: you choose c and n₀ once, then the inequality must hold for _every_ larger n. A program can test the inequality up to some bound, but only the algebra covers all n.\n\nWhere it is used: function contracts (\"for every valid input...\"), database queries (`EXISTS` and `NOT EXISTS` in SQL are ∃ and ¬∃), and loop invariants. Compared with propositional logic, predicates let one sentence speak about infinitely many cases at once.",
+    "analogy": "\"Every door in the building has a key\" and \"there is one key that opens every door\" use the same words in a different order, and only the second describes a master key.",
+    "example": {
+     "lang": "python",
+     "code": "domain = range(1, 6)\nevens = [2, 4, 6, 8]\nprint(all(x % 2 == 0 for x in evens))      # for all x: x is even\nprint(any(x > 7 for x in evens))           # there exists x with x > 7\n\nclaim = all(x < 5 for x in domain)          # for all x: x < 5\ncounter = [x for x in domain if not x < 5]  # the counterexamples\nprint(claim, counter)\n\nprint(all(any(x + y == 6 for y in domain) for x in domain))  # for all x, exists y\nprint(any(all(x + y == 6 for x in domain) for y in domain))  # exists y, for all x\n\nc, n0 = 4, 5\nprint(all(3 * n + 5 <= c * n for n in range(n0, 10_000)))\nprint([n for n in range(1, n0) if 3 * n + 5 > c * n])",
+     "output": "True\nTrue\nFalse [5]\nTrue\nFalse\nTrue\n[1, 2, 3, 4]",
+     "note": "The last two lines show that c = 4 works from n0 = 5 on and fails below it. The finite check is evidence; the one-line algebra in the text is the proof."
+    },
+    "mistakes": [
+     "Swapping quantifier order. \"For every x there is a y\" lets y depend on x; \"there is a y for every x\" demands one y for all.",
+     "Negating \"all items are valid\" as \"all items are invalid\". The negation is \"at least one item is invalid\".",
+     "Treating many passing examples as proof of a \"for all\" claim. Examples can only refute it, through a counterexample."
+    ],
+    "terms": [
+     {
+      "term": "predicate",
+      "def": "a statement with a variable, which becomes true or false once the variable is chosen"
+     },
+     {
+      "term": "domain",
+      "def": "the set of values a variable may take"
+     },
+     {
+      "term": "universal quantifier (∀)",
+      "def": "\"for all\": the predicate holds for every value in the domain"
+     },
+     {
+      "term": "existential quantifier (∃)",
+      "def": "\"there exists\": the predicate holds for at least one value"
+     },
+     {
+      "term": "counterexample",
+      "def": "one value that makes a \"for all\" claim false"
+     }
+    ],
+    "check": {
+     "q": "A teammate claims: \"for every array, my sort finishes in under n² steps\". What is enough to show the claim is false?",
+     "options": [
+      "Timing it on many large arrays",
+      "Proving it is O(n log n) on average",
+      "One array on which it takes at least n² steps",
+      "Showing that most arrays take over n² steps"
+     ],
+     "answer": 2,
+     "why": "The negation of ∀ is ∃: one counterexample refutes the claim. Many timings and average-case results cannot refute a worst-case promise, and \"most arrays\" asks for more than is needed."
+    },
+    "summary": "Predicates have variables; ∀ and ∃ make them true or false. Negation swaps ∀ and ∃, so one counterexample refutes a \"for all\" claim, and quantifier order matters, as in the definition of Big-O."
+   },
+   {
+    "id": "dm-proof-techniques",
+    "title": "Proof techniques: direct, contrapositive and contradiction",
+    "level": "core",
+    "covers": [],
+    "body": "A **proof** is a chain of steps, each following from definitions, assumptions or facts already proved, that shows a statement is true in every case. Testing shows it is true in the cases you tried; a proof covers all of them. Algorithm correctness and every Big-O bound rest on proofs.\n\nDefinitions used below (all numbers are integers): n is **even** if n = 2k for some integer k; n is **odd** if n = 2k + 1. A number is **rational** if it equals a/b for integers a, b with b ≠ 0.\n\n### Direct proof\nAssume the \"if\" part and derive the \"then\" part.\n\n**Claim 1.** If n is odd, then n² is odd.\n\n**Proof.** n is odd, so n = 2k + 1 for some integer k. Then n² = 4k² + 4k + 1 = 2(2k² + 2k) + 1. Since 2k² + 2k is an integer, n² is odd. ∎\n\n### Proof by contrapositive\np → q is equivalent to ¬q → ¬p, so prove that instead when it is easier.\n\n**Claim 2.** If n² is even, then n is even.\n\n**Proof.** The contrapositive is \"if n is not even, then n² is not even\", that is, \"if n is odd, then n² is odd\" (every integer is even or odd, never both). That is Claim 1. ∎\n\n### Proof by contradiction\nAssume the statement is false and derive something impossible.\n\n**Claim 3.** √2 is not rational.\n\n**Proof.** Suppose √2 = a/b with integers a, b and b ≠ 0. Divide out common factors so the fraction is in lowest terms: a and b are not both even. Squaring, 2 = a²/b², so a² = 2b², so a² is even. By Claim 2, a is even: a = 2c. Then 4c² = 2b², so b² = 2c² is even, and by Claim 2 b is even. Now a and b are both even, which contradicts lowest terms. So the supposition was false. ∎\n\n### Disproof by counterexample\n\"n² + n + 41 is prime for every n ≥ 0\" holds for n = 0 to 39, yet fails at n = 40: 1681 = 41 × 41. Forty passing cases proved nothing.\n\n| Technique | Use when |\n|---|---|\n| Direct | the assumption gives you something to compute with |\n| Contrapositive | the negated conclusion is easier to start from |\n| Contradiction | the claim says something cannot exist or is impossible |\n| Counterexample | you suspect a \"for all\" claim is false |\n\nInduction, the most used technique for algorithms, has its own topic next.",
+    "analogy": "A proof is like a recipe where every step uses only ingredients already on the counter; if any step needs an ingredient you never fetched, the dish is not finished.",
+    "example": {
+     "lang": "python",
+     "code": "def is_prime(n):\n    if n < 2:\n        return False\n    d = 2\n    while d * d <= n:\n        if n % d == 0:\n            return False\n        d += 1\n    return True\n\n# Evidence is not proof: n*n + n + 41 stays prime for a long time.\nn = 0\nwhile is_prime(n * n + n + 41):\n    n += 1\nv = n * n + n + 41\nprint(\"first failure at n =\", n, \"value\", v, \"=\", 41, \"*\", v // 41)\n\n# A proved claim can still be spot-checked: odd squared is odd.\nprint(all((k * k) % 2 == 1 for k in range(1, 1000, 2)))",
+     "output": "first failure at n = 40 value 1681 = 41 * 41\nTrue",
+     "note": "The loop finds the counterexample that a hand check of the first 40 cases would miss."
+    },
+    "mistakes": [
+     "Proving the converse by mistake. To prove \"if n² is even then n is even\", starting from \"n is even\" proves the other direction.",
+     "Checking examples and writing \"therefore for all n\". Examples support a guess; only a general argument proves it.",
+     "In a proof by contradiction, forgetting to say which assumption failed. The contradiction must come from the supposition, not from an arithmetic slip."
+    ],
+    "terms": [
+     {
+      "term": "proof",
+      "def": "a chain of justified steps showing a statement holds in every case"
+     },
+     {
+      "term": "direct proof",
+      "def": "assume the hypothesis and derive the conclusion"
+     },
+     {
+      "term": "proof by contrapositive",
+      "def": "prove ¬q → ¬p, which is equivalent to p → q"
+     },
+     {
+      "term": "proof by contradiction",
+      "def": "assume the statement is false and derive an impossibility"
+     },
+     {
+      "term": "∎",
+      "def": "a mark meaning \"end of proof\""
+     }
+    ],
+    "check": {
+     "q": "You want to prove: \"if a * b is odd, then a and b are both odd\". Which start makes the proof shortest?",
+     "options": [
+      "Assume a or b is even, and show a * b is even",
+      "Assume a * b is odd and write it as 2k + 1",
+      "Assume a and b are odd, and show a * b is odd",
+      "Try all pairs a, b below 100"
+     ],
+     "answer": 0,
+     "why": "The contrapositive of \"ab odd → both odd\" is \"one is even → ab even\": if a = 2k then ab = 2(kb). Assuming both are odd proves the converse, the direct route gives nothing to factor, and testing pairs is not a proof."
+    },
+    "summary": "Direct proof derives the conclusion from the hypothesis; contrapositive proves ¬q → ¬p; contradiction shows the opposite is impossible. One counterexample disproves a general claim, but no number of examples proves one."
+   },
+   {
+    "id": "dm-induction",
+    "title": "Mathematical induction, strong induction and loop invariants",
+    "level": "core",
+    "covers": [],
+    "body": "**Mathematical induction** proves a statement P(n) for every whole number n from some start n₀ onward. Recursive algorithms and loops work one step at a time, so induction is how they are proved correct.\n\nAn induction proof has two parts:\n\n1. **Base case:** show P(n₀) is true.\n2. **Inductive step:** for an arbitrary k ≥ n₀, assume P(k) (the **inductive hypothesis**) and show P(k + 1).\n\nThen P(n₀) gives P(n₀ + 1), which gives P(n₀ + 2), and so on.\n\n### Worked proof\n\n**Claim.** For every n ≥ 1, 1 + 2 + ... + n = n(n + 1)/2.\n\n**Base case** (n = 1): the left side is 1 and the right side is 1 · 2 / 2 = 1.\n\n**Inductive step.** Assume 1 + ... + k = k(k + 1)/2. Then\n1 + ... + k + (k + 1) = k(k + 1)/2 + (k + 1) = (k + 1)(k/2 + 1) = (k + 1)(k + 2)/2,\nwhich is the formula with n = k + 1. ∎\n\nThis sum is why a loop `for i in range(n): for j in range(i): ...` does n(n − 1)/2 inner steps, which is O(n²).\n\n### Strong induction\nIn **strong induction** the step may assume P(n₀), P(n₀ + 1), ..., P(k), all at once, to prove P(k + 1). Use it when k + 1 depends on a value further back than k.\n\n**Claim.** Every integer n ≥ 2 is a product of one or more primes.\n\n**Base case:** 2 is prime.\n\n**Step.** Assume every integer from 2 to k is a product of primes, and look at k + 1. If k + 1 is prime, it is a product of one prime. Otherwise k + 1 = a × b with 2 ≤ a, b ≤ k. By the hypothesis, a and b are products of primes, so a × b is too. ∎\n\n### Recursion is induction\nTo prove a recursive function correct, prove its base case returns the right answer, then assume the recursive calls on smaller inputs are right (the inductive hypothesis) and show the current call combines them correctly. A recursion that calls on inputs more than one step smaller, such as n/2, needs strong induction. Recursion itself is taught in Greedy, dynamic programming & backtracking.\n\n### Loop invariants\nA **loop invariant** is a statement that is true before every iteration of a loop. Proving one is induction over the iterations:\n\n- **Initialization** (base case): it holds before the first iteration.\n- **Maintenance** (step): if it holds before an iteration, it holds before the next.\n- **Termination:** when the loop stops, the invariant plus the exit condition give the result.\n\nFor an array sum, the invariant is \"`total` equals the sum of the first `i` items\". At the start i = 0 and total = 0. Each pass adds `a[i]` and increments `i`. At exit i = len(a), so total is the whole sum.",
+    "analogy": "Induction is a row of dominoes: show the first one falls, and show any falling domino knocks over the next, and you know every domino falls without watching each one.",
+    "example": {
+     "lang": "python",
+     "code": "def array_sum(a):\n    total, i = 0, 0\n    while i < len(a):\n        assert total == sum(a[:i])     # invariant: total = first i items\n        total += a[i]\n        i += 1\n    assert i == len(a) and total == sum(a[:i])  # invariant + exit condition\n    return total\n\nprint(array_sum([4, 8, 15, 16, 23, 42]))\n\ndef tri(n):            # recursive sum 1 + ... + n, correct by induction\n    return 1 if n == 1 else tri(n - 1) + n\n\nprint([tri(n) for n in range(1, 8)])\nprint(all(tri(n) == n * (n + 1) // 2 for n in range(1, 300)))",
+     "output": "108\n[1, 3, 6, 10, 15, 21, 28]\nTrue",
+     "note": "The asserts check the invariant at run time; the proof in the text shows it holds for every array."
+    },
+    "mistakes": [
+     "Skipping the base case. The step alone can \"prove\" false claims, such as n = n + 1 for all n, since assuming k = k + 1 gives k + 1 = k + 2.",
+     "Assuming P(k + 1) in the step, which is what you must prove. Assume P(k) and derive P(k + 1).",
+     "Choosing a loop invariant that is true but useless at exit, such as \"i ≥ 0\". At termination it must give the result you want."
+    ],
+    "terms": [
+     {
+      "term": "base case",
+      "def": "the first value, n₀, for which the statement is checked directly"
+     },
+     {
+      "term": "inductive step",
+      "def": "the proof that P(k) implies P(k + 1) for an arbitrary k"
+     },
+     {
+      "term": "inductive hypothesis",
+      "def": "the assumption P(k) (or P(n₀)...P(k) in strong induction) used in the step"
+     },
+     {
+      "term": "strong induction",
+      "def": "induction whose step may assume the statement for every value from n₀ up to k"
+     },
+     {
+      "term": "loop invariant",
+      "def": "a statement true before every iteration, proved by initialization and maintenance"
+     }
+    ],
+    "check": {
+     "q": "A binary search keeps the invariant \"if the target is in the array, it lies in a[lo..hi]\". The loop ends with lo > hi. What can you conclude?",
+     "options": [
+      "The target is at index lo",
+      "The target is at index hi",
+      "Nothing, because the invariant no longer holds",
+      "The target is not in the array"
+     ],
+     "answer": 3,
+     "why": "The invariant still holds at exit (termination uses it). With lo > hi the range a[lo..hi] is empty, so the target cannot be in the array. Saying it stops holding is the trap: an invariant is true before every check of the loop condition, including the last."
+    },
+    "summary": "Induction proves P(n) for all n from a base case and a step P(k) → P(k + 1); strong induction may assume all earlier cases. Recursive functions and loop invariants are proved correct the same way."
+   },
+   {
+    "id": "dm-sets",
+    "title": "Sets and set operations",
+    "level": "core",
+    "covers": [],
+    "body": "A **set** is an unordered collection of distinct objects, called its **elements**. We write x ∈ A for \"x is an element of A\". Order and repeats do not matter: {1, 2, 2, 3} and {3, 1, 2} are the same set.\n\nSets are the vocabulary for describing inputs, outputs and data: \"the set of visited nodes\", \"the set of keys in a table\".\n\n### Basic ideas\n- The **empty set** ∅ has no elements.\n- A is a **subset** of B (A ⊆ B) if every element of A is in B. A **proper subset** (A ⊂ B) is a subset that is not equal to B.\n- The **cardinality** |A| is the number of elements.\n- The **universe** U is the set of everything under discussion.\n\n### Operations\nTake U = {1, ..., 10}, A = {1, 2, 3, 4, 5}, B = {4, 5, 6, 7}.\n\n| Operation | Symbol | Elements | Result |\n|---|---|---|---|\n| union | A ∪ B | in A or B (or both) | {1, ..., 7} |\n| intersection | A ∩ B | in both | {4, 5} |\n| difference | A − B | in A, not in B | {1, 2, 3} |\n| symmetric difference | A △ B | in exactly one | {1, 2, 3, 6, 7} |\n| complement | A′ | in U, not in A | {6, ..., 10} |\n| Cartesian product | A × B | all ordered pairs (a, b) | 20 pairs |\n\nThe product has |A| · |B| pairs. The **power set** P(A) is the set of all subsets of A; for |A| = n it has 2ⁿ elements, because each element is either in a subset or not, two choices n times.\n\n### Proving a set identity\nTwo sets are equal when each is a subset of the other. To prove De Morgan's law (A ∪ B)′ = A′ ∩ B′, follow one element x through the definitions:\n\nx ∈ (A ∪ B)′ ⇔ x ∉ A ∪ B ⇔ (x ∉ A and x ∉ B) ⇔ (x ∈ A′ and x ∈ B′) ⇔ x ∈ A′ ∩ B′.\n\nEvery step is reversible, so both sets contain exactly the same elements. ∎ This is the logic law ¬(p ∨ q) ≡ ¬p ∧ ¬q in set form.\n\nWhere it is used: hash sets give O(1) average membership tests (see Hashing & hash tables); SQL's `UNION`, `INTERSECT` and `EXCEPT` are set operations, also taught from the database angle in Relational algebra; graph search keeps a visited set. Compared with a list, a set drops order and duplicates and answers \"is x in it?\" quickly.",
+    "analogy": "A set is a guest list: it does not matter in what order names were written or whether someone was written twice, only who is on it.",
+    "example": {
+     "lang": "python",
+     "code": "from itertools import combinations, product\n\nU = set(range(1, 11))\nA = {1, 2, 3, 4, 5}\nB = {4, 5, 6, 7}\nprint(\"A | B =\", sorted(A | B))\nprint(\"A & B =\", sorted(A & B))\nprint(\"A - B =\", sorted(A - B))\nprint(\"A ^ B =\", sorted(A ^ B))\nprint(\"complement of A =\", sorted(U - A))\nprint(\"De Morgan holds:\", U - (A | B) == (U - A) & (U - B))\nprint(\"{4, 5} <= A:\", {4, 5} <= A)\nprint(\"|A x B| =\", len(list(product(A, B))))\npower = [set(c) for r in range(4) for c in combinations([1, 2, 3], r)]\nprint(len(power), power)",
+     "output": "A | B = [1, 2, 3, 4, 5, 6, 7]\nA & B = [4, 5]\nA - B = [1, 2, 3]\nA ^ B = [1, 2, 3, 6, 7]\ncomplement of A = [6, 7, 8, 9, 10]\nDe Morgan holds: True\n{4, 5} <= A: True\n|A x B| = 20\n8 [set(), {1}, {2}, {3}, {1, 2}, {1, 3}, {2, 3}, {1, 2, 3}]",
+     "note": "Python writes union as |, intersection as &, symmetric difference as ^ and subset as <=."
+    },
+    "mistakes": [
+     "Writing {} for an empty set in Python. That is an empty dictionary; use set().",
+     "Confusing ∈ with ⊆. 4 ∈ A says 4 is an element; {4} ⊆ A says the set containing 4 is a subset.",
+     "Forgetting that the power set includes ∅ and the set itself, which is why it has 2ⁿ elements, not 2ⁿ − 2."
+    ],
+    "terms": [
+     {
+      "term": "set",
+      "def": "an unordered collection of distinct elements"
+     },
+     {
+      "term": "subset",
+      "def": "A ⊆ B when every element of A is also in B"
+     },
+     {
+      "term": "cardinality",
+      "def": "the number of elements in a set, written |A|"
+     },
+     {
+      "term": "complement",
+      "def": "the elements of the universe that are not in the set"
+     },
+     {
+      "term": "power set",
+      "def": "the set of all subsets of a set; 2ⁿ of them for n elements"
+     }
+    ],
+    "check": {
+     "q": "A = {1, 2, 3} and B = {3, 4}. How many elements does the power set of A ∪ B have?",
+     "options": [
+      "8",
+      "16",
+      "32",
+      "12"
+     ],
+     "answer": 1,
+     "why": "A ∪ B = {1, 2, 3, 4} has 4 elements (3 is counted once), so its power set has 2⁴ = 16. Adding |A| + |B| = 5 counts 3 twice and gives 32."
+    },
+    "summary": "A set holds distinct elements with no order. Union, intersection, difference, complement and Cartesian product combine sets; set identities are proved by following one element through the definitions."
+   },
+   {
+    "id": "dm-relations-functions",
+    "title": "Relations and functions: equivalence, partial orders, injective, surjective, bijective",
+    "level": "important",
+    "covers": [],
+    "body": "A **relation** R on a set A is a set of ordered pairs from A × A; we write a R b when (a, b) is in it. \"Less than\", \"divides\" and \"is connected to\" are relations. Relations describe how items compare, group or depend on each other.\n\n### Four properties\n| Property | Meaning | Example |\n|---|---|---|\n| reflexive | a R a for every a | ≤ (5 ≤ 5) |\n| symmetric | a R b gives b R a | \"same remainder mod 3\" |\n| antisymmetric | a R b and b R a give a = b | ≤, \"divides\" on positive integers |\n| transitive | a R b and b R c give a R c | <, ≤, \"divides\" |\n\nAn **equivalence relation** is reflexive, symmetric and transitive. It splits A into disjoint groups called **equivalence classes**. On {1, ..., 6}, \"same remainder mod 3\" gives {3, 6}, {1, 4} and {2, 5}. Hash buckets, connected components and \"same value mod m\" are all equivalence classes.\n\nA **partial order** is reflexive, antisymmetric and transitive, such as ≤, ⊆ and \"divides\". \"Partial\" means some pairs are **incomparable**: neither 2 divides 3 nor 3 divides 2. A **total order** has no incomparable pairs, which is what sorting needs. Task dependencies form a partial order, and a topological sort (in Graphs: BFS, DFS, Dijkstra & A*) lists the tasks in a total order that respects it. The strict relation < is not reflexive, so it is called a _strict_ partial order.\n\n### Functions\nA **function** f: A → B assigns each element of A (the **domain**) exactly one element of B (the **codomain**).\n\n| Kind | Meaning | Example on whole numbers |\n|---|---|---|\n| injective (one-to-one) | different inputs give different outputs | f(x) = 2x from {0..3} to {0..7} |\n| surjective (onto) | every element of B is some output | f(x) = x // 2 from {0..7} to {0..3} |\n| bijective | both: a perfect pairing | f(x) = (x + 3) mod 5 on {0..4} |\n\nA bijection has an **inverse** f⁻¹ that undoes it, which is why it is used for encodings and ciphers. For finite sets, an injection from A to B needs |A| ≤ |B|. A hash function from many keys to fewer buckets therefore cannot be injective: some keys must share a bucket. The pigeonhole principle, two topics on, makes this exact.",
+    "analogy": "A function is a cloakroom: every coat gets exactly one ticket. Injective means no two coats share a ticket; surjective means no ticket is left unused; bijective means both, so every ticket leads back to one coat.",
+    "example": {
+     "lang": "python",
+     "code": "A = range(1, 7)\n\ndef props(rel):\n    R = {(a, b) for a in A for b in A if rel(a, b)}\n    refl = all((a, a) in R for a in A)\n    sym = all((b, a) in R for a, b in R)\n    anti = all(a == b for a, b in R if (b, a) in R)\n    trans = all((a, d) in R for a, b in R for c, d in R if b == c)\n    return refl, sym, anti, trans\n\nprint(\"same mod 3 \", props(lambda a, b: a % 3 == b % 3))\nprint(\"divides    \", props(lambda a, b: b % a == 0))\nprint(\"less than  \", props(lambda a, b: a < b))\n\ndef kind(f, dom, cod):\n    image = [f(x) for x in dom]\n    return len(set(image)) == len(image), set(image) == set(cod)\n\nprint(kind(lambda x: 2 * x, range(4), range(8)))\nprint(kind(lambda x: x // 2, range(8), range(4)))\nprint(kind(lambda x: (x + 3) % 5, range(5), range(5)))",
+     "output": "same mod 3  (True, True, False, True)\ndivides     (True, False, True, True)\nless than   (False, False, True, True)\n(True, False)\n(False, True)\n(True, True)",
+     "note": "Each props tuple is (reflexive, symmetric, antisymmetric, transitive); each kind tuple is (injective, surjective)."
+    },
+    "mistakes": [
+     "Thinking antisymmetric means \"not symmetric\". Equality is both symmetric and antisymmetric; antisymmetric only forbids two different elements relating both ways.",
+     "Calling a rule a function when one input has two outputs, such as \"x maps to its square roots\". A function gives exactly one output per input.",
+     "Assuming a partial order lets you compare any two items. Incomparable pairs are allowed; only a total order removes them."
+    ],
+    "terms": [
+     {
+      "term": "relation",
+      "def": "a set of ordered pairs saying which elements are related"
+     },
+     {
+      "term": "equivalence relation",
+      "def": "a reflexive, symmetric and transitive relation; it splits a set into classes"
+     },
+     {
+      "term": "partial order",
+      "def": "a reflexive, antisymmetric and transitive relation, where some pairs may be incomparable"
+     },
+     {
+      "term": "injective",
+      "def": "different inputs always give different outputs"
+     },
+     {
+      "term": "surjective",
+      "def": "every element of the codomain is the output of some input"
+     },
+     {
+      "term": "bijective",
+      "def": "both injective and surjective, so the function has an inverse"
+     }
+    ],
+    "check": {
+     "q": "A hash function maps 1,000 possible user ids onto 100 buckets, and every bucket receives at least one id. Which describes it?",
+     "options": [
+      "Bijective, because every bucket is used",
+      "Injective but not surjective",
+      "Surjective but not injective",
+      "Neither injective nor surjective"
+     ],
+     "answer": 2,
+     "why": "Every bucket is hit, so it is surjective. With 1,000 inputs and 100 outputs some outputs must repeat, so it cannot be injective, and therefore it is not bijective either."
+    },
+    "summary": "Relations are sets of pairs; equivalence relations (reflexive, symmetric, transitive) group items into classes, and partial orders (reflexive, antisymmetric, transitive) order them, though some pairs may be incomparable. Functions can be injective, surjective or bijective, and only bijections have inverses."
+   },
+   {
+    "id": "dm-counting",
+    "title": "Counting: sum and product rules, permutations, combinations and binomial coefficients",
+    "level": "core",
+    "covers": [],
+    "body": "**Combinatorics** is the mathematics of counting without listing. Algorithm analysis is full of counting: how many pairs a nested loop visits, how many subsets a brute-force search tries.\n\n### The two basic rules\n- **Sum rule:** if a task can be done in one of m ways _or_ one of n other ways, with no overlap, there are m + n ways. A dessert from 3 cakes or 4 ice creams: 7 choices.\n- **Product rule:** if a task is a sequence of steps with m ways for the first and n ways for the second, there are m × n ways. A 4-digit PIN: 10 × 10 × 10 × 10 = 10⁴ = 10,000. An 8-character password from 62 letters and digits: 62⁸, about 2.2 × 10¹⁴.\n\n### Permutations and combinations\n\n**n!** (\"n factorial\") is n × (n − 1) × ... × 1, with 0! = 1. It counts the orderings of n items.\n\n| Question | Order matters? | Formula | Choose 2 from {A, B, C, D} |\n|---|---|---|---|\n| sequences, repeats allowed | yes | nᵏ | 16 |\n| **permutations** P(n, k) | yes | n! / (n − k)! | 12 (AB and BA differ) |\n| **combinations** C(n, k) | no | n! / (k! (n − k)!) | 6 (AB = BA) |\n\nWhy C(n, k) = P(n, k) / k!: each group of k items appears in P(n, k) as k! different orderings, so dividing by k! counts each group once.\n\nC(n, k) is also written \"n choose k\" and called a **binomial coefficient**, because of the **binomial theorem**: (x + y)ⁿ is the sum of C(n, k) xᵏ yⁿ⁻ᵏ for k = 0 to n. Setting x = y = 1 gives C(n, 0) + ... + C(n, n) = 2ⁿ, the number of subsets.\n\n### Pascal's rule, with a proof\nC(n, k) = C(n − 1, k − 1) + C(n − 1, k) for 1 ≤ k ≤ n − 1.\n\n**Proof.** Fix one item, X, of the n. A group of k items either contains X (choose the other k − 1 from the remaining n − 1) or does not (choose all k from the remaining n − 1). The two kinds do not overlap and include every group, so by the sum rule the counts add. ∎\n\nWriting the rule row by row gives Pascal's triangle; the Algorithm Lab's \"Binomial coefficients (Pascal's triangle)\" builds it step by step, a small dynamic program.\n\n### Counts you will meet in algorithms\n| Thing counted | Count | Growth |\n|---|---|---|\n| pairs i < j in a nested loop | C(n, 2) = n(n − 1)/2 | O(n²) |\n| subsets tried by brute force | 2ⁿ | exponential |\n| orderings tried by brute-force route search | n! | faster than 2ⁿ |",
+    "analogy": "Choosing a committee is a combination, since the same three people are the same committee; choosing a president, secretary and treasurer is a permutation, since swapping roles makes a different outcome.",
+    "example": {
+     "lang": "python",
+     "code": "from itertools import combinations, permutations\nfrom math import comb, factorial, perm\n\nletters = \"ABCD\"\nprint(len(list(permutations(letters, 2))), perm(4, 2))\nprint(len(list(combinations(letters, 2))), comb(4, 2))\nprint(perm(4, 2) // factorial(2) == comb(4, 2))\n\nrow = [1]\nfor n in range(6):\n    print(row)\n    row = [1] + [row[k - 1] + row[k] for k in range(1, len(row))] + [1]\n\nprint(sum(comb(5, k) for k in range(6)), 2 ** 5)\nprint(comb(1000, 2))",
+     "output": "12 12\n6 6\nTrue\n[1]\n[1, 1]\n[1, 2, 1]\n[1, 3, 3, 1]\n[1, 4, 6, 4, 1]\n[1, 5, 10, 10, 5, 1]\n32 32\n499500",
+     "note": "Each new row of Pascal's triangle comes from Pascal's rule; the last line counts the pairs a nested loop visits for n = 1000."
+    },
+    "mistakes": [
+     "Using permutations when order does not matter, which overcounts by a factor of k!. A hand of cards is a combination.",
+     "Adding counts with the sum rule when the options overlap. If some choices are in both groups, they are counted twice; inclusion–exclusion fixes that.",
+     "Forgetting that 0! = 1, which makes C(n, 0) = C(n, n) = 1, as there is exactly one way to choose nothing or everything."
+    ],
+    "terms": [
+     {
+      "term": "product rule",
+      "def": "a sequence of independent steps with m and n options can be done in m × n ways"
+     },
+     {
+      "term": "sum rule",
+      "def": "m ways or n other, non-overlapping ways gives m + n ways"
+     },
+     {
+      "term": "permutation",
+      "def": "an ordered selection; P(n, k) = n! / (n − k)!"
+     },
+     {
+      "term": "combination",
+      "def": "an unordered selection; C(n, k) = n! / (k! (n − k)!)"
+     },
+     {
+      "term": "binomial coefficient",
+      "def": "C(n, k), the coefficient of xᵏ yⁿ⁻ᵏ in (x + y)ⁿ"
+     }
+    ],
+    "check": {
+     "q": "A tournament of 10 teams has every team play every other team exactly once. How many games is that?",
+     "options": [
+      "90",
+      "100",
+      "20",
+      "45"
+     ],
+     "answer": 3,
+     "why": "A game is an unordered pair of teams, so C(10, 2) = 10 × 9 / 2 = 45. Counting ordered pairs gives 90, which counts each game twice."
+    },
+    "summary": "The sum rule adds non-overlapping options and the product rule multiplies sequential choices. Permutations count ordered selections, combinations unordered ones (divide by k!), and Pascal's rule builds the binomial coefficients."
+   },
+   {
+    "id": "dm-pigeonhole-inclusion-exclusion",
+    "title": "The pigeonhole principle and inclusion–exclusion",
+    "level": "important",
+    "covers": [],
+    "body": "Two counting tools answer questions the basic rules cannot: \"must something repeat?\" and \"how many are in at least one of these groups?\".\n\n### The pigeonhole principle\n\n**Statement.** If n + 1 or more items go into n boxes, some box holds at least two.\n\n**Proof** (by contradiction). Suppose every box holds at most one item. Then n boxes hold at most n items, fewer than n + 1. ∎\n\n**General form.** If N items go into k boxes, some box holds at least ⌈N/k⌉ items, where ⌈x⌉ (the **ceiling**) is x rounded up.\n\n**Proof.** Suppose every box holds at most ⌈N/k⌉ − 1. Since ⌈N/k⌉ < N/k + 1, that is fewer than N/k items per box, so fewer than k × N/k = N in total, a contradiction. ∎\n\nIt proves that something exists without finding it:\n\n- **Hashing:** 11 keys in 10 buckets must collide. No hash function avoids collisions once keys outnumber buckets; tables can only make them rare and handle them.\n- **Compression:** no lossless compressor shrinks every file. There are 2ⁿ files of n bits but only 2ⁿ − 1 bit strings shorter than n (lengths 0 to n − 1), so two files would share an output.\n- **Birthdays:** among 367 people, two share a birthday (366 possible dates). With far fewer people a shared birthday is already _likely_; the expectation topic computes how likely.\n\n### Inclusion–exclusion\nThe sum rule needs groups that do not overlap. When they do, the size of the union is: |A ∪ B| = |A| + |B| − |A ∩ B|.\n\n**Proof.** An element in exactly one of A, B is counted once on the right. An element in both is counted twice by |A| + |B| and removed once by |A ∩ B|, so it too is counted once. ∎\n\nFor three sets: |A ∪ B ∪ C| = |A| + |B| + |C| − |A ∩ B| − |A ∩ C| − |B ∩ C| + |A ∩ B ∩ C|.\n\n### Worked example\nHow many numbers from 1 to 100 are divisible by 2, 3 or 5? Divisible by both 2 and 3 means divisible by 6, and so on.\n\n| Term | Count |\n|---|---|\n| by 2, by 3, by 5 | 50 + 33 + 20 = 103 |\n| minus by 6, by 10, by 15 | − (16 + 10 + 6) = − 32 |\n| plus by 30 | + 3 |\n| total | 74 |\n\nSo 100 − 74 = 26 numbers are divisible by none of them. Counting the complement this way (everything minus the bad cases) is often the easiest route. Compared with listing all 100 numbers, the formula needs a handful of divisions, and it scales to ranges of billions.",
+    "analogy": "If a sock drawer holds only black and white socks, pulling out three in the dark guarantees a matching pair, even though you cannot say which colour it will be.",
+    "example": {
+     "lang": "python",
+     "code": "N = 100\nby = lambda d: N // d\nformula = by(2) + by(3) + by(5) - by(6) - by(10) - by(15) + by(30)\nbrute = sum(1 for x in range(1, N + 1) if x % 2 == 0 or x % 3 == 0 or x % 5 == 0)\nprint(formula, brute, N - formula)\n\nkeys = [12, 25, 37, 41, 58, 63, 79, 84, 90, 106, 111]\nbuckets = {}\nfor k in keys:\n    buckets.setdefault(k % 10, []).append(k)\nprint(len(keys), \"keys,\", len(buckets), \"buckets used\")\nprint({b: v for b, v in buckets.items() if len(v) > 1})",
+     "output": "74 74 26\n11 keys, 10 buckets used\n{1: [41, 111]}",
+     "note": "The formula and the brute-force count agree; 11 keys in 10 buckets force a shared bucket."
+    },
+    "mistakes": [
+     "Reading the pigeonhole principle as \"every box has two\". It promises only that at least one box does.",
+     "Stopping inclusion–exclusion after subtracting pairs. For three sets the triple overlap was removed three times and added three times, so it must be added back once.",
+     "Using the principle to name which items collide. It proves a collision exists, not where."
+    ],
+    "terms": [
+     {
+      "term": "pigeonhole principle",
+      "def": "N items in k boxes force some box to hold at least ⌈N/k⌉ items"
+     },
+     {
+      "term": "ceiling ⌈x⌉",
+      "def": "the smallest integer greater than or equal to x"
+     },
+     {
+      "term": "inclusion–exclusion",
+      "def": "count a union by adding the sets, subtracting pairwise overlaps, adding triple overlaps, and so on"
+     },
+     {
+      "term": "complement counting",
+      "def": "counting what you want as the total minus what you do not want"
+     }
+    ],
+    "check": {
+     "q": "A hash table has 50 buckets and holds 201 keys. What is guaranteed, whatever the hash function?",
+     "options": [
+      "Some bucket holds at least 5 keys",
+      "Every bucket holds at least 4 keys",
+      "Some bucket holds at least 201/50 = 4 keys, and no more",
+      "No bucket holds more than 5 keys"
+     ],
+     "answer": 0,
+     "why": "By the general pigeonhole principle some bucket holds at least ⌈201/50⌉ = 5 keys. Nothing forces every bucket to be used, and a bad hash could put all 201 in one bucket, so no upper bound is guaranteed."
+    },
+    "summary": "The pigeonhole principle proves a repeat must exist when items outnumber boxes, which is why collisions are unavoidable. Inclusion–exclusion counts overlapping groups by alternately adding and subtracting their intersections."
+   },
+   {
+    "id": "dm-graph-theory",
+    "title": "Graph theory basics: degree, the handshake lemma, trees, bipartite graphs, Euler and Hamilton",
+    "level": "important",
+    "covers": [],
+    "body": "A **graph** G = (V, E) is a set V of **vertices** and a set E of **edges**, each joining two vertices. Graphs here are **simple** (no self-loops or repeated edges) and **undirected**. Graph algorithms (in Graphs: BFS, DFS, Dijkstra & A*) rely on the facts proved here.\n\nThe **degree** deg(v) is the number of edges touching v.\n\n### The handshake lemma\n\n**Claim.** The sum of all degrees equals 2|E|.\n\n**Proof.** Each edge {u, v} adds 1 to deg(u) and 1 to deg(v): 2 per edge, so 2|E| in all. ∎\n\n**Corollary.** Every graph has an even number of odd-degree vertices.\n\n**Proof.** 2|E| is even and the even degrees sum to an even number, so the odd degrees do too, which needs an even count of them. ∎\n\n### Trees\nA **path** follows edges without repeating a vertex; a **cycle** is a path of at least three edges that returns to its start. A graph is **connected** if a path joins every two vertices. A **tree** is a connected graph with no cycle; a **leaf** has degree 1.\n\n**Claim.** A tree with n vertices has n − 1 edges.\n\n**Proof** by induction on n. Base: n = 1, zero edges. Step: in a tree with n + 1 ≥ 2 vertices, take a longest path, ending at v. A neighbour of v off the path would extend it, and another neighbour on the path would close a cycle, so v is a leaf. Removing v and its edge leaves a tree with n vertices (acyclic, and connected because a leaf is never inside a path between two others), which has n − 1 edges by the hypothesis. Adding v back gives n. ∎\n\n### Bipartite graphs\nA graph is **bipartite** if its vertices split into two sides with every edge crossing between them. A graph with an **odd cycle** (odd number of edges) is never bipartite: round the cycle the sides alternate, so after an odd number of steps you reach the start on the opposite side, which is impossible. (Conversely, no odd cycle means bipartite.) The Lab's \"Bipartite check (two-colouring)\" tests it.\n\n### Euler and Hamilton\nAn **Euler circuit** uses every edge exactly once and returns to its start. If one exists, every degree is even: each visit to a vertex uses one edge in and one out, never reused, and the start's first exit pairs with the final return. Conversely, a connected graph with all degrees even has one (with exactly two odd vertices, an Euler path joins them); the Lab's \"Euler path or circuit (Hierholzer)\" builds it. A **Hamiltonian path** visits every _vertex_ once; finding one is NP-complete (Lab: \"Hamiltonian path (backtracking)\").",
+    "analogy": "At a party where people shake hands, every handshake involves two hands, so the total count of hands shaken is always twice the number of handshakes.",
+    "example": {
+     "lang": "python",
+     "code": "from collections import deque\n\ndef build(edges):\n    adj = {}\n    for u, v in edges:\n        adj.setdefault(u, []).append(v)\n        adj.setdefault(v, []).append(u)\n    return adj\n\ndef bipartite(adj):\n    side = {}\n    for s in adj:\n        if s in side:\n            continue\n        side[s] = 0\n        q = deque([s])\n        while q:\n            u = q.popleft()\n            for w in adj[u]:\n                if w not in side:\n                    side[w] = 1 - side[u]\n                    q.append(w)\n                elif side[w] == side[u]:\n                    return False\n    return True\n\nsquare = [(\"A\", \"B\"), (\"B\", \"C\"), (\"C\", \"D\"), (\"D\", \"A\")]\nfor name, edges in [(\"square\", square), (\"square + AC\", square + [(\"A\", \"C\")])]:\n    adj = build(edges)\n    deg = {v: len(adj[v]) for v in sorted(adj)}\n    odd = [v for v in deg if deg[v] % 2]\n    print(name, deg, \"sum\", sum(deg.values()), \"= 2 x\", len(edges))\n    print(\"  odd-degree:\", odd, \"bipartite:\", bipartite(adj))",
+     "output": "square {'A': 2, 'B': 2, 'C': 2, 'D': 2} sum 8 = 2 x 4\n  odd-degree: [] bipartite: True\nsquare + AC {'A': 3, 'B': 2, 'C': 3, 'D': 2} sum 10 = 2 x 5\n  odd-degree: ['A', 'C'] bipartite: False",
+     "note": "The square has all degrees even (an Euler circuit) and is bipartite. The diagonal adds a triangle, an odd cycle, and leaves exactly two odd vertices (an Euler path from A to C)."
+    },
+    "mistakes": [
+     "Confusing Euler and Hamilton. Euler uses every edge once and has a simple degree test; Hamilton visits every vertex once and has no known fast test.",
+     "Applying the handshake lemma's 2|E| to the out-degrees of a directed graph. Each directed edge adds 1 to one out-degree and 1 to one in-degree, so out-degrees sum to |E|, and so do in-degrees.",
+     "Calling any graph with n − 1 edges a tree. It must also be connected (or, equivalently with n − 1 edges, have no cycle)."
+    ],
+    "terms": [
+     {
+      "term": "degree",
+      "def": "the number of edges touching a vertex"
+     },
+     {
+      "term": "handshake lemma",
+      "def": "the degrees of all vertices add up to twice the number of edges"
+     },
+     {
+      "term": "tree",
+      "def": "a connected graph with no cycle; with n vertices it has n − 1 edges"
+     },
+     {
+      "term": "bipartite graph",
+      "def": "a graph whose vertices split into two sides with every edge crossing between them"
+     },
+     {
+      "term": "Euler circuit",
+      "def": "a closed walk using every edge exactly once"
+     },
+     {
+      "term": "Hamiltonian path",
+      "def": "a path visiting every vertex exactly once"
+     }
+    ],
+    "check": {
+     "q": "Someone describes a network of 7 servers where each server has exactly 3 direct links. Why must the description be wrong?",
+     "options": [
+      "7 servers need at least 7 links to be connected",
+      "A server can have at most 2 links in a simple graph",
+      "The degree sum 21 is odd, but it must equal twice the number of links",
+      "Every vertex having odd degree makes the graph bipartite"
+     ],
+     "answer": 2,
+     "why": "By the handshake lemma the degrees add up to 2|E|, an even number, but 7 × 3 = 21 is odd. Equivalently, seven odd-degree vertices is an odd count, which the corollary forbids. The other options state false rules."
+    },
+    "summary": "The handshake lemma (degrees sum to 2|E|) forces an even number of odd vertices. Trees have n − 1 edges, odd cycles prevent bipartiteness, Euler circuits need all degrees even, and Hamiltonian paths have no known fast test."
+   },
+   {
+    "id": "dm-probability",
+    "title": "Discrete probability: sample spaces, conditional probability, Bayes' rule and independence",
+    "level": "important",
+    "covers": [],
+    "body": "Probability measures how likely something is. Algorithms need it for average-case analysis, randomised algorithms, hashing and testing.\n\n### The basic objects\n- A **sample space** Ω is the set of all possible outcomes. Two dice: 36 ordered pairs (1, 1) to (6, 6).\n- An **event** is a set of outcomes, such as \"the sum is 7\" = {(1, 6), (2, 5), ..., (6, 1)}, six outcomes.\n- When all outcomes are equally likely, **P(E) = |E| / |Ω|**. So P(sum 7) = 6/36 = 1/6.\n\nRules: 0 ≤ P(E) ≤ 1; P(not E) = 1 − P(E); and P(A or B) = P(A) + P(B) − P(A and B), which is inclusion–exclusion.\n\n### Conditional probability\n\n**P(A | B)**, \"A given B\", is the probability of A once you know B happened:\n\nP(A | B) = P(A and B) / P(B), for P(B) > 0.\n\nKnowing B shrinks the sample space to B. Given that the first die shows 3, a sum of 7 needs the second to show 4: P = (1/36) / (1/6) = 1/6.\n\n### Independence\nA and B are **independent** if P(A and B) = P(A) × P(B), which means knowing one does not change the other's probability. \"Sum is 7\" and \"first die is 3\" are independent (1/36 = 1/6 × 1/6). \"Sum is at least 10\" and \"first die is 3\" are not: they cannot happen together, yet each alone can.\n\n### Bayes' rule\nFlipping a conditional probability around:\n\nP(A | B) = P(B | A) × P(A) / P(B), where P(B) = P(B | A)P(A) + P(B | not A)P(not A).\n\n**Worked example.** A fault affects 1% of devices. A test flags 99% of faulty devices and wrongly flags 5% of good ones. A device is flagged; how likely is it faulty?\n\n| | Faulty (1%) | Good (99%) |\n|---|---|---|\n| flagged | 0.99 × 0.01 = 0.0099 | 0.05 × 0.99 = 0.0495 |\n\nP(faulty | flagged) = 0.0099 / (0.0099 + 0.0495) = 1/6, about 17%. Most flags are false alarms because good devices are so common. Ignoring that prior P(A) is the classic error. Spam filters work this way; the Algorithm Lab's \"Naive Bayes text classification\" shows one.\n\nCompared with counting, probability is counting weighted by likelihood; with equally likely outcomes it is exactly counting divided by |Ω|.",
+    "analogy": "Conditional probability is like being told which room of a house a lost key is in: the key has not moved, but you now search only that room, so the odds change.",
+    "example": {
+     "lang": "python",
+     "code": "from fractions import Fraction\nfrom itertools import product\n\nomega = list(product(range(1, 7), repeat=2))\ndef P(event):\n    return Fraction(sum(1 for w in omega if event(w)), len(omega))\n\nA = lambda w: w[0] + w[1] == 7\nB = lambda w: w[0] == 3\nAB = lambda w: A(w) and B(w)\nprint(P(A), P(B), P(AB), \"independent:\", P(AB) == P(A) * P(B))\nprint(\"P(sum 7 | first is 3) =\", P(AB) / P(B))\nC = lambda w: w[0] + w[1] >= 10\nprint(\"C and B independent:\", P(lambda w: C(w) and B(w)) == P(C) * P(B))\n\nprior, hit, false_alarm = Fraction(1, 100), Fraction(99, 100), Fraction(5, 100)\nflagged = hit * prior + false_alarm * (1 - prior)\nprint(\"P(faulty | flagged) =\", hit * prior / flagged)",
+     "output": "1/6 1/6 1/36 independent: True\nP(sum 7 | first is 3) = 1/6\nC and B independent: False\nP(faulty | flagged) = 1/6",
+     "note": "Fractions keep the arithmetic exact, so 1/6 prints as 1/6 rather than 0.1666..."
+    },
+    "mistakes": [
+     "Confusing P(A | B) with P(B | A). A 99% detection rate is P(flagged | faulty), not P(faulty | flagged), which was only 1/6.",
+     "Thinking disjoint events are independent. If A and B cannot both happen and each has positive probability, knowing one rules out the other, so they are dependent.",
+     "Multiplying probabilities of events that are not independent. P(A and B) = P(A) × P(B) holds only for independent events; otherwise use P(A) × P(B | A)."
+    ],
+    "terms": [
+     {
+      "term": "sample space",
+      "def": "the set of all possible outcomes of an experiment"
+     },
+     {
+      "term": "event",
+      "def": "a set of outcomes, such as \"the sum is 7\""
+     },
+     {
+      "term": "conditional probability",
+      "def": "P(A | B) = P(A and B) / P(B), the probability of A once B is known"
+     },
+     {
+      "term": "independent events",
+      "def": "events with P(A and B) = P(A) × P(B), so knowing one does not change the other"
+     },
+     {
+      "term": "Bayes' rule",
+      "def": "P(A | B) = P(B | A) P(A) / P(B), used to reverse a conditional probability"
+     }
+    ],
+    "check": {
+     "q": "An intrusion alarm catches every real attack, and also fires on 1% of normal sessions. Attacks are 1 in 10,000 sessions. When it fires, roughly how likely is a real attack?",
+     "options": [
+      "About 99%",
+      "About 1%",
+      "About 50%",
+      "Exactly 100%, since it catches every attack"
+     ],
+     "answer": 1,
+     "why": "Per 10,000 sessions: 1 real alarm and about 100 false ones (1% of 9,999). So P(attack | alarm) is about 1/101, roughly 1%. Answering 100%, the catch rate, confuses P(alarm | attack) with P(attack | alarm)."
+    },
+    "summary": "With equally likely outcomes, probability is |event| / |sample space|. Conditional probability restricts to what is known, independence means P(A and B) = P(A)P(B), and Bayes' rule reverses a conditional using the prior."
+   },
+   {
+    "id": "dm-expectation",
+    "title": "Expected value and linearity of expectation, with algorithm examples",
+    "level": "important",
+    "covers": [],
+    "body": "A **random variable** X is a number attached to each outcome, such as \"comparisons made by this search\". Its **expected value** E[X] is the probability-weighted average:\n\nE[X] = sum over values x of x × P(X = x).\n\nFor one fair die, E[X] = (1 + 2 + ... + 6) / 6 = 3.5. The expected value need not be a possible value; it is the long-run average. Average-case running times are expected values.\n\n### Linearity of expectation\n\n**Claim.** E[X + Y] = E[X] + E[Y] for any random variables X and Y, even dependent ones.\n\n**Proof** (finite sample space, outcome ω with probability P(ω)). E[X + Y] = sum over ω of (X(ω) + Y(ω)) P(ω) = sum of X(ω)P(ω) + sum of Y(ω)P(ω) = E[X] + E[Y]. ∎ Independence was never used. (In contrast, E[X × Y] = E[X] × E[Y] does need independence.)\n\nThe usual trick is to split a complicated count into **indicator variables**: I = 1 if some event happens and 0 otherwise. Then E[I] = P(event), and the expected count is the sum of the probabilities.\n\n### Example 1: linear search\nThe key is present and equally likely to be at any of n positions. Finding it at position i costs i comparisons, so E = (1 + 2 + ... + n)/n = (n + 1)/2. For n = 10 that is 5.5: about half the list, still O(n).\n\n### Example 2: hash collisions\nPut n keys into m buckets, each key independently and uniformly. There are C(n, 2) pairs of keys, and each pair lands in the same bucket with probability 1/m. Let I be 1 for each colliding pair; by linearity,\n\nexpected colliding pairs = C(n, 2) / m.\n\nWith 100 keys and 50 buckets that is 4950 / 50 = 99. The expected number of keys in one given bucket is n/m, the **load factor**, which is why hash tables resize to keep it small (see Hashing & hash tables).\n\n### Example 3: the birthday bound\nDraw k values from m equally likely ones. P(all different) = (m/m)((m − 1)/m)...((m − k + 1)/m). For m = 365 days, k = 23 people already gives a shared birthday with probability about 0.507. Expected shared pairs: C(23, 2)/365 = 253/365, about 0.69. Collisions become likely once k is around √m, not m/2; for a 64-bit hash, after roughly 2³² items. The Algorithm Lab's \"Birthday bound: collision probability\" plots the curve.\n\nCompared with exact distributions, linearity needs no knowledge of how the pieces depend on each other, which is why it is the first tool for analysing randomised algorithms such as quicksort with a random pivot.",
+    "analogy": "Expected value is a long season's batting average: no single game produces exactly that number of hits, but over many games the total comes out close to it.",
+    "example": {
+     "lang": "python",
+     "code": "from fractions import Fraction\nfrom math import comb, prod\n\nn = 10\nprint(\"linear search, expected comparisons:\", sum(Fraction(i, n) for i in range(1, n + 1)))\n\nkeys, m = 100, 50\nprint(\"expected colliding pairs:\", Fraction(comb(keys, 2), m))\n\ndef p_shared(k, days=365):\n    return 1 - prod(Fraction(days - i, days) for i in range(k))\n\nfor k in (10, 22, 23, 40):\n    print(k, \"people:\", round(float(p_shared(k)), 4))\nprint(\"expected shared pairs among 23:\", round(comb(23, 2) / 365, 3))",
+     "output": "linear search, expected comparisons: 11/2\nexpected colliding pairs: 99\n10 people: 0.1169\n22 people: 0.4757\n23 people: 0.5073\n40 people: 0.8912\nexpected shared pairs among 23: 0.693",
+     "note": "Exact fractions avoid rounding until the final print."
+    },
+    "mistakes": [
+     "Expecting a collision only when the table is half full. The birthday bound says collisions become likely after about √m keys.",
+     "Believing linearity of expectation needs independent variables. It holds always; it is E[XY] = E[X]E[Y] that needs independence.",
+     "Treating the expected value as the most likely outcome. A die's expected value 3.5 never appears on the die."
+    ],
+    "terms": [
+     {
+      "term": "random variable",
+      "def": "a number attached to each outcome of an experiment"
+     },
+     {
+      "term": "expected value",
+      "def": "the probability-weighted average E[X] = sum of x × P(X = x)"
+     },
+     {
+      "term": "linearity of expectation",
+      "def": "E[X + Y] = E[X] + E[Y] for any random variables, dependent or not"
+     },
+     {
+      "term": "indicator variable",
+      "def": "a random variable that is 1 if an event happens and 0 if not; its expectation is the event's probability"
+     },
+     {
+      "term": "birthday bound",
+      "def": "among k random values from m, a repeat becomes likely once k is around √m"
+     }
+    ],
+    "check": {
+     "q": "You hash 1,000 keys uniformly into 1,000,000 buckets. About how many pairs of keys do you expect to share a bucket?",
+     "options": [
+      "0, since there are far more buckets than keys",
+      "About 1,000",
+      "About 0.001",
+      "About 0.5"
+     ],
+     "answer": 3,
+     "why": "There are C(1000, 2) = 499,500 pairs, each colliding with probability 1/1,000,000, so the expectation is about 0.5. So the chance of at least one collision is roughly 40%, even with a thousand times more buckets than keys: that is the birthday bound."
+    },
+    "summary": "Expected value is the probability-weighted average. Linearity, E[X + Y] = E[X] + E[Y], holds without independence, so expected counts are sums of probabilities: (n + 1)/2 comparisons for linear search, C(n, 2)/m hash collisions, and likely repeats after about √m draws."
+   },
+   {
     "id": "exponential-and-np",
     "title": "Exponential growth, P and NP",
     "level": "advanced",
@@ -554,7 +1190,7 @@
   ]
  },
  "dsa.linear": {
-  "intro": "This chapter covers the linear structures that almost every program is built on: arrays, strings, linked lists, stacks and queues. You will see how each lays data out in memory, what that costs for reading, inserting and searching, and which classic patterns (prefix sums, sliding windows, list reversal, cycle detection) grow from them. After it you can pick the right structure for a job and explain the choice in steps and memory.",
+  "intro": "This chapter covers the linear structures that almost every program is built on: arrays, strings, linked lists, stacks and queues. You will see how each lays data out in memory, what that costs for reading, inserting and searching, and which classic patterns (prefix sums, sliding windows, list reversal, cycle detection, an LRU cache) grow from them. After it you can pick the right structure for a job and explain the choice in steps and memory.",
   "topics": [
    {
     "id": "arrays-contiguous",
@@ -659,7 +1295,7 @@
     "covers": [
      "Dynamic arrays and resizing (vector, ArrayList)"
     ],
-    "body": "A plain array has a fixed size. A **dynamic array** looks like a list that grows, and hides a plain array inside. Python's `list`, Java's `ArrayList` and C++'s `vector` all work this way.\n\nIt tracks two numbers: its **size** (how many items it holds) and its **capacity** (how many slots the hidden array has). Appending is easy while size is below capacity: write into the next free slot. When size equals capacity, the structure:\n\n1. allocates a new array larger by a constant factor (the trace below uses 2);\n2. copies every item across;\n3. frees the old array;\n4. then appends.\n\nThat copy costs n steps, but it happens rarely. As the amortized-analysis topic showed, growing by a constant factor makes the average cost of an append O(1). The factor differs by library: C++ `vector` implementations commonly use 2 or 1.5, Java's `ArrayList` uses 1.5, and CPython's `list` grows by only about 1.125 plus a small constant, so its capacities do not double. Any constant factor above 1 keeps appends amortized O(1).\n\nTrace with capacity 4 and a growth factor of 2:\n\n| Append | Size | Capacity | What happened |\n|---|---|---|---|\n| 1-4 | 1-4 | 4 | write into free slot |\n| 5 | 5 | 8 | full: copy 4 items to a new array of 8, then write |\n| 6-8 | 6-8 | 8 | write into free slot |\n| 9 | 9 | 16 | full again: copy 8, then write |\n\nReading by index stays O(1). Inserting at the front or middle is still O(n), because items must shift.\n\nWhere is it used? Almost everywhere, as the default list. It is the right answer for \"a list that is mostly added to at the end\".\n\nNote: after growth, any saved reference to an old slot may point at freed memory in languages like C++, so do not hold element addresses across appends.\n\nCompare with a linked list: no resize copy, but no fast indexing and more memory per item for the links.",
+    "body": "A plain array has a fixed size. A **dynamic array** looks like a list that grows, and hides a plain array inside. Python's `list`, Java's `ArrayList` and C++'s `vector` all work this way.\n\nIt tracks two numbers: its **size** (how many items it holds) and its **capacity** (how many slots the hidden array has). Appending is easy while size is below capacity: write into the next free slot. When size equals capacity, the structure:\n\n1. allocates a new array larger by a constant factor (the trace below uses 2);\n2. copies every item across;\n3. frees the old array;\n4. then appends.\n\nThat copy costs n steps, but it happens rarely. As the amortized-analysis topic showed, growing by a constant factor makes the average cost of an append O(1). The factor differs by library: C++ `vector` implementations commonly use 2 or 1.5, Java's `ArrayList` uses 1.5, and CPython's `list` grows by only about 1.125 plus a small constant, so its capacities do not double. Any constant factor above 1 keeps appends amortized O(1).\n\nTrace with capacity 4 and a growth factor of 2:\n\n| Append | Size | Capacity | What happened |\n|---|---|---|---|\n| 1-4 | 1-4 | 4 | write into free slot |\n| 5 | 5 | 8 | full: copy 4 items to a new array of 8, then write |\n| 6-8 | 6-8 | 8 | write into free slot |\n| 9 | 9 | 16 | full again: copy 8, then write |\n\nReading by index stays O(1). Inserting at the front or middle is still O(n), because items must shift.\n\nWhere is it used? Almost everywhere, as the default list. It is the right answer for \"a list that is mostly added to at the end\".\n\nNote: after growth, any saved reference to an old slot may point at freed memory in languages like C++, so do not hold element addresses across appends.\n\nCompare with a linked list: no resize copy, but no fast indexing and more memory per item for the links.\n\nNot to be confused with spreadsheet \"dynamic arrays\" (formulas whose results spill into neighbouring cells), taught in Spreadsheet formulas & lookups.",
     "analogy": "A bookshelf that is replaced by one twice as wide whenever it fills, and you carry all the books over at once.",
     "example": {
      "lang": "python",
@@ -1118,13 +1754,13 @@
     "summary": "Reverse by saving next, pointing cur back at prev, then stepping both forward. It runs in O(n) time and O(1) extra space."
    },
    {
-    "id": "cycle-detection",
+    "id": "linked-list-cycle-detection",
     "title": "Cycle detection with a tortoise and hare",
     "level": "important",
     "covers": [
      "Cycle detection in a list (Floyd tortoise and hare)"
     ],
-    "body": "A **cycle** in a linked list is a node whose `next` leads back to an earlier node, so walking forward never reaches null. A bug can create one, and a program that walks such a list loops forever.\n\nYou can detect it with no extra memory using Floyd's method, called the **tortoise and hare**. Two pointers start at the head:\n\n- the **tortoise** moves one node per step;\n- the **hare** moves two nodes per step.\n\nIf there is no cycle, the hare reaches null and you are done. If there is a cycle, both end up circling in it, and the hare gains one node on the tortoise every step, so they must meet.\n\nTrace on `1 -> 2 -> 3 -> 4 -> 2` (node 4 points back to node 2):\n\n| Step | Tortoise | Hare |\n|---|---|---|\n| 0 | 1 | 1 |\n| 1 | 2 | 3 |\n| 2 | 3 | 2 |\n| 3 | 4 | 4 |\n\nThey meet at 4, so a cycle exists. The gap between them shrinks by one each step inside the loop, so they cannot skip past each other.\n\nThe cost is O(n) time and O(1) space. The obvious alternative remembers every visited node in a set. It also takes O(n) time but uses O(n) memory.\n\nWhere is it used? Debugging corrupt structures, detecting a loop in a chain of references, and finding repeating states in a sequence.\n\nRelated fact: to find where the cycle starts, reset one pointer to the head and move both one step at a time. They meet at the cycle's entry. The proof is a short piece of algebra, and you can use the rule without it.",
+    "body": "A **cycle** in a linked list is a node whose `next` leads back to an earlier node, so walking forward never reaches null. A bug can create one, and a program that walks such a list loops forever.\n\nYou can detect it with no extra memory using Floyd's method, called the **tortoise and hare**. Two pointers start at the head:\n\n- the **tortoise** moves one node per step;\n- the **hare** moves two nodes per step.\n\nIf there is no cycle, the hare reaches null and you are done. If there is a cycle, both end up circling in it, and the hare gains one node on the tortoise every step, so they must meet.\n\nTrace on `1 -> 2 -> 3 -> 4 -> 2` (node 4 points back to node 2):\n\n| Step | Tortoise | Hare |\n|---|---|---|\n| 0 | 1 | 1 |\n| 1 | 2 | 3 |\n| 2 | 3 | 2 |\n| 3 | 4 | 4 |\n\nThey meet at 4, so a cycle exists. The gap between them shrinks by one each step inside the loop, so they cannot skip past each other.\n\nThe cost is O(n) time and O(1) space. The obvious alternative remembers every visited node in a set. It also takes O(n) time but uses O(n) memory.\n\nWhere is it used? Debugging corrupt structures, detecting a loop in a chain of references, and finding repeating states in a sequence.\n\nRelated fact: to find where the cycle starts, reset one pointer to the head and move both one step at a time. They meet at the cycle's entry. The proof is a short piece of algebra, and you can use the rule without it.\n\nCycles in general graphs, where a node can have many neighbours, are taught in Graphs: BFS, DFS, Dijkstra & A* (the cycle detection topic).",
     "analogy": "Two runners on a circular track, one twice as fast: the fast one must eventually lap the slow one, but on a straight road never meets them again.",
     "example": {
      "lang": "python",
@@ -1390,6 +2026,55 @@
     "summary": "A deque allows O(1) adds and removes at both ends and covers stack and queue use. Use the built-in type, not a list, for front operations."
    },
    {
+    "id": "lru-cache",
+    "title": "Building an LRU cache: hash map plus doubly linked list",
+    "level": "important",
+    "covers": [],
+    "body": "A **cache** is a small, fast store that keeps copies of recently used data so repeat requests skip slow work. When it is full, an **eviction policy** decides what to throw out. **LRU** (least recently used) evicts the item that has gone longest without being read or written.\n\nThe task: build `get(key)` and `put(key, value)` that both run in **O(1)** time.\n\n### Why one structure is not enough\n| Structure | Find a key | Mark as most recent | Find the oldest |\n|---|---|---|---|\n| hash map (dictionary) | O(1) | no order to change | O(n) scan |\n| list in recency order | O(n) search | O(n) shift | O(1) |\n| map + doubly linked list | O(1) | O(1) unlink and relink | O(1) |\n\nA doubly linked list keeps items in recency order and can unlink any node in O(1), because the node knows both neighbours. The hash map jumps straight to that node. Together they do everything in O(1).\n\n### The design, step by step\n1. Each **node** stores `key`, `value`, `prev` and `next`.\n2. Two **sentinel** nodes, `head` and `tail`, hold no data. The most recent item sits just after `head`; the least recent just before `tail`. Sentinels remove every \"is the list empty?\" special case.\n3. The map sends each key to its node.\n4. `get(key)`: if absent, return −1. Otherwise unlink the node, insert it after `head`, and return its value.\n5. `put(key, value)`: if the key exists, unlink its old node. Create a node, insert it after `head` and store it in the map. If the size now exceeds capacity, unlink the node before `tail` and delete its key from the map. That is why nodes store their key.\n\n### Trace with capacity 2\n| Operation | List, newest first | Note |\n|---|---|---|\n| put a=1 | a | |\n| put b=2 | b, a | |\n| get a → 1 | a, b | a becomes newest |\n| put c=3 | c, a | over capacity: evict b |\n| get b → −1 | c, a | b is gone |\n| put a=10 | a, c | update moves a to the front |\n\nThe Algorithm Lab's \"LRU cache (hash map + doubly linked list)\" animates these pointer moves. Python's `collections.OrderedDict` with `move_to_end` packages the same idea, and `functools.lru_cache` memoizes functions with it. LRU is also taught from the operating-systems angle in Page replacement: FIFO, LRU & optimal, and from the system-design angle in System design: scaling, caching & load balancing.",
+    "analogy": "A desk with room for a few books: whatever you just used goes on top of the pile, and when the pile overflows the book at the bottom, untouched the longest, goes back to the shelf.",
+    "example": {
+     "lang": "python",
+     "code": "class Node:\n    def __init__(self, key=None, val=None):\n        self.key, self.val, self.prev, self.next = key, val, None, None\n\nclass LRUCache:\n    def __init__(self, capacity):\n        self.cap, self.map = capacity, {}\n        self.head, self.tail = Node(), Node()          # sentinels\n        self.head.next, self.tail.prev = self.tail, self.head\n    def _unlink(self, n):\n        n.prev.next, n.next.prev = n.next, n.prev\n    def _push_front(self, n):\n        n.prev, n.next = self.head, self.head.next\n        self.head.next.prev = n\n        self.head.next = n\n    def get(self, key):\n        if key not in self.map:\n            return -1\n        n = self.map[key]\n        self._unlink(n); self._push_front(n)\n        return n.val\n    def put(self, key, val):\n        if key in self.map:\n            self._unlink(self.map.pop(key))\n        n = self.map[key] = Node(key, val)\n        self._push_front(n)\n        if len(self.map) > self.cap:\n            old = self.tail.prev\n            self._unlink(old); del self.map[old.key]\n\ndef order(c):                  # keys from most to least recent\n    n, out = c.head.next, []\n    while n is not c.tail:\n        out.append(n.key); n = n.next\n    return out\n\nc = LRUCache(2)\nc.put(\"a\", 1); c.put(\"b\", 2); print(order(c))\nprint(c.get(\"a\"), order(c))\nc.put(\"c\", 3); print(order(c), \"b\" in c.map)\nprint(c.get(\"b\"))\nc.put(\"a\", 10); print(c.get(\"a\"), order(c))",
+     "output": "['b', 'a']\n1 ['a', 'b']\n['c', 'a'] False\n-1\n10 ['a', 'c']",
+     "note": "order() walks from head to tail, so it lists keys newest first, matching the trace table."
+    },
+    "mistakes": [
+     "Using a singly linked list. Unlinking a node then needs its predecessor, found only by an O(n) walk from the head.",
+     "Evicting a node from the list but forgetting to delete its key from the map, so the map grows forever and get finds a dead node.",
+     "Forgetting that get also counts as a use. A read must move the item to the front, or the policy is first-in-first-out, not LRU."
+    ],
+    "terms": [
+     {
+      "term": "cache",
+      "def": "a small, fast store holding copies of recently used data"
+     },
+     {
+      "term": "eviction policy",
+      "def": "the rule for choosing what to remove when a cache is full"
+     },
+     {
+      "term": "LRU",
+      "def": "least recently used: evict the item unused for the longest time"
+     },
+     {
+      "term": "sentinel node",
+      "def": "a dummy node at an end of a list that holds no data and removes empty-list special cases"
+     }
+    ],
+    "check": {
+     "q": "An LRU cache of capacity 3 receives: put 1, put 2, put 3, get 1, put 4. Which key is evicted?",
+     "options": [
+      "1, because it was inserted first",
+      "3, the most recently inserted before 4",
+      "2, the least recently used after the read of 1",
+      "4, because the cache was already full"
+     ],
+     "answer": 2,
+     "why": "After get 1 the recency order is 1, 3, 2 (newest first), so put 4 evicts 2. Evicting 1 would be FIFO, which ignores the read."
+    },
+    "summary": "An LRU cache pairs a hash map (key to node, O(1) lookup) with a doubly linked list in recency order (O(1) move and evict). get moves the node to the front; put inserts at the front and evicts the node before the tail sentinel."
+   },
+   {
     "id": "monotonic-stack",
     "title": "The monotonic stack",
     "level": "advanced",
@@ -1533,7 +2218,7 @@
     "covers": [
      "Hash functions: key to number"
     ],
-    "body": "A **key** is the label you look things up by, such as a word or a user name. Paired with the data it labels, called the **value**, it forms a **key-value pair**: `\"cat\" -> 7` has key `\"cat\"` and value 7.\n\nA **hash function** turns a key into a whole number, called its **hash**. It exists so a program can compute where to look instead of searching.\n\nStrings are made of characters, and each character has a **character code**, a number (in the common encoding `c` is 99, `a` is 97, `t` is 116). A simple hash must **mix** those codes into one number. A well-known recipe: start with 0; for each character, multiply the running total by 31 and add the character's code.\n\nHash of `\"cat\"`:\n\n| Character | Code | Running total |\n|---|---|---|\n| start | | 0 |\n| c | 99 | 0 × 31 + 99 = 99 |\n| a | 97 | 99 × 31 + 97 = 3166 |\n| t | 116 | 3166 × 31 + 116 = 98262 |\n\nSo the recipe gives 98262 for `\"cat\"` (Python's built-in `hash` is different). Multiplying before adding means the order of letters matters: `\"act\"` hashes differently from `\"cat\"`.\n\nA good hash function has two basic properties:\n\n1. **Deterministic:** the same key always gives the same number, within one run of the program.\n2. **Spread out:** different keys should give very different numbers.\n\nDoes a hash match from one program run to the next? For a function you write, yes. But many languages (Python for strings, for example) add a random starting value each run on purpose, to defend against attackers who craft colliding keys. So never save built-in hashes to disk or compare them between runs.\n\nHashes are also used outside tables: checksums, fingerprints and caches. Do not confuse these with cryptographic hashes, which have extra security needs.",
+    "body": "A **key** is the label you look things up by, such as a word or a user name. Paired with the data it labels, called the **value**, it forms a **key-value pair**: `\"cat\" -> 7` has key `\"cat\"` and value 7.\n\nA **hash function** turns a key into a whole number, called its **hash**. It exists so a program can compute where to look instead of searching.\n\nStrings are made of characters, and each character has a **character code**, a number (in the common encoding `c` is 99, `a` is 97, `t` is 116). A simple hash must **mix** those codes into one number. A well-known recipe: start with 0; for each character, multiply the running total by 31 and add the character's code.\n\nHash of `\"cat\"`:\n\n| Character | Code | Running total |\n|---|---|---|\n| start | | 0 |\n| c | 99 | 0 × 31 + 99 = 99 |\n| a | 97 | 99 × 31 + 97 = 3166 |\n| t | 116 | 3166 × 31 + 116 = 98262 |\n\nSo the recipe gives 98262 for `\"cat\"` (Python's built-in `hash` is different). Multiplying before adding means the order of letters matters: `\"act\"` hashes differently from `\"cat\"`.\n\nA good hash function has two basic properties:\n\n1. **Deterministic:** the same key always gives the same number, within one run of the program.\n2. **Spread out:** different keys should give very different numbers.\n\nDoes a hash match from one program run to the next? For a function you write, yes. But many languages (Python for strings, for example) add a random starting value each run on purpose, to defend against attackers who craft colliding keys. So never save built-in hashes to disk or compare them between runs.\n\nHashes are also used outside tables: checksums, fingerprints and caches. Do not confuse these with cryptographic hashes, which have extra security needs.\n\nHash functions are also taught from the security angle in Symmetric & public-key cryptography, hashing, where collision resistance matters.",
     "analogy": "A librarian who turns a book title into a shelf number by a fixed formula, so she never has to search the shelves.",
     "example": {
      "lang": "python",
@@ -4478,7 +5163,7 @@
     "covers": [
      "Graph terminology: vertex, edge, directed, undirected, weighted, degree"
     ],
-    "body": "A **graph** is a set of **vertices** (also called nodes, the things) joined by **edges** (the connections between two vertices). A road map is a graph: cities are vertices, roads are edges. So is a social network (people and friendships), a web (pages and links) or a set of tasks and their dependencies.\n\nWhy graphs: many problems are really \"things and links between them\". Once you see the graph, a few standard algorithms solve routing, ordering, grouping and recommendation problems.\n\nEvery graph is described by a few choices:\n\n| Word | Meaning | Example |\n|---|---|---|\n| **Undirected** | an edge works both ways | friendship |\n| **Directed** (digraph) | an edge has a start and an end, drawn as an arrow | \"follows\" on a social site |\n| **Weighted** | each edge has a number (**weight**), such as length, cost or time | road distance |\n| **Unweighted** | all edges count the same | \"knows\" |\n\nOther terms:\n\n- Two vertices joined by an edge are **neighbours** (adjacent).\n- The **degree** of a vertex is its number of edges. In a directed graph, the **in-degree** counts arrows arriving and the **out-degree** arrows leaving.\n- A **path** is a sequence of vertices where each consecutive pair is joined by an edge. Its **length** is the edge count (or the weight sum in a weighted graph).\n- A **cycle** is a path that returns to its start.\n- A graph is **connected** if a path exists between any two vertices.\n- A **tree** is a connected graph with no cycles.\n\nA helpful fact: in an undirected graph, the degrees add up to twice the number of edges, because each edge touches two vertices.\n\n| Graph | Vertices | Edges | Kind |\n|---|---|---|---|\n| Subway map | stations | tracks | undirected, weighted by time |\n| Web | pages | links | directed |\n| Course plan | courses | \"must come before\" | directed, no cycles |",
+    "body": "A **graph** is a set of **vertices** (also called nodes, the things) joined by **edges** (the connections between two vertices). A road map is a graph: cities are vertices, roads are edges. So is a social network (people and friendships), a web (pages and links) or a set of tasks and their dependencies.\n\nWhy graphs: many problems are really \"things and links between them\". Once you see the graph, a few standard algorithms solve routing, ordering, grouping and recommendation problems.\n\nEvery graph is described by a few choices:\n\n| Word | Meaning | Example |\n|---|---|---|\n| **Undirected** | an edge works both ways | friendship |\n| **Directed** (digraph) | an edge has a start and an end, drawn as an arrow | \"follows\" on a social site |\n| **Weighted** | each edge has a number (**weight**), such as length, cost or time | road distance |\n| **Unweighted** | all edges count the same | \"knows\" |\n\nOther terms:\n\n- Two vertices joined by an edge are **neighbours** (adjacent).\n- The **degree** of a vertex is its number of edges. In a directed graph, the **in-degree** counts arrows arriving and the **out-degree** arrows leaving.\n- A **path** is a sequence of vertices where each consecutive pair is joined by an edge. Its **length** is the edge count (or the weight sum in a weighted graph).\n- A **cycle** is a path that returns to its start.\n- A graph is **connected** if a path exists between any two vertices.\n- A **tree** is a connected graph with no cycles.\n\nA helpful fact: in an undirected graph, the degrees add up to twice the number of edges, because each edge touches two vertices.\n\n| Graph | Vertices | Edges | Kind |\n|---|---|---|---|\n| Subway map | stations | tracks | undirected, weighted by time |\n| Web | pages | links | directed |\n| Course plan | courses | \"must come before\" | directed, no cycles |\n\nThe mathematics behind these words (the handshake lemma, why a tree has n − 1 edges, Euler's degree test) is proved in Big-O & growth rates, in the graph theory basics topic.",
     "analogy": "A map of airline routes: airports are vertices, flights are edges, and the ticket price is the weight of each edge.",
     "example": {
      "lang": "python",
@@ -4720,7 +5405,7 @@
     "covers": [
      "Cycle detection (directed and undirected)"
     ],
-    "body": "A **cycle** is a path that starts and ends at the same vertex, using each edge at most once. Finding cycles tells you whether a graph is a tree or a forest, whether a set of dependencies is impossible (task A needs B and B needs A), and whether a deadlock can happen.\n\n**Undirected graph.** Run DFS. If you meet an already-seen vertex that is **not the vertex you just came from** (the parent), you have found a cycle. The parent check matters because every undirected edge can be walked back along itself. Union-find gives another method: if an edge joins two vertices that are already in the same set, adding it would make a cycle.\n\n**Directed graph.** Visiting a seen vertex is not enough. In A→B, A→C, B→D, C→D, the vertex D is reached twice and there is no cycle. You need to know whether the seen vertex is still **on the current path**. Give each vertex one of three states during DFS:\n\n| State | Meaning |\n|---|---|\n| white | not visited |\n| grey | visited and still being explored (on the current path) |\n| black | finished |\n\nIf DFS meets a **grey** vertex, it has found an arrow back into the current path: a cycle. Meeting black is fine.\n\n| Graph | Result |\n|---|---|\n| A→B→C→A | meets grey A from C: cycle |\n| A→B, A→C, B→D, C→D | meets black D second time: no cycle |\n\nCost: O(V + E) for all methods.\n\nAnother route for directed graphs: run Kahn's topological sort (next topics); if it cannot order every vertex, a cycle exists.\n\nReal uses: spotting circular imports, impossible course prerequisites, deadlocks in resource waits and infinite loops in build rules.",
+    "body": "A **cycle** is a path that starts and ends at the same vertex, using each edge at most once. Finding cycles tells you whether a graph is a tree or a forest, whether a set of dependencies is impossible (task A needs B and B needs A), and whether a deadlock can happen.\n\n**Undirected graph.** Run DFS. If you meet an already-seen vertex that is **not the vertex you just came from** (the parent), you have found a cycle. The parent check matters because every undirected edge can be walked back along itself. Union-find gives another method: if an edge joins two vertices that are already in the same set, adding it would make a cycle.\n\n**Directed graph.** Visiting a seen vertex is not enough. In A→B, A→C, B→D, C→D, the vertex D is reached twice and there is no cycle. You need to know whether the seen vertex is still **on the current path**. Give each vertex one of three states during DFS:\n\n| State | Meaning |\n|---|---|\n| white | not visited |\n| grey | visited and still being explored (on the current path) |\n| black | finished |\n\nIf DFS meets a **grey** vertex, it has found an arrow back into the current path: a cycle. Meeting black is fine.\n\n| Graph | Result |\n|---|---|\n| A→B→C→A | meets grey A from C: cycle |\n| A→B, A→C, B→D, C→D | meets black D second time: no cycle |\n\nCost: O(V + E) for all methods.\n\nAnother route for directed graphs: run Kahn's topological sort (next topics); if it cannot order every vertex, a cycle exists.\n\nReal uses: spotting circular imports, impossible course prerequisites, deadlocks in resource waits and infinite loops in build rules.\n\nFor a linked list, where every node has one next pointer, the tortoise-and-hare method in Arrays, linked lists, stacks & queues finds a cycle with O(1) extra memory.",
     "analogy": "Following a trail of signposts: if you ever arrive at a sign you are already holding as part of this walk, you are going in circles.",
     "example": {
      "lang": "python",
@@ -5384,7 +6069,7 @@
   ]
  },
  "dsa.paradigms": {
-  "intro": "This chapter covers the main ways to design an algorithm: recursion and recurrences, greedy choices, dynamic programming, and backtracking with pruning. You will see why greedy sometimes fails, how memoization and tabulation remove repeated work, and how to solve the classic problems (coin change, knapsack, LCS, edit distance, N-Queens) step by step. Number tricks such as GCD, primes, fast exponentiation and bit operations, plus a first look at geometry, finish the chapter.",
+  "intro": "This chapter covers the main ways to design an algorithm: recursion and recurrences, greedy choices, dynamic programming, and backtracking with pruning. You will see why greedy sometimes fails, how memoization and tabulation remove repeated work, and how to solve the classic problems (coin change, knapsack, LCS, edit distance, N-Queens) step by step. Number tricks such as GCD, primes, fast exponentiation and bit operations, plus a first look at geometry, finish the chapter. Along the way it solves recurrence relations and proves the number theory (modular inverses, Fermat's little theorem) behind the math algorithms.",
   "topics": [
    {
     "id": "recursion",
@@ -5393,7 +6078,7 @@
     "covers": [
      "Recursion: base case, recursive case, call stack"
     ],
-    "body": "**Recursion** means a function solves a problem by calling itself on a smaller version of that problem. It is the engine behind divide and conquer, DFS, backtracking and dynamic programming.\n\nEvery correct recursive function has two parts:\n\n- The **base case**: the smallest input, answered directly, with no further call. It is where the recursion stops.\n- The **recursive case**: the function calls itself with an input that is closer to the base case, then uses the result.\n\nExample: the sum of 1 to n. `total(n)` is 0 when n is 0 (base case), and `n + total(n − 1)` otherwise (recursive case).\n\n**What actually happens: the call stack.** Each call gets its own box in memory, a **stack frame**, holding its inputs and local variables. The frames pile up like plates. A call waits, paused, until the call it started returns.\n\nTrace of `total(3)`:\n\n| Event | Stack (top is last) | Note |\n|---|---|---|\n| call total(3) | total(3) | needs total(2) |\n| call total(2) | total(3), total(2) | needs total(1) |\n| call total(1) | total(3), total(2), total(1) | needs total(0) |\n| call total(0) | ..., total(0) | base case, returns 0 |\n| total(1) returns | total(3), total(2) | 1 + 0 = 1 |\n| total(2) returns | total(3) | 2 + 1 = 3 |\n| total(3) returns | (empty) | 3 + 3 = 6 |\n\nThe calls go down, then the answers come back up.\n\nCosts: each frame uses memory, so a recursion of depth n needs O(n) stack space. Python stops at about 1,000 nested calls by default and raises `RecursionError`; C and Java crash with a stack overflow on very deep recursion.\n\nThree questions to check any recursive function:\n\n1. Is there a base case that is reached for every input?\n2. Does each call make the problem strictly smaller?\n3. If the recursive calls return correct answers, is the combined answer correct?\n\nRecursion versus a loop: a loop reuses one frame and is cheaper, but recursion fits tree-shaped and branching problems far more naturally.",
+    "body": "**Recursion** means a function solves a problem by calling itself on a smaller version of that problem. It is the engine behind divide and conquer, DFS, backtracking and dynamic programming.\n\nEvery correct recursive function has two parts:\n\n- The **base case**: the smallest input, answered directly, with no further call. It is where the recursion stops.\n- The **recursive case**: the function calls itself with an input that is closer to the base case, then uses the result.\n\nExample: the sum of 1 to n. `total(n)` is 0 when n is 0 (base case), and `n + total(n − 1)` otherwise (recursive case).\n\n**What actually happens: the call stack.** Each call gets its own box in memory, a **stack frame**, holding its inputs and local variables. The frames pile up like plates. A call waits, paused, until the call it started returns.\n\nTrace of `total(3)`:\n\n| Event | Stack (top is last) | Note |\n|---|---|---|\n| call total(3) | total(3) | needs total(2) |\n| call total(2) | total(3), total(2) | needs total(1) |\n| call total(1) | total(3), total(2), total(1) | needs total(0) |\n| call total(0) | ..., total(0) | base case, returns 0 |\n| total(1) returns | total(3), total(2) | 1 + 0 = 1 |\n| total(2) returns | total(3) | 2 + 1 = 3 |\n| total(3) returns | (empty) | 3 + 3 = 6 |\n\nThe calls go down, then the answers come back up.\n\nCosts: each frame uses memory, so a recursion of depth n needs O(n) stack space. Python stops at about 1,000 nested calls by default and raises `RecursionError`; C and Java crash with a stack overflow on very deep recursion.\n\nThree questions to check any recursive function:\n\n1. Is there a base case that is reached for every input?\n2. Does each call make the problem strictly smaller?\n3. If the recursive calls return correct answers, is the combined answer correct?\n\nRecursion versus a loop: a loop reuses one frame and is cheaper, but recursion fits tree-shaped and branching problems far more naturally.\n\nRecursion is also taught from the language angle in Control flow, functions & the call stack, and its correctness proof is induction (see Mathematical induction in Big-O & growth rates).",
     "analogy": "Russian nesting dolls: to count how many dolls there are, open one, count the doll inside the same way, and add one, until you reach the doll that holds nothing.",
     "example": {
      "lang": "python",
@@ -5483,13 +6168,62 @@
     "summary": "Factorial and fast power need one call per level; Fibonacci and Hanoi branch into two calls. Branching with overlap is slow, which memoization fixes."
    },
    {
+    "id": "dm-recurrences",
+    "title": "Recurrence relations and how to solve them",
+    "level": "important",
+    "covers": [],
+    "body": "A **recurrence relation** defines each term of a sequence from earlier terms, plus **initial conditions** that fix the first terms. Fibonacci is F(n) = F(n − 1) + F(n − 2) with F(0) = 0, F(1) = 1. Recursive algorithms produce them for both their results and their running time T(n). **Solving** one means finding a **closed form**, a direct formula such as 2ⁿ − 1, which shows how fast it grows.\n\n### Method 1: unroll, then prove\nThe Towers of Hanoi moves satisfy M(n) = 2M(n − 1) + 1, M(0) = 0. Unroll a few levels:\n\n| After k unrollings | M(n) equals |\n|---|---|\n| 1 | 2M(n − 1) + 1 |\n| 2 | 4M(n − 2) + 2 + 1 |\n| 3 | 8M(n − 3) + 4 + 2 + 1 |\n| k | 2ᵏ M(n − k) + 2ᵏ − 1 |\n\nAt k = n this gives the guess M(n) = 2ⁿ − 1. Unrolling suggests; induction proves. Base: M(0) = 0 = 2⁰ − 1. Step: if M(k) = 2ᵏ − 1, then M(k + 1) = 2(2ᵏ − 1) + 1 = 2ᵏ⁺¹ − 1. ∎ The Lab's \"Tower of Hanoi\" shows the moves.\n\nLikewise T(n) = T(n − 1) + n, T(0) = 0 unrolls to n + (n − 1) + ... + 1 = n(n + 1)/2 (proved by induction in Big-O & growth rates), insertion sort's worst case.\n\n### Method 2: the characteristic equation\nFor a **linear homogeneous recurrence with constant coefficients**, a(n) = c₁a(n − 1) + c₂a(n − 2), try a(n) = rⁿ with r ≠ 0. Dividing by rⁿ⁻² gives the **characteristic equation** r² = c₁r + c₂. If it has two different roots r₁ and r₂, then a(n) = A·r₁ⁿ + B·r₂ⁿ, with A and B fitted to the initial conditions.\n\n**Worked example.** a(n) = 5a(n − 1) − 6a(n − 2), a(0) = 1, a(1) = 4. Then r² = 5r − 6, so r = 2 or 3. Fit: A + B = 1 and 2A + 3B = 4 give B = 2, A = −1. So a(n) = 2·3ⁿ − 2ⁿ.\n\n**Why this is right.** Each root satisfies r² = c₁r + c₂; multiplying by rⁿ⁻² shows rⁿ satisfies the recurrence, and so does any A·r₁ⁿ + B·r₂ⁿ. Because r₁ ≠ r₂, A and B can be chosen to match a(0) and a(1). The recurrence and two starting values fix every later term (strong induction), so the formula and the sequence agree everywhere. ∎\n\nFor Fibonacci the roots are φ = (1 + √5)/2 ≈ 1.618 and (1 − √5)/2, giving F(n) = (φⁿ − (1 − φ)ⁿ)/√5. So the calls made by plain recursive Fibonacci grow like φⁿ: exponential, which is why dynamic programming matters.\n\n### Divide-and-conquer recurrences\nRecurrences that split the input by a factor, such as T(n) = 2T(n/2) + n, are the next topic: Solving recurrences and the master theorem.",
+    "analogy": "A recurrence is a recipe that says \"make today's batch from the last two batches\"; a closed form is a note telling you directly how big batch number 50 will be, without baking the 49 before it.",
+    "example": {
+     "lang": "python",
+     "code": "def hanoi_moves(n):\n    return 0 if n == 0 else 2 * hanoi_moves(n - 1) + 1\n\nprint([hanoi_moves(n) for n in range(8)])\nprint(all(hanoi_moves(n) == 2 ** n - 1 for n in range(30)))\n\na = [1, 4]\nfor n in range(2, 10):\n    a.append(5 * a[n - 1] - 6 * a[n - 2])\nprint(a)\nprint(all(a[n] == 2 * 3 ** n - 2 ** n for n in range(10)))\n\nphi = (1 + 5 ** 0.5) / 2\nf = [0, 1]\nfor n in range(2, 31):\n    f.append(f[-1] + f[-2])\nprint(f[30], round(phi ** 30 / 5 ** 0.5))",
+     "output": "[0, 1, 3, 7, 15, 31, 63, 127]\nTrue\n[1, 4, 14, 46, 146, 454, 1394, 4246, 12866, 38854]\nTrue\n832040 832040",
+     "note": "The last line shows F(30) is the nearest integer to φ³⁰/√5, because the second root's term is tiny."
+    },
+    "mistakes": [
+     "Stopping at the unrolled pattern. The guess from unrolling must still be proved, usually by induction.",
+     "Forgetting the initial conditions. The characteristic roots give the shape; A and B come from a(0) and a(1), and different starts give different sequences.",
+     "Using the master theorem on T(n) = T(n − 1) + n. It needs a split into fractions n/b; shrink-by-one recurrences are solved by unrolling."
+    ],
+    "terms": [
+     {
+      "term": "recurrence relation",
+      "def": "an equation defining each term of a sequence from earlier terms"
+     },
+     {
+      "term": "initial conditions",
+      "def": "the first terms of a sequence, given directly"
+     },
+     {
+      "term": "closed form",
+      "def": "a formula giving the nth term directly, without the earlier terms"
+     },
+     {
+      "term": "characteristic equation",
+      "def": "for a(n) = c₁a(n − 1) + c₂a(n − 2), the equation r² = c₁r + c₂ whose roots give the solution"
+     }
+    ],
+    "check": {
+     "q": "A recursive function satisfies T(n) = 2T(n − 1) + 1 with T(0) = 0. How does its cost grow?",
+     "options": [
+      "O(2ⁿ): T(n) = 2ⁿ − 1",
+      "O(n log n), like merge sort",
+      "O(n²)",
+      "O(n), since each call does constant work"
+     ],
+     "answer": 0,
+     "why": "This is the Hanoi recurrence; unrolling and induction give 2ⁿ − 1. The input shrinks by one, not by half, so the merge-sort pattern does not apply, and the doubling of calls rules out O(n)."
+    },
+    "summary": "A recurrence defines terms from earlier ones. Shrink-by-one recurrences are solved by unrolling and then proving the guess by induction; linear ones with constant coefficients by the characteristic equation; divide-and-conquer ones by the master theorem."
+   },
+   {
     "id": "master-theorem",
     "title": "Solving recurrences and the master theorem",
     "level": "important",
     "covers": [
      "Solving recurrences and the master theorem"
     ],
-    "body": "A **recurrence** is an equation that describes a recursive algorithm's running time T(n) using T of a smaller input. Merge sort: **T(n) = 2T(n/2) + n**. Read it as: the cost for n items is two half-size subproblems plus n work to split and merge.\n\nYou can solve it by drawing the recursion as levels:\n\n| Level | Number of subproblems | Size each | Work at this level |\n|---|---|---|---|\n| 0 | 1 | n | n |\n| 1 | 2 | n/2 | 2 × n/2 = n |\n| 2 | 4 | n/4 | n |\n| ... | ... | ... | n |\n| log₂ n | n | 1 | n |\n\nThere are about log₂ n levels, each doing n work, so T(n) = n log n (precisely n log₂ n + n once the n single-item leaves are counted, which Big-O ignores).\n\nThe **master theorem** is a shortcut for recurrences of the form **T(n) = a·T(n/b) + n^d**: a subproblems, each of size n/b, plus n^d extra work. Compare d with log_b(a), which tells you how fast the number of subproblems grows.\n\n| Case | Condition | Result | Meaning |\n|---|---|---|---|\n| 1 | d < log_b a | T = n^(log_b a) | the leaves (many small problems) dominate |\n| 2 | d = log_b a | T = n^d · log n | every level costs the same |\n| 3 | d > log_b a | T = n^d | the top-level work dominates |\n\nExamples:\n\n| Algorithm | Recurrence | a, b, d | log_b a | Result |\n|---|---|---|---|---|\n| Merge sort | 2T(n/2) + n | 2, 2, 1 | 1 | case 2: n log n |\n| Binary search | T(n/2) + 1 | 1, 2, 0 | 0 | case 2: log n |\n| Quickselect (balanced) | T(n/2) + n | 1, 2, 1 | 0 | case 3: n |\n| Naive recursive tree work | 4T(n/2) + n | 4, 2, 1 | 2 | case 1: n² |\n\nThe theorem does not apply to every recurrence: it needs equal-size splits and polynomial extra work. A recurrence such as T(n) = T(n − 1) + n (insertion-sort style, size shrinks by one) gives n²/2 by adding up n + (n − 1) + ... + 1 = O(n²). Fibonacci's T(n) = T(n − 1) + T(n − 2) grows exponentially.",
+    "body": "A **recurrence** is an equation that describes a recursive algorithm's running time T(n) using T of a smaller input. Merge sort: **T(n) = 2T(n/2) + n**. Read it as: the cost for n items is two half-size subproblems plus n work to split and merge.\n\nYou can solve it by drawing the recursion as levels:\n\n| Level | Number of subproblems | Size each | Work at this level |\n|---|---|---|---|\n| 0 | 1 | n | n |\n| 1 | 2 | n/2 | 2 × n/2 = n |\n| 2 | 4 | n/4 | n |\n| ... | ... | ... | n |\n| log₂ n | n | 1 | n |\n\nThere are about log₂ n levels, each doing n work, so T(n) = n log n (precisely n log₂ n + n once the n single-item leaves are counted, which Big-O ignores).\n\nThe **master theorem** is a shortcut for recurrences of the form **T(n) = a·T(n/b) + n^d**: a subproblems, each of size n/b, plus n^d extra work. Compare d with log_b(a), which tells you how fast the number of subproblems grows.\n\n| Case | Condition | Result | Meaning |\n|---|---|---|---|\n| 1 | d < log_b a | T = n^(log_b a) | the leaves (many small problems) dominate |\n| 2 | d = log_b a | T = n^d · log n | every level costs the same |\n| 3 | d > log_b a | T = n^d | the top-level work dominates |\n\nExamples:\n\n| Algorithm | Recurrence | a, b, d | log_b a | Result |\n|---|---|---|---|---|\n| Merge sort | 2T(n/2) + n | 2, 2, 1 | 1 | case 2: n log n |\n| Binary search | T(n/2) + 1 | 1, 2, 0 | 0 | case 2: log n |\n| Quickselect (balanced) | T(n/2) + n | 1, 2, 1 | 0 | case 3: n |\n| Naive recursive tree work | 4T(n/2) + n | 4, 2, 1 | 2 | case 1: n² |\n\nThe theorem does not apply to every recurrence: it needs equal-size splits and polynomial extra work. A recurrence such as T(n) = T(n − 1) + n (insertion-sort style, size shrinks by one) gives n²/2 by adding up n + (n − 1) + ... + 1 = O(n²). Fibonacci's T(n) = T(n − 1) + T(n − 2) grows exponentially.\n\nRecurrences that shrink by one, and linear ones such as Fibonacci's, are solved in the previous topic, Recurrence relations and how to solve them.",
     "analogy": "A tournament bracket: halve the players each round, and the question is whether the real cost sits at the first round, the last round, or is spread evenly.",
     "example": {
      "lang": "python",
@@ -5709,15 +6443,15 @@
      }
     ],
     "check": {
-     "q": "Why does DP not speed up merge sort?",
+     "q": "ways(n) counts the ways to climb n stairs taking 1 or 2 steps at a time: ways(n) = ways(n − 1) + ways(n − 2), with ways(0) = ways(1) = 1. With memoization, how much work does ways(40) take?",
      "options": [
-      "It is not a recursive algorithm",
-      "Dividing the array needs too much memory",
-      "Merge sort already runs in linear time",
-      "Its subproblems never repeat"
+      "About 2⁴⁰ calls, since every call branches into two",
+      "About 40 × 40 calls, one per pair of step sizes",
+      "About 20 calls, since each step covers up to two stairs",
+      "About 41 distinct subproblems, each solved once: O(n)"
      ],
      "answer": 3,
-     "why": "DP pays off only when the same subproblem recurs; each merge sort piece is unique, so there is nothing to reuse."
+     "why": "The state is just n, so only ways(0) to ways(40), 41 values, are ever computed; every repeat is a lookup. Plain recursion without a memo makes about 3.3 × 10⁸ calls for n = 40, growing like φⁿ with φ ≈ 1.618, not 2ⁿ; that repeated work is what DP removes."
     },
     "summary": "DP stores answers to repeated subproblems. It needs overlapping subproblems and optimal substructure, and follows a recipe: state, recurrence, base cases, order, answer."
    },
@@ -6422,7 +7156,7 @@
     "covers": [
      "Modular arithmetic and fast exponentiation"
     ],
-    "body": "**Modular arithmetic** works with remainders. We write `a mod m` for the remainder of a divided by m, and say two numbers are **congruent** modulo m if they have the same remainder. A clock is modular: 15 o'clock is 3 o'clock, since 15 mod 12 = 3.\n\nWhy: results that grow huge can be kept small. Computers have limited integer sizes, and many problems ask for \"the answer mod 1,000,000,007\". Cryptography depends on it as well.\n\nUseful rules (they allow you to reduce at every step):\n\n- `(a + b) mod m = ((a mod m) + (b mod m)) mod m`\n- `(a × b) mod m = ((a mod m) × (b mod m)) mod m`\n\nDivision does **not** work this way. You need a modular inverse, which exists when a and m are coprime.\n\n**Fast exponentiation (square and multiply).** Computing x^n by multiplying n times is O(n). Squaring cuts the work: `x^n = (x^(n/2))²` if n is even, and `x × x^(n−1)` if odd. Combined with reducing mod m after every multiplication:\n\n| Step | n | Action | Result mod 1000 |\n|---|---|---|---|\n| 1 | 13 | odd: multiply result by base | result = 3 |\n| 2 | 6 | square base: 3² | base = 9 |\n| 3 | 6 | even: no multiply | |\n| 4 | 3 | square base: 81 | |\n| 5 | 3 | odd: result = 3 × 81 | 243 |\n| 6 | 1 | square base: 6561 mod 1000 = 561 | |\n| 7 | 1 | odd: result = 243 × 561 mod 1000 | 323 |\n\nThat is 3¹³ mod 1000 = 323, with only about log₂ 13 squarings instead of 12 multiplications. The cost is **O(log n)** multiplications, and every number stays below m².\n\nModular inverse via Fermat: if m is prime, `a^(m−2) mod m` is the inverse of a. Python offers `pow(a, n, m)`, which does exactly this fast.\n\nUses: RSA and Diffie-Hellman key exchange, hashing, checking huge Fibonacci numbers, combinatorics counts.",
+    "body": "**Modular arithmetic** works with remainders. We write `a mod m` for the remainder of a divided by m, and say two numbers are **congruent** modulo m if they have the same remainder. A clock is modular: 15 o'clock is 3 o'clock, since 15 mod 12 = 3.\n\nWhy: results that grow huge can be kept small. Computers have limited integer sizes, and many problems ask for \"the answer mod 1,000,000,007\". Cryptography depends on it as well.\n\nUseful rules (they allow you to reduce at every step):\n\n- `(a + b) mod m = ((a mod m) + (b mod m)) mod m`\n- `(a × b) mod m = ((a mod m) × (b mod m)) mod m`\n\nDivision does **not** work this way. You need a modular inverse, which exists when a and m are coprime.\n\n**Fast exponentiation (square and multiply).** Computing x^n by multiplying n times is O(n). Squaring cuts the work: `x^n = (x^(n/2))²` if n is even, and `x × x^(n−1)` if odd. Combined with reducing mod m after every multiplication:\n\n| Step | n | Action | Result mod 1000 |\n|---|---|---|---|\n| 1 | 13 | odd: multiply result by base | result = 3 |\n| 2 | 6 | square base: 3² | base = 9 |\n| 3 | 6 | even: no multiply | |\n| 4 | 3 | square base: 81 | |\n| 5 | 3 | odd: result = 3 × 81 | 243 |\n| 6 | 1 | square base: 6561 mod 1000 = 561 | |\n| 7 | 1 | odd: result = 243 × 561 mod 1000 | 323 |\n\nThat is 3¹³ mod 1000 = 323, with only about log₂ 13 squarings instead of 12 multiplications. The cost is **O(log n)** multiplications, and every number stays below m².\n\nModular inverse via Fermat: if m is prime, `a^(m−2) mod m` is the inverse of a. Python offers `pow(a, n, m)`, which does exactly this fast.\n\nUses: RSA and Diffie-Hellman key exchange, hashing, checking huge Fibonacci numbers, combinatorics counts.\n\nWhy inverses exist exactly for coprime numbers, and a proof of Fermat's little theorem, follow in the next topic, Number theory basics.",
     "analogy": "A car's odometer that wraps after 1,000 miles: you only ever care about the last three digits, so you can throw away the rest after each calculation.",
     "example": {
      "lang": "python",
@@ -6460,6 +7194,59 @@
      "why": "log₂ 1000 is about 10, so roughly 10 squarings plus a handful of multiplies for the set bits."
     },
     "summary": "Reduce mod m after every operation and square the base while halving the exponent: x^n mod m in O(log n) multiplications."
+   },
+   {
+    "id": "dm-number-theory",
+    "title": "Number theory basics: divisibility, modular inverses and Fermat's little theorem",
+    "level": "advanced",
+    "covers": [],
+    "body": "**Number theory** studies divisibility, primes and remainders, the basis of hashing and public-key cryptography. This topic proves what the Euclidean algorithm and modular arithmetic topics use.\n\n### Divisibility and congruence\na **divides** b, written a | b, if b = a·k for some integer k. A **prime** is an integer p ≥ 2 whose only positive divisors are 1 and p. a and m are **coprime** if gcd(a, m) = 1.\n\na ≡ b (mod m), \"a is **congruent** to b modulo m\", means m | (a − b): a and b leave the same remainder. 17 ≡ 2 (mod 5).\n\n### Bézout's identity\nFor any integers a, b, not both 0, there are integers x, y with a·x + b·y = gcd(a, b). Extended Euclid finds them: for 240 and 46 it gives 240·(−9) + 46·47 = 2. The Lab's \"Extended Euclid and modular inverse\" traces it.\n\n### Modular inverses\nAn **inverse** of a modulo m is an x with a·x ≡ 1 (mod m). The inverse of 3 mod 11 is 4, since 12 ≡ 1.\n\n**Claim.** a has an inverse mod m if and only if gcd(a, m) = 1.\n\n**Proof.** If gcd(a, m) = 1, Bézout gives a·x + m·y = 1, so a·x − 1 = −m·y is a multiple of m: a·x ≡ 1. Conversely, if a·x ≡ 1, then a·x − 1 = m·k for some k, so a·x − m·k = 1. Any common divisor of a and m divides the left side, hence divides 1, so gcd(a, m) = 1. ∎\n\n### Fermat's little theorem\n\n**Claim.** If p is prime and p does not divide a, then a^(p − 1) ≡ 1 (mod p).\n\n**Proof.** Since p's only divisors are 1 and p, a and every i in 1, ..., p − 1 are coprime to p, so each has an inverse mod p.\n1. No a·i is ≡ 0: it has the inverse a⁻¹i⁻¹, while 0·x ≡ 0 is never ≡ 1.\n2. All differ: a·i ≡ a·j gives i ≡ j after multiplying by a⁻¹, and different numbers in 1, ..., p − 1 are never congruent mod p.\n\nSo a·1, ..., a·(p − 1) reduced mod p are exactly 1, ..., p − 1 in some order. Multiplying both lists: a^(p − 1)·(p − 1)! ≡ (p − 1)! (mod p). (p − 1)! is a product of invertible numbers, so it is invertible; multiplying by its inverse gives a^(p − 1) ≡ 1. ∎\n\nConsequences: a^(p − 2) is the inverse of a mod p, and if a^(n − 1) ≢ 1 mod n, then n is certainly composite. Passing proves nothing: 561 = 3 · 11 · 17 passes for every coprime base (a **Carmichael number**). RSA (in Symmetric & public-key cryptography, hashing) rests on a generalisation of it.",
+    "analogy": "Working mod m is like a clock face; an inverse is the number of hours you must multiply by to land back exactly on 1, and on some clock faces certain numbers can never get there.",
+    "example": {
+     "lang": "python",
+     "code": "def ext_gcd(a, b):\n    if b == 0:\n        return a, 1, 0\n    g, x, y = ext_gcd(b, a % b)\n    return g, y, x - (a // b) * y\n\ng, x, y = ext_gcd(240, 46)\nprint(g, x, y, 240 * x + 46 * y)\n\ndef inverse(a, m):\n    g, x, _ = ext_gcd(a, m)\n    return x % m if g == 1 else None\n\nprint(inverse(3, 11), inverse(4, 6), pow(3, -1, 11))\np = 13\nprint(all(pow(a, p - 1, p) == 1 for a in range(1, p)))\nprint(pow(7, p - 2, p), 7 * pow(7, p - 2, p) % p)\nprint(pow(2, 560, 561), 561 == 3 * 11 * 17)",
+     "output": "2 -9 47 2\n4 None 4\nTrue\n2 1\n1 True",
+     "note": "pow(a, -1, m) computes a modular inverse in Python 3.8 and later; pow(2, 560, 561) is 1 although 561 is not prime."
+    },
+    "mistakes": [
+     "Dividing in modular arithmetic as if it were ordinary division. 6/2 mod 4 is not simply (6 mod 4)/2; multiply by an inverse, and only when one exists.",
+     "Expecting every number to have an inverse mod m. Only numbers coprime to m do; 4 has none mod 6.",
+     "Treating Fermat's test as a proof of primality. Passing it does not prove n is prime, as 561 shows; failing it does prove n is composite."
+    ],
+    "terms": [
+     {
+      "term": "divides",
+      "def": "a | b when b = a·k for some integer k"
+     },
+     {
+      "term": "congruent",
+      "def": "a ≡ b (mod m) when m divides a − b, so they leave the same remainder"
+     },
+     {
+      "term": "coprime",
+      "def": "having greatest common divisor 1"
+     },
+     {
+      "term": "Bézout's identity",
+      "def": "gcd(a, b) = a·x + b·y for some integers x, y"
+     },
+     {
+      "term": "modular inverse",
+      "def": "an x with a·x ≡ 1 (mod m); it exists exactly when gcd(a, m) = 1"
+     }
+    ],
+    "check": {
+     "q": "You need to divide by 6 modulo 15 in a hashing formula. What is true?",
+     "options": [
+      "Use 6^13 mod 15, by Fermat's little theorem",
+      "6 has no inverse mod 15, because gcd(6, 15) = 3",
+      "It works: multiply by 6's inverse, which is 1",
+      "Any number below 15 has an inverse, so it exists"
+     ],
+     "answer": 1,
+     "why": "An inverse exists only when gcd(6, 15) = 1, and here it is 3. Fermat's shortcut needs a prime modulus, and 15 is not prime."
+    },
+    "summary": "a ≡ b (mod m) means m divides a − b. a has an inverse mod m exactly when they are coprime, found by extended Euclid; Fermat's little theorem gives a^(p − 1) ≡ 1 mod a prime p, so a^(p − 2) is the inverse."
    },
    {
     "id": "bit-manipulation",

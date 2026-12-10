@@ -508,6 +508,11 @@
 
   NX.registerSim({
     id: ID, title: 'Queue Quay', engine,
+    howto: {
+      tap: 'Add or remove consumers and set prefetch, the visibility timeout, retries and idempotency keys in the panel, then press Run. Orders queue on the quay and consumers take them.',
+      win: 'Meet the goal: every order served in time, nobody charged twice, bad orders parked, and the broker under its memory limit.',
+      terms: [['consumer', 'a worker that takes orders from the queue'], ['ack', "the consumer's word that an order is done, so the queue can delete it"], ['visibility timeout', 'how long a taken order stays hidden before the queue hands it out again'], ['idempotency key', 'an order ID the consumer checks so a repeat is not charged twice'], ['dead-letter queue', 'where orders that keep failing are parked']],
+    },
     sandbox: 'Free play on the harbour: set the arrival rate, consumers, prefetch, timeout, retries, idempotency and the queue bound, then make trouble.',
     view: {
       tickMs: 600,

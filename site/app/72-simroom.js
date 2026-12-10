@@ -38,20 +38,23 @@ function renderSimRoom(id){
   host.innerHTML='<p class="empty">Building the scene…</p>';simCur=id;
   loadSim(id).then(()=>{
     if(ROUTE!=='sim'||simCur!==id)return;
-    simInst=NX.playSim(host,id,{color:d.color,mode:'sandbox',reduced:REDUCED,onWin:simWin,onLoss:simLoss});
+    simInst=NX.playSim(host,id,{color:d.color,...simStart(id),reduced:REDUCED,won:i=>!!(S.sims[id]&&S.sims[id].won[i]),onWin:simWin,onLoss:simLoss});
     renderSimSide(id);
   }).catch(()=>{if(simCur===id)host.innerHTML='<p class="empty">This game didn’t load. Check your connection, then reload.</p>'});
 }
+/* where a game opens: a newcomer starts on the first level not yet cleared (with its How to play card); once every level is cleared, the sandbox */
+function simStart(id){const L=(NX.SIMS[id]&&NX.SIMS[id].engine.levels)||[],w=(S.sims[id]&&S.sims[id].won)||{},k=L.findIndex((_,i)=>!w[i]);return k<0?{mode:'sandbox',level:0}:{mode:'challenge',level:k}}
 function closeSim(){if(simInst){simInst.destroy();simInst=null}simCur=null}
 function simWin(info){
-  if(info.mode!=='challenge'){toast('Solved in the sandbox. Try a challenge next.');return}
+  const note=t=>{if(simInst&&simInst.id===info.id)simInst.note(t);else toast(t)};
+  if(info.mode!=='challenge'){note('Solved in the sandbox. Try a challenge next.');return}
   const rec=S.sims[info.id]||(S.sims[info.id]={won:{},best:{}}),first=!rec.won[info.level];
   rec.won[info.level]=1;if(info.score!=null)rec.best[info.level]=Math.max(rec.best[info.level]||0,info.score);
   const hit=N.filter(n=>n.d===SIMDEF[info.id].domain&&n.tel.some(t=>info.events.includes(t)));
   if(first){S.xp+=150;S.cnt.simwins++;hit.forEach(n=>{if(!locked(n.id))S.pts[n.id]=Math.min(8,(S.pts[n.id]||0)+1)});touchStreak();
-    toast(`Level cleared: +150 XP${hit.length?`. Practice credit: ${hit.map(n=>n.s).join(', ')}`:''}`)}
-  else toast('Cleared again');
+    note(`+150 XP${hit.length?`. Practice credit: ${hit.map(n=>n.s).join(', ')}`:''}`)}
+  else note('Cleared again: no new XP.');
   save();refreshProgress();renderSimSide(info.id);
 }
 function simLoss(info){if(info.mode==='challenge')dayLog()}
-$('#simSide').addEventListener('click',e=>{const b=e.target.closest('[data-simlv]');if(b&&simInst){simInst.setMode('challenge',+b.dataset.simlv);$('#simHost').scrollIntoView({behavior:REDUCED?'auto':'smooth',block:'start'})}});
+$('#simSide').addEventListener('click',e=>{const b=e.target.closest('[data-simlv]');if(b&&simInst){simInst.setMode('challenge',+b.dataset.simlv);simInst.reveal(true)}});

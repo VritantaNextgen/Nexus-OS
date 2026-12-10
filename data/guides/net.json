@@ -1,6 +1,6 @@
 {
  "net.cpu": {
-  "intro": "This chapter opens the CPU: how numbers are stored in bits, how gates build an adder and an ALU, how instructions are fetched, decoded and run, and how pipelines, caches, virtual memory and I/O keep it busy. After it you can trace a small program by hand, estimate run time from clock rate and CPI, and explain why a cache hit is so much cheaper than a trip to RAM.",
+  "intro": "This chapter opens the CPU: how numbers are stored in bits, how gates build an adder and an ALU, how truth tables become simplified circuits with Karnaugh maps, how flip-flops make counters and state machines, how instructions are fetched, decoded and run, and how pipelines, caches, virtual memory and I/O keep it busy. After it you can trace a small program by hand, design a small circuit from its truth table or state diagram, estimate run time from clock rate and CPI, and explain why a cache hit is so much cheaper than a trip to RAM.",
   "topics": [
    {
     "id": "cpu-memory-and-bus",
@@ -158,17 +158,19 @@
     "covers": [
      "Two's complement and negative-number representation"
     ],
-    "body": "How does a machine with only 0s and 1s store -5? There are three schemes:\n\n- **Sign-magnitude**: the leftmost bit (the **top bit**, also called the most significant bit) is the sign, and the rest is the size. It wastes a pattern on \"negative zero\".\n- **One's complement**: negate by flipping every bit. It also has two zeros.\n- **Two's complement**: negate by flipping every bit and adding 1. It has one zero, and addition works the same for positive and negative numbers, so the adder circuit needs no special case. Every modern CPU uses it.\n\nIn 8 bits, 5 is `00000101`. Flip: `11111010`. Add 1: `11111011`. That pattern is -5. Check: `00000101 + 11111011 = 1 0000 0000`; the ninth bit falls off and the 8 bits left are zero.\n\nThe top bit is 1 for negative numbers. With n bits the range is -2^(n-1) to 2^(n-1) - 1, so 8 bits give -128 to 127. There is one more negative than positive value.\n\n**Overflow** happens when a result does not fit in the range: 127 + 1 gives `10000000`, which reads as -128. The CPU sets the V (overflow) flag so software can notice. Sign extension widens a number by copying the top bit into the new bits: -5 as 16 bits is `1111111111111011`.",
+    "body": "How does a machine with only 0s and 1s store -5? There are three schemes:\n\n- **Sign-magnitude**: the leftmost bit (the **top bit**, also called the most significant bit) is the sign, and the rest is the size. It wastes a pattern on \"negative zero\".\n- **One's complement**: negate by flipping every bit. It also has two zeros.\n- **Two's complement**: negate by flipping every bit and adding 1. It has one zero, and addition works the same for positive and negative numbers, so the adder circuit needs no special case. Virtually every modern CPU uses it.\n\nIn 8 bits, 5 is `00000101`. Flip: `11111010`. Add 1: `11111011`. That pattern is -5. Check: `00000101 + 11111011 = 1 0000 0000`; the ninth bit falls off and the 8 bits left are zero.\n\nThe top bit is 1 for negative numbers. With n bits the range is -2^(n-1) to 2^(n-1) - 1, so 8 bits give -128 to 127. There is one more negative than positive value.\n\nSign extension widens a number by copying the top bit into the new bits: -5 as 16 bits is `1111111111111011`.\n\n### Subtraction and overflow\nSubtraction needs no separate circuit: A - B is computed as A + (-B), that is, A plus B with its bits flipped plus 1. 20 - 30 becomes 20 + (-30) = `11110110` = -10.\n\n**Overflow** happens when a result does not fit in the range: 127 + 1 gives `10000000`, which reads as -128. Two equivalent rules detect it:\n\n1. **Sign rule**: overflow happens only when two numbers of the same sign are added and the result has the other sign. Numbers of different signs can never overflow.\n2. **Carry rule**: the carry into the top bit differs from the carry out of it. The hardware computes V = carry-in XOR carry-out of the top column.\n\nThe CPU then sets the V (overflow) flag. Overflow is not the same as a carry out: -5 + 7 = 2 carries out of the top bit (C = 1) but is correct as a signed sum (V = 0). C matters for unsigned numbers and V for signed ones; the same adder serves both. The Algorithm Lab's \"Two's complement and overflow\" lets you try your own sums. Also taught from the programming angle in Types, variables & memory layout.",
     "analogy": "A car odometer rolling backwards: just below zero is 99999, which stands for -1. The wrap-around is the whole trick.",
     "example": {
      "lang": "python",
-     "code": "def twos(n, bits=8):\n    return format(n & (2**bits - 1), f\"0{bits}b\")\nfor n in (5, -5, -1, -128):\n    print(n, twos(n))\nx = 127 + 1\nsigned = x - 256 if x > 127 else x\nprint(\"127 + 1 in 8 bits reads as\", signed)",
-     "output": "5 00000101\n-5 11111011\n-1 11111111\n-128 10000000\n127 + 1 in 8 bits reads as -128"
+     "code": "def twos(n, bits=8):\n    return format(n & (2**bits - 1), f\"0{bits}b\")\nfor n in (5, -5, -1, -128):\n    print(n, twos(n))\ndef add8(a, b):\n    x, y = a & 0xFF, b & 0xFF\n    raw = x + y\n    r = raw & 0xFF\n    value = r - 256 if r > 127 else r\n    v = (x >> 7) == (y >> 7) and (r >> 7) != (x >> 7)    # same signs in, other sign out\n    cin = ((x & 0x7F) + (y & 0x7F)) >> 7                  # carry into the top bit\n    cout = raw >> 8                                       # carry out of the top bit\n    print(f\"{a:4} + {b:4} = {twos(r)} = {value:4}  C={cout} V={int(v)} cin^cout={cin ^ cout}\")\nadd8(127, 1)\nadd8(-128, -1)\nadd8(-5, 7)\nadd8(20, -30)       # subtraction 20 - 30 done as 20 + (-30)",
+     "output": "5 00000101\n-5 11111011\n-1 11111111\n-128 10000000\n 127 +    1 = 10000000 = -128  C=0 V=1 cin^cout=1\n-128 +   -1 = 01111111 =  127  C=1 V=1 cin^cout=1\n  -5 +    7 = 00000010 =    2  C=1 V=0 cin^cout=0\n  20 +  -30 = 11110110 =  -10  C=0 V=0 cin^cout=0",
+     "note": "cin^cout is the carry rule; it always agrees with V from the sign rule."
     },
     "mistakes": [
      "Thinking the top bit alone is the number's sign and the rest is its size. That is sign-magnitude, not two's complement.",
      "Forgetting to add 1 after flipping the bits.",
-     "Assuming the range is symmetric. 8 bits go to -128 but only up to 127."
+     "Assuming the range is symmetric. 8 bits go to -128 but only up to 127.",
+     "Treating a carry out of the top bit as signed overflow. -5 + 7 sets C but gives the correct 2; overflow (V) needs same-sign inputs and an other-sign result."
     ],
     "terms": [
      {
@@ -182,6 +184,10 @@
      {
       "term": "sign extension",
       "def": "widening a signed number by copying its top bit"
+     },
+     {
+      "term": "carry rule",
+      "def": "signed overflow occurs when the carry into the top bit differs from the carry out of it"
      }
     ],
     "check": {
@@ -195,7 +201,7 @@
      "answer": 1,
      "why": "Flipping gives 00000000, adding 1 gives 1, so the pattern is -1. -128 is 10000000."
     },
-    "summary": "Two's complement negates by flipping the bits and adding 1. n bits cover -2^(n-1) to 2^(n-1)-1, and the same adder handles both signs."
+    "summary": "Two's complement negates by flipping the bits and adding 1, and subtracts by adding the negative. n bits cover -2^(n-1) to 2^(n-1)-1; overflow happens only when same-sign inputs give an other-sign result."
    },
    {
     "id": "floating-point",
@@ -204,7 +210,7 @@
     "covers": [
      "Floating-point representation (IEEE 754)"
     ],
-    "body": "Integers cannot hold 0.15625 or a number as big as 10^30. **Floating point** stores a number like scientific notation: a sign, an **exponent** (the power of 2 that sets the scale) and the significant digits. The common standard is IEEE 754.\n\nA 32-bit float has three fields:\n\n| Field | Bits | Meaning |\n|---|---|---|\n| Sign | 1 | 0 positive, 1 negative |\n| Exponent field | 8 | the power of 2 plus 127, a fixed offset called the bias |\n| Fraction (mantissa) | 23 | the digits after the leading 1 |\n\nThe value is (-1)^sign x 1.fraction x 2^(field - 127), where \"field\" is the stored exponent number.\n\nExample: 0.15625 = 1.25 x 2^-3. The stored exponent is -3 + 127 = 124, which is `01111100`. The fraction is .25, written `01000...0`. The sign is 0.\n\nA 64-bit double uses 11 exponent bits and 52 fraction bits.\n\nThe big consequence: most decimal fractions, such as 0.1, have no exact binary form, just as 1/3 has no exact decimal form. Values are **rounded**, so `0.1 + 0.2` is slightly more than 0.3. Never compare floats with `==`; check that the difference is small. Never use floats for money; use integers of cents or a decimal type.\n\nSpecial values exist too: infinity, and NaN (\"not a number\"), which is the result of 0/0 and is not equal even to itself.",
+    "body": "Integers cannot hold 0.15625 or a number as big as 10^30. **Floating point** stores a number like scientific notation: a sign, an **exponent** (the power of 2 that sets the scale) and the significant digits. The common standard is IEEE 754.\n\nA 32-bit float has three fields:\n\n| Field | Bits | Meaning |\n|---|---|---|\n| Sign | 1 | 0 positive, 1 negative |\n| Exponent field | 8 | the power of 2 plus 127, a fixed offset called the bias |\n| Fraction (mantissa) | 23 | the digits after the leading 1 |\n\nThe value is (-1)^sign x 1.fraction x 2^(field - 127), where \"field\" is the stored exponent number.\n\nExample: 0.15625 = 1.25 x 2^-3. The stored exponent is -3 + 127 = 124, which is `01111100`. The fraction is .25, written `01000...0`. The sign is 0.\n\nA 64-bit double uses 11 exponent bits and 52 fraction bits.\n\nThe big consequence: most decimal fractions, such as 0.1, have no exact binary form, just as 1/3 has no exact decimal form. Values are **rounded**, so `0.1 + 0.2` is slightly more than 0.3. Never compare floats with `==`; check that the difference is small. Never use floats for money; use integers of cents or a decimal type.\n\nSpecial values exist too: infinity, and NaN (\"not a number\"), which is the result of 0/0 and is not equal even to itself.\n\nAlso taught from the programming angle in Types, variables & memory layout.",
     "analogy": "Scientific notation squeezed into 32 boxes: some boxes say how big, some say which digits. You get a lot of range but only about seven decimal digits of precision.",
     "example": {
      "lang": "python",
@@ -242,6 +248,59 @@
      "why": "Most decimal fractions repeat forever in binary and are rounded, so the sum is a hair off 0.3."
     },
     "summary": "Floats store sign, exponent and fraction. Many decimals are only approximated, so compare with a tolerance and keep money in integers."
+   },
+   {
+    "id": "floating-point-arithmetic",
+    "title": "Floating point step by step: encoding, adding and special values",
+    "level": "important",
+    "covers": [],
+    "body": "The previous topic showed the fields of an IEEE 754 single (a 32-bit float): 1 sign bit, an 8-bit exponent stored with a **bias** of 127 (a fixed offset added so the field is never negative), and 23 fraction bits. Here you encode a number by hand, add two floats the way the hardware does, and meet the values at the edges of the range.\n\n### Encoding -6.75\n1. **Sign**: negative, so 1.\n2. **Binary**: 6 = `110` and .75 = .5 + .25 = `.11`, so 6.75 = `110.11`.\n3. **Normalise**: move the point until a single 1 is left in front of it: `1.1011 x 2^2`. Normal numbers always start with that 1, so it is not stored: the **hidden bit**.\n4. **Exponent field**: 2 + 127 = 129 = `10000001`.\n5. **Fraction**: the bits after the point, padded with zeros: `1011000...0`.\n\nResult: `1 10000001 10110000000000000000000`, or `0xC0D80000` in hex.\n\n### Adding 1.5 + 0.75\nWith 4 fraction bits to keep it short: 1.5 = `1.1000 x 2^0` and 0.75 = `1.1000 x 2^-1`.\n1. **Align**: shift the number with the smaller exponent right until the exponents match: `0.1100 x 2^0`. Bits pushed off the end are lost, one source of rounding error.\n2. **Add the significands** (the leading bit plus the fraction): `1.1000 + 0.1100 = 10.0100`.\n3. **Normalise**: two bits before the point, so shift right once and add 1 to the exponent: `1.0010 x 2^1` = 2.25.\n4. **Round** to the available bits (the default is round to nearest, ties to even) and check the exponent has not overflowed.\n\nSubtraction is the same with a subtract in step 2, and may need several left shifts in step 3. Multiplication adds the exponents (removing one bias), multiplies the significands and normalises. The Algorithm Lab's \"IEEE 754 single-precision encoding\" and \"Floating-point addition: align, add, normalise\" step through both procedures.\n\n### Special values\n| Exponent field | Fraction | Meaning |\n|---|---|---|\n| all 0s | 0 | zero (+0 or -0, by the sign bit) |\n| all 0s | not 0 | **subnormal**: no hidden 1, exponent fixed at -126 |\n| 1 to 254 | any | normal number |\n| all 1s | 0 | +infinity or -infinity |\n| all 1s | not 0 | NaN |\n\nThe smallest normal single is about 1.18 x 10^-38. Subnormals continue down to about 1.4 x 10^-45, giving **gradual underflow** instead of a sudden jump to zero, at the cost of precision. Doubles follow the same rules with 11 exponent bits and a bias of 1023. Also taught from the programming angle in Types, variables & memory layout.",
+    "analogy": "Adding floats is like adding amounts written in different units: convert both to the same unit first (align), add, then rewrite the total in the neatest form (normalise), rounding off the small change.",
+    "example": {
+     "lang": "python",
+     "code": "import struct\ndef fields(x):\n    w = struct.unpack(\">I\", struct.pack(\">f\", x))[0]\n    s = format(w, \"032b\")\n    return s[0], s[1:9], s[9:], hex(w)\nsign, exp, frac, h = fields(-6.75)\nprint(\"-6.75 ->\", sign, exp, frac[:8] + \"...\", h, \"| exponent\", int(exp, 2) - 127)\n# Add 1.5 + 0.75 with 4 fraction bits, the way the hardware does it\na_sig, a_exp = 0b11000, 0                 # 1.1000 x 2^0  = 1.5\nb_sig, b_exp = 0b11000, -1                # 1.1000 x 2^-1 = 0.75\nshift = a_exp - b_exp                      # 1. align: shift the smaller right\nb_sig >>= shift\nprint(\"aligned:\", format(a_sig, \"06b\"), \"+\", format(b_sig, \"06b\"), \"x 2^0\")\ns, e = a_sig + b_sig, a_exp                # 2. add significands\nprint(\"raw sum:\", format(s, \"06b\"), \"x 2^0\")\nwhile s >= 0b100000:                       # 3. normalise to 1.xxxx\n    s >>= 1\n    e += 1\nprint(\"normalised: 1.\" + format(s, \"05b\")[1:], \"x 2^\" + str(e), \"=\", s / 16 * 2 ** e)\nprint(\"smallest normal:\", struct.unpack(\">f\", bytes.fromhex(\"00800000\"))[0])\nprint(\"a subnormal:   \", struct.unpack(\">f\", bytes.fromhex(\"00000001\"))[0])",
+     "output": "-6.75 -> 1 10000001 10110000... 0xc0d80000 | exponent 2\naligned: 011000 + 001100 x 2^0\nraw sum: 100100 x 2^0\nnormalised: 1.0010 x 2^1 = 2.25\nsmallest normal: 1.1754943508222875e-38\na subnormal:    1.401298464324817e-45",
+     "note": "The addition keeps significands as integers with 4 fraction bits, so 0b11000 means 1.1000."
+    },
+    "mistakes": [
+     "Storing the leading 1 in the fraction field. For normal numbers it is implied; storing it shifts every bit and changes the value.",
+     "Forgetting the bias. An exponent of 2 is stored as 129, and a stored 124 means -3.",
+     "Adding significands before aligning the exponents. `1.1 x 2^0` plus `1.1 x 2^-1` is not `11.0 x 2^0`; the smaller number must be shifted right first."
+    ],
+    "terms": [
+     {
+      "term": "bias",
+      "def": "the constant (127 for singles) added to the true exponent before storing it"
+     },
+     {
+      "term": "hidden bit",
+      "def": "the leading 1 of a normal number, implied rather than stored"
+     },
+     {
+      "term": "significand",
+      "def": "the leading bit together with the fraction bits"
+     },
+     {
+      "term": "normalise",
+      "def": "shift until exactly one 1 is left before the binary point, adjusting the exponent"
+     },
+     {
+      "term": "subnormal",
+      "def": "a tiny number with exponent field 0 and no hidden 1"
+     }
+    ],
+    "check": {
+     "q": "A single-precision float has sign 0, exponent field `10000010` and an all-zero fraction. What value does it hold?",
+     "options": [
+      "4",
+      "8",
+      "16",
+      "130"
+     ],
+     "answer": 1,
+     "why": "The field is 130, so the true exponent is 130 - 127 = 3, and the hidden 1 gives 1.0 x 2^3 = 8. Reading 130 directly forgets the bias; 4 and 16 are off-by-one exponent slips."
+    },
+    "summary": "Encode by converting to binary, normalising to 1.xxx x 2^e, storing e + 127 and the bits after the point. Add by aligning exponents, adding significands, normalising and rounding. All-0 and all-1 exponent fields mark zero, subnormals, infinity and NaN."
    },
    {
     "id": "endianness-and-words",
@@ -336,6 +395,109 @@
     "summary": "Gates map input bits to an output bit by a fixed truth table. NAND alone can build everything, and De Morgan's laws convert between AND and OR."
    },
    {
+    "id": "canonical-forms",
+    "title": "Canonical forms: minterms, maxterms, SOP and POS",
+    "level": "important",
+    "covers": [],
+    "body": "A **Boolean function** is a rule that gives 0 or 1 for every combination of its inputs; its truth table lists them all. A **canonical form** is a standard way to write that function straight from the table, so two people starting from the same table write the same expression. It is the bridge from \"what the circuit must do\" to \"which gates to build\".\n\n### Minterms and sum of products\nA **literal** is a variable or its complement, such as `A` or `A'` (read \"not A\"). A **minterm** is an AND of every variable, each plain or primed, that is 1 on exactly one row. For the row A=0, B=1, C=1 the minterm is `A'BC`: prime the variables that are 0. Rows are numbered by reading the inputs as a binary number, so this is row 3, minterm m3.\n\nThe **sum of products** (SOP) form ORs together the minterms of every row where F = 1. Take F = 1 on rows 1, 3, 6 and 7:\n\n| Row | A B C | F | Minterm | Maxterm |\n|---|---|---|---|---|\n| 0 | 0 0 0 | 0 | | `(A+B+C)` |\n| 1 | 0 0 1 | 1 | `A'B'C` | |\n| 2 | 0 1 0 | 0 | | `(A+B'+C)` |\n| 3 | 0 1 1 | 1 | `A'BC` | |\n| 4 | 1 0 0 | 0 | | `(A'+B+C)` |\n| 5 | 1 0 1 | 0 | | `(A'+B+C')` |\n| 6 | 1 1 0 | 1 | `ABC'` | |\n| 7 | 1 1 1 | 1 | `ABC` | |\n\nSo F = `A'B'C + A'BC + ABC' + ABC`, written in short as F = Σm(1, 3, 6, 7), where Σ means \"OR of\".\n\n### Maxterms and product of sums\nA **maxterm** is an OR of every variable that is 0 on exactly one row. The rule flips: prime the variables that are 1. The **product of sums** (POS) form ANDs the maxterms of every row where F = 0: F = ΠM(0, 2, 4, 5), where Π means \"AND of\". Both forms describe the same function, and the two lists of row numbers together contain every row exactly once.\n\n### Canonical is not minimal\nCanonical SOP maps onto two levels of gates: one AND per minterm feeding one OR. It is correct but wasteful, here four three-input ANDs. Algebra shrinks it: `A'B'C + A'BC = A'C(B' + B) = A'C`, and `ABC' + ABC = AB`, so F = `A'C + AB`. By hand this gets error-prone beyond three variables, which is why the next topic uses a Karnaugh map. Prefer SOP when the function has few 1s and POS when it has few 0s. An SOP expression also converts directly into two levels of NAND gates, the universal gate from the previous topic.",
+    "analogy": "Canonical SOP is a guest list that names every invited person in full; simplifying it is noticing that 'all of the Smith family' says the same thing in three words.",
+    "example": {
+     "lang": "python",
+     "code": "minterms = [1, 3, 6, 7]                   # rows where F = 1\nnames = \"ABC\"\ndef term(row, kind):\n    bits = format(row, \"03b\")\n    if kind == \"min\":                     # 1 -> X, 0 -> X'\n        return \"\".join(n if b == \"1\" else n + \"'\" for n, b in zip(names, bits))\n    return \"(\" + \"+\".join(n if b == \"0\" else n + \"'\" for n, b in zip(names, bits)) + \")\"\nprint(\"A B C | F\")\nfor row in range(8):\n    print(*format(row, \"03b\"), \"|\", int(row in minterms))\nmaxterms = [r for r in range(8) if r not in minterms]\nprint(\"SOP:\", \" + \".join(term(r, \"min\") for r in minterms))\nprint(\"POS:\", \"\".join(term(r, \"max\") for r in maxterms))\nsimple = lambda a, b, c: (1 - a) & c | a & b      # A'C + AB\nprint(\"A'C + AB matches:\", all(simple(*map(int, format(r, \"03b\"))) == (r in minterms) for r in range(8)))",
+     "output": "A B C | F\n0 0 0 | 0\n0 0 1 | 1\n0 1 0 | 0\n0 1 1 | 1\n1 0 0 | 0\n1 0 1 | 0\n1 1 0 | 1\n1 1 1 | 1\nSOP: A'B'C + A'BC + ABC' + ABC\nPOS: (A+B+C)(A+B'+C)(A'+B+C)(A'+B+C')\nA'C + AB matches: True",
+     "note": "The last line checks the simplified form against all 8 rows."
+    },
+    "mistakes": [
+     "Priming the wrong variables in a maxterm. A minterm primes the 0s; a maxterm primes the 1s, because the maxterm must be 0 on its row.",
+     "Thinking SOP and POS describe different functions. They are two spellings of one truth table: SOP lists the 1-rows, POS lists the 0-rows.",
+     "Stopping at the canonical form. It is correct but uses far more gates than a simplified form such as `A'C + AB`."
+    ],
+    "terms": [
+     {
+      "term": "Boolean function",
+      "def": "a rule giving 0 or 1 for every combination of input bits"
+     },
+     {
+      "term": "literal",
+      "def": "a variable or its complement, such as A or A'"
+     },
+     {
+      "term": "minterm",
+      "def": "an AND of all variables that is 1 on exactly one truth-table row"
+     },
+     {
+      "term": "maxterm",
+      "def": "an OR of all variables that is 0 on exactly one truth-table row"
+     },
+     {
+      "term": "SOP and POS",
+      "def": "sum of products (OR of ANDs) and product of sums (AND of ORs)"
+     }
+    ],
+    "check": {
+     "q": "F(A,B,C) is 1 only on rows 2 and 5. Which is its canonical sum of products?",
+     "options": [
+      "`(A+B'+C)(A'+B+C')`",
+      "`AB'C' + A'BC`",
+      "`A'BC' + AB'C`",
+      "`A'B'C + ABC'`"
+     ],
+     "answer": 2,
+     "why": "Row 2 is A=0, B=1, C=0, so its minterm primes A and C: `A'BC'`; row 5 gives `AB'C`. The bracketed product is the POS of the opposite function (0 on rows 2 and 5). `AB'C' + A'BC` are the minterms of rows 4 and 3, so picking them means reading the row numbers wrongly."
+    },
+    "summary": "A minterm is 1 on one row and a maxterm is 0 on one row. Canonical SOP ORs the minterms of the 1-rows and canonical POS ANDs the maxterms of the 0-rows; both are correct but usually not minimal."
+   },
+   {
+    "id": "karnaugh-maps",
+    "title": "Karnaugh maps for 2, 3 and 4 variables, with don't-cares",
+    "level": "important",
+    "covers": [],
+    "body": "A **Karnaugh map** (K-map) is a truth table redrawn as a grid in which cells that differ in exactly one variable sit side by side. Where two neighbouring cells are both 1, the variable that differs drops out (because `X + X' = 1`), so you simplify by drawing rectangles instead of doing algebra.\n\n### Building the grid\n- 2 variables: 2 x 2, A down the side, B across.\n- 3 variables: 2 x 4, A down the side, BC across.\n- 4 variables: 4 x 4, AB down the side, CD across.\n\nRows and columns follow **Gray code** order, `00, 01, 11, 10`, in which each step changes one bit. The map **wraps around**: the left edge touches the right edge and the top touches the bottom, so the four corners are neighbours too.\n\n### Grouping rules\n1. Circle only 1s (and don't-cares, below), never a 0.\n2. A group is a rectangle of 1, 2, 4, 8 or 16 cells: a power of two.\n3. Make each group as large as possible (a group that cannot grow is a **prime implicant**), and use as few groups as possible. Groups may overlap.\n4. Each group gives one product term: keep the variables that stay constant across the group, drop those that change.\n\nA **don't-care** (written X) is an input that never happens, or whose output nobody reads, such as codes 10 to 15 in a circuit that only sees decimal digits. Treat each X as 1 if that makes a group bigger, otherwise as 0.\n\n### Worked example\nF(A,B,C,D) = Σm(0, 2, 5, 7, 8, 10, 13), with a don't-care at m15.\n\n| AB \\ CD | 00 | 01 | 11 | 10 |\n|---|---|---|---|---|\n| 00 | 1 | 0 | 0 | 1 |\n| 01 | 0 | 1 | 1 | 0 |\n| 11 | 0 | 1 | X | 0 |\n| 10 | 1 | 0 | 0 | 1 |\n\n1. The four corners (m0, m2, m8, m10) are neighbours by wrap-around. Across them B = 0 and D = 0 while A and C change: term `B'D'`.\n2. m5, m7 and m13 sit in the middle. Counting the X at m15 as 1 completes a square where B = 1 and D = 1: term `BD`.\n3. Every 1 is covered, so F = `B'D' + BD`, which simply says \"B equals D\".\n\nWithout the don't-care, m13 can only pair with m5 (`BC'D`) and m7 with m5 (`A'BD`): three terms and more gates.\n\nPractise in the Algorithm Lab's \"Karnaugh map simplification (up to 4 variables)\": click cells, mark don't-cares and check your groups. Beyond 4 variables maps get unwieldy, so software uses the tabular Quine-McCluskey method or heuristics, which apply the same merging rule systematically.",
+    "analogy": "A K-map is a seating chart where neighbours differ in one habit; when a whole block of neighbours gives the same answer, you describe the block by what they all share and ignore the rest.",
+    "example": {
+     "lang": "python",
+     "code": "ones, dont = {0, 2, 5, 7, 8, 10, 13}, {15}\ngray = [0b00, 0b01, 0b11, 0b10]           # neighbours differ in one bit\nprint(\"AB\\\\CD  00 01 11 10\")\nfor ab in gray:\n    row = []\n    for cd in gray:\n        m = ab << 2 | cd                  # minterm number ABCD\n        row.append(\" 1\" if m in ones else \" X\" if m in dont else \" 0\")\n    print(\" \", format(ab, \"02b\"), \"  \", \" \".join(row))\ndef bits(m):\n    return [(m >> s) & 1 for s in (3, 2, 1, 0)]   # A, B, C, D\ndef with_dc(a, b, c, d):                  # BD + B'D'\n    return b & d | (1 - b) & (1 - d)\ndef without_dc(a, b, c, d):               # B'D' + BC'D + A'BD\n    return (1 - b) & (1 - d) | b & (1 - c) & d | (1 - a) & b & d\nfor name, f in ((\"BD + B'D'\", with_dc), (\"B'D' + BC'D + A'BD\", without_dc)):\n    ok = all(f(*bits(m)) == (m in ones) for m in range(16) if m not in dont)\n    print(name, \"correct on every care cell:\", ok, \"| f(15) =\", f(*bits(15)))",
+     "output": "AB\\CD  00 01 11 10\n  00     1  0  0  1\n  01     0  1  1  0\n  11     0  1  X  0\n  10     1  0  0  1\nBD + B'D' correct on every care cell: True | f(15) = 1\nB'D' + BC'D + A'BD correct on every care cell: True | f(15) = 0",
+     "note": "X marks the don't-care. Both answers are correct on every cell that matters; the first is smaller because it treats X as 1."
+    },
+    "mistakes": [
+     "Numbering columns 00, 01, 10, 11. Cells 01 and 10 differ in two bits, so side-by-side cells would not be true neighbours and the groups would be wrong; always use 00, 01, 11, 10.",
+     "Making groups of 3 or 6 cells. A group must be a power of two, or no variable can cleanly drop out.",
+     "Forgetting wrap-around, and so missing that the corners, or the left and right edges, form a group.",
+     "Feeling forced to cover every don't-care. An X is optional; include it only when it enlarges a group."
+    ],
+    "terms": [
+     {
+      "term": "Karnaugh map",
+      "def": "a truth table drawn as a grid whose neighbouring cells differ in one variable"
+     },
+     {
+      "term": "Gray code",
+      "def": "an ordering (00, 01, 11, 10) in which consecutive codes differ in one bit"
+     },
+     {
+      "term": "prime implicant",
+      "def": "a group of 1s that cannot be made any larger"
+     },
+     {
+      "term": "don't-care",
+      "def": "an input whose output does not matter, usable as 0 or 1"
+     }
+    ],
+    "check": {
+     "q": "On a 4-variable K-map, one group is the whole row AB = 01 (m4, m5, m6, m7). What term does it give?",
+     "options": [
+      "`AB'`",
+      "`A'BCD`",
+      "`C'D'`",
+      "`A'B`"
+     ],
+     "answer": 3,
+     "why": "Across the row A = 0 and B = 1 stay fixed while C and D take all four values, so C and D drop out: `A'B`. `A'BCD` names a single cell, not four."
+    },
+    "summary": "A K-map puts one-bit neighbours side by side (Gray order, wrapping edges). Circle power-of-two rectangles of 1s, as large and as few as possible, using don't-cares only when they help; each rectangle keeps only its unchanging variables."
+   },
+   {
     "id": "combinational-circuits",
     "title": "Adders, multiplexers and decoders",
     "level": "core",
@@ -386,6 +548,59 @@
     "summary": "A full adder uses XOR for the sum and AND/OR for the carry. Chaining them gives a ripple-carry adder. Muxes select and decoders address."
    },
    {
+    "id": "encoders-decoders-comparators",
+    "title": "Decoders, encoders, demultiplexers and comparators",
+    "level": "important",
+    "covers": [],
+    "body": "Adders and multiplexers are only part of the toolkit. Four more **combinational building blocks** (circuits whose outputs depend only on the present inputs) appear in every CPU and memory chip.\n\n### Decoder\nA **decoder** has n inputs and 2^n outputs and turns on exactly one output: the one whose number matches the input. A 2-to-4 decoder given `10` turns on D2 only. Each output is one minterm: D2 = `A1 A0'`. Most decoders have an **enable** input; while enable is 0, every output stays 0. Uses: selecting one memory chip or one register from an address, and decoding an instruction's opcode field.\n\n### Encoder and priority encoder\nAn **encoder** does the reverse: 2^n inputs, one of them on, become an n-bit code. D2 on gives `10`. A plain encoder produces nonsense if two inputs are on at once, so real designs use a **priority encoder**: the highest-numbered active input wins, and a **valid** output says whether any input was on at all. With D1 and D2 both on, the output is `10`. Uses: an interrupt controller choosing the most urgent device, and a keyboard turning a key into a code.\n\n### Demultiplexer\nA **demultiplexer** (demux) is a multiplexer run backwards: one data input is routed to one of 2^n outputs chosen by select lines. A decoder whose enable is used as the data input is a demux, so parts catalogues often sell one chip as both.\n\n### Magnitude comparator\nA **comparator** takes two n-bit numbers A and B and outputs A > B, A = B and A < B. Equality: XNOR each bit pair (1 when they match) and AND the results. Greater-than: scan from the top bit; the first position where the bits differ decides.\n\n| Bit | 3 | 2 | 1 | 0 |\n|---|---|---|---|---|\n| A = 9 | 1 | 0 | 0 | 1 |\n| B = 5 | 0 | 1 | 0 | 1 |\n\nBit 3 differs and A has the 1, so A > B; the lower bits no longer matter. An ALU usually gets the same answer from a subtraction and its flags, but dedicated equality comparators are used where speed matters, such as checking cache tags.\n\n| Block | Inputs to outputs | Job |\n|---|---|---|\n| Decoder | n to 2^n | pick one line |\n| Encoder | 2^n to n | name the active line |\n| Mux | 2^n data to 1 | choose a source |\n| Demux | 1 data to 2^n | choose a destination |",
+    "analogy": "A decoder is a hotel switchboard ringing exactly one room from a room number; a priority encoder is a receptionist who, when several rooms ring at once, answers the top floor first and writes down its number.",
+    "example": {
+     "lang": "python",
+     "code": "def decoder2to4(a1, a0, enable=1):\n    return [enable & (1 - a1) & (1 - a0), enable & (1 - a1) & a0,\n            enable & a1 & (1 - a0), enable & a1 & a0]       # lines D0..D3\ndef priority_encoder(d):                  # d = [D0, D1, D2, D3]; highest wins\n    for i in (3, 2, 1, 0):\n        if d[i]:\n            return format(i, \"02b\"), 1    # code, valid\n    return \"00\", 0\ndef compare(a, b, n=4):                   # scan from the top bit down\n    for i in range(n - 1, -1, -1):\n        x, y = (a >> i) & 1, (b >> i) & 1\n        if x != y:\n            return \"A>B\" if x > y else \"A<B\"\n    return \"A=B\"\nprint(\"decoder 10 ->\", decoder2to4(1, 0))\nprint(\"decoder 10, enable 0 ->\", decoder2to4(1, 0, 0))\nprint(\"priority D3..D0 = 0110 ->\", priority_encoder([0, 1, 1, 0]))\nprint(\"priority D3..D0 = 0000 ->\", priority_encoder([0, 0, 0, 0]))\nfor a, b in ((9, 5), (6, 6), (3, 12)):\n    print(format(a, \"04b\"), format(b, \"04b\"), compare(a, b))",
+     "output": "decoder 10 -> [0, 0, 1, 0]\ndecoder 10, enable 0 -> [0, 0, 0, 0]\npriority D3..D0 = 0110 -> ('10', 1)\npriority D3..D0 = 0000 -> ('00', 0)\n1001 0101 A>B\n0110 0110 A=B\n0011 1100 A<B",
+     "note": "The priority encoder returns (code, valid)."
+    },
+    "mistakes": [
+     "Confusing a decoder with a demultiplexer. A decoder drives one output to 1; a demux copies a data value, which may be 0 or 1, to the chosen output.",
+     "Using a plain encoder where several inputs can be active at once. Its output is then a meaningless mix; a priority encoder picks one and adds a valid bit.",
+     "Comparing numbers from the lowest bit up. The highest differing bit decides; lower bits matter only when every higher bit is equal."
+    ],
+    "terms": [
+     {
+      "term": "decoder",
+      "def": "n inputs to 2^n outputs, exactly one output on"
+     },
+     {
+      "term": "enable",
+      "def": "an input that switches a block's outputs on or forces them all to 0"
+     },
+     {
+      "term": "priority encoder",
+      "def": "an encoder that reports the highest active input plus a valid bit"
+     },
+     {
+      "term": "demultiplexer",
+      "def": "routes one data input to one of several outputs"
+     },
+     {
+      "term": "magnitude comparator",
+      "def": "a circuit that outputs A > B, A = B or A < B"
+     }
+    ],
+    "check": {
+     "q": "A 4-input priority encoder has D0 and D3 active. What does it output?",
+     "options": [
+      "`11` with valid = 1",
+      "`00` with valid = 1",
+      "`11` with valid = 0",
+      "`10` with valid = 1"
+     ],
+     "answer": 0,
+     "why": "The highest active input, D3, wins, giving code `11`, and valid is 1 because at least one input is on. `00` would mean the lowest input won; valid = 0 is reserved for no input at all."
+    },
+    "summary": "Decoders pick one line from a number, encoders name the active line (priority encoders break ties by taking the highest), demuxes route one signal to a chosen output, and comparators decide from the highest differing bit."
+   },
+   {
     "id": "multiply-divide-algorithms",
     "title": "Multiplication and division in hardware",
     "level": "advanced",
@@ -430,6 +645,60 @@
      "why": "A 0 bit contributes nothing, but the multiplicand must still shift so the next bit has the right weight."
     },
     "summary": "Hardware multiplies by shifting and adding and divides by shifting and subtracting. Booth's method reduces additions for runs of 1s and works for signed numbers."
+   },
+   {
+    "id": "booth-algorithm-steps",
+    "title": "Booth's algorithm step by step",
+    "level": "advanced",
+    "covers": [],
+    "body": "The previous topic gave the idea of Booth's algorithm: replace a run of 1s in the multiplier with one subtraction and one addition. Here it runs the way the hardware does, with registers, so you can trace any signed multiplication.\n\n### The registers\nFor n-bit two's complement numbers:\n- **M**: the multiplicand.\n- **Q**: the multiplier; its lowest bit is Q0.\n- **A**: an n-bit accumulator, starting at 0.\n- **Q-1**: one extra bit to the right of Q, starting at 0.\n\n### The loop, repeated n times\n1. Look at the pair **Q0 Q-1**:\n   - `10`: the start of a run of 1s (reading right to left): A = A - M.\n   - `01`: the end of a run: A = A + M.\n   - `00` or `11`: inside a run or between runs: no operation.\n2. **Arithmetic shift right** A, Q and Q-1 together by one place: each bit moves right, Q0 drops into Q-1, and the top bit of A is copied into itself, which keeps the sign.\n\nAfter n rounds, A followed by Q holds the 2n-bit product.\n\n### Trace: 7 x (-3) in 4 bits\nM = 7 = `0111`, so -M = `1001`. Q = -3 = `1101`.\n\n| Step | Pair | Operation | A after shift | Q after shift | Q-1 |\n|---|---|---|---|---|---|\n| 0 | | start | 0000 | 1101 | 0 |\n| 1 | 10 | A = 0000 - 0111 = 1001 | 1100 | 1110 | 1 |\n| 2 | 01 | A = 1100 + 0111 = 0011 | 0001 | 1111 | 0 |\n| 3 | 10 | A = 0001 - 0111 = 1010 | 1101 | 0111 | 1 |\n| 4 | 11 | none | 1110 | 1011 | 1 |\n\nA:Q = `11101011`. Flip and add 1 to get `00010101` = 21, so the product is -21, as it should be.\n\n### Why it works and when it helps\nEach `10` boundary subtracts M at that bit position and each `01` boundary adds it back, the same trick as `0111 = 1000 - 0001`. Negative multipliers need no special case, unlike plain shift-and-add, which assumes an unsigned multiplier. Booth saves work when the multiplier has long runs of 1s; for alternating bits such as `0101` it operates on every step and saves nothing. Hardware multipliers use a refinement, **radix-4 (modified) Booth**, which reads three bits at a time and halves the number of partial products.\n\nThe Algorithm Lab's \"Booth's multiplication\" steps through this table for numbers you choose, from 2 to 6 bits.",
+    "analogy": "Booth is paying for a run of identical items with one big note and taking change: instead of handing over seven coins, you hand over a ten and get three back.",
+    "example": {
+     "lang": "python",
+     "code": "def booth(m, q, n=4):\n    mask = (1 << n) - 1\n    A, Q, q_1, M = 0, q & mask, 0, m & mask\n    b = lambda v: format(v, f\"0{n}b\")\n    print(\"step  A    Q    Q-1  action\")\n    print(\"  0  \", b(A), b(Q), q_1, \"  start\")\n    for step in range(1, n + 1):\n        pair = (Q & 1, q_1)\n        if pair == (1, 0):\n            A, act = (A - M) & mask, \"A-M,\"\n        elif pair == (0, 1):\n            A, act = (A + M) & mask, \"A+M,\"\n        else:\n            act = \"none,\"\n        q_1 = Q & 1                       # arithmetic shift right of A:Q:Q-1\n        Q = (Q >> 1) | ((A & 1) << (n - 1))\n        A = (A >> 1) | (A & (1 << (n - 1)))  # copy the sign bit\n        print(f\"  {step}  \", b(A), b(Q), q_1, \"  pair\", f\"{pair[0]}{pair[1]}:\", act, \"shift\")\n    prod = (A << n) | Q\n    signed = prod - (1 << 2 * n) if prod >> (2 * n - 1) else prod\n    print(\"A:Q =\", b(A) + b(Q), \"=\", signed)\nbooth(7, -3)",
+     "output": "step  A    Q    Q-1  action\n  0   0000 1101 0   start\n  1   1100 1110 1   pair 10: A-M, shift\n  2   0001 1111 0   pair 01: A+M, shift\n  3   1101 0111 1   pair 10: A-M, shift\n  4   1110 1011 1   pair 11: none, shift\nA:Q = 11101011 = -21",
+     "note": "Each row shows A, Q and Q-1 after that step's shift."
+    },
+    "mistakes": [
+     "Using a logical shift right. It puts 0 into the top bit and turns a negative partial result positive; Booth needs the arithmetic shift that copies the sign bit.",
+     "Reading the pair the wrong way round. The pair is Q0 then Q-1: `10` means subtract and `01` means add.",
+     "Taking Q alone as the answer. The product is 2n bits long: A followed by Q.",
+     "Forming -M by flipping the bits only. That is one's complement; two's complement also adds 1."
+    ],
+    "terms": [
+     {
+      "term": "multiplicand",
+      "def": "the number being multiplied (M)"
+     },
+     {
+      "term": "multiplier",
+      "def": "the number whose bits decide the steps (Q)"
+     },
+     {
+      "term": "arithmetic shift right",
+      "def": "a right shift that copies the sign bit into the vacated top position"
+     },
+     {
+      "term": "Q-1",
+      "def": "the extra bit to the right of Q that Booth compares with Q0"
+     },
+     {
+      "term": "radix-4 Booth",
+      "def": "a faster variant that examines three bits per step"
+     }
+    ],
+    "check": {
+     "q": "In a Booth step, Q0 = 0 and Q-1 = 1. What happens before the shift?",
+     "options": [
+      "A = A - M",
+      "A = A + M",
+      "Nothing; only the shift",
+      "Q = Q + M"
+     ],
+     "answer": 1,
+     "why": "The pair `01` marks the end of a run of 1s, so M is added back. `10` (the start of a run) is the subtract case; `00` and `11` do nothing."
+    },
+    "summary": "Booth compares Q0 with Q-1: 10 subtracts M, 01 adds M, 00 and 11 do nothing, then A:Q:Q-1 shifts right arithmetically. After n steps A:Q is the signed product."
    },
    {
     "id": "alu-flags-registers",
@@ -531,6 +800,169 @@
      "why": "Each tick must leave time for the signals to settle through the slowest path before the next edge captures them."
     },
     "summary": "Feedback gives gates memory. Flip-flops store a bit on a clock edge, registers are rows of them, and a state register plus gates makes a state machine."
+   },
+   {
+    "id": "flip-flop-types",
+    "title": "Flip-flop types: SR, JK, D and T",
+    "level": "important",
+    "covers": [],
+    "body": "The previous topic used the **D flip-flop**. Three other kinds appear in counter designs and in most course books. Each is described by two tables. The **characteristic table** answers \"given these inputs, what will Q be after the next clock edge?\" That next value is written **Q+**. The **excitation table** answers the designer's reverse question: \"I need Q to go from this to that; which inputs do it?\"\n\n| Type | Inputs | Behaviour at the clock edge | Equation |\n|---|---|---|---|\n| SR | S, R | S=1 sets Q to 1, R=1 resets it to 0, both 0 hold; S=R=1 is not allowed | Q+ = S + R'Q |\n| JK | J, K | like SR, but J=K=1 **toggles** (flips) Q | Q+ = JQ' + K'Q |\n| D | D | Q+ copies D | Q+ = D |\n| T | T | T=1 toggles, T=0 holds | Q+ = T XOR Q |\n\nThe **JK** flip-flop fixes the SR's forbidden input by giving it a use. A **T** (toggle) flip-flop is a JK with J and K tied together, and it is the natural part for counters.\n\n### Excitation tables\nX means \"either value works\", a don't-care:\n\n| Q | Q+ | S R | J K | T | D |\n|---|---|---|---|---|---|\n| 0 | 0 | 0 X | 0 X | 0 | 0 |\n| 0 | 1 | 1 0 | 1 X | 1 | 1 |\n| 1 | 0 | 0 1 | X 1 | 1 | 0 |\n| 1 | 1 | X 0 | X 0 | 0 | 1 |\n\nRead the JK row for 0 to 1: J must be 1, and K can be anything, because from Q = 0 both \"set\" (J=1, K=0) and \"toggle\" (J=1, K=1) give 1. Those X entries become free don't-cares when a JK design's input functions are simplified with K-maps, which is one reason JK designs can need fewer gates than D designs.\n\nTrace a JK flip-flop from Q = 0 with inputs JK = 10, 00, 11, 11, 01: set gives 1, hold keeps 1, toggle gives 0, toggle gives 1, reset gives 0.\n\nReal chips today are built almost entirely from D flip-flops, because a single input is easiest to time, and design tools convert any design to D. JK and T remain the standard way to reason about counters. Every flip-flop also has a **setup time** (D must be steady a little before the edge) and a **hold time** (and a little after); together with gate delays they limit the clock rate.",
+    "analogy": "Four kinds of light switch: SR has separate on and off buttons, JK adds 'press both to flip', D copies whatever position you hold it in when the bell rings, and T is a push-button that flips the light on every press.",
+    "example": {
+     "lang": "python",
+     "code": "def jk(q, j, k):\n    return (j & (1 - q)) | ((1 - k) & q)      # Q+ = JQ' + K'Q\ndef t_ff(q, t):\n    return q ^ t                              # Q+ = T xor Q\ndef d_ff(q, d):\n    return d                                  # Q+ = D\nq, trace = 0, []\nfor j, k in ((1, 0), (0, 0), (1, 1), (1, 1), (0, 1)):\n    q = jk(q, j, k)\n    trace.append(q)\nprint(\"JK inputs 10,00,11,11,01 -> Q:\", trace)\nprint(\"Excitation (which inputs move Q to Q+):\")\nprint(\"Q Q+ | JK        | T | D\")\nfor q in (0, 1):\n    for nq in (0, 1):\n        jks = [f\"{j}{k}\" for j in (0, 1) for k in (0, 1) if jk(q, j, k) == nq]\n        ts = [t for t in (0, 1) if t_ff(q, t) == nq]\n        ds = [d for d in (0, 1) if d_ff(q, d) == nq]\n        print(q, nq, \" |\", \",\".join(jks).ljust(9), \"|\", ts[0], \"|\", ds[0])",
+     "output": "JK inputs 10,00,11,11,01 -> Q: [1, 1, 0, 1, 0]\nExcitation (which inputs move Q to Q+):\nQ Q+ | JK        | T | D\n0 0  | 00,01     | 0 | 0\n0 1  | 10,11     | 1 | 1\n1 0  | 01,11     | 1 | 0\n1 1  | 00,10     | 0 | 1",
+     "note": "The excitation table is found by trying every input and keeping the ones that give the wanted Q+."
+    },
+    "mistakes": [
+     "Driving S = R = 1 on an SR flip-flop. The result is undefined; that is exactly the case the JK flip-flop redefines as toggle.",
+     "Reading the excitation table as the characteristic table. The characteristic table goes from inputs to the next state; the excitation table goes from the wanted change back to the inputs.",
+     "Thinking a T flip-flop with T = 1 sets Q to 1. It flips Q, so from 1 it goes to 0."
+    ],
+    "terms": [
+     {
+      "term": "Q+",
+      "def": "the value Q will hold after the next clock edge"
+     },
+     {
+      "term": "characteristic table",
+      "def": "inputs and present Q mapped to the next Q"
+     },
+     {
+      "term": "excitation table",
+      "def": "a wanted change of Q mapped to the inputs that cause it"
+     },
+     {
+      "term": "toggle",
+      "def": "flip a stored bit from 0 to 1 or from 1 to 0"
+     },
+     {
+      "term": "setup and hold time",
+      "def": "how long an input must be steady before and after the clock edge"
+     }
+    ],
+    "check": {
+     "q": "You need a JK flip-flop to go from Q = 1 to Q = 0 at the next edge. Which inputs work?",
+     "options": [
+      "J = 1, K = X",
+      "J = 0, K = 0",
+      "J = X, K = 1",
+      "J = X, K = 0"
+     ],
+     "answer": 2,
+     "why": "From Q = 1, K = 1 makes Q 0 whether J is 0 (reset) or 1 (toggle), so J is a don't-care. K = 0 would hold Q at 1, and J = 1 with K = 0 sets it to 1."
+    },
+    "summary": "SR sets and resets, JK adds toggle for J=K=1, D copies its input and T toggles. Excitation tables say which inputs produce a wanted change, and their don't-cares make designs smaller."
+   },
+   {
+    "id": "sequential-circuit-design",
+    "title": "Designing a sequential circuit: from state diagram to flip-flops",
+    "level": "important",
+    "covers": [],
+    "body": "A **sequential circuit** has memory, so its output depends on what came before. Designing one follows a fixed recipe that turns a word problem into gates.\n\n**Problem:** one input bit X arrives per clock tick. Output Z must be 1 when the last two inputs were both 1.\n\n1. **State diagram.** A **state** is what the circuit must remember. Draw a circle per state and an arrow per input value:\n   - S0: last input 0 (or nothing yet). X=1 goes to S1; X=0 stays.\n   - S1: seen one 1. X=1 goes to S2; X=0 goes back to S0.\n   - S2: seen two or more 1s, output Z = 1. X=1 stays; X=0 goes back to S0.\n2. **State assignment.** Give each state a binary code. Three states need two flip-flops, Q1 Q0: S0 = 00, S1 = 01, S2 = 10. Code 11 is unused, so it is a don't-care.\n3. **State table.** Every present state and input, with the next state:\n\n| Q1 Q0 | X | Next Q1 Q0 | Z |\n|---|---|---|---|\n| 00 | 0 | 00 | 0 |\n| 00 | 1 | 01 | 0 |\n| 01 | 0 | 00 | 0 |\n| 01 | 1 | 10 | 0 |\n| 10 | 0 | 00 | 1 |\n| 10 | 1 | 10 | 1 |\n\n4. **Flip-flop inputs.** With D flip-flops each D input equals the wanted next bit: D1 = next Q1, D0 = next Q0. With JK or T flip-flops you would look up each input in the excitation table from the previous topic.\n5. **Simplify with K-maps**, using 11 as a don't-care: D1 = `X(Q1 + Q0)`, D0 = `X Q1' Q0'`, and Z = `Q1`.\n6. **Draw the circuit:** two D flip-flops on one clock, these gates feeding their D inputs, and Z wired from Q1.\n\n### Moore and Mealy\nThis is a **Moore machine**: the output depends only on the state, so Z stays steady for a whole tick. A **Mealy machine** computes the output from the state and the current input. It often needs fewer states (here two would do: \"last input was 0\" and \"last input was 1\", with Z = X AND last-was-1) and reacts within the same tick, but its output can glitch if X changes mid-tick.\n\nReal uses: serial-protocol receivers, traffic-light controllers, vending machines, and the CPU's control unit. Hardware description languages let engineers write the state table as code and have tools carry out steps 4 to 6.",
+    "analogy": "Designing a state machine is like writing a board game: first list the squares a player can stand on, then draw the arrows for each dice roll, and only then build the board.",
+    "example": {
+     "lang": "python",
+     "code": "# Moore machine: output 1 after two or more 1s in a row.\n# States: S0 = 00 (no 1 yet), S1 = 01 (one 1), S2 = 10 (two or more 1s)\ndef next_state(q1, q0, x):\n    d1 = x & (q1 | q0)                    # from the K-map for Q1+\n    d0 = x & (1 - q1) & (1 - q0)          # from the K-map for Q0+\n    return d1, d0\nnames = {(0, 0): \"S0\", (0, 1): \"S1\", (1, 0): \"S2\"}\nq1, q0 = 0, 0\nprint(\"x | before -> after | Z\")\nfor x in (0, 1, 1, 0, 1, 1, 1):\n    before = names[(q1, q0)]\n    q1, q0 = next_state(q1, q0, x)        # the clock edge\n    print(x, \"|\", before, \"   ->\", names[(q1, q0)], \"   |\", q1)   # Z = Q1",
+     "output": "x | before -> after | Z\n0 | S0    -> S0    | 0\n1 | S0    -> S1    | 0\n1 | S1    -> S2    | 1\n0 | S2    -> S0    | 0\n1 | S0    -> S1    | 0\n1 | S1    -> S2    | 1\n1 | S2    -> S2    | 1",
+     "note": "Z is read from Q1 after each clock edge."
+    },
+    "mistakes": [
+     "Forgetting the unused code. Treating 11 as a don't-care shrinks the gates, but check that a circuit powering up in 11 reaches a real state on the next edge (here it goes to 10 or 00, so it does).",
+     "Letting the input into a Moore output. In a Moore machine Z depends only on the state; if your Z equation contains X, you have built a Mealy machine.",
+     "Using one flip-flop per state by accident. n flip-flops hold 2^n states, so three states need two (one-hot encoding uses one per state, but as a deliberate speed choice)."
+    ],
+    "terms": [
+     {
+      "term": "state",
+      "def": "what a sequential circuit remembers about past inputs"
+     },
+     {
+      "term": "state diagram",
+      "def": "circles for states and labelled arrows for transitions"
+     },
+     {
+      "term": "state assignment",
+      "def": "choosing a binary code for each state"
+     },
+     {
+      "term": "Moore machine",
+      "def": "a state machine whose output depends only on the state"
+     },
+     {
+      "term": "Mealy machine",
+      "def": "a state machine whose output depends on the state and the current input"
+     }
+    ],
+    "check": {
+     "q": "In the example the circuit is in S1 (01) and X = 1. What happens at the next clock edge?",
+     "options": [
+      "It moves to S2, and Z becomes 1",
+      "It stays in S1, and Z stays 0",
+      "It returns to S0, because Z was 0",
+      "It moves to S2, but Z stays 0 until another 1"
+     ],
+     "answer": 0,
+     "why": "From S1, X = 1 means two 1s in a row, so the next state is S2, and in a Moore machine the output follows the state, so Z = 1. Waiting for a third 1 confuses 'two in a row' with 'more than two'."
+    },
+    "summary": "State diagram, state assignment, state table, flip-flop inputs, K-maps, circuit: the recipe turns a word problem into gates. Moore outputs depend on the state alone; Mealy outputs also use the current input."
+   },
+   {
+    "id": "counters-shift-registers",
+    "title": "Counters and shift registers",
+    "level": "important",
+    "covers": [],
+    "body": "A **counter** is a register that steps through a fixed sequence, usually 0, 1, 2 and so on, one step per clock edge. A **shift register** is a row of flip-flops in which each passes its bit to its neighbour on every edge. Both are built from the flip-flops of the earlier topics and appear everywhere: timers, clock dividers, serial ports and the program counter.\n\n### Ripple and synchronous counters\nIn a binary count, bit 0 flips every tick, bit 1 flips when bit 0 goes from 1 to 0, and so on.\n- A **ripple (asynchronous) counter** uses T flip-flops with T = 1 and clocks each one from the output of the one before. It is tiny, but each stage waits for the last, so delays add up and the outputs briefly show wrong values while the change ripples through.\n- A **synchronous counter** clocks every flip-flop from the same clock, and gates decide which ones toggle: bit i toggles when all lower bits are 1. For 3 bits: T0 = 1, T1 = Q0, T2 = Q0 Q1. All bits change together.\n\n| Tick | Q2 Q1 Q0 | T2 T1 T0 |\n|---|---|---|\n| 0 | 000 | 0 0 1 |\n| 1 | 001 | 0 1 1 |\n| 2 | 010 | 0 0 1 |\n| 3 | 011 | 1 1 1 |\n| 4 | 100 | 0 0 1 |\n\nA **mod-N counter** counts 0 to N-1 and wraps. A **decade (mod-10) counter** detects 9 and loads 0 at the next edge; three flip-flops hold only 8 states, so it needs four. An **up/down counter** adds a direction input. Each stage halves the frequency, so counters also divide clocks.\n\n### Shift registers\nThey are named by how data goes in and out:\n- **SISO** (serial in, serial out): a delay line.\n- **SIPO** (serial in, parallel out): collects bits arriving one at a time on a wire, as a serial receiver does.\n- **PISO** (parallel in, serial out): sends a byte one bit at a time, as a serial transmitter does.\n- **PIPO** (parallel in, parallel out): an ordinary register.\n\nShifting 1, 0, 1, 1 in from the left gives 1000, 0100, 1010, 1101. Shifting a binary number one place also multiplies or divides it by 2.\n\n### Ring and Johnson counters\nFeed a shift register's output back to its input and it becomes a counter. A **ring counter** circulates a single 1 (1000, 0100, 0010, 0001): n flip-flops, n states, one output on at a time. A **Johnson counter** feeds back the inverted last bit, so 4 flip-flops give 8 states, and only one bit changes per step, which avoids glitches when the outputs are decoded.",
+    "analogy": "A ripple counter is a row of dominoes, each falling only after its neighbour hits it; a synchronous counter is a marching band stepping on the same drum beat; a shift register is a bucket chain passing one bucket along per beat.",
+    "example": {
+     "lang": "python",
+     "code": "# 3-bit synchronous up counter from T flip-flops: T0 = 1, T1 = Q0, T2 = Q0.Q1\nq = [0, 0, 0]                              # Q0, Q1, Q2\nstates = []\nfor tick in range(9):\n    states.append(f\"{q[2]}{q[1]}{q[0]}\")\n    t = [1, q[0], q[0] & q[1]]             # all computed from the OLD outputs\n    q = [qi ^ ti for qi, ti in zip(q, t)]  # every flip-flop toggles on one edge\nprint(\"counter:\", \" \".join(states))\n# 4-bit shift register, serial in on the left\nreg = [0, 0, 0, 0]\nfor bit in (1, 0, 1, 1):\n    reg = [bit] + reg[:-1]\n    print(\"shift in\", bit, \"->\", \"\".join(map(str, reg)))\n# 4-bit Johnson counter: feed back the inverted last bit\nj, seq = [0, 0, 0, 0], []\nfor _ in range(9):\n    seq.append(\"\".join(map(str, j)))\n    j = [1 - j[-1]] + j[:-1]\nprint(\"johnson:\", \" \".join(seq))",
+     "output": "counter: 000 001 010 011 100 101 110 111 000\nshift in 1 -> 1000\nshift in 0 -> 0100\nshift in 1 -> 1010\nshift in 1 -> 1101\njohnson: 0000 1000 1100 1110 1111 0111 0011 0001 0000",
+     "note": "All T inputs are computed from the old outputs before any flip-flop changes, just as on a real clock edge."
+    },
+    "mistakes": [
+     "Reading a ripple counter's outputs mid-change. Going from 011 to 100 it can briefly show 010 or 000, so logic that samples it may see false values; synchronous counters avoid this.",
+     "Thinking a mod-10 counter needs 10 flip-flops. Four are enough (2^4 = 16 states); only a ring counter uses one flip-flop per state.",
+     "Toggling every bit of a synchronous counter on each tick. A bit toggles only when all lower bits are 1."
+    ],
+    "terms": [
+     {
+      "term": "counter",
+      "def": "a register that steps through a fixed sequence of states on each clock edge"
+     },
+     {
+      "term": "ripple counter",
+      "def": "a counter whose flip-flops clock each other in a chain"
+     },
+     {
+      "term": "synchronous counter",
+      "def": "a counter whose flip-flops share one clock"
+     },
+     {
+      "term": "mod-N counter",
+      "def": "a counter with N states that wraps from N-1 to 0"
+     },
+     {
+      "term": "shift register",
+      "def": "flip-flops in a row that pass bits along on each edge"
+     },
+     {
+      "term": "Johnson counter",
+      "def": "a shift register fed back with its inverted last bit: 2n states from n flip-flops"
+     }
+    ],
+    "check": {
+     "q": "A 3-bit synchronous up counter shows 011. Which flip-flops toggle at the next edge?",
+     "options": [
+      "Only Q0",
+      "Q0 and Q1",
+      "Q1 and Q2",
+      "All three"
+     ],
+     "answer": 3,
+     "why": "Q0 always toggles; Q1 toggles because Q0 = 1; Q2 toggles because Q0 and Q1 are both 1. The count goes 011 to 100, so every bit changes."
+    },
+    "summary": "Counters step through states (ripple ones are small but glitchy, synchronous ones change together); shift registers move bits along and convert between serial and parallel. Feeding a shift register back on itself gives ring and Johnson counters."
    },
    {
     "id": "control-unit-and-rtl",
@@ -684,6 +1116,59 @@
      "why": "Indirect reads memory[3] to get the address 7, then reads memory[7], which is 50. Direct mode would stop at 7."
     },
     "summary": "Instructions are bit fields. The addressing mode decides how the operand is interpreted: as a value, a location, a pointer or an indexed address."
+   },
+   {
+    "id": "instruction-address-formats",
+    "title": "Three-, two-, one- and zero-address instructions, and more addressing modes",
+    "level": "important",
+    "covers": [],
+    "body": "Instruction sets differ in how many operands an arithmetic instruction names. Compare them on X = (A + B) x (C + D), where A to D and X are variables in memory.\n\n| Format | Typical machine | Code | Count |\n|---|---|---|---|\n| Three-address | `ADD dest,src1,src2` | `ADD R1,A,B` / `ADD R2,C,D` / `MUL X,R1,R2` | 3 |\n| Two-address | the destination is also a source | `MOV R1,A` / `ADD R1,B` / `MOV R2,C` / `ADD R2,D` / `MUL R1,R2` / `MOV X,R1` | 6 |\n| One-address | accumulator machine | `LOAD A` / `ADD B` / `STORE T` / `LOAD C` / `ADD D` / `MUL T` / `STORE X` | 7 |\n| Zero-address | stack machine | `PUSH A` / `PUSH B` / `ADD` / `PUSH C` / `PUSH D` / `ADD` / `MUL` / `POP X` | 8 |\n\nThe trade-off: fewer addresses per instruction means shorter instructions, but more of them. A **one-address** machine has one implied register, the **accumulator**, so `ADD B` means \"accumulator = accumulator + B\"; it needs a temporary T to hold A + B. A **zero-address** machine keeps operands on a **stack** (last in, first out): `ADD` pops two values and pushes their sum. The Java virtual machine and Python's bytecode interpreter are stack machines, because stack code is compact and easy for a compiler to generate. Real RISC machines name three registers but reach memory only through loads and stores, so the three-address row above is a textbook simplification.\n\n### More addressing modes\nThe earlier topic covered immediate, direct, indirect, register and indexed. Real instruction sets add:\n\n- **Register indirect**: the register holds the address. `LOAD R1,(R2)` reads memory[R2]. One memory access; this is how pointers work.\n- **Base plus displacement**: address = register + constant, as in `LOAD R1,8(SP)`. Used for local variables on the stack and for fields of a structure.\n- **PC-relative**: address = PC + offset. Branches use it, so code works wherever it is loaded (position-independent code).\n- **Auto-increment and auto-decrement**: use the register as the address, then add the item size to it (or subtract first). Walking an array or pushing onto a stack takes one instruction.\n- **Implied**: the opcode fixes the operand, like the accumulator in `ADD B` or the stack top in a stack machine's `ADD`.\n\nThe **effective address** is the final memory address a mode computes. With R2 = 200 and SP = 1000, `(R2)` gives 200 and `8(SP)` gives 1008.",
+    "analogy": "Three-address code says 'mix bowl A and bowl B into bowl C'; one-address code always works in the same single mixing bowl; zero-address code stacks plates and always uses the top two.",
+    "example": {
+     "lang": "python",
+     "code": "mem = {\"A\": 2, \"B\": 3, \"C\": 4, \"D\": 1, \"X\": 0}\n# zero-address (stack) code for X = (A+B)*(C+D)\nstack_code = [\"PUSH A\", \"PUSH B\", \"ADD\", \"PUSH C\", \"PUSH D\", \"ADD\", \"MUL\", \"POP X\"]\nst = []\nfor ins in stack_code:\n    op, *arg = ins.split()\n    if op == \"PUSH\":\n        st.append(mem[arg[0]])\n    elif op == \"POP\":\n        mem[arg[0]] = st.pop()\n    else:\n        b, a = st.pop(), st.pop()          # operands come off the top\n        st.append(a + b if op == \"ADD\" else a * b)\n    print(f\"{ins:7} stack={st}\")\nprint(\"X =\", mem[\"X\"])\n# one-address (accumulator) code needs a temporary T\nacc_code = [\"LOAD A\", \"ADD B\", \"STORE T\", \"LOAD C\", \"ADD D\", \"MUL T\", \"STORE X\"]\nacc = 0\nfor ins in acc_code:\n    op, name = ins.split()\n    if op == \"LOAD\": acc = mem[name]\n    elif op == \"ADD\": acc += mem[name]\n    elif op == \"MUL\": acc *= mem[name]\n    else: mem[name] = acc\nprint(\"accumulator version:\", len(acc_code), \"instructions, X =\", mem[\"X\"])",
+     "output": "PUSH A  stack=[2]\nPUSH B  stack=[2, 3]\nADD     stack=[5]\nPUSH C  stack=[5, 4]\nPUSH D  stack=[5, 4, 1]\nADD     stack=[5, 5]\nMUL     stack=[25]\nPOP X   stack=[]\nX = 25\naccumulator version: 7 instructions, X = 25",
+     "note": "The stack machine pops the right operand first, then the left."
+    },
+    "mistakes": [
+     "Thinking fewer addresses means shorter programs. Each instruction is shorter, but you need more of them: 3 instructions with three addresses become 8 on a stack machine.",
+     "Popping stack operands in the wrong order. The first value popped is the right-hand operand: PUSH 7, PUSH 2, SUB gives 5, not -3.",
+     "Confusing PC-relative with direct addressing. A PC-relative branch stores a distance, so the code still works after it moves; a direct address breaks."
+    ],
+    "terms": [
+     {
+      "term": "accumulator",
+      "def": "the single implied register of a one-address machine"
+     },
+     {
+      "term": "stack machine",
+      "def": "a machine whose instructions take operands from the top of a stack"
+     },
+     {
+      "term": "effective address",
+      "def": "the final memory address an addressing mode computes"
+     },
+     {
+      "term": "base plus displacement",
+      "def": "address = register + constant offset"
+     },
+     {
+      "term": "PC-relative",
+      "def": "address = program counter + offset, used by branches"
+     }
+    ],
+    "check": {
+     "q": "R3 = 400 and memory[400] = 25. Which instruction puts 25 into R1?",
+     "options": [
+      "`LOAD R1,#400` (immediate)",
+      "`LOAD R1,(R3)` (register indirect)",
+      "`LOAD R1,R3` (register)",
+      "`LOAD R1,4(R3)` (base plus displacement)"
+     ],
+     "answer": 1,
+     "why": "Register indirect uses R3 as the address and reads memory[400] = 25. Immediate loads the number 400 itself, register mode copies 400, and `4(R3)` reads memory[404]."
+    },
+    "summary": "Three-, two-, one- and zero-address formats trade instruction length against instruction count. Register indirect, base plus displacement, PC-relative and auto-increment modes give pointers, stack frames, movable code and fast array walks."
    },
    {
     "id": "compile-assemble-link-load",
@@ -876,7 +1361,7 @@
     "covers": [
      "Pipeline hazards: data, control, structural; stalls and forwarding"
     ],
-    "body": "A **hazard** is a situation where the next instruction cannot safely proceed in the next tick. There are three kinds:\n\n- **Structural hazard**: two instructions need the same hardware at once, such as one memory port for a fetch and a data load. Fixed by duplicating hardware, for example separate instruction and data caches.\n- **Data hazard**: an instruction needs a result that an earlier one has not produced yet.\n- **Control hazard**: a branch changes the PC, so the instructions already fetched after it may be wrong.\n\nA data hazard looks like this:\n\nSuppose ADD starts in tick 1 and SUB in tick 2:\n\n```\nADD R1,R2,R3     ; R1 is written in WB (tick 5)\nSUB R4,R1,R5     ; needs R1 in ID (tick 3)\n```\n\nThe simplest cure is a **stall** (a bubble): the pipeline inserts empty ticks until the value is ready. SUB must wait until tick 5 to read R1, 2 ticks later than it wanted.\n\nA better cure is **forwarding** (bypassing): extra wires pass the ALU result straight from the end of EX to the input of the next instruction's EX, without waiting for write-back. The stall disappears. One case remains: a **load-use** hazard, where `LOAD R1` is followed by an instruction that uses R1. The data comes out of memory only at the end of MEM, so even with forwarding one stall is needed.\n\nFor control hazards the CPU can stall until the branch resolves, or guess the outcome, which is branch prediction (next topic). Compilers also reorder instructions to put useful work in the gaps.",
+    "body": "A **hazard** is a situation where the next instruction cannot safely proceed in the next tick. There are three kinds:\n\n- **Structural hazard**: two instructions need the same hardware at once, such as one memory port for a fetch and a data load. Fixed by duplicating hardware, for example separate instruction and data caches.\n- **Data hazard**: an instruction needs a result that an earlier one has not produced yet.\n- **Control hazard**: a branch changes the PC, so the instructions already fetched after it may be wrong.\n\nA data hazard looks like this:\n\nSuppose ADD starts in tick 1 and SUB in tick 2:\n\n```\nADD R1,R2,R3     ; R1 is written in WB (tick 5)\nSUB R4,R1,R5     ; needs R1 in ID (tick 3)\n```\n\nThe simplest cure is a **stall** (a bubble): the pipeline inserts empty ticks until the value is ready. SUB must wait until tick 5 to read R1, 2 ticks later than it wanted.\n\nA better cure is **forwarding** (bypassing): extra wires pass the ALU result straight from the end of EX to the input of the next instruction's EX, without waiting for write-back. The stall disappears. One case remains: a **load-use** hazard, where `LOAD R1` is followed by an instruction that uses R1. The data comes out of memory only at the end of MEM, so even with forwarding one stall is needed.\n\nFor control hazards the CPU can stall until the branch resolves, or guess the outcome, which is branch prediction (next topic). Compilers also reorder instructions to put useful work in the gaps.\n\n### Counting the cost\nEach stall adds a tick, so the effective CPI = 1 + average stall ticks per instruction. If 25 percent of instructions are loads and 40 percent of those are followed at once by a use of the loaded register, forwarding still leaves CPI = 1 + 0.25 x 0.4 x 1 = 1.1. The Algorithm Lab's \"Five-stage pipeline with stalls and forwarding\" draws each instruction's stages tick by tick, with and without forwarding.",
     "analogy": "A relay race: a runner cannot take the baton before the previous runner arrives. Forwarding is passing the baton hand to hand instead of leaving it at the finish line first.",
     "example": {
      "lang": "python",
@@ -906,7 +1391,7 @@
      "q": "Which hazard remains even with forwarding?",
      "options": [
       "Two ALU instructions in a row that write different registers",
-      "A register copy followed by a conditional branch",
+      "A register copy followed by an unrelated ALU instruction",
       "A load followed by an instruction using the loaded value",
       "An ALU result used by the very next ALU instruction"
      ],
@@ -1257,6 +1742,58 @@
     "summary": "Direct-mapped gives each block one slot, fully associative any slot, set-associative a small group. Associativity trades conflict misses for hardware cost."
    },
    {
+    "id": "cache-fields-amat",
+    "title": "Cache by numbers: address fields, sizing and multi-level AMAT",
+    "level": "important",
+    "covers": [],
+    "body": "The cache-mapping topic named the three address fields. This topic sizes them from a cache's specification, splits a real address, and extends the average-access-time formula to two levels of cache.\n\n### Field sizes\nFor a cache of C bytes with B-byte blocks, N ways (lines per set) and a-bit addresses:\n1. **Lines** = C / B.\n2. **Sets** = lines / N. Direct-mapped means N = 1; fully associative means one set.\n3. **Offset bits** = log2(B): which byte in the block.\n4. **Index bits** = log2(sets): which set.\n5. **Tag bits** = a - index - offset: stored beside each line, with a **valid bit** that says the line holds real data, and compared on every access.\n\nExample: 32-bit addresses, a 32 KiB 4-way cache with 64-byte blocks.\n\n| Quantity | Working | Result |\n|---|---|---|\n| Lines | 32768 / 64 | 512 |\n| Sets | 512 / 4 | 128 |\n| Offset | log2(64) | 6 bits |\n| Index | log2(128) | 7 bits |\n| Tag | 32 - 7 - 6 | 19 bits |\n\nAddress `0x1234ABCD` splits into byte 13 (the low 6 bits), set 47 (the next 7 bits) and tag `0x91A5` (the top 19 bits). The 4 tags stored in set 47 are compared with `0x91A5` at once; a match on a valid line is a hit. Doubling the ways to 8 halves the sets, so the index loses a bit and the tag gains one.\n\n### Multi-level AMAT\nA miss in L1 goes to L2, not straight to RAM, so L1's miss penalty is itself an average:\n\n**AMAT = L1 hit time + L1 miss rate x (L2 hit time + L2 miss rate x memory time)**\n\nHere the L2 miss rate is **local**: misses among the accesses that reach L2. With an L1 hit of 1 cycle, L1 miss rate 5 percent, L2 hit 10 cycles, L2 local miss rate 20 percent and memory 100 cycles:\n\n- L1 then RAM: 1 + 0.05 x 100 = 6 cycles.\n- L1, L2, RAM: 1 + 0.05 x (10 + 0.2 x 100) = 1 + 0.05 x 30 = 2.5 cycles.\n\nThe **global** L2 miss rate, the share of all accesses that reach RAM, is 0.05 x 0.2 = 1 percent. An L2 that misses 20 percent of the time sounds poor, but it only ever sees L1's hard cases.\n\nPractise with the Algorithm Lab's \"Direct-mapped cache hits and misses\", \"Set-associative cache with LRU\" and \"Multi-level cache average memory access time\".",
+    "analogy": "An address is read like a postal address from the bottom up: the offset is the flat number, the index is the street, and the tag is the town, checked because many towns have a street with that name.",
+    "example": {
+     "lang": "python",
+     "code": "from math import log2\naddr_bits, cache_bytes, block, ways = 32, 32 * 1024, 64, 4\nlines = cache_bytes // block\nsets = lines // ways\noffset = int(log2(block))\nindex = int(log2(sets))\ntag = addr_bits - index - offset\nprint(\"lines\", lines, \"sets\", sets, \"| tag\", tag, \"index\", index, \"offset\", offset)\na = 0x1234ABCD\nprint(\"address\", hex(a), \"-> tag\", hex(a >> (index + offset)),\n      \"set\", (a >> offset) & (sets - 1), \"byte\", a & (block - 1))\n# multi-level AMAT, in cycles\nl1_hit, l1_miss = 1, 0.05\nl2_hit, l2_miss = 10, 0.20                 # local miss rate: of the accesses that reach L2\nmem = 100\namat_l1_only = l1_hit + l1_miss * mem\namat = l1_hit + l1_miss * (l2_hit + l2_miss * mem)\nprint(\"AMAT, L1 then RAM:\", amat_l1_only)\nprint(\"AMAT, L1, L2, RAM:\", amat)\nprint(\"global L2 miss rate:\", round(l1_miss * l2_miss, 4))",
+     "output": "lines 512 sets 128 | tag 19 index 7 offset 6\naddress 0x1234abcd -> tag 0x91a5 set 47 byte 13\nAMAT, L1 then RAM: 6.0\nAMAT, L1, L2, RAM: 2.5\nglobal L2 miss rate: 0.01"
+    },
+    "mistakes": [
+     "Using the number of lines instead of the number of sets for the index of a set-associative cache. 512 lines in 4 ways is 128 sets, so 7 index bits, not 9.",
+     "Applying the L2 miss rate to every access. The local L2 miss rate applies only to the 5 percent that already missed in L1.",
+     "Forgetting the offset when computing the tag. Every address bit belongs to exactly one field, so tag + index + offset equals the address width."
+    ],
+    "terms": [
+     {
+      "term": "offset",
+      "def": "the low address bits that pick a byte inside a block"
+     },
+     {
+      "term": "index",
+      "def": "the middle address bits that pick a line or set"
+     },
+     {
+      "term": "tag",
+      "def": "the top address bits stored with a line to identify which block it holds"
+     },
+     {
+      "term": "valid bit",
+      "def": "a flag saying a cache line holds real data"
+     },
+     {
+      "term": "local and global miss rate",
+      "def": "misses per access reaching that level, versus per access made by the CPU"
+     }
+    ],
+    "check": {
+     "q": "A 16 KiB direct-mapped cache with 32-byte blocks uses 32-bit addresses. How many tag bits does each line store?",
+     "options": [
+      "9",
+      "14",
+      "18",
+      "23"
+     ],
+     "answer": 2,
+     "why": "512 lines give 9 index bits and 32-byte blocks give 5 offset bits, so the tag is 32 - 9 - 5 = 18. 23 forgets the offset, 14 is index plus offset, and 9 is the index alone."
+    },
+    "summary": "Offset = log2(block size), index = log2(number of sets), tag = the rest. With two cache levels, AMAT = L1 hit + L1 miss rate x (L2 hit + L2 local miss rate x memory time)."
+   },
+   {
     "id": "cache-replacement-writes",
     "title": "Replacement and write policies",
     "level": "important",
@@ -1313,7 +1850,7 @@
     "covers": [
      "Virtual memory, paging and TLB (hardware view)"
     ],
-    "body": "Programs use **virtual addresses**: private addresses that start at 0, as if each program had all of memory. The hardware translates them to **physical addresses** in real RAM. This lets every program be isolated from the others, lets memory be larger than RAM, and avoids fitting everything in one contiguous space.\n\nMemory is cut into fixed chunks: **pages** in the virtual space and **frames** in RAM, commonly 4 KiB (4096 bytes). A virtual address has two parts:\n\n| Field | Meaning |\n|---|---|\n| Page number | upper bits; looked up in the page table |\n| Offset | lower 12 bits; copied unchanged |\n\nThe **page table** (kept in RAM, managed by the OS) maps page numbers to frame numbers. The hardware unit that does the translation is the MMU (memory management unit).\n\nExample: address `0x3A7C`, page size 4096. Page number = 0x3A7C >> 12 = 3, offset = 0xA7C. If the table says page 3 lives in frame 7, the physical address is 7 x 4096 + 0xA7C = `0x7A7C`.\n\nReading the table costs a memory access for every access, doubling the cost. So the MMU keeps a small cache of recent translations, the **TLB** (translation lookaside buffer). A TLB hit gives the frame in about one tick. A TLB miss makes the hardware (or OS) walk the page table.\n\nIf the page is not in RAM at all, a **page fault** occurs: the OS loads the page from disk. Choosing which pages to keep in RAM is a job for the operating system (page replacement), which is outside this chapter.",
+    "body": "Programs use **virtual addresses**: private addresses that start at 0, as if each program had all of memory. The hardware translates them to **physical addresses** in real RAM. This lets every program be isolated from the others, lets memory be larger than RAM, and avoids fitting everything in one contiguous space.\n\nMemory is cut into fixed chunks: **pages** in the virtual space and **frames** in RAM, commonly 4 KiB (4096 bytes). A virtual address has two parts:\n\n| Field | Meaning |\n|---|---|\n| Page number | upper bits; looked up in the page table |\n| Offset | lower 12 bits; copied unchanged |\n\nThe **page table** (kept in RAM, managed by the OS) maps page numbers to frame numbers. The hardware unit that does the translation is the MMU (memory management unit).\n\nExample: address `0x3A7C`, page size 4096. Page number = 0x3A7C >> 12 = 3, offset = 0xA7C. If the table says page 3 lives in frame 7, the physical address is 7 x 4096 + 0xA7C = `0x7A7C`.\n\nReading the table costs a memory access for every access, doubling the cost. So the MMU keeps a small cache of recent translations, the **TLB** (translation lookaside buffer). A TLB hit gives the frame in about one tick. A TLB miss makes the hardware (or OS) walk the page table.\n\nIf the page is not in RAM at all, a **page fault** occurs: the OS loads the page from disk. Choosing which pages to keep in RAM is a job for the operating system (page replacement), which is outside this chapter.\n\nAlso taught from the operating-system angle in Paging & virtual memory.",
     "analogy": "A hotel: guests think of 'room 3', and the front desk's list says which real room that is. The TLB is the receptionist's memory of the last few guests.",
     "example": {
      "lang": "python",
@@ -1363,7 +1900,7 @@
     "covers": [
      "I/O organization: programmed I/O, interrupts, DMA, memory-mapped I/O"
     ],
-    "body": "Devices such as keyboards, disks and network cards are much slower than the CPU and run on their own schedule. Three methods move data between them and the CPU.\n\n**Programmed I/O (polling)**: the CPU repeatedly reads the device's status and waits until it is ready. Simple, but the CPU does nothing else while it waits.\n\n**Interrupt-driven I/O**: the CPU starts the device and carries on with other work. When the device is ready it raises an **interrupt**, a signal that makes the CPU pause, run a short **interrupt handler**, and resume. The CPU is not wasted while waiting, but every byte still costs an interrupt.\n\n**DMA** (direct memory access): a **DMA controller** moves a whole block between the device and RAM on its own. The CPU gives it the address and length, then does other work, and gets one interrupt at the end. DMA and the CPU share the bus, and the bus arbiter from the first topic decides who goes first.\n\nHow does the CPU talk to a device in the first place? In **memory-mapped I/O**, device registers are given addresses in the normal memory map, so ordinary LOAD and STORE instructions reach them. For example, writing to address `0xF000` might send a byte to a serial port. The alternative, **port-mapped I/O**, has special IN and OUT instructions and a separate address space.\n\nRough cost for 1000 bytes, in made-up units: say one interrupt handler run costs 50 and DMA setup costs 60. Polling wastes the CPU for the whole transfer; interrupts cost 1000 x 50 = 50,000; DMA costs one setup and one interrupt, 60 + 50 = 110.",
+    "body": "Devices such as keyboards, disks and network cards are much slower than the CPU and run on their own schedule. Three methods move data between them and the CPU.\n\n**Programmed I/O (polling)**: the CPU repeatedly reads the device's status and waits until it is ready. Simple, but the CPU does nothing else while it waits.\n\n**Interrupt-driven I/O**: the CPU starts the device and carries on with other work. When the device is ready it raises an **interrupt**, a signal that makes the CPU pause, run a short **interrupt handler**, and resume. The CPU is not wasted while waiting, but every byte still costs an interrupt.\n\n**DMA** (direct memory access): a **DMA controller** moves a whole block between the device and RAM on its own. The CPU gives it the address and length, then does other work, and gets one interrupt at the end. DMA and the CPU share the bus, and the bus arbiter from the first topic decides who goes first.\n\nHow does the CPU talk to a device in the first place? In **memory-mapped I/O**, device registers are given addresses in the normal memory map, so ordinary LOAD and STORE instructions reach them. For example, writing to address `0xF000` might send a byte to a serial port. The alternative, **port-mapped I/O**, has special IN and OUT instructions and a separate address space.\n\nRough cost for 1000 bytes, in made-up units: say one interrupt handler run costs 50 and DMA setup costs 60. Polling wastes the CPU for the whole transfer; interrupts cost 1000 x 50 = 50,000; DMA costs one setup and one interrupt, 60 + 50 = 110.\n\nAlso taught from the operating-system angle in File systems & server administration.",
     "analogy": "Waiting for a parcel: polling is looking out the window every minute; an interrupt is the doorbell; DMA is the courier putting the parcel straight in the hall.",
     "example": {
      "lang": "python",
@@ -1413,7 +1950,7 @@
     "covers": [
      "Interrupts vs polling; exceptions and traps"
     ],
-    "body": "Three related events make the CPU switch to special code. People often call all three \"interrupts\"; strictly, an **interrupt** is the hardware kind, and the other two come from the running program.\n\n| Kind | Cause | Timing | Example |\n|---|---|---|---|\n| Interrupt | a hardware device | asynchronous (any time) | key press, network packet |\n| Exception (fault) | the running instruction failed | synchronous | divide by zero, page fault, bad address |\n| Trap | the program asks on purpose | synchronous | system call, breakpoint |\n\nWhat the CPU does is the same in each case:\n\n1. Finish or abandon the current instruction.\n2. Save the PC and flags so it can come back.\n3. Look up the number of the event in the **interrupt vector table**, an array of handler addresses (the example uses a dictionary of names instead).\n4. Jump to that handler, in privileged (kernel) mode.\n5. Run it, then execute a \"return from interrupt\" instruction, which restores the saved state.\n\nInterrupts can be **masked** (disabled) briefly to protect critical code, and each has a priority, so a more urgent one can interrupt a handler for a less urgent one.\n\nWhy not just poll? Polling costs CPU time even when nothing happens and delays reaction until the next check. Interrupts cost nothing while idle and respond fast. But when a device produces data very fast, such as a busy network card, interrupts can swamp the CPU, so drivers sometimes switch to polling under heavy load.\n\nA system call is a trap: the program executes a special instruction so the operating system can do privileged work for it.",
+    "body": "Three related events make the CPU switch to special code. People often call all three \"interrupts\"; strictly, an **interrupt** is the hardware kind, and the other two come from the running program.\n\n| Kind | Cause | Timing | Example |\n|---|---|---|---|\n| Interrupt | a hardware device | asynchronous (any time) | key press, network packet |\n| Exception (fault) | the running instruction failed | synchronous | divide by zero, page fault, bad address |\n| Trap | the program asks on purpose | synchronous | system call, breakpoint |\n\nWhat the CPU does is the same in each case:\n\n1. Finish or abandon the current instruction.\n2. Save the PC and flags so it can come back.\n3. Look up the number of the event in the **interrupt vector table**, an array of handler addresses (the example uses a dictionary of names instead).\n4. Jump to that handler, in privileged (kernel) mode.\n5. Run it, then execute a \"return from interrupt\" instruction, which restores the saved state.\n\nInterrupts can be **masked** (disabled) briefly to protect critical code, and each has a priority, so a more urgent one can interrupt a handler for a less urgent one.\n\nWhy not just poll? Polling costs CPU time even when nothing happens and delays reaction until the next check. Interrupts cost nothing while idle and respond fast. But when a device produces data very fast, such as a busy network card, interrupts can swamp the CPU, so drivers sometimes switch to polling under heavy load.\n\nA system call is a trap: the program executes a special instruction so the operating system can do privileged work for it.\n\nAlso taught from the operating-system angle in Processes & the process control block.",
     "analogy": "A phone: an interrupt is a call from a friend, an exception is your phone warning of a problem, a trap is you deliberately dialing the operator.",
     "example": {
      "lang": "python",
@@ -5590,22 +6127,24 @@
    },
    {
     "id": "congestion-control",
-    "title": "TCP congestion control: slow start, congestion avoidance and AIMD",
+    "title": "TCP congestion control: slow start, AIMD, fast retransmit and fast recovery",
     "level": "core",
     "covers": [
      "TCP congestion control: slow start, congestion avoidance, AIMD"
     ],
-    "body": "When too many senders push data into a link, its queue fills and packets are dropped: **congestion**. TCP senders watch for **loss** (a segment that never gets acknowledged) as a sign of it, and slow down. The aim is to find the right speed without being told.\n\nThe sender keeps a **congestion window (cwnd)**, the number of segments it may have sent but not yet acknowledged, and a threshold **ssthresh** (slow-start threshold).\n\n**1. Slow start.** Start with cwnd = 1 segment (modern systems start at 10, a standard since 2013). Each ACK adds 1, so the window **doubles every round trip**. The name is ironic: growth is exponential. It stops when cwnd reaches ssthresh, or on loss.\n\n**2. Congestion avoidance.** Above ssthresh, growth is gentle: **+1 segment per round trip**. This is the \"additive increase\".\n\n**3. Loss.**\n- Three duplicate ACKs (mild): set ssthresh = cwnd / 2, then cwnd = ssthresh and continue in avoidance. This is the **multiplicative decrease**. Together it is **AIMD** (additive increase, multiplicative decrease).\n- Timeout (severe): ssthresh = cwnd / 2, cwnd = 1 and slow start again.\n\nTrace with ssthresh 16 and loss by duplicate ACKs at 20:\n\n| Round trip | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |\n|---|---|---|---|---|---|---|---|---|\n| cwnd | 1 | 2 | 4 | 8 | 16 | 17 | 18 | 19 |\n\nThe sawtooth then repeats: cwnd falls to 10 and climbs again.\n\nWhy halve and not stop? Halving removes the overload quickly but keeps the connection busy. Stopping would waste capacity. When the network is empty, cwnd keeps growing until loss shows the limit. Real traffic uses this: downloads, video and websites all share links politely this way.",
+    "body": "When too many senders push data into a link, the router's queue (its waiting line) fills and packets are dropped: **congestion**. A **loss** is a segment that never arrives. TCP treats loss as the sign of congestion and slows down, so every sender finds a fair speed without being told one. Downloads, video and web pages all share links this way.\n\nThe sender keeps a **congestion window (cwnd)**: how many segments it may have sent but not yet had acknowledged. A **round trip** (RTT) is the time from sending a segment to receiving its ACK. A second variable, **ssthresh** (slow-start threshold), marks where fast growth stops.\n\n**1. Slow start.** Each ACK adds 1 segment to cwnd, so cwnd **doubles every round trip**: 1, 2, 4, 8. The name is ironic: growth is exponential. It ends at ssthresh or at a loss. Real systems start at 10 segments (an initial window specified in 2013 and now the default in common operating systems); **the trace below starts at 1 only so the doubling is easy to follow.**\n\n**2. Congestion avoidance.** At or above ssthresh, cwnd grows by about **1 segment per round trip**: the **additive increase**.\n\n**3. Loss, as Reno handles it.**\n- **Fast retransmit.** A **duplicate ACK** repeats the previous acknowledgement number: the receiver got a later segment but still lacks an earlier one. After **three duplicate ACKs** the sender resends the missing segment at once, without waiting for its timer.\n- **Fast recovery.** Then ssthresh = half the data in flight (cwnd / 2 here, at least 2 segments) and cwnd = ssthresh + 3, counting the three segments the duplicates prove have left the network. Each further duplicate ACK adds 1, so new data keeps flowing. When an ACK for new data arrives, cwnd **deflates** to ssthresh and avoidance resumes. This halving is the **multiplicative decrease**: together, **AIMD**.\n- **Timeout** (no ACK before the retransmission timer expires): the severe case. ssthresh = cwnd / 2, cwnd = 1, and slow start begins again.\n\nTrace with ssthresh 16, three duplicate ACKs in round 9 and a timeout in round 14:\n\n| RTT | 1-4 | 5 | 6-9 | 10 | 11-14 | 15-17 |\n|---|---|---|---|---|---|---|\n| cwnd | 1, 2, 4, 8 | 16 | 17-20 | 13 (recovery) | 10-13 | 1, 2, 4 |\n| ssthresh | 16 | 16 | 16 | 10 | 10 | 6 |\n\nWhy halve and not stop? Halving clears the overload quickly but keeps the link busy; stopping would waste it. The Algorithm Lab's \"TCP congestion control (slow start, AIMD, fast recovery)\" plays this out but simplifies: it moves in whole round trips, starts at cwnd 1, caps slow start exactly at ssthresh, and squeezes fast recovery into one round instead of counting each duplicate ACK. NewReno, a common refinement of Reno, also recovers from several losses in one window.",
     "analogy": "Congestion control is merging into a motorway: you speed up fast when it is empty, ease off to a gentle rise when it fills, and brake hard when you see brake lights ahead.",
     "example": {
      "lang": "python",
-     "code": "cwnd, ssthresh = 1, 16\nhistory = []\nfor rtt in range(1, 12):\n    history.append(cwnd)\n    if cwnd >= 20:\n        ssthresh = cwnd // 2\n        cwnd = ssthresh\n        print(\"loss at rtt\", rtt, \"-> ssthresh\", ssthresh, \"cwnd\", cwnd)\n        continue\n    cwnd = min(cwnd * 2, ssthresh) if cwnd < ssthresh else cwnd + 1\nprint(\"cwnd per round trip:\", history)",
-     "output": "loss at rtt 9 -> ssthresh 10 cwnd 10\ncwnd per round trip: [1, 2, 4, 8, 16, 17, 18, 19, 20, 10, 11]"
+     "code": "# Reno, one row per round trip (RTT). Teaching start: cwnd = 1 segment.\ncwnd, ssthresh = 1, 16\nevents = {9: \"3 dup ACKs\", 14: \"timeout\"}\nrecovering = False\nprint(\"RTT cwnd ssthresh  phase\")\nfor rtt in range(1, 18):\n    phase = \"slow start\" if cwnd < ssthresh else \"avoidance\"\n    if recovering:\n        phase = \"fast recovery\"\n    note = \"  <- \" + events[rtt] if rtt in events else \"\"\n    print(f\"{rtt:3} {cwnd:4} {ssthresh:6}    {phase}{note}\")\n    if events.get(rtt) == \"timeout\":\n        ssthresh, cwnd, recovering = max(cwnd // 2, 2), 1, False\n    elif events.get(rtt) == \"3 dup ACKs\":\n        ssthresh = max(cwnd // 2, 2)       # fast retransmit happens here\n        cwnd, recovering = ssthresh + 3, True\n    elif recovering:                       # new ACK: deflate to ssthresh\n        cwnd, recovering = ssthresh, False\n    elif cwnd < ssthresh:\n        cwnd = min(cwnd * 2, ssthresh)     # slow start: double per RTT\n    else:\n        cwnd += 1                          # congestion avoidance: +1 per RTT",
+     "output": "RTT cwnd ssthresh  phase\n  1    1     16    slow start\n  2    2     16    slow start\n  3    4     16    slow start\n  4    8     16    slow start\n  5   16     16    avoidance\n  6   17     16    avoidance\n  7   18     16    avoidance\n  8   19     16    avoidance\n  9   20     16    avoidance  <- 3 dup ACKs\n 10   13     10    fast recovery\n 11   10     10    avoidance\n 12   11     10    avoidance\n 13   12     10    avoidance\n 14   13     10    avoidance  <- timeout\n 15    1      6    slow start\n 16    2      6    slow start\n 17    4      6    slow start",
+     "note": "One row per round trip, like the Lab; real TCP updates cwnd on every ACK."
     },
     "mistakes": [
      "Thinking slow start is slow. It doubles each round trip; it is only slow compared with sending everything at once.",
-     "Believing cwnd drops to 1 after any loss. Three duplicate ACKs halve it; a timeout resets it to 1.",
-     "Confusing the congestion window with the receive window. cwnd is the sender's private estimate."
+     "Believing cwnd drops to 1 after any loss. Three duplicate ACKs trigger fast retransmit and fast recovery, which halve it; only a timeout resets it to 1.",
+     "Taking the teaching trace's start of 1 segment as real behaviour. Current systems start at 10 segments and then double the same way.",
+     "Confusing the congestion window with the receive window. cwnd is the sender's own estimate of the network; the receive window is the receiver's buffer space."
     ],
     "terms": [
      {
@@ -5614,11 +6153,23 @@
      },
      {
       "term": "cwnd",
-      "def": "the congestion window, how much unacknowledged data the sender may have in flight"
+      "def": "the congestion window, how many unacknowledged segments the sender may have in flight"
      },
      {
       "term": "ssthresh",
-      "def": "the window size where slow start ends and avoidance begins"
+      "def": "the slow-start threshold, the window size where slow start ends and avoidance begins"
+     },
+     {
+      "term": "duplicate ACK",
+      "def": "an ACK repeating the previous acknowledgement number, a sign that a segment is missing"
+     },
+     {
+      "term": "fast retransmit",
+      "def": "resending a segment after three duplicate ACKs instead of waiting for the timer"
+     },
+     {
+      "term": "fast recovery",
+      "def": "Reno's response after fast retransmit: halve ssthresh, inflate then deflate cwnd, skip slow start"
      },
      {
       "term": "AIMD",
@@ -5626,17 +6177,17 @@
      }
     ],
     "check": {
-     "q": "cwnd is 20 and three duplicate ACKs arrive. What does Reno-style TCP do?",
+     "q": "cwnd is 20 segments and three duplicate ACKs arrive. What does Reno do?",
      "options": [
-      "Stop sending until the timer expires",
-      "cwnd = 10 and continue in avoidance",
-      "cwnd = 1, then slow start again",
-      "cwnd = 40, doubling to probe the link"
+      "Waits for the retransmission timer to expire, then resends with cwnd unchanged",
+      "Resends at once; ssthresh = 10, cwnd = 13 until new data is ACKed",
+      "Resends at once, sets cwnd to 1 and goes back into slow start",
+      "Leaves cwnd at 20, since duplicate ACKs prove packets still arrive"
      ],
      "answer": 1,
-     "why": "Duplicate ACKs mean mild loss: halve to 10 and keep going. Resetting to 1 is for timeouts."
+     "why": "Three duplicate ACKs trigger fast retransmit and fast recovery: ssthresh = 20 / 2 = 10 and cwnd = 10 + 3 = 13, deflating to 10 when new data is acknowledged. Dropping to 1 is the timeout response."
     },
-    "summary": "Slow start doubles cwnd per round trip to ssthresh, avoidance adds one per round trip, and loss halves (or resets) it. This AIMD sawtooth finds the network's capacity."
+    "summary": "Slow start doubles cwnd per round trip up to ssthresh, avoidance adds one per round trip. Three duplicate ACKs trigger fast retransmit and fast recovery (halve, then continue in avoidance); a timeout resets cwnd to 1."
    },
    {
     "id": "tcp-termination",
@@ -5889,13 +6440,13 @@
     "summary": "QoS prioritises traffic by class using queues, policing and shaping. Token buckets allow bursts; leaky buckets smooth output. It helps only when there is congestion."
    },
    {
-    "id": "load-balancing",
+    "id": "net-load-balancing",
     "title": "Load balancing and high availability",
     "level": "important",
     "covers": [
      "Load balancing and high availability"
     ],
-    "body": "A single server has a ceiling on how much work it can do and is a single point of failure. A **load balancer** spreads requests over several servers, called a **pool**, and sends none to a server that is down.\n\nWhere balancing happens:\n- **Layer 4** (transport): the balancer looks at IP address and port only, and forwards each connection to a server. Fast and simple.\n- **Layer 7** (application): it reads the HTTP request, such as the path or a cookie, and picks a server using that. For example, `/images` goes to one pool and `/api` to another. It can also end TLS (so servers do not each decrypt traffic).\n- **DNS**: a name returns several addresses. Simple, but caching makes failover slow.\n\nCommon ways to choose a server:\n1. **Round robin**: take turns.\n2. **Least connections**: send to the server with the fewest active connections.\n3. **Weighted**: stronger servers get more.\n4. **Hash**: the same client or key always goes to the same server (useful for sticky sessions or caches).\n\n**Health checks** are the heart of availability. The balancer probes each server regularly (a quick connect or a request to `/health`). A server that fails is removed, and added back after recovery.\n\n**High availability (HA)** means the service stays up when parts fail. Removing single points of failure matters: run two or more balancers (with a shared virtual address, as in VRRP), several servers, and spread them over separate buildings or zones.\n\nTrade-offs: a load balancer is itself a component to run, and **sticky sessions** (always the same server) reduce balance. Better to keep session state in a shared store.",
+    "body": "A single server has a ceiling on how much work it can do and is a single point of failure. A **load balancer** spreads requests over several servers, called a **pool**, and sends none to a server that is down.\n\nWhere balancing happens:\n- **Layer 4** (transport): the balancer looks at IP address and port only, and forwards each connection to a server. Fast and simple.\n- **Layer 7** (application): it reads the HTTP request, such as the path or a cookie, and picks a server using that. For example, `/images` goes to one pool and `/api` to another. It can also end TLS (so servers do not each decrypt traffic).\n- **DNS**: a name returns several addresses. Simple, but caching makes failover slow.\n\nCommon ways to choose a server:\n1. **Round robin**: take turns.\n2. **Least connections**: send to the server with the fewest active connections.\n3. **Weighted**: stronger servers get more.\n4. **Hash**: the same client or key always goes to the same server (useful for sticky sessions or caches).\n\n**Health checks** are the heart of availability. The balancer probes each server regularly (a quick connect or a request to `/health`). A server that fails is removed, and added back after recovery.\n\n**High availability (HA)** means the service stays up when parts fail. Removing single points of failure matters: run two or more balancers (with a shared virtual address, as in VRRP), several servers, and spread them over separate buildings or zones.\n\nTrade-offs: a load balancer is itself a component to run, and **sticky sessions** (always the same server) reduce balance. Better to keep session state in a shared store.\n\nAlso taught from the system-design angle in System design: scaling, caching & load balancing.",
     "analogy": "A load balancer is a restaurant host who seats each party at a table with free chairs, skips tables the cleaners say are closed, and has a deputy ready if she steps out.",
     "example": {
      "lang": "python",

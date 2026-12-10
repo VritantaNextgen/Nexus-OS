@@ -6,8 +6,8 @@ async function loadFiles(){
   Promise.all([get('data/qbank.json'),get('data/mocks.json').catch(()=>null)]).then(([a,m])=>{
     MOCKS=m&&Array.isArray(m.exams)&&m.exams.length===7&&m.exams.every(e=>e&&Array.isArray(e.qids))?m:null;HOLD=new Set(MOCKS?MOCKS.exams.flatMap(e=>e.qids):[]);QB=Array.isArray(a)?a.filter(q=>q&&NODE[q.subtopic]&&Array.isArray(q.options)&&q.options.length===4):[];QIX=Object.fromEntries(QB.map(q=>[q.id,q]));QSTATE='ready';seedReviews();
     renderStats();renderHud();renderToday();renderDock();renderDetail();renderReview();renderGates()}).catch(()=>{QSTATE='failed';renderDetail();renderReview();renderGates()});
-  get('data/art-index.json').then(v=>{if(!v||typeof v!=='object'||Array.isArray(v)||!Object.keys(v).length)return;ARTIX=v;applyArtBg();renderWorkshop();renderGates();if(ROUTE==='skill')renderDetail();if($('#isle')&&$('#isle').innerHTML)renderIsland();if(ROUTE==='sim'&&simCur)renderSimSide(simCur);if(ROUTE==='design'&&typeof dzArtSwap==='function')dzArtSwap()}).catch(()=>{});
-  get('data/guides/index.json').then(v=>{if(Array.isArray(v))GINDEX=v}).catch(()=>{});
+  get('data/art-index.json').then(v=>{if(!v||typeof v!=='object'||Array.isArray(v)||!Object.keys(v).length)return;ARTIX=v;applyArtBg();renderWorkshop();renderGates();if(ROUTE==='skill')renderDetail();if($('#isle')&&$('#isle').innerHTML)renderIsland();if(ROUTE==='sim'&&simCur)renderSimSide(simCur);if(ROUTE==='design'&&typeof dzArtSwap==='function')dzArtSwap();if(ROUTE==='lab'&&typeof renderLabList==='function'&&!$('#labHome').hidden)renderLabList()}).catch(()=>{});
+  get('data/guides/index.json').then(v=>{if(Array.isArray(v))GINDEX=v;else if(v&&Array.isArray(v.topics)){GINDEX=v.topics;if(v.skills&&typeof v.skills==='object')PATHIX=v.skills}}).catch(()=>{});
   loadAlgIndex().then(()=>{if(ROUTE==='skill')renderRoom()}).catch(()=>{});
   get('data/library.json').then(v=>{LIB=v;renderLibrary()}).catch(()=>{LIB=false;renderLibrary()});
   get('data/lectures.json').then(v=>{if(Array.isArray(v))v.forEach(e=>{if(e&&NODE[e.node]&&Array.isArray(e.videos))LECT[e.node]=e.videos.filter(x=>x&&safeUrl(x.url))});renderDetail()}).catch(()=>{});
@@ -41,6 +41,9 @@ function start(data){
   window.claude?.hot?.snapshot?.(()=>S);
   lastLyt=layoutFor();drawWorld();renderToday();setCam(camHome());worldRO.observe(svgMap);
   renderAll();loadFiles();connect();
+  // the first-run welcome note appears a tick after boot: frame the islands around it, and again once it closes
+  setTimeout(()=>{if(ROUTE==='atlas')flyTo(camHome(),600)},40);
+  document.addEventListener('click',e=>{if(e.target.closest('[data-wl=close]'))setTimeout(()=>{if(ROUTE==='atlas')flyTo(camHome(),500)},0)});
   if(CFG.site&&'serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??null);

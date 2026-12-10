@@ -830,9 +830,35 @@
     return { svg: g, h, controls: c, say, stats: [{ label: 'nights run', value: `${s.nights.length} / ${NIGHTS}` }, { label: 'correct reports', value: okN }, { label: 'stopped cleanly', value: stopN }, { label: 'retries', value: s.retries < 0 ? '∞' : s.retries }] };
   }
 
+  /* Level 1 is guided: one numbered step per machine, each saying what it fixes, and a ring on the button to tap. */
+  const WHY1 = { trim: 'it cuts the spaces off both ends of every name', regex: 'it squeezes the run of spaces in "meera   iyer" into one', case: 'it makes every name Title Case',
+    date: 'it reads 03/04/2026 day first (the 3rd of April) and writes 2026-04-03', dedupe: 'it drops the second Asha Rao visit, which is now an exact copy' };
+  function guide(s) {
+    if (s.kind === 'dag' || s.mode !== 'challenge' || s.level !== 0 || s.shipped) return null;
+    const F = FILES[s.file], sol = F.sol;
+    let good = 0; while (good < sol.length && s.pipe[good] && s.pipe[good].k === sol[good][0] && (sol[good][1] == null || s.pipe[good].o === sol[good][1])) good++;
+    const steps = sol.map(([k, o], i) => ({ t: `Add ${TOOLS[k].n}${o ? ` and set it to “${optLong(k, o, F)}”` : ''}: ${WHY1[k] || TOOLS[k].what}.`, done: i < good }));
+    steps.push({ t: 'Every cell matches the target: tap "Ship the report".', done: false });
+    let next = null;
+    if (good < sol.length) {
+      const [k, o] = sol[good], m = s.pipe[good];
+      if (!m) next = `.nxs-ctl [data-a="add"][data-p='{"k":"${k}"}']`;
+      else if (m.k === k) next = s.sel === good ? '.nxs-ctl select[data-a="set"]' : `[data-a="select"][data-p='{"i":${good}}']`;
+      else { steps[good].t = `Machine ${good + 1} should be ${TOOLS[k].n}: select it and tap Remove (or move it later), then ${steps[good].t.charAt(0).toLowerCase()}${steps[good].t.slice(1)}`; next = s.sel === good ? '.nxs-ctl [data-a="remove"]' : `[data-a="select"][data-p='{"i":${good}}']`; }
+    } else if (s.pipe.length > sol.length) { steps[sol.length].t = 'Remove the extra machines at the end of the belt, then ship.'; next = '.nxs-ctl [data-a="remove"]'; }
+    else next = '.nxs-ctl [data-a="ship"]';
+    return { steps, next };
+  }
+
   NX.registerSim({
     id: ID, title: 'Macro Factory', engine,
+    howto: {
+      tap: 'Tap "+ Trim", "+ Case" and the other machines to add them to the end of the belt. Each machine changes every slip that rides past it; pick its setting in the select. Then tap "Ship the report".',
+      win: 'Every cell in the tray matches the target report when you ship. A wrong cell after shipping loses the level.',
+      levels: [{ tap: 'Follow the numbered steps above the controls: each one adds a machine and says why. Ship when the tray matches the target.' }, {}, {}, { tap: 'Draw edges so each step waits for the files it reads, set retries and the exit-code check, then run the nights.', win: 'Each of 4 nights publishes a correct report or stops cleanly with an alert.' }],
+      terms: [['slip', 'one row of the source file'], ['cell', 'one field of one slip, such as the name on slip #3'], ['target', 'the report the tray should end up as'], ['regex', 'a text pattern that finds and replaces parts of a cell']],
+    },
     sandbox: 'Free play: pick a source file, put machines on the belt, reorder them, and watch what each one does to every slip.',
-    view: { render: (ctx, s) => (s.kind === 'dag' ? renderDag(ctx, s) : renderBelt(ctx, s)) },
+    view: { render: (ctx, s) => (s.kind === 'dag' ? renderDag(ctx, s) : renderBelt(ctx, s)), guide },
   });
 })(typeof window !== 'undefined' ? window : globalThis);
