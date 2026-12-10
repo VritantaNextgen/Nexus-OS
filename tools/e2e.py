@@ -756,6 +756,10 @@ with sync_playwright() as p:
                 # in-flow position, which a real tap never does, and that moved the stage off screen on slow runners
                 pg.evaluate("document.querySelector('[data-lc=next]').click()")
                 pg.wait_for_timeout(60 if not phone else 120)
+                # the first step glides the stage up under the top bar; measure once that scroll has settled
+                pg.evaluate("""new Promise(res=>{const v=document.querySelector('#v-lab');let last=-1,same=0,t0=performance.now();
+                  (function tick(){const y=v.scrollTop;same=(y===last)?same+1:0;last=y;
+                    if(same>=6||performance.now()-t0>3000)res();else requestAnimationFrame(tick)})()})""")
                 geo.append(pg.evaluate("""(()=>{const r=q=>{const e=document.querySelector(q);if(!e)return null;const b=e.getBoundingClientRect();return [b.top,b.bottom]};
                   const d=document.querySelector('#dock').getBoundingClientRect().top,c=r('.lab-ctl'),s=r('#labStage'),n=r('#labNote'),l=r('#labCode li.on'),code=r('#labCodeWin');
                   return {ok:!!(c&&s&&n)&&s[0]>=56&&s[0]<c[0]-60&&n[1]<=c[0]+1&&c[1]<=d+1&&(!l||(l[0]<c[0]&&l[1]>(code?code[0]:0))),stage:Math.round(s[1]-s[0]),ctl:Math.round(c[0]),note:Math.round(n[1]-n[0])}})()"""))
