@@ -1,0 +1,994 @@
+[
+ {
+  "id": "prog-b2-001",
+  "domain": "prog",
+  "subtopic": "prog.types",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In C, what does the declared type of a variable decide?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The variable's name, which is stored beside the value so the program can look it up at run time",
+   "A byte width that the standard fixes identically for every compiler and platform",
+   "How many bytes its storage occupies and how the bits in those bytes are interpreted",
+   "Which other variables share its storage after one of them is assigned to the other"
+  ],
+  "correct_index": 2,
+  "explanation": "A type tells the compiler how big the object is and how to read its bits: the same four bytes mean different things as an int and as a float. Names exist only in the source and debug information, not next to the value at run time. Most widths (int, long) vary by platform, and assignment copies the bits once rather than linking two variables.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-002",
+  "domain": "prog",
+  "subtopic": "prog.types",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In Python 3, what happens when an int computation produces a value larger than 2**63 - 1?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The value wraps around to a large negative number, exactly as a 64-bit C long would",
+   "The interpreter raises OverflowError at the operation that crossed the 64-bit limit",
+   "The result is silently converted to a float, and its low digits are rounded off",
+   "The int grows to hold the exact value, because Python ints have arbitrary precision"
+  ],
+  "correct_index": 3,
+  "explanation": "Python's int is a variable-length object, so 2**100 is computed exactly and the storage grows with the value. Wrapping is what fixed-width C integers do. OverflowError shows up when a huge int must be squeezed into a fixed-size form, such as float(10**400), and int arithmetic never switches to float on its own.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-003",
+  "domain": "prog",
+  "subtopic": "prog.types",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "On a platform with 32-bit int and 64-bit long long, what does this program print?",
+  "code_snippet": "#include <stdio.h>\nint main(void) {\n    int a = -1;\n    unsigned int b = 1;\n    long long c = -1;\n    printf(\"%d %d\\n\", a < b, c < b);\n    return 0;\n}",
+  "code_lang": "c",
+  "options": [
+   "1 1",
+   "0 0",
+   "0 1",
+   "1 0"
+  ],
+  "correct_index": 2,
+  "explanation": "In a < b an int meets an unsigned int, so -1 is converted to unsigned and becomes 4294967295, which is not less than 1. In c < b, long long can represent every unsigned int value, so b is converted to long long instead and -1 < 1 holds. 1 1 assumes comparisons use the mathematical values, and 0 0 assumes any unsigned operand forces an unsigned comparison.",
+  "remediation_sim_id": "heap-arena",
+  "run": {
+   "stdout": "0 1"
+  }
+ },
+ {
+  "id": "prog-b2-004",
+  "domain": "prog",
+  "subtopic": "prog.types",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this program print?",
+  "code_snippet": "a, b = -7, 2\nprint(a // b, a % b, int(a / b))",
+  "code_lang": "python",
+  "options": [
+   "-3 -1 -3",
+   "-4 1 -3",
+   "-4 -1 -4",
+   "-3 1 -4"
+  ],
+  "correct_index": 1,
+  "explanation": "Python's // floors toward negative infinity, so -7 // 2 is -4, and % takes the sign of the divisor so that (a // b) * b + a % b == a, which gives 1. a / b is -3.5 and int() truncates toward zero, giving -3. The -3 -1 pair is what C and Java produce, because their integer division truncates toward zero.",
+  "remediation_sim_id": "heap-arena",
+  "run": {
+   "stdout": "-4 1 -3"
+  }
+ },
+ {
+  "id": "prog-b2-005",
+  "domain": "prog",
+  "subtopic": "prog.types",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A scheduler stores the number of microseconds in a day in a long, but this prints 500654080 instead of 86400000000. What is the root cause and fix?",
+  "code_snippet": "public class Main {\n    public static void main(String[] args) {\n        long microsPerDay = 24 * 60 * 60 * 1000 * 1000;\n        System.out.println(microsPerDay);\n    }\n}",
+  "code_lang": "java",
+  "options": [
+   "The product is computed in int and wraps before being widened to long; make the first factor 24L",
+   "A long is only 32 bits wide on this JVM, so the value needs a BigInteger to fit without loss",
+   "println(long) narrows its argument to int, so print String.valueOf(microsPerDay) instead",
+   "The JIT reorders the multiplications at run time, so the factors must be parenthesised to fix the order"
+  ],
+  "correct_index": 0,
+  "explanation": "All five literals are ints, so the whole product is evaluated in 32-bit arithmetic and overflows (86,400,000,000 mod 2^32 is 500,654,080) before the assignment widens it. Making the first operand a long (24L) makes every multiplication 64-bit. A Java long is 64 bits on every JVM, and println(long) prints the full value.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-006",
+  "domain": "prog",
+  "subtopic": "prog.types",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A sharding helper has handled millions of keys, but one key makes it throw ArrayIndexOutOfBoundsException: Index -8 out of bounds for length 10. What is the root cause?",
+  "code_snippet": "public class Main {\n    static int bucket(String key, int buckets) {\n        return Math.abs(key.hashCode()) % buckets;\n    }\n\n    public static void main(String[] args) {\n        int[] counts = new int[10];\n        for (String k : new String[] {\"alpha\", \"beta\", \"polygenelubricants\"}) {\n            counts[bucket(k, counts.length)]++;\n        }\n        System.out.println(\"ok\");\n    }\n}",
+  "code_lang": "java",
+  "options": [
+   "That key's hash is Integer.MIN_VALUE, whose Math.abs overflows and stays negative; use Math.floorMod",
+   "Negative hash codes are invalid in Java, so the key's class has a broken hashCode that must be fixed",
+   "String.hashCode can exceed Integer.MAX_VALUE for long strings, and the excess wraps when stored",
+   "Math.abs returns a long for large inputs, and the implicit cast back to int drops the sign bit"
+  ],
+  "correct_index": 0,
+  "explanation": "\"polygenelubricants\".hashCode() is exactly Integer.MIN_VALUE, and two's complement has no +2147483648, so Math.abs returns the same negative number and -2147483648 % 10 is -8. Math.floorMod(key.hashCode(), buckets) always lands in 0..buckets-1. Negative hash codes are perfectly legal, hashCode returns an int so it cannot exceed the int range, and Math.abs(int) returns an int.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-007",
+  "domain": "prog",
+  "subtopic": "prog.types",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A C service saves records with fwrite(&rec, sizeof rec, 1, f), where rec is a struct holding an int, a char and a double. Another team's service, built by a different compiler for a different CPU, must read these files. Which design is most robust?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Keep writing the whole struct, but add #pragma pack(1) on the writer so there is no padding to disagree on",
+   "Define the file format byte by byte with fixed-width types and a stated byte order, and encode each field",
+   "Keep writing the whole struct, and have readers declare an identical struct so the layouts match",
+   "Change the fields to plain int and long, because every compiler gives those the same size"
+  ],
+  "correct_index": 1,
+  "explanation": "Writing a raw struct bakes in the writer's padding, type widths and byte order, all of which can differ for another compiler or CPU. An explicit format (for example a uint32_t in little-endian order, then one byte, then an IEEE-754 double in a stated order) is portable. Packing removes only the padding and leaves byte order unresolved, and int and long widths vary between platforms.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-008",
+  "domain": "prog",
+  "subtopic": "prog.control",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "A developer rewrites a recursive Python function so that the recursive call is the last thing it does, hoping deep inputs will stop hitting the recursion limit. What actually happens in CPython?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "CPython turns the tail call into a jump, so the function then runs in constant stack space",
+   "Tail calls are exempt from the recursion limit, so only available memory caps the depth",
+   "Nothing changes: CPython does not eliminate tail calls, so every call still pushes a frame",
+   "Only the base case allocates a frame, because tail calls hand their result back directly"
+  ],
+  "correct_index": 2,
+  "explanation": "CPython deliberately keeps every frame (one reason is complete tracebacks), so tail position makes no difference and RecursionError still appears at the limit. Constant stack space holds only where a language or compiler guarantees tail-call elimination, which CPython and the JVM do not. Tail calls get no exemption from the recursion limit either. (The optional tail-calling interpreter that CPython 3.14 can be built with changes how the C code dispatches bytecodes; it does not eliminate tail calls in Python code.) For deep inputs, rewrite the recursion as a loop.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-009",
+  "domain": "prog",
+  "subtopic": "prog.control",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this program print?",
+  "code_snippet": "def update(xs, n):\n    xs.append(n)\n    xs = [0]\n    n += 1\n    return xs\n\na = [1]\nk = 5\nr = update(a, k)\nprint(a, k, r)",
+  "code_lang": "python",
+  "options": [
+   "[0] 6 [0]",
+   "[1] 5 [0]",
+   "[1, 5] 6 [0]",
+   "[1, 5] 5 [0]"
+  ],
+  "correct_index": 3,
+  "explanation": "The call passes references to the same objects, so xs.append(n) mutates the list that a names, making it [1, 5]. Rebinding xs = [0] and n += 1 only changes the callee's local names, so the caller still sees the mutated list and k stays 5. Answers with [0] for a or 6 for k assume that rebinding a parameter reaches the caller's variable.",
+  "remediation_sim_id": "heap-arena",
+  "run": {
+   "stdout": "[1, 5] 5 [0]"
+  }
+ },
+ {
+  "id": "prog-b2-010",
+  "domain": "prog",
+  "subtopic": "prog.control",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this program print?",
+  "code_snippet": "public class Main {\n    static int x = 0;\n\n    static int f() {\n        try {\n            x = 1;\n            return x;\n        } finally {\n            x = 2;\n        }\n    }\n\n    @SuppressWarnings(\"finally\")\n    static int g() {\n        try {\n            throw new RuntimeException(\"boom\");\n        } finally {\n            return 3;\n        }\n    }\n\n    public static void main(String[] args) {\n        int r = f();\n        System.out.println(r + \" \" + x + \" \" + g());\n    }\n}",
+  "code_lang": "java",
+  "options": [
+   "2 2 3",
+   "1 1 3",
+   "1 2, then an uncaught RuntimeException",
+   "1 2 3"
+  ],
+  "correct_index": 3,
+  "explanation": "In f the return value 1 is evaluated before finally runs; finally then sets x to 2 but cannot change the value already being returned. In g, the return inside finally discards the in-flight RuntimeException, so g returns 3 normally. Expecting 2 first confuses the returned value with the variable, and expecting an exception overlooks that a return in finally replaces it.",
+  "remediation_sim_id": "heap-arena",
+  "run": {
+   "stdout": "1 2 3"
+  }
+ },
+ {
+  "id": "prog-b2-011",
+  "domain": "prog",
+  "subtopic": "prog.control",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "find returns the right node for the first key in the chain, but None for every later key, even keys that exist. What is the root cause?",
+  "code_snippet": "class Node:\n    def __init__(self, key, nxt=None):\n        self.key, self.next = key, nxt\n\ndef find(node, key):\n    if node is None:\n        return None\n    if node.key == key:\n        return node\n    find(node.next, key)\n\nchain = Node(1, Node(2, Node(3)))\nprint(find(chain, 1).key)\nprint(find(chain, 3))",
+  "code_lang": "python",
+  "options": [
+   "Each recursive call receives a copy of the chain, so the nodes after the first are not visible to it",
+   "The node is None check runs before the key comparison, so it ends every search after the head",
+   "Python limits recursion to a depth of two unless sys.setrecursionlimit is raised beforehand",
+   "The recursive branch calls find(node.next, key) but discards its result instead of returning it"
+  ],
+  "correct_index": 3,
+  "explanation": "For a later key, the match is found in a deeper frame and returned to its caller frame, which drops it and falls off the end, so that frame returns None. Writing return find(node.next, key) passes the result back up the stack. Python passes references, not copies of the chain, and the default recursion limit is about 1000, far beyond this depth.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-012",
+  "domain": "prog",
+  "subtopic": "prog.control",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Whatever number the user types, this program prints count = 0. What is the root cause?",
+  "code_snippet": "#include <stdio.h>\nvoid read_count(int n) {\n    if (scanf(\"%d\", &n) != 1)\n        n = -1;\n}\nint main(void) {\n    int count = 0;\n    read_count(count);\n    printf(\"count = %d\\n\", count);\n    return 0;\n}",
+  "code_lang": "c",
+  "options": [
+   "read_count gets a copy of count, so scanf fills the copy; take an int * and pass &count",
+   "scanf needs stdin flushed with fflush(stdin) before it can read the user's number",
+   "count starts at 0, so the compiler folds the printf argument into the constant 0",
+   "%d reads a long on 64-bit systems, so the value lands in upper bytes that printf never shows"
+  ],
+  "correct_index": 0,
+  "explanation": "C passes arguments by value: n is a new local initialised from count, and scanf writes into that local, which disappears when read_count returns. Passing the address (read_count(&count) with an int * parameter) lets the callee write the caller's variable. fflush on an input stream is undefined in standard C, and %d expects an int * on every platform.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-013",
+  "domain": "prog",
+  "subtopic": "prog.control",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A service parses JSON from untrusted clients with a recursive-descent parser. One client sends an array nested 1,000,000 levels deep and the worker crashes with a stack overflow. Which change best protects the service?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Raise the worker thread's stack size until the deepest document seen so far parses cleanly",
+   "Catch the stack-overflow error and retry the same document on a fresh worker thread",
+   "Enforce a maximum nesting depth in the parser and reject deeper documents with a clear error",
+   "Parse each request on a background thread, so only that thread is lost when it overflows"
+  ],
+  "correct_index": 2,
+  "explanation": "Each nesting level costs a stack frame and the attacker controls the depth, so any fixed stack can be exhausted; a depth limit (or an iterative parser with a bounded explicit stack) caps the cost of every request. A bigger stack only moves the threshold the attacker has to beat. Retrying repeats the crash, and a background thread still loses every such request (in C or C++ the overflow kills the whole process).",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-014",
+  "domain": "prog",
+  "subtopic": "prog.pointers",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In C, which declared pointer can be used to change the int it points to, but cannot be made to point anywhere else?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "const int *b = &x;",
+   "int const *c = &x;",
+   "int *const a = &x;",
+   "const int *const d = &x;"
+  ],
+  "correct_index": 2,
+  "explanation": "Read each declaration right to left: a is a constant pointer to a modifiable int, so *a = 5 compiles and a = &y does not. b and c have the same type, const int * (the order of const and int does not matter), so they can be re-pointed but cannot write through. d forbids both kinds of change.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-015",
+  "domain": "prog",
+  "subtopic": "prog.pointers",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "What does the C declaration int (*rows)[4]; declare?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A single pointer to an array of 4 ints, so rows + 1 advances by 4 ints",
+   "An array of 4 pointers to int, each of which can point somewhere else",
+   "A pointer to a function that takes 4 ints and returns a single int",
+   "An array of 4 ints whose name decays to a pointer to its first element"
+  ],
+  "correct_index": 0,
+  "explanation": "The parentheses bind * to rows first, so rows is a pointer, and what it points to is int[4]; rows + 1 therefore moves forward sizeof(int[4]) bytes, which suits walking the rows of a 2D array. Without the parentheses, int *rows[4] is an array of 4 pointers. A function pointer needs a parameter list, as in int (*f)(int).",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-016",
+  "domain": "prog",
+  "subtopic": "prog.pointers",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this program print?",
+  "code_snippet": "#include <stdio.h>\nint main(void) {\n    int a[] = {10, 20, 30};\n    int *p = a;\n    int x = *p++;\n    int y = (*p)++;\n    int z = ++*p;\n    printf(\"%d %d %d %d\\n\", x, y, z, a[1]);\n    return 0;\n}",
+  "code_lang": "c",
+  "options": [
+   "10 11 13 20",
+   "10 20 22 22",
+   "20 20 22 22",
+   "10 21 22 22"
+  ],
+  "correct_index": 1,
+  "explanation": "Postfix ++ binds tighter than *, so *p++ reads a[0] (10) and then advances p to a[1]. (*p)++ yields the old value 20 and stores 21, and ++*p increments first, storing and yielding 22. Reading *p++ as 'increment the pointed-to value' leads to 10 11 13 20, and 10 21 assumes postfix ++ yields the new value.",
+  "remediation_sim_id": "heap-arena",
+  "run": {
+   "stdout": "10 20 22 22"
+  }
+ },
+ {
+  "id": "prog-b2-017",
+  "domain": "prog",
+  "subtopic": "prog.pointers",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this program print?",
+  "code_snippet": "#include <iostream>\nint main() {\n    int a = 1, b = 2;\n    int &r = a;\n    r = b;\n    r = 5;\n    int *p = &b;\n    *p += r;\n    std::cout << a << \" \" << b << \"\\n\";\n}",
+  "code_lang": "cpp",
+  "options": [
+   "1 10",
+   "1 7",
+   "5 2",
+   "5 7"
+  ],
+  "correct_index": 3,
+  "explanation": "A reference is bound once, at initialisation, and is then another name for a. So r = b copies the value 2 into a, and r = 5 sets a to 5; the pointer then adds 5 to b, giving 7. 1 10 assumes r = b re-seats the reference onto b, and 1 7 treats r as an independent copy of a.",
+  "remediation_sim_id": "heap-arena",
+  "run": {
+   "stdout": "5 7"
+  }
+ },
+ {
+  "id": "prog-b2-018",
+  "domain": "prog",
+  "subtopic": "prog.pointers",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "The buffer holds \"quit\", yet the program prints unknown command. What is the root cause?",
+  "code_snippet": "#include <stdio.h>\n#include <string.h>\nint main(void) {\n    char cmd[16];\n    strcpy(cmd, \"quit\");\n    if (cmd == \"quit\")\n        puts(\"bye\");\n    else\n        puts(\"unknown command\");\n    return 0;\n}",
+  "code_lang": "c",
+  "options": [
+   "== compares the array's address with the literal's address, not their characters; use strcmp",
+   "strcpy does not copy the terminating NUL, so the buffer differs from the literal by one byte",
+   "cmd has 16 bytes and the literal has 5, and == fails because the two sizes differ",
+   "String literals are stored as wide characters, so they never match a char buffer"
+  ],
+  "correct_index": 0,
+  "explanation": "In the comparison, cmd decays to a pointer to its first element and the literal is a pointer to a separate static array, so == asks whether they are the same object, and they are not. strcmp(cmd, \"quit\") == 0 compares the contents. strcpy does copy the terminator, and a pointer comparison involves no sizes.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-019",
+  "domain": "prog",
+  "subtopic": "prog.pointers",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This loop is meant to remove every even number from v. What is wrong with it?",
+  "code_snippet": "#include <iostream>\n#include <vector>\nint main() {\n    std::vector<int> v = {1, 2, 4, 5};\n    for (auto it = v.begin(); it != v.end(); ++it)\n        if (*it % 2 == 0)\n            v.erase(it);\n    for (int x : v) std::cout << x << \" \";\n    std::cout << \"\\n\";\n}",
+  "code_lang": "cpp",
+  "options": [
+   "erase moves the whole vector to a new buffer, so the final range-for reads the old copy of v",
+   "% gives a negative remainder for some ints, so certain even numbers fail the test",
+   "begin() returns a copy of the first element, so erasing through it leaves v unchanged",
+   "erase invalidates it, yet the loop still increments it; use it = v.erase(it) and skip the ++"
+  ],
+  "correct_index": 3,
+  "explanation": "After erase(it), it is invalidated, so ++it is undefined behaviour. In common implementations it happens to name the next element, so that element is skipped (here the 4 survives), and erasing the last element can step past end() and run off the vector; nothing about the result is guaranteed. erase returns a valid iterator to the element after the removed one, so the loop should advance only when nothing was erased (or use the erase-remove idiom). erase shifts elements within the same buffer rather than reallocating, and the remainder of an even number is always 0.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-020",
+  "domain": "prog",
+  "subtopic": "prog.pointers",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A C library function must hand a formatted ID string to its callers. Callers run on many threads, and some are linked against a different C runtime (and so a different malloc) than the library. Which interface fits best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "int format_id(int id, char *buf, size_t cap), writing into the caller's own buffer",
+   "char *format_id(int id), returning a pointer to a static buffer inside the library",
+   "char *format_id(int id), returning malloc'd memory that the caller must free()",
+   "char *format_id(int id), returning a pointer to a local array in the function"
+  ],
+  "correct_index": 0,
+  "explanation": "A caller-supplied buffer with an explicit capacity makes ownership obvious, is safe across threads and never crosses an allocator boundary. A static buffer is overwritten by the next call from any thread, and a local array leaves a dangling pointer. Returning malloc'd memory works only when the caller frees it with the same runtime's free, which the constraints rule out.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-021",
+  "domain": "prog",
+  "subtopic": "prog.heap",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Two Java objects refer only to each other. No local variable, static field or running thread refers to either one. What can the garbage collector do?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Nothing, because each keeps the other's reference count above zero until exit",
+   "Reclaim both, because neither is reachable from any GC root despite the cycle",
+   "Reclaim one of them, then keep the other alive until the next collection cycle",
+   "Reclaim them only if one of the two classes overrides the finalize() method"
+  ],
+  "correct_index": 1,
+  "explanation": "Java collectors trace from roots (thread stacks, static fields, JNI handles) and free whatever they cannot reach, so a cycle cut off from the roots is garbage. Counts that never reach zero are the weakness of pure reference counting, as with C++ shared_ptr. finalize() is deprecated and only delays reclamation.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-022",
+  "domain": "prog",
+  "subtopic": "prog.heap",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this program print?",
+  "code_snippet": "#include <iostream>\n#include <memory>\nstruct Buf {\n    int id;\n    explicit Buf(int i) : id(i) { std::cout << \"+\" << id << \" \"; }\n    ~Buf() { std::cout << \"-\" << id << \" \"; }\n};\nint main() {\n    auto p = std::make_unique<Buf>(1);\n    auto q = std::move(p);\n    std::cout << (p ? \"p \" : \"null \");\n    q = std::make_unique<Buf>(2);\n    std::cout << \"end \";\n}",
+  "code_lang": "cpp",
+  "options": [
+   "+1 null -1 +2 end -2",
+   "+1 p +2 -1 end -2",
+   "+1 null +2 end -2 -1",
+   "+1 null +2 -1 end -2"
+  ],
+  "correct_index": 3,
+  "explanation": "Moving a unique_ptr transfers ownership and leaves the source null, which the standard guarantees, so p tests false. In q = std::make_unique<Buf>(2) the right-hand side is built first (+2), and the move-assignment then deletes the object q owned (-1). q's object dies when main ends (-2); nothing leaks and nothing is freed twice.",
+  "remediation_sim_id": "heap-arena",
+  "run": {
+   "stdout": "+1 null +2 -1 end -2"
+  }
+ },
+ {
+  "id": "prog-b2-023",
+  "domain": "prog",
+  "subtopic": "prog.heap",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "AddressSanitizer reports a heap-buffer-overflow WRITE of size 11 inside strcpy, called from dup_str. What is the root cause?",
+  "code_snippet": "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\nchar *dup_str(const char *s) {\n    char *d = malloc(strlen(s));\n    if (d)\n        strcpy(d, s);\n    return d;\n}\nint main(void) {\n    char *name = dup_str(\"heap-arena\");\n    puts(name);\n    free(name);\n    return 0;\n}",
+  "code_lang": "c",
+  "options": [
+   "malloc's result must be cast to char *, or the block is aligned for the wrong type of data",
+   "strlen does not count the terminating NUL, so the block is one byte short; allocate strlen(s) + 1",
+   "strcpy needs the destination size as a third argument, so without it it overruns any buffer",
+   "puts reads past the end of the string, and the sanitizer then blames the earlier call to strcpy"
+  ],
+  "correct_index": 1,
+  "explanation": "strlen(\"heap-arena\") is 10, but strcpy writes 11 bytes including the NUL, so the last byte lands just past the 10-byte block. Allocating strlen(s) + 1 (or calling strdup) fixes it. Casting malloc's result changes nothing in C, strcpy takes two arguments by design, and the report names a write inside strcpy, not a read in puts.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-024",
+  "domain": "prog",
+  "subtopic": "prog.heap",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This program prints end but never ~Node, and LeakSanitizer reports both Node objects as leaked. What is the root cause?",
+  "code_snippet": "#include <iostream>\n#include <memory>\nstruct Node {\n    std::shared_ptr<Node> parent;\n    std::shared_ptr<Node> child;\n    ~Node() { std::cout << \"~Node\\n\"; }\n};\nint main() {\n    auto p = std::make_shared<Node>();\n    auto c = std::make_shared<Node>();\n    p->child = c;\n    c->parent = p;\n    std::cout << \"end\\n\";\n}",
+  "code_lang": "cpp",
+  "options": [
+   "The Nodes own each other through shared_ptr, so neither count reaches zero; make parent a weak_ptr",
+   "make_shared puts the control block on the stack, so the destructors are skipped when main exits",
+   "A shared_ptr deletes its object only when reset() is called on it explicitly before scope exit",
+   "~Node is not virtual, so destruction through a shared_ptr<Node> silently skips the Node destructor"
+  ],
+  "correct_index": 0,
+  "explanation": "When main returns, p and c are destroyed, but each Node still holds a shared_ptr to the other, so both use counts stay at 1 and no destructor runs. Making the back-pointer a std::weak_ptr breaks the ownership cycle while still allowing access through lock(). make_shared allocates on the heap, destruction is automatic when the last owner goes, and virtual destructors matter only for deletion through a base-class pointer.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-025",
+  "domain": "prog",
+  "subtopic": "prog.heap",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A game spawns thousands of short-lived particle objects every frame and frees all of them at the end of that frame. Profiling shows malloc and free dominate the frame time. Which design fits best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Switch from malloc to calloc, so that every particle arrives pre-zeroed and ready to use",
+   "A per-frame arena: bump-allocate particles from one large block and reset the block at frame end",
+   "Keep malloc but skip free entirely, and let the operating system reclaim memory at exit",
+   "Wrap each particle in a shared_ptr, so that the frees happen automatically and in bulk"
+  ],
+  "correct_index": 1,
+  "explanation": "All particles share one lifetime (the frame), so an arena turns thousands of allocations into pointer bumps and all the frees into a single reset. calloc does the same bookkeeping plus zeroing, so it is slower. Never freeing leaks memory every frame, and shared_ptr adds reference counting on top of the same per-object malloc and free.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-026",
+  "domain": "prog",
+  "subtopic": "prog.heap",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A C++ class owns a heap buffer through a raw pointer and frees it with delete[] in its destructor. Copying an object leads to a double free at shutdown. Which fix best follows modern C++ practice?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Keep the raw pointer and the destructor, and add a comment saying that objects of the class must never be copied",
+   "Make the destructor virtual, so that each copy releases only its own part of the buffer",
+   "Hold the buffer in a std::vector or std::unique_ptr<T[]>, so the generated copy and move members are right or deleted",
+   "Replace delete[] with free(), because releasing one block twice is harmless with free()"
+  ],
+  "correct_index": 2,
+  "explanation": "With the compiler-generated copy constructor both objects hold the same pointer, and both destructors free it. Letting a resource-owning member manage the memory (the rule of zero) means std::vector copies deeply and std::unique_ptr makes the class move-only, so accidental copies stop compiling. A comment cannot stop a copy, virtual destructors concern deletion through base pointers, and a double free() is undefined behaviour too.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-027",
+  "domain": "prog",
+  "subtopic": "prog.oop",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In Java, which code can read the private field balance of an Account object named a?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Only instance methods invoked on a itself, which reach the field through this",
+   "No code at run time, because private fields are erased from the compiled object",
+   "Any class in the same package, because private hides fields only from subclasses",
+   "Any code in the Account class, including a method running on a different Account object"
+  ],
+  "correct_index": 3,
+  "explanation": "Java access control is per class, not per object: Account.equals(Object o) may read ((Account) o).balance. private is a compile-time rule about which source code may name the field; the bytes are still in the object at run time, where debuggers and reflection can see them. Package-wide access is what the default level (no modifier) gives.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-028",
+  "domain": "prog",
+  "subtopic": "prog.oop",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this program print?",
+  "code_snippet": "class Widget {\n    static { System.out.print(\"S \"); }\n    { System.out.print(\"I \"); }\n    Widget() { System.out.print(\"C \"); }\n}\n\npublic class Main {\n    public static void main(String[] args) {\n        System.out.print(\"M \");\n        new Widget();\n        new Widget();\n        System.out.println();\n    }\n}",
+  "code_lang": "java",
+  "options": [
+   "S M I C I C",
+   "M S I C S I C",
+   "M S C I C I",
+   "M S I C I C"
+  ],
+  "correct_index": 3,
+  "explanation": "A class is initialised once, the first time it is used, so S prints after M at the first new Widget(). For each object, instance initialiser blocks run before the constructor body, so each construction prints I then C. A static block never runs per object, and Widget's static block does not run before main merely because the class exists in the program.",
+  "remediation_sim_id": "heap-arena",
+  "run": {
+   "stdout": "M S I C I C"
+  }
+ },
+ {
+  "id": "prog-b2-029",
+  "domain": "prog",
+  "subtopic": "prog.oop",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this program print?",
+  "code_snippet": "class Counter:\n    n = 0\n\na = Counter()\nb = Counter()\na.n += 1\nCounter.n = 10\nprint(a.n, b.n, Counter.n)",
+  "code_lang": "python",
+  "options": [
+   "10 10 10",
+   "1 0 10",
+   "11 10 10",
+   "1 10 10"
+  ],
+  "correct_index": 3,
+  "explanation": "a.n += 1 reads the class attribute (0) and then assigns 1 to a new instance attribute on a, which shadows the class attribute from then on. b has no attribute of its own, so it still reads Counter.n, now 10. 10 10 10 assumes the += changed the shared class attribute, and 1 0 10 assumes each instance copied n when it was created.",
+  "remediation_sim_id": "heap-arena",
+  "run": {
+   "stdout": "1 10 10"
+  }
+ },
+ {
+  "id": "prog-b2-030",
+  "domain": "prog",
+  "subtopic": "prog.oop",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "The map holds an entry for new Sku(\"A-1\"), yet looking it up with an equal Sku prints null. What is the root cause?",
+  "code_snippet": "import java.util.HashMap;\nimport java.util.Map;\n\nfinal class Sku {\n    private final String code;\n    Sku(String code) { this.code = code; }\n\n    @Override\n    public boolean equals(Object o) {\n        return o instanceof Sku s && s.code.equals(code);\n    }\n}\n\npublic class Main {\n    public static void main(String[] args) {\n        Map<Sku, Integer> stock = new HashMap<>();\n        stock.put(new Sku(\"A-1\"), 5);\n        System.out.println(stock.get(new Sku(\"A-1\")));\n    }\n}",
+  "code_lang": "java",
+  "options": [
+   "HashMap compares keys with == only, so it never calls equals during a lookup",
+   "equals is overridden but hashCode is not, so an equal key almost always has a different hash code",
+   "The pattern variable s shadows the field code, so the comparison checks the value with itself",
+   "The two \"A-1\" strings are distinct objects, so String.equals reports them as unequal"
+  ],
+  "correct_index": 1,
+  "explanation": "HashMap compares hash codes first (to pick a bucket and to filter entries) and only then calls equals, and the inherited Object.hashCode is identity-based, so the second Sku never matches. Overriding hashCode from the same field (code.hashCode()) restores the rule that equal objects have equal hashes. HashMap does call equals inside a bucket, s.code and code are different fields of different objects, and String.equals compares characters.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-031",
+  "domain": "prog",
+  "subtopic": "prog.oop",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Range rejects lo > hi and its field is private final, yet this prints -11. What is the design flaw?",
+  "code_snippet": "final class Range {\n    private final int[] bounds;\n\n    Range(int[] bounds) {\n        if (bounds[0] > bounds[1]) throw new IllegalArgumentException(\"lo > hi\");\n        this.bounds = bounds;\n    }\n\n    int width() { return bounds[1] - bounds[0]; }\n}\n\npublic class Main {\n    public static void main(String[] args) {\n        int[] raw = {1, 5};\n        Range r = new Range(raw);\n        raw[1] = -10;\n        System.out.println(r.width());\n    }\n}",
+  "code_lang": "java",
+  "options": [
+   "final should make the array's elements immutable too, so this output points to a compiler bug",
+   "private hides the field only from subclasses, so code in Main can write bounds directly",
+   "width() reads the array without synchronization, so it sees a half-finished update",
+   "The constructor keeps the caller's array, so the caller can still change it; store a copy instead"
+  ],
+  "correct_index": 3,
+  "explanation": "raw and bounds are the same array, so raw[1] = -10 changes the Range after it was validated; the object never had sole control of its state. Copying the argument (bounds.clone(), then validating the copy) restores the invariant. final only stops the field from being re-pointed, not the array from changing, Main never touches bounds by name, and the program has a single thread.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-032",
+  "domain": "prog",
+  "subtopic": "prog.oop",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "An Account class exposes getBalance() and setBalance(long). New rules say the balance may never drop below the account's overdraft limit, and every change must be written to an audit log. Which design best protects these rules?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Keep setBalance, and document that each caller must check the limit and write the audit entry first",
+   "Make the balance field public final, so that no caller can ever set it to an invalid value",
+   "Replace setBalance with deposit and withdraw methods that check the limit and write the audit log",
+   "Add a separate AccountValidator class that every caller is expected to run before calling setBalance"
+  ],
+  "correct_index": 2,
+  "explanation": "Rules hold only if every change passes through code that enforces them, so the class should offer intent-level operations and no raw setter. A setter plus documentation, or a validator that callers may forget, leaves enforcement to every caller. A public final field could never change at all, which breaks deposits instead of guarding them.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-033",
+  "domain": "prog",
+  "subtopic": "prog.poly",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In a typical C++ implementation, how does the call p->draw() find its target when draw is virtual and p is a Shape *?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "It uses the declared type Shape to bind Shape::draw when the program is compiled",
+   "It reads the vtable pointer stored in the object and calls the draw entry in that table",
+   "It searches the class hierarchy for a method named draw by string on every call",
+   "It calls every draw override in the hierarchy in turn, from the base class downwards"
+  ],
+  "correct_index": 1,
+  "explanation": "Each object of a polymorphic class carries a hidden pointer to the vtable of its dynamic class, and the call indexes that table, so a Circle behind a Shape * runs Circle::draw. Binding from the declared type is what happens for non-virtual functions. Lookup by name at run time is how some dynamic languages work, and C++ calls exactly one override.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-034",
+  "domain": "prog",
+  "subtopic": "prog.poly",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this program print? (Commas in the options mark line breaks.)",
+  "code_snippet": "class Base {\n    Base() { describe(); }\n    void describe() { System.out.println(\"base\"); }\n}\n\nclass Sub extends Base {\n    private String name = \"sub\";\n    Sub() { describe(); }\n    @Override\n    void describe() { System.out.println(\"name=\" + name); }\n}\n\npublic class Main {\n    public static void main(String[] args) {\n        new Sub();\n    }\n}",
+  "code_lang": "java",
+  "options": [
+   "base, name=sub",
+   "name=sub, name=sub",
+   "base, base",
+   "name=null, name=sub"
+  ],
+  "correct_index": 3,
+  "explanation": "Java dispatches on the object's real class even inside a constructor, so Base() calls Sub.describe. At that moment Sub's field initialisers have not run (they run after super() returns), so name is still null; Sub's constructor then calls describe again with name set. Expecting base for the first line applies C++'s rule, where a constructor's virtual calls bind to the class being constructed.",
+  "remediation_sim_id": "heap-arena",
+  "run": {
+   "stdout": "name=null\nname=sub"
+  }
+ },
+ {
+  "id": "prog-b2-035",
+  "domain": "prog",
+  "subtopic": "prog.poly",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this program print?",
+  "code_snippet": "class A:\n    def hi(self):\n        return \"A\"\n\nclass B(A):\n    def hi(self):\n        return \"B\" + super().hi()\n\nclass C(A):\n    def hi(self):\n        return \"C\" + super().hi()\n\nclass D(B, C):\n    def hi(self):\n        return \"D\" + super().hi()\n\nprint(D().hi())",
+  "code_lang": "python",
+  "options": [
+   "DBA",
+   "DBCA",
+   "DBACA",
+   "DCBA"
+  ],
+  "correct_index": 1,
+  "explanation": "D's method resolution order is D, B, C, A: B precedes C because of the base-class list, and A comes last because both share it. super() means the next class in the MRO of the actual object, so super() inside B calls C, not A. DBA assumes super() always means the static parent, and DBACA assumes A runs once per inheritance path.",
+  "remediation_sim_id": "heap-arena",
+  "run": {
+   "stdout": "DBCA"
+  }
+ },
+ {
+  "id": "prog-b2-036",
+  "domain": "prog",
+  "subtopic": "prog.poly",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "The developer expected this to print circle, but it prints shape. What is the root cause?",
+  "code_snippet": "#include <iostream>\n#include <vector>\nstruct Shape {\n    virtual ~Shape() = default;\n    virtual const char *name() const { return \"shape\"; }\n};\nstruct Circle : Shape {\n    const char *name() const override { return \"circle\"; }\n};\nint main() {\n    std::vector<Shape> shapes;\n    shapes.push_back(Circle());\n    std::cout << shapes[0].name() << \"\\n\";\n}",
+  "code_lang": "cpp",
+  "options": [
+   "The vector stores Shape objects by value, so pushing a Circle copies only its Shape part",
+   "Circle::name must repeat the virtual keyword, or it does not override Shape::name",
+   "The temporary Circle is destroyed, so the stored object switches back to using Shape's vtable",
+   "A const member function cannot be dispatched dynamically, so Shape::name is chosen"
+  ],
+  "correct_index": 0,
+  "explanation": "std::vector<Shape> holds complete Shape objects, so push_back copies only the Shape subobject of the Circle (slicing), and the stored element really is a Shape. To keep polymorphism, store owning pointers such as std::vector<std::unique_ptr<Shape>>. override already marks a valid override without repeating virtual, and const virtual functions dispatch normally.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-037",
+  "domain": "prog",
+  "subtopic": "prog.poly",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "render(b) prints generic instead of button. What is the root cause?",
+  "code_snippet": "#include <iostream>\nstruct Widget {\n    virtual ~Widget() = default;\n    virtual void draw() const { std::cout << \"generic\\n\"; }\n};\nstruct Button : Widget {\n    virtual void draw() { std::cout << \"button\\n\"; }\n};\nvoid render(const Widget &w) { w.draw(); }\nint main() {\n    Button b;\n    render(b);\n}",
+  "code_lang": "cpp",
+  "options": [
+   "render takes a const Widget &, and binding a Button to it slices off the Button part",
+   "Button::draw is not const, so it hides Widget::draw() const instead of overriding it",
+   "Virtual calls through references bind statically; only calls through pointers dispatch",
+   "Button needs its own virtual destructor before its methods can take part in dispatch"
+  ],
+  "correct_index": 1,
+  "explanation": "An override must match the signature exactly, including the const qualifier, so Button::draw() is a new virtual function and w.draw() on a const Widget & selects Widget::draw. Adding const and the override keyword makes the compiler check the match. Binding a reference does not slice and dispatches just as a pointer does, and the destructor has nothing to do with whether draw overrides.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-038",
+  "domain": "prog",
+  "subtopic": "prog.poly",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A compiler's syntax tree has a fixed set of 12 node types that has not changed in years, but new analysis passes (type checking, constant folding, linting) are added every month by different people. Which design fits best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Keep the nodes as a sealed set of data types and write each pass as an exhaustive switch",
+   "Add one virtual method per pass to every node class, so each new pass edits all 12 classes",
+   "Store a type-name string in each node and test it with if/else chains inside every pass",
+   "Give every node a generic map of properties that each pass reads and writes by key name"
+  ],
+  "correct_index": 0,
+  "explanation": "When the set of types is closed and operations keep growing, keeping each operation in one place makes a new pass a single new module, and exhaustiveness checks (sealed types or a visitor interface) flag any node type a pass forgets. A virtual method per pass scatters every pass across all 12 classes. String type codes and property maps give up compile-time checking entirely.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-039",
+  "domain": "prog",
+  "subtopic": "prog.concurrency",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "What do two threads in the same process share?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Everything, including one call stack that the threads take turns using",
+   "The heap, globals and open file descriptors; each thread keeps its own stack and registers",
+   "Nothing: each thread gets a private copy of the address space, like a forked process",
+   "Only the code; a heap object is copied into a thread's private memory the first time it touches it"
+  ],
+  "correct_index": 1,
+  "explanation": "Threads are separate flows of execution inside one address space, so heap objects, globals and file descriptors are visible to all of them, which is exactly why data races are possible. Each thread needs its own stack and register set to keep its own chain of calls. Copying the address space is what fork() does when it creates a new process.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-040",
+  "domain": "prog",
+  "subtopic": "prog.concurrency",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this program print? (Commas in the options mark line breaks.)",
+  "code_snippet": "public class Main {\n    public static void main(String[] args) throws InterruptedException {\n        Runnable task = () -> System.out.println(Thread.currentThread().getName());\n        Thread t = new Thread(task, \"worker\");\n        t.run();\n        t.start();\n        t.join();\n    }\n}",
+  "code_lang": "java",
+  "options": [
+   "main, worker",
+   "worker, worker",
+   "worker, main",
+   "main, main"
+  ],
+  "correct_index": 0,
+  "explanation": "Calling run() directly is an ordinary method call, so the task executes on the calling thread and prints main. Only start() creates a new thread, which runs the task and prints its name, worker; join() waits for it. Expecting worker twice assumes run() also starts a thread, a common bug that silently makes code sequential.",
+  "remediation_sim_id": "heap-arena",
+  "run": {
+   "stdout": "main\nworker"
+  }
+ },
+ {
+  "id": "prog-b2-041",
+  "domain": "prog",
+  "subtopic": "prog.concurrency",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Profiling shows that 90% of a batch job's run time is perfectly parallel work and 10% is serial. By Amdahl's law, what is the best possible speedup on 8 cores?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "8.0x",
+   "About 7.2x",
+   "About 4.7x",
+   "10.0x"
+  ],
+  "correct_index": 2,
+  "explanation": "Speedup is 1 / (0.10 + 0.90 / 8) = 1 / 0.2125, about 4.7. The serial 10% does not shrink as cores are added, which is why the ideal 8x is out of reach, and 7.2x wrongly scales the ideal by 90%. 10x is the limit with unlimited cores, not with 8.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-042",
+  "domain": "prog",
+  "subtopic": "prog.concurrency",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "main is meant to stop the worker after 100 ms by clearing running. What is wrong with this program, and what is the fix?",
+  "code_snippet": "public class Main {\n    static boolean running = true;\n\n    public static void main(String[] args) throws InterruptedException {\n        Thread worker = new Thread(() -> {\n            long spins = 0;\n            while (running) {\n                spins++;\n            }\n            System.out.println(\"stopped after \" + spins + \" spins\");\n        });\n        worker.start();\n        Thread.sleep(100);\n        running = false;\n        worker.join();\n        System.out.println(\"done\");\n    }\n}",
+  "code_lang": "java",
+  "options": [
+   "Thread.sleep keeps main holding a lock on running, so the later write is discarded by the JVM",
+   "join() is called before the write takes effect, so the worker waits for a signal that never comes",
+   "Nothing forces the worker to see main's write, so it may spin forever; make running volatile",
+   "spins++ eventually overflows the long and throws an exception, which kills the worker without any message"
+  ],
+  "correct_index": 2,
+  "explanation": "Without volatile (or a lock), the Java memory model gives no guarantee that the worker ever sees main's write; the JIT may legally read running once and hoist it out of the loop, so the worker can spin forever and join() never return. Whether a given run hangs depends on the JVM and JIT timing, so it may also finish normally. Declaring running volatile (or using an AtomicBoolean) makes every read observe the latest write. sleep holds no lock on a field, the write happens before join() is called, and long overflow wraps silently without throwing.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-043",
+  "domain": "prog",
+  "subtopic": "prog.concurrency",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "In a log shipper, many threads put events on a shared queue and one consumer thread sends them over the network. When the network slows down, memory grows until the process is killed. Which design change fixes this?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Use a bounded queue, so producers block or drop events by policy when it is full",
+   "Use an unbounded lock-free queue, which removes the contention slowing the consumer",
+   "Add more producer threads, so the backlog of events leaves the queue faster",
+   "Call System.gc() whenever the queue passes a threshold, so memory returns sooner"
+  ],
+  "correct_index": 0,
+  "explanation": "An unbounded queue lets producers outrun a slow consumer indefinitely, so the backlog and the memory it holds grow without limit. A capacity bound turns that into backpressure: producers wait, or a deliberate drop policy applies. A faster queue does not speed up the network, more producers only add to the backlog, and queued events are reachable, so no collector can free them.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-044",
+  "domain": "prog",
+  "subtopic": "prog.concurrency",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A Python service running on the default CPython build (which has a GIL) resizes images in pure-Python code. Moving the work from 1 thread to 8 threads on an 8-core machine gives no speedup. Which change is most likely to make it scale?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Raise the thread count to 64, so each thread holds the GIL for a smaller share of time",
+   "Guard the resize call with a threading.Lock, so the threads stop competing for the CPU",
+   "Run the work in a process pool, so each worker process has its own interpreter and GIL",
+   "Move the work onto an asyncio event loop, so the resizes run concurrently in one thread"
+  ],
+  "correct_index": 2,
+  "explanation": "In the default build only one thread executes Python bytecode at a time (the optional free-threaded build, available since CPython 3.13, removes the GIL but is not the default), so CPU-bound pure-Python work cannot use more than one core through threads. Separate processes each have their own GIL and run truly in parallel. More threads only add switching, a lock serialises the work even further, and asyncio interleaves waiting on one thread, which does nothing for CPU-bound code.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-045",
+  "domain": "prog",
+  "subtopic": "prog.paradigms",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In Python, what does a nested function (a closure) capture from its enclosing function?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A snapshot of each variable's value, taken at the moment the closure is created",
+   "Only global variables, because the enclosing locals are freed when the outer function returns",
+   "The variables themselves, so it sees whatever value a variable holds when the closure runs",
+   "Nothing at all; an inner function must receive every value it uses as a parameter"
+  ],
+  "correct_index": 2,
+  "explanation": "A closure keeps a reference to the enclosing variable (a cell), not a copy of its value, which is why closures made in a loop all see the loop variable's final value. The cell outlives the outer call, so the locals are not lost. Capturing a snapshot needs an explicit binding, for example a default argument such as lambda i=i: i.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-046",
+  "domain": "prog",
+  "subtopic": "prog.paradigms",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this program print?",
+  "code_snippet": "squares = (x * x for x in range(4))\nfirst = next(squares)\nprint(first, sum(squares), sum(squares))",
+  "code_lang": "python",
+  "options": [
+   "0 14 14",
+   "0 14 0",
+   "0 0 0",
+   "0 14 and then a StopIteration error"
+  ],
+  "correct_index": 1,
+  "explanation": "A generator expression is a one-shot lazy iterator. next takes 0, the first sum consumes the remaining 1, 4 and 9 to give 14, and the second sum finds the generator exhausted and returns 0 without any error. Expecting 14 twice treats the generator like a reusable list, and summing an exhausted iterator never raises StopIteration.",
+  "remediation_sim_id": "heap-arena",
+  "run": {
+   "stdout": "0 14 0"
+  }
+ },
+ {
+  "id": "prog-b2-047",
+  "domain": "prog",
+  "subtopic": "prog.paradigms",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this program print?",
+  "code_snippet": "import java.util.Optional;\nimport java.util.stream.Stream;\n\npublic class Main {\n    public static void main(String[] args) {\n        Optional<Integer> r = Stream.of(1, 2, 3, 4)\n            .map(x -> { System.out.print(\"m\" + x + \" \"); return x * 10; })\n            .filter(x -> { System.out.print(\"f\" + x + \" \"); return x > 15; })\n            .findFirst();\n        System.out.println(r.get());\n    }\n}",
+  "code_lang": "java",
+  "options": [
+   "m1 m2 m3 m4 f10 f20 f30 f40 20",
+   "m1 m2 m3 m4 f10 f20 20",
+   "m1 f10 m2 f20 20",
+   "m1 f10 m2 f20 m3 f30 m4 f40 20"
+  ],
+  "correct_index": 2,
+  "explanation": "Streams are lazy and push one element at a time through the whole pipeline, and findFirst short-circuits. Element 1 is mapped and filtered (10 fails), element 2 is mapped and filtered (20 passes), and elements 3 and 4 are never touched. The 'map everything, then filter' answers treat each stage as an eager loop over a full list, and the last one ignores short-circuiting.",
+  "remediation_sim_id": "heap-arena",
+  "run": {
+   "stdout": "m1 f10 m2 f20 20"
+  }
+ },
+ {
+  "id": "prog-b2-048",
+  "domain": "prog",
+  "subtopic": "prog.paradigms",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "After m = median(readings), a later report that expects readings in arrival order finds them sorted. What is the root cause and fix?",
+  "code_snippet": "def median(xs):\n    xs.sort()\n    mid = len(xs) // 2\n    return xs[mid]\n\nreadings = [7, 3, 9, 1, 5]\nm = median(readings)\nprint(m, readings[0])",
+  "code_lang": "python",
+  "options": [
+   "Python copies the list into xs on every call, so the sorting must be happening inside the report code",
+   "sort() returns a sorted copy, and assigning the result to m also writes it into readings",
+   "median must declare global readings, or else it modifies the outer list by mistake",
+   "median sorts the caller's list in place; use sorted(xs), which builds and returns a new list"
+  ],
+  "correct_index": 3,
+  "explanation": "xs is another name for the same list object, and list.sort() reorders that object in place, so the caller sees the side effect. sorted(xs) builds a new list and leaves the argument alone, which makes median a pure function. Python never copies a list on a call, sort() returns None, and a global declaration would not stop mutation through a parameter.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-049",
+  "domain": "prog",
+  "subtopic": "prog.paradigms",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This prints 2 and ADA, then throws ClassCastException (Integer cannot be cast to String) inside the for loop rather than in legacyAdd. Why does the failure surface there?",
+  "code_snippet": "import java.util.ArrayList;\nimport java.util.List;\n\npublic class Main {\n    @SuppressWarnings({\"rawtypes\", \"unchecked\"})\n    static void legacyAdd(List names) {\n        names.add(42);\n    }\n\n    public static void main(String[] args) {\n        List<String> names = new ArrayList<>();\n        names.add(\"ada\");\n        legacyAdd(names);\n        System.out.println(names.size());\n        for (String n : names) System.out.println(n.toUpperCase());\n    }\n}",
+  "code_lang": "java",
+  "options": [
+   "ArrayList checks element types only when the JVM runs with assertions enabled through the -ea flag",
+   "Generics are erased at run time, so the raw List accepts 42, and the String cast happens on read",
+   "The for-each loop calls toString() on each element, and Integer.toString fails for 42",
+   "names.size() validates the elements and marks the list as corrupt for later readers"
+  ],
+  "correct_index": 1,
+  "explanation": "Java generics are checked at compile time and erased in the bytecode, so at run time the ArrayList holds plain Objects and add(42) through the raw type succeeds. The compiler inserts a cast to String where an element is read as a String, so the bad element is discovered far from where it was added. ArrayList has no element type to check, and the loop casts the element rather than calling toString.",
+  "remediation_sim_id": "heap-arena"
+ },
+ {
+  "id": "prog-b2-050",
+  "domain": "prog",
+  "subtopic": "prog.paradigms",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A text editor needs unlimited undo for documents of 100,000 lines, where a typical edit touches a few lines. Which design fits best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Make each version immutable and share unchanged parts between versions in a history list",
+   "Deep-copy the whole document before every edit and push each copy onto an undo stack",
+   "Push a reference to the one mutable document onto the undo stack before every edit",
+   "Mutate the document in place and rely on the garbage collector to retain all of its older versions"
+  ],
+  "correct_index": 0,
+  "explanation": "With persistent (immutable, structurally shared) versions, an edit copies only the parts it changes, so each undo step costs memory in proportion to the edit and old versions can never be corrupted. Deep copies cost 100,000 lines per edit. Pushing references to one mutable document makes every history entry show the current text, and a collector never keeps old states that nothing references.",
+  "remediation_sim_id": "heap-arena"
+ }
+]

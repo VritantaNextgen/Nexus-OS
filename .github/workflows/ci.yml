@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Check out (the repository uses SHA-256 objects, which actions/checkout cannot fetch)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git clone --depth 1 --branch "${{ github.head_ref || github.ref_name }}" "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git" .
+          git log -1 --format='%H %s'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Curriculum graph, question bank, mock papers, art manifest, lectures
+        run: |
+          python tools/verify_dag.py
+          python tools/verify_qbank.py data/qbank/*.json --expect 2000 --per-domain 250
+          python tools/verify_runs.py data/qbank/*.json
+          python tools/build_mocks.py --check
+          python tools/verify_art.py --complete
+          python tools/verify_guides.py
+          python tools/verify_design.py
+          python tools/verify_interview.py
+          python tools/verify_notes.py
+          python tools/verify_algos.py --catalogue
+          python tools/verify_lectures.py
+          python tools/verify_reading.py
+
+      - name: Unit tests
+        run: |
+          python tools/test_refresh.py
+          node tools/test_sched.mjs
+          node tools/test_sims.mjs
+          python tools/test_papersql.py
+          python tools/verify_snippets.py
+          node --check server/tutor.mjs
+
+      - name: Build website and artifact bundles
+        run: |
+          python tools/build.py
+          python tools/build.py --target artifact
+          python tools/check_app.py dist
+          python tools/check_app.py dist-artifact
+
+      - name: Browser tests (lessons, end-to-end loop, playground, every game level)
+        run: |
+          pip install playwright==1.49.1
+          python -m playwright install --with-deps chromium
+          python tools/check_lessons.py all
+          python tools/e2e.py dist
+          python tools/states.py dist
+          python tools/check_play.py
+          python tools/check_sims.py all
+
+      - name: Keep screenshots when something fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lesson-screenshots
+          path: .shots/

@@ -1,0 +1,994 @@
+[
+  {
+    "id": "db-b2-001",
+    "domain": "db",
+    "subtopic": "db.model",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "A report reads SELECT * FROM audit with no ORDER BY and relies on rows coming back in insertion order. It has worked for months. What does the relational model say about this?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "A table is an unordered set of rows, so only ORDER BY fixes the order of a result",
+      "Rows come back in insertion order unless an UPDATE has moved some of them to another page",
+      "Rows come back in primary key order, because the key defines the physical sequence of rows",
+      "Rows come back in insertion order while the table has no secondary indexes"
+    ],
+    "correct_index": 0,
+    "explanation": "A relation is a set, so order is not part of the data, and the engine returns whatever order its current plan produces. A new index, a parallel scan or a table rewrite can change that order without any error. Primary key or insertion order is a frequent accident of storage, not a promise, so the report needs an explicit ORDER BY.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-002",
+    "domain": "db",
+    "subtopic": "db.model",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "In SQLite, INSERT OR IGNORE silently skips a row that would break a constraint. What does the final query print?",
+    "code_snippet": "CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT UNIQUE);\nINSERT INTO users(email) VALUES ('a@x.io');\nINSERT INTO users(email) VALUES (NULL);\nINSERT INTO users(email) VALUES (NULL);\nINSERT OR IGNORE INTO users(email) VALUES ('a@x.io');\nSELECT COUNT(*), COUNT(email) FROM users;",
+    "code_lang": "sql",
+    "options": [
+      "3|1",
+      "2|1",
+      "4|2",
+      "3|3"
+    ],
+    "correct_index": 0,
+    "explanation": "UNIQUE compares values with =, and NULL = NULL is UNKNOWN rather than TRUE, so the two NULL emails do not collide and both rows are stored. The second 'a@x.io' collides with the first and is skipped, leaving 3 rows. COUNT(email) skips NULLs, so it returns 1; answers with 2 rows treat the NULLs as duplicates, and 3|3 counts NULLs as values.",
+    "remediation_sim_id": "query-dungeon",
+    "run": {
+      "stdout": "3|1"
+    }
+  },
+  {
+    "id": "db-b2-003",
+    "domain": "db",
+    "subtopic": "db.model",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "Team codes are renamed and deleted with foreign keys enabled. Which rows does the final query return (id=team_code)?",
+    "code_snippet": "PRAGMA foreign_keys = ON;\nCREATE TABLE team(code TEXT PRIMARY KEY);\nCREATE TABLE player(id INTEGER PRIMARY KEY, team_code TEXT\n  REFERENCES team(code) ON UPDATE CASCADE ON DELETE SET NULL);\nINSERT INTO team VALUES ('RED'), ('BLU');\nINSERT INTO player VALUES (1, 'RED'), (2, 'RED'), (3, 'BLU');\nUPDATE team SET code = 'CRIMSON' WHERE code = 'RED';\nDELETE FROM team WHERE code = 'BLU';\nSELECT id, team_code FROM player ORDER BY id;",
+    "code_lang": "sql",
+    "options": [
+      "1=CRIMSON, 2=CRIMSON, 3=NULL",
+      "1=RED, 2=RED, 3=BLU",
+      "1=CRIMSON, 2=CRIMSON, and player 3 is deleted",
+      "1=RED, 2=RED, 3=NULL"
+    ],
+    "correct_index": 0,
+    "explanation": "ON UPDATE CASCADE rewrites the child values when the parent key changes, so both RED players follow the rename to CRIMSON. ON DELETE SET NULL keeps player 3 but clears its reference when team BLU goes away; deleting the child row would need ON DELETE CASCADE. Keeping RED or BLU treats the constraint as documentation, which it is not once enforcement is on.",
+    "remediation_sim_id": "query-dungeon",
+    "run": {
+      "stdout": "1|CRIMSON\n2|CRIMSON\n3|"
+    }
+  },
+  {
+    "id": "db-b2-004",
+    "domain": "db",
+    "subtopic": "db.model",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "Accounts are soft-deleted by setting deleted_at, and deleted rows must be kept for audit. A user who closed her account cannot sign up again with the same email: the INSERT fails with a UNIQUE error. Which change allows re-registration while still allowing only one live account per email?",
+    "code_snippet": "CREATE TABLE account(id INTEGER PRIMARY KEY, email TEXT NOT NULL, deleted_at TEXT);\nCREATE UNIQUE INDEX account_email ON account(email);\nINSERT INTO account(email, deleted_at) VALUES ('kim@example.com', '2026-03-01');\n-- sign-up again fails: UNIQUE constraint failed: account.email\n-- INSERT INTO account(email) VALUES ('kim@example.com');",
+    "code_lang": "sql",
+    "options": [
+      "Make the unique index cover (email, deleted_at), so deleted rows differ by timestamp",
+      "Replace the index with a partial unique index on email WHERE deleted_at IS NULL",
+      "Drop the unique index and check for a live account in application code before inserting",
+      "Hard-delete the closed account row inside the sign-up transaction before the new insert"
+    ],
+    "correct_index": 1,
+    "explanation": "A partial unique index constrains only the rows where deleted_at IS NULL, so closed accounts no longer collide while two live accounts with one email still do. Indexing (email, deleted_at) fails the other way: live rows all have deleted_at NULL, NULLs never collide, and duplicate live accounts slip in. An application-side check races with concurrent sign-ups, and hard-deleting breaks the audit requirement.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-005",
+    "domain": "db",
+    "subtopic": "db.model",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A nightly job on an SQLite database finds invoices whose customer does not exist, even though invoice.customer_id is declared with REFERENCES customer(id). The loader script is below and runs without errors. What is the cause?",
+    "code_snippet": "CREATE TABLE customer(id INTEGER PRIMARY KEY);\nCREATE TABLE invoice(id INTEGER PRIMARY KEY,\n  customer_id INTEGER NOT NULL REFERENCES customer(id));\nINSERT INTO customer VALUES (1);\nINSERT INTO invoice VALUES (100, 1), (101, 42);\nSELECT i.id FROM invoice i LEFT JOIN customer c ON c.id = i.customer_id\nWHERE c.id IS NULL;",
+    "code_lang": "sql",
+    "options": [
+      "A REFERENCES clause takes effect only when the column is also declared UNIQUE",
+      "The parent column needs its own separate index before the constraint can be checked",
+      "SQLite checks foreign keys only on a connection that has run PRAGMA foreign_keys = ON",
+      "The NOT NULL constraint takes priority, so the reference check is skipped for that column"
+    ],
+    "correct_index": 2,
+    "explanation": "SQLite parses foreign keys but leaves enforcement off on each new connection until PRAGMA foreign_keys = ON is run, so the loader inserted invoice 101 for a missing customer. Most other engines enforce declared foreign keys by default, which is why this surprises people. A foreign key column need not be unique, the parent's primary key already provides the lookup, and NOT NULL works together with a reference rather than replacing it.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-006",
+    "domain": "db",
+    "subtopic": "db.model",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A users table has email as its primary key, and twelve large tables reference it. Users change their email several times a year. Which key design fits best?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Key users on a surrogate id that the twelve tables reference, with email kept UNIQUE",
+      "Keep email as the key and declare every foreign key ON UPDATE CASCADE so that changes propagate",
+      "Keep email as the key, drop the foreign keys, and repair stale references in a nightly job",
+      "Key users on (email, created_at), so a changed email becomes a new row"
+    ],
+    "correct_index": 0,
+    "explanation": "A key that other tables reference should be stable; a surrogate id never changes, while UNIQUE on email still enforces the business rule. Cascading updates work, but each email change rewrites and locks rows in twelve large tables. Dropping the foreign keys gives up integrity, and a composite key with created_at splits one person into several identities.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-007",
+    "domain": "db",
+    "subtopic": "db.algebra",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "How does SQL's UNION ALL differ from the relational algebra union R ∪ S?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "UNION ALL removes duplicate rows, while R ∪ S keeps every tuple from both inputs",
+      "UNION ALL accepts inputs with different column counts, while R ∪ S does not",
+      "UNION ALL needs a shared key column in both inputs, while R ∪ S works on any pair of relations",
+      "UNION ALL keeps duplicate rows, while R ∪ S is a set and contains each tuple once"
+    ],
+    "correct_index": 3,
+    "explanation": "Relational algebra works on sets, so a union cannot hold the same tuple twice; SQL works on bags, and UNION ALL simply concatenates. SQL's plain UNION is the one that removes duplicates, matching the algebra. Both forms require union-compatible inputs with the same number of columns, and neither needs a key.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-008",
+    "domain": "db",
+    "subtopic": "db.algebra",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "The query below implements relational division, Enroll ÷ Core. Which sid values does it return?",
+    "code_snippet": "CREATE TABLE enroll(sid INTEGER, cid TEXT);\nCREATE TABLE core(cid TEXT);\nINSERT INTO core VALUES ('db'), ('os');\nINSERT INTO enroll VALUES (1,'db'), (1,'os'), (1,'ai'), (2,'db'), (3,'os'), (3,'db');\nSELECT DISTINCT e.sid FROM enroll e\nWHERE NOT EXISTS (\n  SELECT 1 FROM core c\n  WHERE NOT EXISTS (\n    SELECT 1 FROM enroll x WHERE x.sid = e.sid AND x.cid = c.cid))\nORDER BY e.sid;",
+    "code_lang": "sql",
+    "options": [
+      "1 only",
+      "1, 2 and 3",
+      "2 only",
+      "1 and 3"
+    ],
+    "correct_index": 3,
+    "explanation": "The double NOT EXISTS keeps a student when there is no core course they are missing. Students 1 and 3 both have db and os; student 2 lacks os. The extra ai course does not disqualify student 1, because division asks for at least every core course, not exactly those; 1, 2 and 3 would be the answer to 'any core course'.",
+    "remediation_sim_id": "query-dungeon",
+    "run": {
+      "stdout": "1\n3"
+    }
+  },
+  {
+    "id": "db-b2-009",
+    "domain": "db",
+    "subtopic": "db.algebra",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "How many rows does each outer join produce? The query prints the LEFT JOIN count, then the FULL JOIN count.",
+    "code_snippet": "CREATE TABLE dept(id INTEGER, name TEXT);\nCREATE TABLE emp(id INTEGER, dept_id INTEGER);\nINSERT INTO dept VALUES (1,'ops'), (2,'dev'), (3,'law');\nINSERT INTO emp VALUES (10,1), (11,1), (12,2), (13,NULL);\nSELECT (SELECT COUNT(*) FROM dept LEFT JOIN emp ON emp.dept_id = dept.id),\n       (SELECT COUNT(*) FROM dept FULL JOIN emp ON emp.dept_id = dept.id);",
+    "code_lang": "sql",
+    "options": [
+      "3|4",
+      "4|7",
+      "4|5",
+      "3|7"
+    ],
+    "correct_index": 2,
+    "explanation": "The left join keeps every department: ops matches two employees, dev one, and law none but is still kept with NULLs, giving 4. The full join adds employee 13, whose NULL dept_id matches nothing, giving 5. Answers with 3 assume one row per left row, and 7 adds the table sizes as if no row ever matched.",
+    "remediation_sim_id": "query-dungeon",
+    "run": {
+      "stdout": "4|5"
+    }
+  },
+  {
+    "id": "db-b2-010",
+    "domain": "db",
+    "subtopic": "db.algebra",
+    "bloom_level": "application",
+    "type": "mcq",
+    "stem": "R and S are union-compatible relations under set semantics, with |R| = 200 and |S| = 50. Which ranges are possible for |R ∪ S| and |R ∩ S|?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "∪ exactly 250, and ∩ from 0 to 50",
+      "∪ from 50 to 250, and ∩ from 0 to 200",
+      "∪ from 200 to 250, and ∩ from 0 to 50",
+      "∪ from 200 to 250, and ∩ from 0 to 200"
+    ],
+    "correct_index": 2,
+    "explanation": "The union is smallest when S lies inside R (200) and largest when they share nothing (250); it can never drop below the larger input. The intersection cannot exceed the smaller relation, so it ranges from 0 to 50. Exactly 250 is bag thinking that ignores shared tuples, and an upper bound of 200 for ∩ forgets that S has only 50 tuples.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-011",
+    "domain": "db",
+    "subtopic": "db.algebra",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "This query returned one row per order until a migration added an updated_at column to customer. Now it returns only order 3. Why?",
+    "code_snippet": "CREATE TABLE customer(customer_id INTEGER PRIMARY KEY, name TEXT, updated_at TEXT);\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, updated_at TEXT);\nINSERT INTO customer VALUES (1,'Ann','2026-01-05'), (2,'Bo','2026-02-11');\nINSERT INTO orders VALUES (1,1,'2026-03-01'), (2,1,'2026-03-02'), (3,2,'2026-02-11');\nSELECT o.id, name FROM orders o NATURAL JOIN customer;",
+    "code_lang": "sql",
+    "options": [
+      "NATURAL JOIN also equates the new updated_at columns; name the join column with USING or ON",
+      "NATURAL JOIN matches primary keys, so orders.id is now compared with customer.customer_id",
+      "Two columns with the same name make the join ambiguous, so one row per customer is kept",
+      "customer_id lacks a foreign key, so the engine cannot infer it and joins on updated_at instead"
+    ],
+    "correct_index": 0,
+    "explanation": "A natural join equates every pair of same-named columns, so after the migration it requires equal customer_id and equal updated_at, and only order 3 shares a timestamp with its customer. Spelling the join column out with USING (customer_id) or an ON clause makes the query immune to new columns. Natural joins ignore keys and constraints entirely; they look only at names.",
+    "remediation_sim_id": "query-dungeon",
+    "run": {
+      "stdout": "3|Bo"
+    }
+  },
+  {
+    "id": "db-b2-012",
+    "domain": "db",
+    "subtopic": "db.algebra",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A query needs the customers who have at least one order. Orders has 300 rows per customer on average. Why is a semi-join (WHERE EXISTS) usually a better plan than JOIN followed by DISTINCT?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "A plain join cannot use the index on orders.customer_id, while EXISTS can use it",
+      "EXISTS also returns customers with no orders, which DISTINCT would otherwise drop",
+      "JOIN plus DISTINCT gives a different set when some orders have a NULL customer_id",
+      "The semi-join emits each customer once and can stop at the first matching order"
+    ],
+    "correct_index": 3,
+    "explanation": "A semi-join (⋉) only asks whether a match exists, so it produces each customer once and can stop probing after one order. The join first builds about 300 rows per customer and then spends a sort or hash pass to remove them. Both forms return the same customers, NULL customer_id rows match nothing in either, and both can use the same index.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-013",
+    "domain": "db",
+    "subtopic": "db.sql",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "In SQL's three-valued logic, what do NULL OR TRUE, NULL AND FALSE and NOT NULL evaluate to, in that order?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "UNKNOWN, UNKNOWN, UNKNOWN",
+      "TRUE, FALSE, UNKNOWN",
+      "TRUE, UNKNOWN, UNKNOWN",
+      "UNKNOWN, FALSE, TRUE"
+    ],
+    "correct_index": 1,
+    "explanation": "UNKNOWN behaves like 'could be either': OR with TRUE is TRUE whatever the unknown value is, and AND with FALSE is FALSE whatever it is. Negating an unknown value is still unknown. The all-UNKNOWN answer is the common belief that NULL contaminates every expression, which is true for comparisons and arithmetic but not for these logical connectives.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-014",
+    "domain": "db",
+    "subtopic": "db.sql",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "What does the grouped query print?",
+    "code_snippet": "CREATE TABLE emp(name TEXT, dept TEXT, salary INTEGER);\nINSERT INTO emp VALUES ('a','ops',50), ('b','ops',70), ('c',NULL,40),\n  ('d',NULL,60), ('e','dev',90);\nSELECT dept, COUNT(*), SUM(salary) FROM emp\nGROUP BY dept HAVING COUNT(*) > 1\nORDER BY SUM(salary);",
+    "code_lang": "sql",
+    "options": [
+      "(ops, 2, 120) only",
+      "(NULL, 2, 100) then (ops, 2, 120)",
+      "(dev, 1, 90), (NULL, 2, 100), (ops, 2, 120)",
+      "(ops, 2, 120) then (NULL, 2, 100)"
+    ],
+    "correct_index": 1,
+    "explanation": "GROUP BY puts all NULL dept values into a single group, even though NULL = NULL is not TRUE, so the NULL group has 2 rows totalling 100. HAVING then drops dev, which has only one row, and the output is ordered by the sums. Expecting the NULLs to be dropped or split into one group per row confuses grouping with comparison.",
+    "remediation_sim_id": "query-dungeon",
+    "run": {
+      "stdout": "|2|100\nops|2|120"
+    }
+  },
+  {
+    "id": "db-b2-015",
+    "domain": "db",
+    "subtopic": "db.sql",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "The correlated subquery compares each employee with an average. Which names does it return?",
+    "code_snippet": "CREATE TABLE emp(name TEXT, dept TEXT, salary INTEGER);\nINSERT INTO emp VALUES ('Ana','ops',40), ('Ben','ops',60), ('Cai','ops',80),\n  ('Dee','dev',100), ('Eli','dev',100), ('Fay','law',70);\nSELECT name FROM emp e\nWHERE salary > (SELECT AVG(salary) FROM emp WHERE dept = e.dept)\nORDER BY name;",
+    "code_lang": "sql",
+    "options": [
+      "Cai, Dee and Eli",
+      "Ben, Cai, Dee, Eli and Fay",
+      "No rows",
+      "Cai"
+    ],
+    "correct_index": 3,
+    "explanation": "Inside the subquery, e.dept refers to the outer row, so each employee is compared with their own department's average: ops averages 60, so only Cai at 80 qualifies, while dev (100) and law (70) have no one strictly above average. Cai, Dee and Eli is the answer against the overall average of 75, which is what you get if the correlation is lost. The longer list would need >= instead of >.",
+    "remediation_sim_id": "query-dungeon",
+    "run": {
+      "stdout": "Cai"
+    }
+  },
+  {
+    "id": "db-b2-016",
+    "domain": "db",
+    "subtopic": "db.sql",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "What are the three values the query returns?",
+    "code_snippet": "CREATE TABLE pay(id INTEGER, amount INTEGER, status TEXT);\nINSERT INTO pay VALUES (1,10,'ok'), (2,20,'fail'), (3,NULL,'ok'), (4,5,NULL);\nSELECT SUM(CASE WHEN status = 'ok' THEN amount END),\n       COUNT(CASE WHEN status <> 'ok' THEN 1 END),\n       SUM(CASE WHEN status = 'refund' THEN amount END)\nFROM pay;",
+    "code_lang": "sql",
+    "options": [
+      "10, 2, 0",
+      "NULL, 1, 0",
+      "10, 2, NULL",
+      "10, 1, NULL"
+    ],
+    "correct_index": 3,
+    "explanation": "The first SUM sees 10 and NULL (row 3's amount) and ignores the NULL, giving 10. Row 4's NULL status makes status <> 'ok' UNKNOWN, so the CASE yields NULL there and COUNT counts only row 2. No row has status 'refund', and SUM over no values is NULL, not 0; use COALESCE when a zero is wanted.",
+    "remediation_sim_id": "query-dungeon",
+    "run": {
+      "stdout": "10|1|"
+    }
+  },
+  {
+    "id": "db-b2-017",
+    "domain": "db",
+    "subtopic": "db.sql",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "The report must list every customer with their number of orders. Bo has never ordered, yet the query shows Bo with 1. What is the fix?",
+    "code_snippet": "CREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT);\nCREATE TABLE orders(id INTEGER PRIMARY KEY, cid INTEGER);\nINSERT INTO customer VALUES (1,'Ann'), (2,'Bo');\nINSERT INTO orders VALUES (1,1), (2,1);\nSELECT c.name, COUNT(*) FROM customer c\nLEFT JOIN orders o ON o.cid = c.id\nGROUP BY c.name ORDER BY c.name;",
+    "code_lang": "sql",
+    "options": [
+      "Use an INNER JOIN so that the unmatched NULL row for Bo is not produced in the first place",
+      "Add WHERE o.id IS NOT NULL so that only joined rows reach the GROUP BY",
+      "Use COUNT(DISTINCT c.id) so that each customer's rows are counted only one time",
+      "Count a column from orders, such as COUNT(o.id), which skips the NULLs of the unmatched row"
+    ],
+    "correct_index": 3,
+    "explanation": "The left join keeps Bo as one row padded with NULLs, and COUNT(*) counts rows, so Bo gets 1. COUNT(o.id) counts only non-NULL values and gives 0 for the padded row. An inner join or a WHERE o.id IS NOT NULL filter removes Bo from the report entirely, and COUNT(DISTINCT c.id) returns 1 for every customer.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-018",
+    "domain": "db",
+    "subtopic": "db.sql",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "March revenue should be 60, but the query returns 30. The ts column stores text such as '2026-03-31 18:40:00'. What is wrong?",
+    "code_snippet": "CREATE TABLE sale(id INTEGER PRIMARY KEY, ts TEXT, amount INTEGER);\nINSERT INTO sale VALUES (1,'2026-03-01 09:15:00',10),\n  (2,'2026-03-17 12:00:00',20), (3,'2026-03-31 18:40:00',30);\nSELECT SUM(amount) FROM sale\nWHERE ts BETWEEN '2026-03-01' AND '2026-03-31';",
+    "code_lang": "sql",
+    "options": [
+      "'2026-03-31' sorts before every time on that day; use ts >= '2026-03-01' AND ts < '2026-04-01'",
+      "BETWEEN excludes both of its endpoints, so the filter must be rewritten with >= and <= comparisons",
+      "Text values cannot be range-compared, so ts must be cast to an integer before using BETWEEN",
+      "SUM skips the row on March 31 because its amount is stored as text after the time component"
+    ],
+    "correct_index": 0,
+    "explanation": "BETWEEN is inclusive, but the bound is the bare date, and the string '2026-03-31 18:40:00' is greater than '2026-03-31', so the last day's sale falls outside the range. A half-open range up to the first instant of April includes every time on March 31. ISO-8601 text compares correctly as strings, which is why the other two rows matched.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-019",
+    "domain": "db",
+    "subtopic": "db.sql",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "Daily sales from two channels are combined into one total. The web channel really sold 20 twice on Monday, and the shop sold 20 on Monday too. The correct total is 65, but the query returns 25. What is the fix?",
+    "code_snippet": "CREATE TABLE web_sale(day TEXT, amount INTEGER);\nCREATE TABLE shop_sale(day TEXT, amount INTEGER);\nINSERT INTO web_sale VALUES ('mon',20), ('mon',20), ('tue',5);\nINSERT INTO shop_sale VALUES ('mon',20);\nSELECT SUM(amount) FROM (\n  SELECT day, amount FROM web_sale\n  UNION\n  SELECT day, amount FROM shop_sale);",
+    "code_lang": "sql",
+    "options": [
+      "Combine the channels with UNION ALL, because UNION removes rows that are identical",
+      "Write SUM(ALL amount) instead, because a plain SUM skips repeated amount values",
+      "Give the derived table an alias, so that SUM can see every row the subquery produces",
+      "Add GROUP BY day, so that the rows of each day are summed separately"
+    ],
+    "correct_index": 0,
+    "explanation": "UNION is a set operation: the three (mon, 20) rows collapse into one, leaving 20 + 5 = 25. UNION ALL keeps every row and gives 65. SUM already means SUM(ALL ...), so it does not skip repeats; a subquery alias changes nothing in SQLite, and grouping by day still sums the deduplicated rows.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-020",
+    "domain": "db",
+    "subtopic": "db.sql",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "An API pages through a 50-million-row table with ORDER BY id LIMIT 100 OFFSET n, and id is the primary key. Page 1 takes 2 ms but page 400,000 takes seconds. Which change fixes deep pages?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "An extra secondary index on id, so that OFFSET can jump straight to row n instead of walking to it",
+      "Keyset pagination: pass the last id seen and query WHERE id > ? ORDER BY id LIMIT 100",
+      "A cached COUNT(*), so the server knows the page count before it runs each page query",
+      "A larger LIMIT of 10,000 rows per page, so clients need far fewer requests to reach the end"
+    ],
+    "correct_index": 1,
+    "explanation": "OFFSET n still produces and discards n rows, so the cost grows with the page number even on an index. A keyset predicate seeks straight to the last seen id and reads only 100 entries, at the same cost for every page. Another index on id cannot skip counted rows, a cached count does not shorten the walk, and larger pages only reduce the number of slow requests.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-021",
+    "domain": "db",
+    "subtopic": "db.normal",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "Why is a 1NF relation whose candidate keys each consist of a single attribute automatically in 2NF?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "2NF forbids a non-prime attribute depending on part of a key, and a one-attribute key has no proper part",
+      "2NF forbids only transitive dependencies, and those need a candidate key made of at least two attributes",
+      "A one-attribute key makes every functional dependency in the relation trivial by definition",
+      "A one-attribute key must be generated by the engine, so no attribute can depend on its value"
+    ],
+    "correct_index": 0,
+    "explanation": "2NF is about partial dependencies: a non-prime attribute determined by a proper subset of a candidate key. A single-attribute key has no non-empty proper subset, so no partial dependency can exist. (Dependencies on the empty set, which only constant columns have, are conventionally left out of this test.) Transitive dependencies are the 3NF concern and can still occur here, and a one-attribute key does not make other dependencies trivial.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-022",
+    "domain": "db",
+    "subtopic": "db.normal",
+    "bloom_level": "application",
+    "type": "mcq",
+    "stem": "R(A, B, C, D, E, F) has the functional dependencies A → B, BC → D, D → E and CE → F. What is the closure {A, C}⁺?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "{A, B, C}",
+      "{A, B, C, D, E, F}",
+      "{A, B, C, D, E}",
+      "{A, B, C, D}"
+    ],
+    "correct_index": 1,
+    "explanation": "Start with {A, C}; A → B adds B, then BC → D applies and adds D, D → E adds E, and CE → F adds F. Every attribute is reached, so {A, C} is a superkey. Stopping at {A, B, C} skips the dependencies whose left side only becomes available after B is added, and stopping before F misses that C and E together trigger CE → F.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-023",
+    "domain": "db",
+    "subtopic": "db.normal",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "The query checks whether the functional dependency zip → city holds in the stored shipments. What does it print?",
+    "code_snippet": "CREATE TABLE shipment(order_id INTEGER, zip TEXT, city TEXT, carrier TEXT);\nINSERT INTO shipment VALUES\n  (1,'10115','Berlin','DHL'), (2,'10115','Berlin','UPS'),\n  (3,'80331','Munich','DHL'), (4,'80331','Munchen','DHL'),\n  (5,'20095','Hamburg','UPS');\nSELECT zip FROM shipment GROUP BY zip HAVING COUNT(DISTINCT city) > 1;",
+    "code_lang": "sql",
+    "options": [
+      "10115 and 80331",
+      "80331",
+      "No rows",
+      "10115"
+    ],
+    "correct_index": 1,
+    "explanation": "A zip that maps to more than one distinct city refutes zip → city, and only 80331 has two spellings. 10115 has two rows but the same city, so COUNT(DISTINCT city) is 1; counting rows instead of distinct values would wrongly add it. Its second carrier is irrelevant to this dependency. Data can disprove a dependency like this, but an empty result would never prove that it holds for future rows.",
+    "remediation_sim_id": "query-dungeon",
+    "run": {
+      "stdout": "80331"
+    }
+  },
+  {
+    "id": "db-b2-024",
+    "domain": "db",
+    "subtopic": "db.normal",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "Articles store their tag ids in one text column. A search for tag 5 returns articles 1, 2 and 3, but only article 2 has tag 5. What is the proper fix?",
+    "code_snippet": "CREATE TABLE article(id INTEGER PRIMARY KEY, title TEXT, tag_ids TEXT);\nINSERT INTO article VALUES (1,'Intro to WAL','3,15'), (2,'B+ trees','5'),\n  (3,'Deadlocks','25,7');\nSELECT id FROM article WHERE tag_ids LIKE '%5%' ORDER BY id;",
+    "code_lang": "sql",
+    "options": [
+      "Search with the pattern '%,5,%' so that the commas make LIKE match whole numbers only",
+      "Store one row per tag in article_tag(article_id, tag_id) and match tag_id with =",
+      "Use tag_ids = '5' instead of LIKE so that only the exact tag value can match",
+      "Index tag_ids so that LIKE compares whole stored values instead of substrings"
+    ],
+    "correct_index": 1,
+    "explanation": "A list packed into one column breaks first normal form: the database sees a string, not a set of ids, so '%5%' also matches 15 and 25. A junction table stores one atomic fact per row, can carry foreign keys, and makes the lookup an indexed equality. The comma pattern misses a 5 at the start or end of the list, = '5' misses articles with several tags, and an index does not change what LIKE matches.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-025",
+    "domain": "db",
+    "subtopic": "db.normal",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "The catalog team cannot add a new course until some student enrolls in it, and deleting the last enrollment of a course loses its title. The table is below. What is the root cause?",
+    "code_snippet": "CREATE TABLE enrollment(\n  student_id INTEGER,\n  course_id TEXT,\n  course_title TEXT,\n  grade TEXT,\n  PRIMARY KEY (student_id, course_id));",
+    "code_lang": "sql",
+    "options": [
+      "grade depends on student_id alone, a partial dependency; move it to a Student(student_id, grade) table",
+      "course_title depends only on course_id, part of the key; move it into a Course table",
+      "The primary key is too wide; course_id alone should be the key, since it determines the title",
+      "student_id must allow NULL so that a course row can be inserted before anyone enrolls"
+    ],
+    "correct_index": 1,
+    "explanation": "The key is (student_id, course_id), but course_title is determined by course_id alone, so a course fact can only live inside an enrollment row: that is a 2NF violation causing insertion and deletion anomalies. A Course table stores each title once and independently of enrollments. A grade belongs to a specific student in a specific course, course_id alone cannot identify an enrollment, and a NULL key part breaks entity integrity.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-026",
+    "domain": "db",
+    "subtopic": "db.normal",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A reviewer says order_line.unit_price duplicates product.price and therefore violates 3NF. Which response is right?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Drop it and join to product.price instead, because storing the same price in two tables violates 3NF",
+      "Keep it: it records the price agreed at order time, a different fact from today's list price",
+      "Keep it, but add a trigger that rewrites unit_price whenever product.price changes in the catalog",
+      "Move it to a new table keyed by product_id, which brings order_line into BCNF without losing data"
+    ],
+    "correct_index": 1,
+    "explanation": "Normalization removes redundant copies of one fact; the price at order time and today's list price are two different facts that happen to start equal. Joining to product.price would silently reprice historical orders, and a sync trigger would do the same damage. A table keyed by product_id can only hold one price per product, which is the current price again.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-027",
+    "domain": "db",
+    "subtopic": "db.index",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "What makes an index covering for a particular query?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "It holds every column the query uses, so the engine never has to visit the table rows",
+      "It includes every column of the table in its key, so that any query on the table can use it",
+      "It spans the full range of key values, so that no range predicate on the table needs a scan",
+      "It is declared UNIQUE, so that each lookup returns at most one row and covers the predicate"
+    ],
+    "correct_index": 0,
+    "explanation": "Covering is a property of an index relative to one query: if the key and included columns hold everything the query filters, sorts and returns, an index-only scan skips the table lookups. Indexing every column is costly to maintain and still need not suit a query's order. Uniqueness limits matches to one row but says nothing about which columns are available.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-028",
+    "domain": "db",
+    "subtopic": "db.index",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "Why can't a hash index serve WHERE created BETWEEN :a AND :b, while a B+ tree on created can?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "A hash bucket holds a single row, so a range of several rows would overflow its bucket",
+      "Hash indexes are rebuilt on every insert, so a range scan could read stale bucket entries",
+      "Hashing scatters neighbouring keys across buckets, leaving no ordered run to scan",
+      "A range predicate needs a unique key, and hash indexes allow duplicate key values"
+    ],
+    "correct_index": 2,
+    "explanation": "A hash function deliberately destroys key order, so values just inside a range land in unrelated buckets and only equality lookups benefit. A B+ tree keeps keys sorted and links its leaves, so it seeks to :a and walks to :b. Buckets hold many entries, hash indexes are maintained incrementally, and uniqueness is unrelated to range support.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-029",
+    "domain": "db",
+    "subtopic": "db.index",
+    "bloom_level": "application",
+    "type": "mcq",
+    "stem": "A table holds 10 million rows on 100,000 pages (100 rows per page). A query matches 2% of the rows, scattered randomly. An unclustered index costs one random page read per matching row, and a full scan reads every page sequentially. Ignoring the index pages themselves, which comparison is right?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Index about 200,000 random reads; scan 100,000 sequential reads, so the scan wins",
+      "Index about 2,000 random reads; scan 100,000 sequential reads, so the index wins",
+      "Index about 200,000 random reads; scan 10,000,000 reads, so the index wins",
+      "Index about 3 page reads for the tree descent; scan 100,000 reads, so the index wins"
+    ],
+    "correct_index": 0,
+    "explanation": "2% of 10 million is 200,000 matches, and the stated cost model charges one random read for each, so about 200,000 reads; a page holding two matches is simply read twice. The scan reads only 100,000 pages, and sequentially, which is why optimizers switch to a scan once a predicate matches more than a small fraction of rows. 2,000 assumes the matches are clustered, 10 million counts rows instead of pages, and 3 counts only the tree descent for one key.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-030",
+    "domain": "db",
+    "subtopic": "db.index",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A search for SKUs ending in -RED scans all 30 million rows even though sku has a B+ tree index. What is the cause and a workable fix?",
+    "code_snippet": "CREATE TABLE product(id INTEGER PRIMARY KEY, sku TEXT, title TEXT);\nCREATE INDEX product_sku ON product(sku);\nSELECT id, title FROM product WHERE sku LIKE '%-RED';",
+    "code_lang": "sql",
+    "options": [
+      "LIKE is not able to use an index at all; rewrite the predicate as sku = '%-RED' so the index applies",
+      "The index was created before the data load and must be rebuilt before it can serve the pattern",
+      "A leading % leaves no prefix to seek in the sorted tree; index reverse(sku) or add a trigram index",
+      "The hyphen is a special LIKE character, and it disables the index until it is escaped with a backslash"
+    ],
+    "correct_index": 2,
+    "explanation": "A B+ tree on sku orders entries by their first characters, so engines can seek for a prefix pattern like 'ABC%' but not for '%-RED', where the match can start anywhere. Indexing the reversed string turns the suffix into a prefix, and trigram or full-text indexes handle general substrings. Equality treats % as a literal, rebuilding keeps the same order, and the hyphen has no special meaning in LIKE.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-031",
+    "domain": "db",
+    "subtopic": "db.index",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "Insert throughput on an orders table falls steadily once the table outgrows memory, and the storage engine reports many page splits. The table is clustered on its primary key, a random UUIDv4. What is the root cause?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "UUID keys are compared as strings, and string comparison is too slow for a B+ tree of this size",
+      "The tree gets one level taller with each batch of inserts, so every insert reads more pages than before",
+      "Random UUIDs start to collide at this table size, and each collision forces the insert to retry",
+      "Random keys hit random cold leaf pages and split them; switch to a time-ordered key such as UUIDv7"
+    ],
+    "correct_index": 3,
+    "explanation": "With a random key every insert goes to an arbitrary leaf, so once the tree exceeds the buffer pool most inserts read a cold page, and half-full pages split often. A time-ordered key appends at the right edge, keeping the hot pages in memory and the pages full. Tree height grows only logarithmically, comparison cost is minor, and UUIDv4 collisions are negligible at any practical size.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-032",
+    "domain": "db",
+    "subtopic": "db.index",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A jobs table has 200 million rows, 99.5% of them finished. Workers poll WHERE status = 'pending' ORDER BY created LIMIT 10 all day, and the index must stay small and cost little on writes to finished rows. Which index fits best?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "A full index on (status), the column in the filter",
+      "A full index on (created, status) in that order",
+      "A partial index on (created) WHERE status = 'pending'",
+      "A full index on (status, created) over every row"
+    ],
+    "correct_index": 2,
+    "explanation": "A partial index holds only the roughly one million pending rows, already sorted by created, so polling reads ten entries, and finished rows add no index maintenance. A full (status, created) index serves the query too but indexes all 200 million rows, which breaks the size constraint. An index on status alone still needs a sort, and (created, status) walks through finished jobs in date order.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-033",
+    "domain": "db",
+    "subtopic": "db.txn",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "Under the write-ahead logging rule, a log record must reach stable storage before the data page it describes. What does this ordering protect?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "The data files can skip fsync entirely, because the log holds a complete copy of every page",
+      "Commits get faster, because the log is smaller than the pages and is written in the same order",
+      "If a page holding uncommitted changes reaches disk before a crash, the log can undo them",
+      "Readers can fetch the newest row versions from the log instead of reading the data pages"
+    ],
+    "correct_index": 2,
+    "explanation": "Buffer managers may write dirty pages before commit, and if such a page reaches disk without its log record, a crash would leave a change that nothing can undo. Logging first guarantees the undo information exists, and the same records let redo repeat committed work. Data pages still need flushing at checkpoints, commit speed comes from forcing only the log, and readers do not read the log.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-034",
+    "domain": "db",
+    "subtopic": "db.txn",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "The transfer function uses the connection as a context manager, which commits on success and rolls back if an exception escapes. What does the program print?",
+    "code_snippet": "import sqlite3\n\ncon = sqlite3.connect(\":memory:\")\ncon.execute(\"CREATE TABLE acct(id INTEGER PRIMARY KEY, bal INTEGER CHECK (bal >= 0))\")\ncon.execute(\"INSERT INTO acct VALUES (1, 50), (2, 0)\")\ncon.commit()\n\ndef transfer(src, dst, amt):\n    with con:\n        con.execute(\"UPDATE acct SET bal = bal + ? WHERE id = ?\", (amt, dst))\n        con.execute(\"UPDATE acct SET bal = bal - ? WHERE id = ?\", (amt, src))\n\nfor amt in (30, 30):\n    try:\n        transfer(1, 2, amt)\n    except sqlite3.IntegrityError:\n        print(\"rejected\", amt)\n\nprint(con.execute(\"SELECT bal FROM acct ORDER BY id\").fetchall())",
+    "code_lang": "python",
+    "options": [
+      "rejected 30, then [(20,), (60,)]",
+      "rejected 30, then [(20,), (30,)]",
+      "no rejection, then [(-10,), (60,)]",
+      "rejected 30, then [(50,), (0,)]"
+    ],
+    "correct_index": 1,
+    "explanation": "The first transfer leaves 20 and 30. In the second, the credit runs first and the debit then breaks CHECK (bal >= 0), so the with block rolls back the whole transaction, including the credit already applied. Keeping 60 would mean only the failing statement was undone, which is what happens if you catch the error and commit; the first transfer had already committed, so 50 and 0 cannot come back.",
+    "remediation_sim_id": "query-dungeon",
+    "run": {
+      "stdout": "rejected 30\n[(20,), (30,)]"
+    }
+  },
+  {
+    "id": "db-b2-035",
+    "domain": "db",
+    "subtopic": "db.txn",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "The child row is inserted before its parent inside one transaction, and the foreign key is declared DEFERRABLE INITIALLY DEFERRED. What does the final query print?",
+    "code_snippet": "PRAGMA foreign_keys = ON;\nCREATE TABLE parent(id INTEGER PRIMARY KEY);\nCREATE TABLE child(id INTEGER PRIMARY KEY,\n  parent_id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED);\nBEGIN;\nINSERT INTO child VALUES (1, 7);\nINSERT INTO parent VALUES (7);\nCOMMIT;\nSELECT COUNT(*) FROM child;",
+    "code_lang": "sql",
+    "options": [
+      "0",
+      "2",
+      "The script stops at the first INSERT with a foreign key error",
+      "1"
+    ],
+    "correct_index": 3,
+    "explanation": "A deferred constraint is checked at COMMIT rather than after each statement, and by then parent 7 exists, so the transaction commits with one child row. An immediate constraint would have rejected the first INSERT. The rows only have to be consistent when the transaction ends, which is what lets you insert cyclic or out-of-order data.",
+    "remediation_sim_id": "query-dungeon",
+    "run": {
+      "stdout": "1"
+    }
+  },
+  {
+    "id": "db-b2-036",
+    "domain": "db",
+    "subtopic": "db.txn",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A transfer of 50 from account 1 (balance 20) is rejected as expected, yet the bank's total grows from 20 to 70. The program prints the three lines below. What is the bug?\n\ntransfer failed: CHECK constraint failed: bal >= 0\nin transaction: True\ntotal: 70",
+    "code_snippet": "import sqlite3\n\ncon = sqlite3.connect(\":memory:\")\ncon.execute(\"CREATE TABLE acct(id INTEGER PRIMARY KEY, bal INTEGER CHECK (bal >= 0))\")\ncon.execute(\"INSERT INTO acct VALUES (1, 20), (2, 0)\")\ncon.commit()\n\ntry:\n    con.execute(\"UPDATE acct SET bal = bal + 50 WHERE id = 2\")\n    con.execute(\"UPDATE acct SET bal = bal - 50 WHERE id = 1\")\nexcept sqlite3.IntegrityError as e:\n    print(\"transfer failed:\", e)\n    print(\"in transaction:\", con.in_transaction)\nfinally:\n    con.commit()\n\nprint(\"total:\", con.execute(\"SELECT SUM(bal) FROM acct\").fetchone()[0])",
+    "code_lang": "python",
+    "options": [
+      "Python's sqlite3 runs each execute() in autocommit mode, so the credit committed before the debit failed",
+      "The finally block commits after the error, so the credit already applied stays; roll back instead",
+      "The CHECK failure rolled back the whole transaction, and commit() then started a new one that repeated the credit",
+      "The except block swallows the error; re-raising it would make SQLite undo the credit by itself"
+    ],
+    "correct_index": 1,
+    "explanation": "A failed statement is undone on its own, but the transaction stays open with the earlier credit in it, as in_transaction: True shows. Committing in finally turns that half-finished transfer into a durable change. Autocommit would show in_transaction False, and re-raising would not help, because the finally block still commits.",
+    "remediation_sim_id": "query-dungeon",
+    "run": {
+      "stdout": "transfer failed: CHECK constraint failed: bal >= 0\nin transaction: True\ntotal: 70"
+    }
+  },
+  {
+    "id": "db-b2-037",
+    "domain": "db",
+    "subtopic": "db.txn",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A loader prints done, but a second connection then counts 0 rows in the table. What is wrong?",
+    "code_snippet": "import sqlite3\n\ncon = sqlite3.connect(\"metrics.db\")\ncon.execute(\"CREATE TABLE IF NOT EXISTS m(k TEXT, v INTEGER)\")\nfor i in range(1000):\n    con.execute(\"INSERT INTO m VALUES (?, ?)\", (f\"k{i}\", i))\ncon.close()\nprint(\"done\")\n\ncheck = sqlite3.connect(\"metrics.db\")\nprint(check.execute(\"SELECT COUNT(*) FROM m\").fetchone()[0])",
+    "code_lang": "python",
+    "options": [
+      "The CREATE TABLE ran in a transaction that was not committed, so the second connection sees an empty new table",
+      "The second connection reads from a cached snapshot that was taken before the loader started inserting",
+      "The sqlite3 module opened a transaction before the first INSERT, and close() without commit() discarded it",
+      "close() flushes the inserts in the background, so the count ran before the rows had reached the file"
+    ],
+    "correct_index": 2,
+    "explanation": "In its default mode Python's sqlite3 issues BEGIN before the first INSERT, so all 1,000 rows sit in an open transaction, and closing the connection without commit() rolls them back. Call con.commit() or wrap the loop in with con:. If the CREATE TABLE had been lost, the count would fail with 'no such table' instead of returning 0, and a closed connection has nothing left to flush.",
+    "remediation_sim_id": "query-dungeon",
+    "run": {
+      "stdout": "done\n0"
+    }
+  },
+  {
+    "id": "db-b2-038",
+    "domain": "db",
+    "subtopic": "db.txn",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "An ingest service commits after every single-row insert and tops out near 300 rows per second; each log flush takes about 3 ms. Every row must be durable before it is acknowledged. Which change raises throughput most?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Commit many rows per transaction, or use group commit, so one log flush covers many rows",
+      "Turn off fsync on the log, since the operating system flushes its page cache within seconds",
+      "Add indexes to the table, so each insert finds the page where its row belongs more quickly",
+      "Raise the isolation level to SERIALIZABLE, so that the engine can pipeline the commits"
+    ],
+    "correct_index": 0,
+    "explanation": "At one flush per row, 3 ms per flush caps the service near 330 commits per second, so the fix is to share each flush among many rows. Rows are acknowledged after their batch commits, which keeps durability intact. Disabling fsync acknowledges rows that a power loss can erase, extra indexes add work to every insert, and isolation has nothing to do with flush cost.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-039",
+    "domain": "db",
+    "subtopic": "db.isolation",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "Which anomaly does READ COMMITTED prevent?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Non-repeatable reads",
+      "Phantom reads",
+      "Lost updates",
+      "Dirty reads"
+    ],
+    "correct_index": 3,
+    "explanation": "READ COMMITTED guarantees only that a transaction never sees data written by a transaction that has not committed. A second read can still see a newer committed value, a repeated range query can gain rows, and two read-modify-write transactions can overwrite each other. Believing it stops all of these is the classic misconception.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-040",
+    "domain": "db",
+    "subtopic": "db.isolation",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "Under snapshot isolation, what does a long-running read-only transaction see while other transactions commit updates?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "The latest committed rows at the start of each statement, so later statements see the new commits",
+      "The data as of its start, because it blocks every writer until it has finished reading",
+      "The committed state as of its snapshot, unaffected by later commits, without blocking writers",
+      "Rows from concurrent writers as soon as they are written, even before those writers commit"
+    ],
+    "correct_index": 2,
+    "explanation": "Snapshot isolation gives each transaction a consistent view of the data committed before its snapshot and keeps older row versions so that writers never wait for it. A fresh snapshot per statement is how READ COMMITTED behaves in MVCC engines. Blocking writers is how a locking scheme would provide this view, and seeing uncommitted data would be a dirty read.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-041",
+    "domain": "db",
+    "subtopic": "db.isolation",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "In SQLite with WAL journal mode, connection a reads inside an explicit transaction while connection b updates the row in autocommit mode. What does the program print?",
+    "code_snippet": "import sqlite3\n\na = sqlite3.connect(\"shop.db\", isolation_level=None)\na.execute(\"PRAGMA journal_mode=WAL\")\na.execute(\"CREATE TABLE stock(item TEXT PRIMARY KEY, qty INTEGER)\")\na.execute(\"INSERT INTO stock VALUES ('pen', 10)\")\n\nb = sqlite3.connect(\"shop.db\", isolation_level=None)\na.execute(\"BEGIN\")\nprint(a.execute(\"SELECT qty FROM stock\").fetchone()[0])\nb.execute(\"UPDATE stock SET qty = 4 WHERE item = 'pen'\")\nprint(a.execute(\"SELECT qty FROM stock\").fetchone()[0])\na.execute(\"COMMIT\")\nprint(a.execute(\"SELECT qty FROM stock\").fetchone()[0])",
+    "code_lang": "python",
+    "options": [
+      "10, 4, 4",
+      "10, 10, 10",
+      "10, 10, 4",
+      "10, then b fails with 'database is locked'"
+    ],
+    "correct_index": 2,
+    "explanation": "In WAL mode a's first SELECT pins a snapshot, so its second read inside the same transaction still sees 10 even though b has committed 4. After COMMIT a's next statement takes a new snapshot and sees 4. Readers and the writer do not block each other in WAL mode, so b's update succeeds; 10, 4, 4 is what a fresh snapshot per statement would print.",
+    "remediation_sim_id": "query-dungeon",
+    "run": {
+      "stdout": "10\n10\n4"
+    }
+  },
+  {
+    "id": "db-b2-042",
+    "domain": "db",
+    "subtopic": "db.isolation",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "Under READ COMMITTED, an audit report runs SELECT bal FROM acct WHERE id = 1 (reads 500), then SELECT bal FROM acct WHERE id = 2. Between the two reads, a transfer moves 100 from account 1 to account 2 and commits, so the second read returns 400 instead of 300. The report shows a total of 900 instead of 800. Which fix is correct?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Read both rows from one snapshot: one REPEATABLE READ transaction or a single statement",
+      "Lower the report to READ UNCOMMITTED so that it sees the transfer while it is still in progress",
+      "Read the second account with SELECT ... FOR UPDATE so that the latest committed balance is locked",
+      "Commit after the first SELECT so the second read starts from a fresh state"
+    ],
+    "correct_index": 0,
+    "explanation": "This is read skew: each statement sees a different committed state, so the two balances come from before and after the transfer. A single snapshot for both reads, or one statement that reads both rows, sees one consistent state. Reading uncommitted data adds new anomalies, and locking or committing between the reads still mixes two states.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-043",
+    "domain": "db",
+    "subtopic": "db.isolation",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "Two bookings for room 7 on Monday run concurrently under snapshot isolation. Each transaction runs SELECT COUNT(*) FROM booking WHERE room = 7 AND day = 'mon', sees 0, inserts its booking and commits. The room is now double-booked. Which change prevents this?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Add FOR UPDATE to the COUNT query, so that the room's matching rows are locked during the check",
+      "Add a UNIQUE (room, day) constraint, so the second insert fails however the checks interleave",
+      "Switch the transactions to READ COMMITTED, so that each statement sees the latest commits",
+      "Run the COUNT query twice and insert only when both of the checks return zero rows"
+    ],
+    "correct_index": 1,
+    "explanation": "Both transactions read an empty set and insert different new rows, so no write-write conflict is detected: a phantom-driven write skew. A unique constraint makes the database itself reject the second row. Under snapshot isolation FOR UPDATE locks only rows that exist, and here there are none (only engines that add gap or predicate locks would block the second insert), while READ COMMITTED or a repeated check leaves the same window between check and insert.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-044",
+    "domain": "db",
+    "subtopic": "db.isolation",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "In a wiki, users open a page, edit it for several minutes, then save. Two people sometimes edit the same page, and neither should silently overwrite the other. Which concurrency design fits best?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Open a transaction with SELECT ... FOR UPDATE when the editor loads, and keep it open until the user saves",
+      "Run each editing session as one SERIALIZABLE transaction spanning the whole time the user is editing",
+      "Let the last save win, using a timestamp to order the writes, since conflicts are rare in practice",
+      "Save with UPDATE ... WHERE id = ? AND version = ?, and reject the save if no row changes"
+    ],
+    "correct_index": 3,
+    "explanation": "Optimistic concurrency holds no locks during the minutes of human think time and detects a conflicting save when the version check updates zero rows. Holding a row lock or a long serializable transaction across user think time blocks other editors and ties up connections. Last-write-wins is exactly the silent overwrite the requirement forbids.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-045",
+    "domain": "db",
+    "subtopic": "db.locking",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "T1 holds a shared (S) lock on row r. T2 then requests a lock on r. What happens under standard S/X lock compatibility?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "An S request by T2 is granted at once; an X request by T2 waits until T1 releases its lock",
+      "Both an S and an X request by T2 wait, because any lock held on r blocks other transactions",
+      "Both an S and an X request by T2 are granted, because T1 is only reading the row",
+      "An X request by T2 is granted, and T1's shared lock is then upgraded to wait behind it"
+    ],
+    "correct_index": 0,
+    "explanation": "Shared locks are compatible with each other, so many readers can hold S at once; an exclusive lock conflicts with every other lock. T2's write must therefore wait for T1's read lock to go. The belief that shared locks block other readers would destroy read concurrency for no benefit.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-046",
+    "domain": "db",
+    "subtopic": "db.locking",
+    "bloom_level": "application",
+    "type": "mcq",
+    "stem": "T1 has timestamp 5 (older) and T2 has timestamp 10 (younger). T2 holds an exclusive lock on A, and T1 requests A. What happens under wait-die, and under wound-wait?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Wait-die: T1 is aborted. Wound-wait: T1 waits for T2",
+      "In both schemes T1 waits, because T2 already holds A",
+      "Wait-die: T1 waits. Wound-wait: T2 is aborted and T1 gets A",
+      "In both schemes T2 is aborted, because it is younger"
+    ],
+    "correct_index": 2,
+    "explanation": "In wait-die an older requester may wait for a younger holder, and only a younger requester dies. In wound-wait an older requester wounds (aborts) the younger holder, and a younger requester waits. Both schemes only ever let waits go in one direction of age, so no cycle of waits can form.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-047",
+    "domain": "db",
+    "subtopic": "db.locking",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "Two sessions run the same code concurrently on row 1: SELECT ... FOR SHARE, compute a new value, then UPDATE. The engine regularly kills one of them with a deadlock error. Which change removes the deadlock?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Have both sessions touch rows in ascending primary key order, so that no cycle can form between them",
+      "Lower the isolation level to READ COMMITTED, so that the shared lock is released after the read",
+      "Read with SELECT ... FOR UPDATE, so the second session waits at the read rather than at the upgrade",
+      "Raise the lock wait timeout, so that each session has time to finish upgrading its lock"
+    ],
+    "correct_index": 2,
+    "explanation": "Both sessions hold S on the same row and each needs X, which conflicts with the other's S: a lock-upgrade deadlock that needs only one row. Taking the exclusive lock at read time serializes the sessions before either holds anything the other needs. Ordering does not help with a single row, in engines that support FOR SHARE (PostgreSQL and MySQL, for example) the row lock it takes is held until the transaction ends at every isolation level, unlike the short read locks some lock-based engines take at READ COMMITTED, and the upgrades can never succeed however long they wait.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-048",
+    "domain": "db",
+    "subtopic": "db.locking",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "Plain two-phase locking already guarantees conflict-serializable schedules. Why do most lock-based engines still hold exclusive locks until commit (strict 2PL)?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Plain 2PL allows non-serializable schedules once it starts releasing locks in its shrinking phase",
+      "Holding locks until commit prevents deadlocks, which plain two-phase locking cannot avoid",
+      "Releasing locks early would make shared locks block other readers during the shrinking phase",
+      "Releasing X locks early lets others read uncommitted data, so one abort can cascade into others"
+    ],
+    "correct_index": 3,
+    "explanation": "Under plain 2PL a transaction can release a write lock before it commits, letting another transaction read that value and then be forced to abort with it if the writer aborts. Holding X locks to commit avoids such cascading aborts and keeps schedules recoverable. Serializability already comes from the two phases, strict 2PL still deadlocks, and shared locks never block readers.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-049",
+    "domain": "db",
+    "subtopic": "db.locking",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "Every page view increments one counter row, so all requests queue on that row's exclusive lock and throughput is capped well below what the hardware allows. Which design removes the bottleneck while keeping an exact total?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Run the increments at SERIALIZABLE, so that the engine can execute the increments in parallel",
+      "Spread the count over N rows, bump a random one per request, and sum the N rows on read",
+      "Read the counter with SELECT ... FOR UPDATE first, so that requests queue in a fair order",
+      "Lock the whole table instead of the row, to cut lock-manager bookkeeping"
+    ],
+    "correct_index": 1,
+    "explanation": "Increments to one row must take its X lock one at a time, so throughput is limited by the lock hold time. Splitting the counter into N slots lets up to N increments proceed at once, and the reader still gets an exact total from SUM. Stronger isolation, earlier locking or coarser locks all keep or worsen the single point of serialization.",
+    "remediation_sim_id": "query-dungeon"
+  },
+  {
+    "id": "db-b2-050",
+    "domain": "db",
+    "subtopic": "db.locking",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A wait-for cycle contains a 40-minute reporting batch that has written 2 million log records and a 30 ms checkout that has written 3. The detector must abort one. Which victim choice is best?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "The batch, because the older transaction has held its locks longest and will keep blocking others",
+      "Both transactions, so that neither one can immediately re-create the same cycle on its retry",
+      "Neither: let the lock timeout fire, since a detector would only choose one of them at random",
+      "The checkout, since rolling back 3 records and retrying costs milliseconds, not 40 minutes of work"
+    ],
+    "correct_index": 3,
+    "explanation": "Victim selection weighs the cost of rollback and redo, and here the checkout costs almost nothing to restart while the batch would discard 40 minutes of work. Engines also track restarts so that the same small transaction is not chosen forever. Aborting both wastes work for no gain, and waiting for a timeout leaves both stuck until it fires.",
+    "remediation_sim_id": "query-dungeon"
+  }
+]

@@ -1,0 +1,991 @@
+[
+  {
+    "id": "sec-b4-001",
+    "domain": "sec",
+    "subtopic": "sec.principles",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "In a small finance team, the same employee can create a new supplier record and approve payments to it. Which security principle does this arrangement violate most directly?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Separation of duties",
+      "Defence in depth",
+      "Economy of mechanism",
+      "Security through obscurity"
+    ],
+    "correct_index": 0,
+    "explanation": "Separation of duties splits a sensitive process so that no single person can complete it alone; creating a supplier and paying it is a classic fraud path. Defence in depth is about layering independent controls, economy of mechanism about keeping designs simple, and obscurity is not a principle to aim for. The usual fix is to require a second person to approve new suppliers or payments to them.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-002",
+    "domain": "sec",
+    "subtopic": "sec.principles",
+    "bloom_level": "application",
+    "type": "mcq",
+    "stem": "A mail filter stops 90% of phishing emails, and MFA blocks 95% of logins made with stolen passwords. Assume every phishing email that reaches an inbox captures a password, and that the two controls fail independently. About what share of phishing attempts ends in an account takeover?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "About 5%, since MFA is the last layer and sets the overall rate",
+      "About 15%, since the two failure rates of 10% and 5% are added",
+      "About 0.5%, since 10% get through and 5% of those beat MFA",
+      "About 0%, since two layered controls between them block each attempt"
+    ],
+    "correct_index": 2,
+    "explanation": "With independent layers the miss rates multiply: 0.10 x 0.05 = 0.005, or about 0.5%. Adding the failure rates overstates the risk, and treating the last layer as decisive ignores the filter. Layering lowers risk sharply but never to zero. Real figures differ in both directions: many delivered phishes capture nothing, while a lure that relays the MFA step in real time beats both layers at once, so in practice the failures are not truly independent.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-003",
+    "domain": "sec",
+    "subtopic": "sec.principles",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "A reviewer compares the permissions an integration needs with those it was granted. What does the script print?",
+    "code_snippet": "needed = {\"read:orders\", \"write:refunds\"}\ngranted = {\"read:orders\", \"write:refunds\", \"admin:users\", \"read:payroll\"}\n\nprint(sorted(granted - needed))\nprint(needed <= granted)\n",
+    "code_lang": "python",
+    "options": [
+      "['read:orders', 'write:refunds'] then True",
+      "['admin:users', 'read:payroll'] then True",
+      "['admin:users', 'read:payroll'] then False",
+      "[] then True, since each of the needed scopes is granted"
+    ],
+    "correct_index": 1,
+    "explanation": "granted - needed lists the excess permissions, admin:users and read:payroll, and needed <= granted confirms the integration has everything it uses. Least privilege means removing exactly that excess, because a compromised integration can use every permission it holds, not just the ones its code calls. Reading the output as 'nothing to fix because it works' is the trap.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "['admin:users', 'read:payroll']\nTrue"
+    }
+  },
+  {
+    "id": "sec-b4-004",
+    "domain": "sec",
+    "subtopic": "sec.principles",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "An admin API is reachable on the public site at an unlisted path, /x9k2-ops, with no login, because 'nobody knows the URL'. An attacker found the path in the site's minified JavaScript bundle and used it. What is the root cause and the fix?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "The bundle was minified too lightly; obfuscate it more heavily so the path stays hidden",
+      "The path was the only control; require authentication and authorisation on the admin API",
+      "The path was too short; rotate to a longer random path every month to stay ahead of attackers",
+      "The API lacked rate limiting; throttle requests so that brute-forcing the path takes longer"
+    ],
+    "correct_index": 1,
+    "explanation": "A secret URL is obscurity: it leaks through client code, logs, browser history and referrer headers, and once known it grants full access. The admin API needs real authentication and authorisation, ideally on a network not exposed to the public. Heavier obfuscation, longer or rotated paths and rate limits all keep the same flawed assumption that the location is the control.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-005",
+    "domain": "sec",
+    "subtopic": "sec.principles",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A design note says: 'Each customer's balance is stored as AES ciphertext in the database, so it cannot be tampered with.' An insider with database access copies a wealthy customer's encrypted balance into their own row, and the application decrypts it without complaint. What is the flaw?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Encryption hid the value but nothing bound it to its row; use AEAD with the row ID as associated data",
+      "AES-128 was too weak; switching to AES-256 would have prevented the copied ciphertext from decrypting",
+      "The insider must have stolen the key, since AES ciphertext is unusable elsewhere without it",
+      "The database should have been encrypted with TLS, which also protects stored values from insiders"
+    ],
+    "correct_index": 0,
+    "explanation": "Encryption gives confidentiality, not integrity or context: a valid ciphertext from one row decrypts equally well in another. Authenticated encryption with the row's identity as associated data makes a moved ciphertext fail verification, and audit logging adds detection. A longer key changes nothing about the cut-and-paste, no key was needed, and TLS protects data in transit only.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-006",
+    "domain": "sec",
+    "subtopic": "sec.principles",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A team plans to design its own token format and sign-in protocol for a new product because standard protocols 'seem too complex'. Which approach best reflects sound security design?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Build the custom protocol, since attackers are unable to study a design they have not seen",
+      "Adopt a well-reviewed standard such as OpenID Connect through a maintained library",
+      "Build the custom protocol, and add more checks wherever it later turns out to be weak",
+      "Copy an existing standard's ideas into new code, to avoid the overhead of a library"
+    ],
+    "correct_index": 1,
+    "explanation": "Authentication protocols fail in subtle ways, and widely used standards have had years of public analysis and fixes that a new design lacks; a maintained library also brings those fixes. Secrecy of design is obscurity, patching weaknesses as they are found means users are exposed first, and reimplementing a standard by hand reintroduces the bugs mature libraries have already removed.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-007",
+    "domain": "sec",
+    "subtopic": "sec.crypto",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "A password store adds a 'pepper': a secret value mixed into every hash, kept outside the database. What does the pepper add beyond per-user salts?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Identical passwords now hash differently, which salts alone cannot achieve",
+      "A database-only leak cannot be cracked offline without the pepper as well",
+      "Users can recover forgotten passwords by decrypting them with the pepper",
+      "The hash becomes faster to compute, so logins complete more quickly"
+    ],
+    "correct_index": 1,
+    "explanation": "Salts are stored next to the hashes, so an attacker who dumps the database has them; a pepper held in an HSM or secrets store means the stolen hashes are useless for guessing on their own. Salts already make identical passwords differ, and a pepper does not make hashing reversible or faster. It complements, not replaces, a slow salted algorithm.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-008",
+    "domain": "sec",
+    "subtopic": "sec.crypto",
+    "bloom_level": "application",
+    "type": "mcq",
+    "stem": "A legacy cipher has a 56-bit key. An attacker can test 10^12 keys per second. Roughly how long does exhausting the whole key space take?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "About 56 seconds",
+      "About 2,000 years",
+      "About 72 seconds",
+      "About 20 hours"
+    ],
+    "correct_index": 3,
+    "explanation": "2^56 is about 7.2 x 10^16 keys; dividing by 10^12 per second gives about 72,000 seconds, roughly 20 hours (half that on average to find the key). Reading 56 bits as 56 units of work or forgetting to divide by the time unit gives the tiny answers, and 2,000 years corresponds to a far slower 10^6 keys per second. This is why 56-bit keys are obsolete and modern ciphers use at least 128-bit keys, whose search space is 2^72 times larger.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-009",
+    "domain": "sec",
+    "subtopic": "sec.crypto",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "A payment API authenticates messages with HMAC-SHA256. What does this script print?",
+    "code_snippet": "import hashlib\nimport hmac\n\nkey = b\"k-2026-api\"\nmsg = b\"amount=100&to=acct-42\"\ntag = hmac.new(key, msg, hashlib.sha256).hexdigest()\n\nforged = b\"amount=900&to=acct-42\"\nprint(hmac.compare_digest(tag, hmac.new(key, forged, hashlib.sha256).hexdigest()),\n      hmac.compare_digest(tag, hmac.new(b\"guess\", msg, hashlib.sha256).hexdigest()),\n      len(tag))\n",
+    "code_lang": "python",
+    "options": [
+      "True False 64",
+      "False False 64",
+      "False True 64",
+      "False False 32"
+    ],
+    "correct_index": 1,
+    "explanation": "Changing the amount changes the message, so its HMAC no longer matches the stored tag, and computing an HMAC over the genuine message with the wrong key also fails; that is the integrity and authenticity HMAC provides. The hex tag is 64 characters because SHA-256 output is 32 bytes. compare_digest performs the comparison in constant time.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "False False 64"
+    }
+  },
+  {
+    "id": "sec-b4-010",
+    "domain": "sec",
+    "subtopic": "sec.crypto",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "This comparison function also counts how many characters it examined. What does it print, and what does that reveal?",
+    "code_snippet": "SECRET = \"7f3a9c\"\n\ndef naive_equal(a, b):\n    steps = 0\n    for x, y in zip(a, b):\n        steps += 1\n        if x != y:\n            return False, steps\n    return len(a) == len(b), steps\n\nfor guess in [\"000000\", \"7f0000\", \"7f3a9c\"]:\n    print(naive_equal(SECRET, guess))\n",
+    "code_lang": "python",
+    "options": [
+      "(False, 6), (False, 6), (True, 6): each guess takes the same amount of work",
+      "(False, 1), (False, 1), (True, 6): work depends on the first char",
+      "(False, 1), (False, 3), (True, 6): work grows with the correct prefix",
+      "(False, 0), (False, 2), (True, 6): matching chars are not counted"
+    ],
+    "correct_index": 2,
+    "explanation": "The loop stops at the first mismatch, so a guess with a longer correct prefix does more work and takes measurably longer, letting an attacker recover a secret one character at a time from timing. hmac.compare_digest examines the inputs in time that does not depend on where they differ. The constant-work option describes what a safe comparison should do, not what this one does.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "(False, 1)\n(False, 3)\n(True, 6)"
+    }
+  },
+  {
+    "id": "sec-b4-011",
+    "domain": "sec",
+    "subtopic": "sec.crypto",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "Session cookies are encrypted with AES-CBC as shown, with no MAC. Testers find they can alter cookie bytes and watch the server's error responses change. What is the core problem and the fix?",
+    "code_snippet": "import os\nfrom cryptography.hazmat.primitives import padding\nfrom cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes\n\nKEY = os.urandom(32)\n\ndef seal_cookie(data: bytes) -> bytes:\n    iv = os.urandom(16)\n    padder = padding.PKCS7(128).padder()\n    padded = padder.update(data) + padder.finalize()\n    enc = Cipher(algorithms.AES(KEY), modes.CBC(iv)).encryptor()\n    return iv + enc.update(padded) + enc.finalize()\n",
+    "code_lang": "python",
+    "options": [
+      "CBC alone gives no integrity, so altered ciphertext is processed; use an AEAD mode such as AES-GCM",
+      "The IV is random, which makes cookies differ each time; use a fixed IV so tampering is detectable",
+      "AES-CBC needs a 512-bit key for cookies; derive a longer key so that altered bytes fail to decrypt",
+      "The cookie is too short to protect; pad each cookie to 4 KB so that changes become meaningless"
+    ],
+    "correct_index": 0,
+    "explanation": "Unauthenticated CBC lets an attacker modify ciphertext and observe how the server reacts, which enables bit-flipping and padding-oracle attacks that can decrypt or forge cookies. An AEAD mode (or CBC followed by an HMAC that is checked before decrypting) rejects any modified cookie before it is processed. A random IV is correct, AES has no 512-bit key, and padding adds nothing.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-012",
+    "domain": "sec",
+    "subtopic": "sec.crypto",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A manufacturer is designing how 50,000 IoT devices authenticate to its cloud backend. Which approach best limits the damage when one device is physically taken apart?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "One shared symmetric key in each firmware image, rotated with every new firmware release build",
+      "A shared password per product model, with an hourly limit on login attempts per device",
+      "A unique key pair per device, created at manufacture, with a certificate the backend can revoke",
+      "Device serial numbers as identity, since each one is unique and printed on the hardware"
+    ],
+    "correct_index": 2,
+    "explanation": "If every device carries the same secret, extracting it from one unit lets an attacker impersonate the whole fleet. Per-device keys, ideally generated inside a secure element, confine a compromise to one identity that can be revoked. Rotating a shared key with firmware still leaves the entire fleet exposed between releases, and serial numbers are identifiers, not secrets.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-013",
+    "domain": "sec",
+    "subtopic": "sec.pki",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "When a server operator requests a certificate, what does the certificate signing request (CSR) sent to the CA contain?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "The private key and requested names, so that the CA can sign the pair",
+      "The public key and requested names, signed with the matching private key",
+      "The CA's root certificate, so that the server can build its own chain",
+      "A hash of the private key, which the CA stores to verify the server later"
+    ],
+    "correct_index": 1,
+    "explanation": "A CSR carries the subject details and public key, and is signed with the private key to prove the requester holds it; the private key itself never leaves the server. The CA then signs a certificate binding that public key to the validated names. The root certificate is distributed to clients separately, and the CA keeps no hash of the private key.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-014",
+    "domain": "sec",
+    "subtopic": "sec.pki",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A kiosk with a dead clock battery boots with its date set to 1 January 2020 and rejects every HTTPS site with a certificate error, though other machines connect fine. What is the most likely cause?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "The sites' certificates were revoked, and the kiosk is the one client that checks revocation",
+      "The kiosk's trust store holds too many roots, which makes chain building fail on boot",
+      "The kiosk sees each certificate as not yet valid, because its clock predates notBefore",
+      "The sites use TLS 1.3, which a kiosk with a wrong clock refuses to negotiate"
+    ],
+    "correct_index": 2,
+    "explanation": "Certificate validation compares the current time with each certificate's notBefore and notAfter dates, so a clock far in the past makes current certificates appear not yet valid. Fixing time synchronisation (NTP, or a working battery) resolves it. Revocation would affect every client, a larger trust store does not break chains, and TLS version negotiation does not depend on the date.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-015",
+    "domain": "sec",
+    "subtopic": "sec.pki",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "A monitoring job checks certificate expiry dates on 6 December 2026 and renews at 21 days or fewer. What does it print?",
+    "code_snippet": "from datetime import date\n\ncerts = {\"api\": date(2027, 1, 2), \"www\": date(2026, 12, 20), \"mail\": date(2026, 12, 1)}\ntoday = date(2026, 12, 6)\n\nfor name, not_after in sorted(certs.items()):\n    days = (not_after - today).days\n    status = \"EXPIRED\" if days < 0 else (\"RENEW\" if days <= 21 else \"ok\")\n    print(name, days, status)\n",
+    "code_lang": "python",
+    "options": [
+      "api 27 ok, mail 5 RENEW, www 14 RENEW",
+      "api 27 RENEW, mail -5 EXPIRED, www 14 RENEW",
+      "api 27 ok, mail -5 EXPIRED, www 14 ok",
+      "api 27 ok, mail -5 EXPIRED, www 14 RENEW"
+    ],
+    "correct_index": 3,
+    "explanation": "Subtracting today's date gives 27 days for api (above the threshold), 14 for www (renew) and -5 for mail, which has already expired. The names print in sorted order, which puts mail before www. Automated renewal well before expiry plus monitoring like this prevents the outages caused by forgotten certificates.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "api 27 ok\nmail -5 EXPIRED\nwww 14 RENEW"
+    }
+  },
+  {
+    "id": "sec-b4-016",
+    "domain": "sec",
+    "subtopic": "sec.pki",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A checkout page served over HTTPS loads its payment script with <script src=\"http://cdn.example/pay.js\">. Modern browsers refuse to run the script, and the page breaks. What is the issue and the right fix?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Active mixed content could be altered in transit; load the script over HTTPS, ideally with SRI",
+      "The CDN's certificate has expired; ask the CDN to renew it and keep the http:// address",
+      "Scripts may not load from other domains; copy pay.js into the page as an inline script, unchanged",
+      "The page lacks a CSP header; add one with unsafe-inline so that the script is permitted"
+    ],
+    "correct_index": 0,
+    "explanation": "A script fetched over plain HTTP can be replaced by anyone on the network path, and it then runs with the HTTPS page's full privileges, so browsers block such active mixed content. Loading it over HTTPS, optionally with a Subresource Integrity hash, fixes it. No certificate is involved in an http:// fetch, cross-origin scripts are allowed, and unsafe-inline only weakens XSS protection.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-017",
+    "domain": "sec",
+    "subtopic": "sec.pki",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A provisioning script sets up TLS for an internal app. A review flags one line as the most serious problem. Which one, and why?",
+    "code_snippet": "#!/bin/bash\nopenssl req -x509 -newkey rsa:3072 -nodes \\\n  -keyout /etc/app/tls/server.key -out /etc/app/tls/server.crt \\\n  -days 365 -subj \"/CN=app.internal\"\nchmod 644 /etc/app/tls/server.key /etc/app/tls/server.crt\n",
+    "code_lang": "bash",
+    "options": [
+      "chmod 644 exposes the certificate, which is secret too; set the certificate to mode 600 as well",
+      "rsa:3072 is too weak for an internal app; use rsa:1024, which modern clients prefer for speed",
+      "chmod 644 makes the private key readable by every local user; use 600 or 640 for a service group",
+      "-days 365 is too short; issue a ten-year certificate so that it never interrupts the service"
+    ],
+    "correct_index": 2,
+    "explanation": "Any local account or compromised process that can read the private key can impersonate the server or decrypt traffic where forward secrecy is absent, so the key should be readable only by root or the service's own group. Certificates are public by design. RSA-3072 is a sound size, 1024-bit is deprecated, and long-lived certificates make compromise recovery harder.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-018",
+    "domain": "sec",
+    "subtopic": "sec.pki",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A banking app's team has decided to pin its API connection to resist certificates mis-issued by other CAs. The API's leaf certificate is renewed every few months with a fresh key pair, and a renewal must never lock out users who have not updated the app. Which pinning design best meets both requirements?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Pin the exact leaf certificate, and release a new app build on the day the certificate renews",
+      "Pin nothing, and accept a certificate whenever its subject name matches the API's own hostname",
+      "Pin the leaf certificate's serial number, since serials remain constant across renewals",
+      "Pin the issuing CA's public key plus a backup key from a second CA, updated ahead of time"
+    ],
+    "correct_index": 3,
+    "explanation": "Pinning the public key (SPKI) of the CA that issues the leaf, with a pre-arranged backup key from a second CA, survives routine leaf renewals with new keys while still rejecting certificates from other CAs, and the backup lets the team switch issuers without stranding old app versions. Pinning the exact leaf ties every renewal to an app release that some users will not install, which has bricked real apps, and serial numbers change on every reissue. Pinning nothing meets the renewal requirement but drops the protection the team decided to add; many teams do choose that and rely on Certificate Transparency instead, but it does not fit the stated constraints.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-019",
+    "domain": "sec",
+    "subtopic": "sec.access",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "A hospital rule says: 'Nurses may update charts only for patients on their own ward, and only during their shift.' Which access control model expresses this most naturally?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Attribute-based access control",
+      "Role-based access control alone",
+      "Discretionary access control",
+      "Mandatory access control by clearance"
+    ],
+    "correct_index": 0,
+    "explanation": "The decision depends on attributes of the user (ward, shift times), the resource (the patient's ward) and the environment (current time), which is exactly what ABAC evaluates. Pure RBAC grants permissions per role and would need a role per ward and shift, discretionary control lets owners grant access at will, and clearance-based MAC orders data by sensitivity levels rather than context.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-020",
+    "domain": "sec",
+    "subtopic": "sec.access",
+    "bloom_level": "application",
+    "type": "mcq",
+    "stem": "A login service sees millions of attempts from thousands of IP addresses. Each username is tried once or twice, always with a password that appeared in a public breach for that same username. Which attack is this, and which control helps most?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Brute force on one account; lock that account after five failed tries in a row",
+      "Credential stuffing; MFA plus screening passwords against breach lists",
+      "Password spraying; force each user to change their password every 30 days",
+      "A volumetric DDoS; add more bandwidth so that the login page stays online for users"
+    ],
+    "correct_index": 1,
+    "explanation": "Replaying username and password pairs from other breaches is credential stuffing, which succeeds whenever people reuse passwords. MFA defeats a correct but stolen password, and checking passwords against breach corpora stops reuse at signup or reset, with bot detection as a further layer. Per-account lockout barely triggers at one or two tries, routine rotation does not stop reuse, and the traffic aims to log in, not to exhaust capacity.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-021",
+    "domain": "sec",
+    "subtopic": "sec.access",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "What does this script print in an empty working directory?",
+    "code_snippet": "#!/bin/bash\ntouch report.csv\nchmod 640 report.csv\nstat -c '%A' report.csv\nchmod u+x,g-r,o+r report.csv\nstat -c '%A' report.csv\n",
+    "code_lang": "bash",
+    "options": [
+      "-rw-r----- then -rwxr--r--",
+      "-rw-r--r-- then -rwx---r--",
+      "-rw-r----- then -rwx---r--",
+      "-rw-r----- then -rw----r-x"
+    ],
+    "correct_index": 2,
+    "explanation": "Mode 640 is rw for the owner, r for the group and nothing for others. The symbolic change then adds x for the user, removes r from the group and adds r for others, giving rwx, --- and r--. Misreading u as 'users in general' or o as 'owner' leads to the other strings. Symbolic modes are handy for small, targeted permission changes.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "-rw-r-----\n-rwx---r--"
+    }
+  },
+  {
+    "id": "sec-b4-022",
+    "domain": "sec",
+    "subtopic": "sec.access",
+    "bloom_level": "debugging",
+    "type": "code_trace",
+    "stem": "A document API serves GET /documents/:id. The caller is authenticated as a member of tenant 'acme'. The first query is what the handler runs today, the second is the proposed fix. What does the script print?",
+    "code_snippet": "CREATE TABLE documents (id INTEGER, tenant TEXT, total INTEGER);\nINSERT INTO documents VALUES (1, 'acme', 120), (2, 'globex', 900), (3, 'acme', 75);\n\nSELECT id, tenant, total FROM documents WHERE id = 2;\nSELECT id, tenant, total FROM documents WHERE id = 2 AND tenant = 'acme';\n",
+    "code_lang": "sql",
+    "options": [
+      "Nothing, then nothing",
+      "2|globex|900, then nothing",
+      "2|globex|900, then 2|globex|900",
+      "1|acme|120, then 1|acme|120"
+    ],
+    "correct_index": 1,
+    "explanation": "The current handler looks the record up by ID alone, so an acme user receives globex's document: broken object-level authorisation across tenants. Adding the caller's tenant to the WHERE clause returns no row, which the API should turn into a 404. Enforcing the tenant filter in one shared data-access layer, or with database row-level security, keeps individual handlers from forgetting it.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "2|globex|900"
+    }
+  },
+  {
+    "id": "sec-b4-023",
+    "domain": "sec",
+    "subtopic": "sec.access",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A login form answers 'No account with that email' for unknown addresses and 'Wrong password' for known ones; unknown addresses also respond about 200 ms faster. What weakness does this create, and what is the fix?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Session fixation; issue a new session ID after login so that attackers are unable to reuse it",
+      "Broken TLS; enable HSTS so attackers are unable to observe the messages on the network",
+      "Weak hashing; switch to SHA-512 so that the 200 ms difference is no longer measurable",
+      "Account enumeration; return one generic message and equalise the work done on both paths"
+    ],
+    "correct_index": 3,
+    "explanation": "Different messages, and different timings caused by skipping the password hash for unknown users, tell an attacker which emails have accounts, which feeds credential stuffing and targeted phishing. A uniform response, and performing a dummy hash when the user does not exist, removes both signals; the same applies to sign-up and reset flows. The other options address unrelated weaknesses.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-024",
+    "domain": "sec",
+    "subtopic": "sec.access",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "Production access is normally via SSO with MFA, but the team needs a way in if the identity provider itself is down. Which break-glass design is most appropriate?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "A shared admin password kept in the team chat, so whoever is on call can find it quickly",
+      "Disable MFA for each account whenever the identity provider reports an outage, and re-enable it later",
+      "A few local emergency accounts with sealed, split credentials, alerting on use and review afterwards",
+      "No emergency access, since an account outside SSO weakens security and must be avoided"
+    ],
+    "correct_index": 2,
+    "explanation": "Break-glass accounts exist precisely for identity-provider outages; keeping them few, with strong credentials stored sealed or split between people, and with alerts and a post-use review, makes their use rare and visible. A password in chat leaks widely, switching off MFA fleet-wide during an outage invites attack, and having no emergency path turns an IdP outage into a total lockout.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-025",
+    "domain": "sec",
+    "subtopic": "sec.network",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "On a switched office LAN, an attacker sends forged ARP replies so that other hosts send their gateway traffic to the attacker's machine. Which switch feature is designed to stop this?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Spanning tree protocol, which blocks forwarding loops between the switches",
+      "Dynamic ARP inspection, which checks replies against DHCP snooping data",
+      "Jumbo frames, which carry larger packets than standard Ethernet",
+      "Link aggregation, which bonds several ports into one faster link"
+    ],
+    "correct_index": 1,
+    "explanation": "Dynamic ARP inspection drops ARP packets whose IP-to-MAC binding does not match the table built by DHCP snooping, so forged replies never poison other hosts' caches. Spanning tree, jumbo frames and link aggregation solve loop prevention and throughput problems, not address spoofing. End-to-end encryption such as TLS also limits what an on-path attacker can read.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-026",
+    "domain": "sec",
+    "subtopic": "sec.network",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "What protection does DNSSEC add to DNS lookups?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "It lets resolvers verify that answers are authentic and unmodified",
+      "It encrypts queries so that observers are unable to see the names requested",
+      "It hides the IP addresses of the authoritative name servers it signs",
+      "It blocks lookups of malicious domains by checking a reputation list"
+    ],
+    "correct_index": 0,
+    "explanation": "DNSSEC signs DNS records so a validating resolver can detect forged or altered answers, defeating cache poisoning. It provides no confidentiality: queries and answers remain readable, which is what DNS over HTTPS or TLS addresses. It does not hide servers or filter domains; reputation blocking is a separate resolver feature.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-027",
+    "domain": "sec",
+    "subtopic": "sec.network",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "A firewall exports its rules and per-rule hit counters. This query lists rules that never matched a packet. What does it print, and what does that suggest?",
+    "code_snippet": "CREATE TABLE rules (pos INTEGER, action TEXT, src TEXT, port INTEGER);\nCREATE TABLE hits (pos INTEGER, packets INTEGER);\nINSERT INTO rules VALUES\n  (1, 'allow', 'any', 443),\n  (2, 'deny', '198.51.100.0/24', 443),\n  (3, 'allow', '10.0.0.0/8', 22),\n  (4, 'deny', 'any', NULL);\nINSERT INTO hits VALUES (1, 58210), (3, 310), (4, 9921);\n\nSELECT r.pos, r.action, r.src\nFROM rules r LEFT JOIN hits h ON h.pos = r.pos\nWHERE COALESCE(h.packets, 0) = 0;\n",
+    "code_lang": "sql",
+    "options": [
+      "4|deny|any: the default deny rule has not been needed so far",
+      "3|allow|10.0.0.0/8: SSH from the internal range does not occur",
+      "2|deny|198.51.100.0/24: shadowed by rule 1's broader allow",
+      "Nothing: each rule in the set has matched some traffic"
+    ],
+    "correct_index": 2,
+    "explanation": "Rule 2 has no row in the hits table, so COALESCE turns its count into 0 and it is listed. It can never match because rule 1 already allows all port-443 traffic, including from 198.51.100.0/24, so the intended block is dead. Zero-hit rules found this way are either obsolete or shadowed, and the fix here is to move the deny above the broad allow.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "2|deny|198.51.100.0/24"
+    }
+  },
+  {
+    "id": "sec-b4-028",
+    "domain": "sec",
+    "subtopic": "sec.network",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A host firewall was hardened with this script, yet an external scan now finds PostgreSQL on 5432 and every other listening service reachable. What went wrong?",
+    "code_snippet": "#!/bin/bash\niptables -P INPUT DROP\niptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\niptables -A INPUT -p tcp --dport 5432 -s 10.0.5.0/24 -j ACCEPT\n# temporary rule added during last night's incident\niptables -I INPUT 1 -s 0.0.0.0/0 -j ACCEPT\n",
+    "code_lang": "bash",
+    "options": [
+      "The DROP policy applies after a reboot; reboot the host so that the new policy takes effect",
+      "The debug rule was inserted at position 1 and accepts everything; remove it and review changes",
+      "The conntrack rule admits new connections; delete it so that listed ports alone are accepted",
+      "PostgreSQL ignores host firewalls; bind it to 0.0.0.0 so that the rule for 10.0.5.0/24 applies"
+    ],
+    "correct_index": 1,
+    "explanation": "-I INPUT 1 places an unconditional ACCEPT at the top of the chain, so every packet matches it before the restrictive rules or the DROP policy are reached. Temporary rules need an owner, an expiry and change control so they do not outlive the incident. Policies take effect at once, ESTABLISHED,RELATED admits only replies, and firewalls apply to every local service.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-029",
+    "domain": "sec",
+    "subtopic": "sec.network",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A signature-based IDS on a mirror port has raised no web attack alerts in six months, while the application's own logs show regular SQL injection attempts. All client traffic is HTTPS that terminates at the application servers. What explains the gap?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "The attempts failed, and an IDS is designed to alert on the attacks that succeed",
+      "The IDS sees only encrypted payloads; inspect where TLS ends, such as a proxy or app logs",
+      "Signature IDSs detect network scans, so they leave web attacks to antivirus software",
+      "The mirror port drops packets under load, so adding a second mirror port will fix it"
+    ],
+    "correct_index": 1,
+    "explanation": "A passive sensor on the wire sees TLS ciphertext, so payload signatures such as SQL injection patterns can never match. Detection must happen where the traffic is decrypted: a TLS-terminating proxy or WAF, or the application and its logs. IDSs alert on attempts, not just successes, and handle web signatures when they can see plaintext; dropped packets would not explain six months of total silence.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-030",
+    "domain": "sec",
+    "subtopic": "sec.network",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "An office uses one WPA2 passphrase shared by all 300 staff, and changing it after each departure has become impractical. Which design best fixes the access problem?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "WPA3-Enterprise with 802.1X, giving each user or device its own revocable credentials",
+      "Keep the shared passphrase, but hide the network name so that former staff do not find it",
+      "Keep the shared passphrase, but filter by MAC address so that only known laptops can join",
+      "Move to an open network, and rely on HTTPS to protect the traffic on the office LAN"
+    ],
+    "correct_index": 0,
+    "explanation": "With 802.1X each person or device authenticates individually against a directory, so leavers are cut off by disabling their account and connections can be attributed. Hidden SSIDs are still broadcast in probe traffic, and MAC addresses are trivially spoofed. An open network lets anyone onto the LAN to reach internal services, whatever HTTPS protects.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-031",
+    "domain": "sec",
+    "subtopic": "sec.network",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "Forty Linux servers each expose SSH to the internet so administrators can reach them. Which design best reduces exposure while keeping administration practical?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Move SSH on each server to a random high port, so that scanners are less likely to find it",
+      "Keep SSH open on the forty servers, but require passwords of at least twenty characters",
+      "Expose SSH on the forty servers, and block each scanning IP address as soon as it appears",
+      "Expose one hardened bastion or access gateway with MFA and logging, and close SSH elsewhere"
+    ],
+    "correct_index": 3,
+    "explanation": "A single controlled entry point, or an identity-aware access proxy, shrinks the internet-facing surface from forty daemons to one that can be monitored, patched and protected with MFA and session logging. Non-standard ports are obscurity that scanners overcome, strong passwords still leave forty targets, and blocking scanners one address at a time never catches up.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-032",
+    "domain": "sec",
+    "subtopic": "sec.appsec",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "Which response header lets a site control which other origins may embed its pages in frames, defending against clickjacking?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Strict-Transport-Security with the includeSubDomains option",
+      "Access-Control-Allow-Origin set to the site's own origin",
+      "Content-Security-Policy with the frame-ancestors directive",
+      "X-Content-Type-Options set to the value nosniff"
+    ],
+    "correct_index": 2,
+    "explanation": "frame-ancestors tells the browser which origins may frame the page, so an attacker's site cannot overlay it invisibly to steal clicks; X-Frame-Options is the older equivalent. HSTS enforces HTTPS, CORS headers govern which origins can read responses from scripts, and nosniff stops MIME-type guessing. None of those three prevents framing.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-033",
+    "domain": "sec",
+    "subtopic": "sec.appsec",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "A rich-text editor only allows links that pass a safety check. What does this script print for the three hrefs?",
+    "code_snippet": "function naiveSafe(href) {\n  return !href.startsWith(\"javascript:\");\n}\n\nfunction parsedSafe(href) {\n  const u = new URL(href, \"https://app.example\");\n  return u.protocol === \"https:\" || u.protocol === \"http:\";\n}\n\nfor (const h of [\"/docs?id=7\", \"JavaScript:openPanel()\", \" javascript:openPanel()\"]) {\n  console.log(naiveSafe(h), parsedSafe(h));\n}\n",
+    "code_lang": "javascript",
+    "options": [
+      "true true, true false, true false",
+      "true true, false false, true false",
+      "true true, false false, false false",
+      "true true, true true, true false"
+    ],
+    "correct_index": 0,
+    "explanation": "The naive check is case- and whitespace-sensitive, so 'JavaScript:' and a leading space slip past it. The URL parser lower-cases the scheme and strips leading spaces, so parsedSafe sees javascript: in both cases and rejects them. Allowing known-good schemes on the parsed URL is the robust pattern; blocklisting raw strings is not.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "true true\ntrue false\ntrue false"
+    }
+  },
+  {
+    "id": "sec-b4-034",
+    "domain": "sec",
+    "subtopic": "sec.appsec",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "An API decides whether to send CORS headers with this origin check. What does it print for the three origins?",
+    "code_snippet": "function allowed(origin) {\n  return origin.endsWith(\"example.com\");\n}\n\nfor (const o of [\"https://app.example.com\", \"https://evilexample.com\", \"https://example.com.evil.net\"]) {\n  console.log(o, allowed(o));\n}\n",
+    "code_lang": "javascript",
+    "options": [
+      "true, false, false",
+      "true, false, true",
+      "true, true, true",
+      "true, true, false"
+    ],
+    "correct_index": 3,
+    "explanation": "endsWith('example.com') accepts any origin whose string happens to end that way, including the attacker-registered evilexample.com, while example.com.evil.net fails because it ends differently. Suffix and prefix tests on origins are a common CORS bug. Comparing the full origin against an exact allowlist, scheme and port included, avoids it.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "https://app.example.com true\nhttps://evilexample.com true\nhttps://example.com.evil.net false"
+    }
+  },
+  {
+    "id": "sec-b4-035",
+    "domain": "sec",
+    "subtopic": "sec.appsec",
+    "bloom_level": "debugging",
+    "type": "code_trace",
+    "stem": "A file server checks that the resolved path stays inside the upload folder. What does the script print, and what is wrong with the check?",
+    "code_snippet": "import posixpath\n\nBASE = \"/srv/uploads\"\n\ndef is_inside(name):\n    full = posixpath.normpath(posixpath.join(BASE, name))\n    return full.startswith(BASE)\n\nfor n in [\"a/b.txt\", \"../uploads-archive/keys.txt\", \"../../etc/passwd\"]:\n    print(n, is_inside(n))\n",
+    "code_lang": "python",
+    "options": [
+      "True, False, False: the check correctly blocks both traversal attempts",
+      "True, True, True: normpath leaves .. in place, so no path is blocked by it",
+      "True, True, False: a sibling folder sharing the prefix passes the check",
+      "False, False, False: joining onto BASE makes each path fail the check"
+    ],
+    "correct_index": 2,
+    "explanation": "normpath turns the second name into /srv/uploads-archive/keys.txt, which is outside the upload folder but still starts with the string /srv/uploads. A string prefix test is not a directory test. Comparing path components, for example with os.path.commonpath or Path.is_relative_to after resolving symlinks, closes the gap.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "a/b.txt True\n../uploads-archive/keys.txt True\n../../etc/passwd False"
+    }
+  },
+  {
+    "id": "sec-b4-036",
+    "domain": "sec",
+    "subtopic": "sec.appsec",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "This is the start-up code of a Flask service as deployed to production. What is the most serious problem?",
+    "code_snippet": "import os\nfrom flask import Flask\n\napp = Flask(__name__)\napp.secret_key = os.environ[\"APP_SECRET\"]\n\nif __name__ == \"__main__\":\n    app.run(host=\"0.0.0.0\", port=8080, debug=True)\n",
+    "code_lang": "python",
+    "options": [
+      "host 0.0.0.0 is invalid; Flask accepts 127.0.0.1 or a real hostname as the host",
+      "Port 8080 is unsafe for web traffic; serve the app on port 80 so that browsers trust it",
+      "The secret key is loaded from an environment variable; hard-code it so it stays available",
+      "debug=True exposes an interactive debugger that can run code; disable it in production"
+    ],
+    "correct_index": 3,
+    "explanation": "Flask's debug mode serves the Werkzeug debugger, whose console can execute arbitrary Python if reached, and it shows detailed tracebacks to anyone triggering an error. Production should run with debug off behind a proper WSGI server. Binding 0.0.0.0 is valid (though exposure should be deliberate), port choice has nothing to do with trust, and environment variables are a reasonable place for secrets.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-037",
+    "domain": "sec",
+    "subtopic": "sec.appsec",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A team's Node.js service pulls hundreds of open-source packages. Which practice best reduces the risk of a malicious or vulnerable dependency reaching production?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Install the newest version of each package at every build, so that upstream fixes arrive quickly",
+      "Copy each package's source into the repository once, and stop updating it to avoid surprises",
+      "Lockfiles with integrity hashes, automated vulnerability scanning in CI, and review of new packages",
+      "Trust packages with many downloads, since popularity shows that the code has been reviewed"
+    ],
+    "correct_index": 2,
+    "explanation": "Lockfiles with hashes make builds reproducible and detect tampered packages, scanning flags known vulnerabilities, and reviewing new or changed dependencies catches typosquats and risky additions. Floating to the latest version lets a hijacked release flow straight in, freezing code accumulates unpatched flaws, and download counts say nothing about review.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-038",
+    "domain": "sec",
+    "subtopic": "sec.forensics",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "Why do examiners attach a suspect drive through a hardware write blocker before imaging it?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "It lets the drive be read while preventing any write that would alter the evidence",
+      "It speeds up imaging by caching the drive's contents in the blocker's own memory",
+      "It encrypts the drive's contents so that they stay confidential during transport",
+      "It repairs bad sectors on the drive so that the image hash can match the original"
+    ],
+    "correct_index": 0,
+    "explanation": "Simply attaching a drive to an operating system can update metadata or journals, so a write blocker passes reads through and refuses writes, which lets the examiner show the source was not changed. It neither speeds imaging nor encrypts anything, and repairing sectors would itself modify the evidence.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-039",
+    "domain": "sec",
+    "subtopic": "sec.forensics",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "Failed logins are grouped by source address. What does the triage script print?",
+    "code_snippet": "from collections import defaultdict\n\nevents = [\n    (\"203.0.113.5\", \"ana\"), (\"203.0.113.5\", \"ben\"), (\"203.0.113.5\", \"cy\"), (\"203.0.113.5\", \"dee\"),\n    (\"198.51.100.7\", \"ana\"), (\"198.51.100.7\", \"ana\"), (\"198.51.100.7\", \"ana\"), (\"198.51.100.7\", \"ana\"),\n]\n\nusers, fails = defaultdict(set), defaultdict(int)\nfor ip, user in events:\n    users[ip].add(user)\n    fails[ip] += 1\n\nfor ip in sorted(users):\n    kind = \"spraying\" if len(users[ip]) > 2 else \"brute-force\"\n    print(ip, fails[ip], kind)\n",
+    "code_lang": "python",
+    "options": [
+      "198.51.100.7 4 spraying, then 203.0.113.5 4 brute-force",
+      "203.0.113.5 4 spraying, then 198.51.100.7 4 brute-force",
+      "198.51.100.7 1 brute-force, then 203.0.113.5 4 spraying",
+      "198.51.100.7 4 brute-force, then 203.0.113.5 4 spraying"
+    ],
+    "correct_index": 3,
+    "explanation": "203.0.113.5 tried four different users, the pattern of password spraying (one password across many accounts), while 198.51.100.7 hammered one account, which is brute force. sorted orders the addresses as strings, so 198... prints first, and each address made four attempts. The two patterns need different controls: per-account throttling for brute force, and detection across accounts for spraying.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "198.51.100.7 4 brute-force\n203.0.113.5 4 spraying"
+    }
+  },
+  {
+    "id": "sec-b4-040",
+    "domain": "sec",
+    "subtopic": "sec.forensics",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "An analyst looks for accounts where repeated failures were followed by a success from the same address. What does the query print?",
+    "code_snippet": "CREATE TABLE auth (ts TEXT, ip TEXT, user TEXT, ok INTEGER);\nINSERT INTO auth VALUES\n  ('09:00', '198.51.100.7', 'ana', 0), ('09:01', '198.51.100.7', 'ana', 0),\n  ('09:02', '198.51.100.7', 'ana', 0), ('09:03', '198.51.100.7', 'ana', 1),\n  ('09:05', '192.0.2.10', 'ben', 0), ('09:06', '192.0.2.10', 'ben', 1),\n  ('09:10', '203.0.113.9', 'cy', 0), ('09:11', '203.0.113.9', 'cy', 0),\n  ('09:12', '203.0.113.9', 'cy', 0);\n\nSELECT ip, user, SUM(ok = 0) AS fails\nFROM auth\nGROUP BY ip, user\nHAVING SUM(ok = 0) >= 3 AND SUM(ok = 1) >= 1;\n",
+    "code_lang": "sql",
+    "options": [
+      "203.0.113.9|cy|3",
+      "198.51.100.7|ana|3 and 203.0.113.9|cy|3",
+      "192.0.2.10|ben|1 and 198.51.100.7|ana|3",
+      "198.51.100.7|ana|3"
+    ],
+    "correct_index": 3,
+    "explanation": "SUM(ok = 0) counts failures and SUM(ok = 1) successes per address and user. ana from 198.51.100.7 has three failures and then a success, a likely guessed password that needs urgent review. cy has three failures but no success, and ben has only one failure, so neither passes the HAVING filter.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "198.51.100.7|ana|3"
+    }
+  },
+  {
+    "id": "sec-b4-041",
+    "domain": "sec",
+    "subtopic": "sec.forensics",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "At trial, the defence challenges a seized laptop image. The record shows it was imaged and hashed correctly, but the original laptop then sat in an unlocked office over a weekend, and nobody logged who held it before it reached the lab. What is the weakness?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "A gap in the chain of custody, so the original's handling between people cannot be proven",
+      "The image hash is now invalid, because hashes expire after the evidence is left unattended",
+      "The laptop should have been powered on over the weekend, to keep its memory contents intact",
+      "Nothing is wrong, since a correct image hash proves that the original laptop was never touched"
+    ],
+    "correct_index": 0,
+    "explanation": "Chain of custody documents every transfer and storage location so that tampering can be ruled out; an unlogged weekend in an open office leaves room to argue the original was altered or swapped. The image hash still proves the image matches what was acquired, but not what happened to the original afterwards. Hashes do not expire, and powering a seized device on changes it.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-042",
+    "domain": "sec",
+    "subtopic": "sec.forensics",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A security team must choose where to invest detection effort for a recurring intrusion group. Which kind of indicator gives the most durable detections?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "File hashes of the malware samples found during the last intrusion",
+      "Behavioural patterns in the group's techniques, like its lateral movement",
+      "The IP addresses of the command servers seen in the last campaign",
+      "The domain names that the group registered for its last phishing wave"
+    ],
+    "correct_index": 1,
+    "explanation": "Hashes, IP addresses and domains are cheap for attackers to change, so detections built on them expire quickly. Techniques and behaviours, such as credential dumping followed by remote service creation, are costly to change, so detections built on them keep working across campaigns. Atomic indicators remain useful for quick blocking and for scoping a known incident.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-043",
+    "domain": "sec",
+    "subtopic": "sec.governance",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "In a data classification scheme, what is a label such as 'Restricted' primarily meant to determine?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "The handling rules for the data, such as access, encryption and sharing",
+      "The storage system that holds the data, such as a database or a file share",
+      "The team that created the data, so that its owner is easy to identify",
+      "The retention period, which is fixed at one length for each label"
+    ],
+    "correct_index": 0,
+    "explanation": "Classification exists so that people and systems treat data according to its sensitivity: who may access it, whether it must be encrypted, and how it may be shared or disposed of. Where it is stored and who created it are separate attributes, and retention depends on purpose and obligations rather than being identical for every label.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-044",
+    "domain": "sec",
+    "subtopic": "sec.governance",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A proposed fraud-monitoring control costs 15,000 a year. Analysts estimate it cuts the annualised loss expectancy for card fraud from 40,000 to 10,000. Should the company adopt it, judged on these figures alone?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "No: a residual 10,000 shows that the control fails to remove the risk",
+      "Yes: it saves the full 40,000 a year, well above the cost of 15,000",
+      "No: its 15,000 cost is more than the 10,000 of residual expected loss",
+      "Yes: it removes 30,000 of expected loss for 15,000, a net 15,000 a year"
+    ],
+    "correct_index": 3,
+    "explanation": "A control's value is the reduction in ALE minus its cost: (40,000 - 10,000) - 15,000 = 15,000 a year in favour. Residual risk is expected, since controls rarely remove risk entirely, and counting the whole original ALE as savings or comparing cost with the residual both misuse the model. Qualitative factors may still change the decision.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-045",
+    "domain": "sec",
+    "subtopic": "sec.governance",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "The retention policy deletes customer records seven years after account closure. Run on 6 December 2026, which IDs does the purge query select?",
+    "code_snippet": "CREATE TABLE customers (id INTEGER, closed_on TEXT);\nINSERT INTO customers VALUES\n  (1, NULL), (2, '2018-05-01'), (3, '2019-12-31'), (4, '2020-01-15'), (5, '2024-03-01');\n\nSELECT id FROM customers\nWHERE closed_on IS NOT NULL\n  AND closed_on < date('2026-12-06', '-7 years')\nORDER BY id;\n",
+    "code_lang": "sql",
+    "options": [
+      "2 and 3",
+      "1, 2 and 3",
+      "2, 3 and 4",
+      "2"
+    ],
+    "correct_index": 3,
+    "explanation": "date('2026-12-06', '-7 years') is 2019-12-06, so only closures before that date qualify: record 2 (May 2018). Record 3 closed on 31 December 2019, a few weeks inside the window, and record 4 in 2020. Record 1 has no closure date because the account is still open, and the explicit IS NOT NULL test keeps it out. Purging on schedule enforces the retention promise.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "2"
+    }
+  },
+  {
+    "id": "sec-b4-046",
+    "domain": "sec",
+    "subtopic": "sec.governance",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "An emergency firewall change was pushed at 3 a.m. under the 'urgent fix' path, which skips approval. Two months later an audit finds it opened a database port to the internet, and nobody ever reviewed it. What is the process gap?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Emergency changes should be banned, so that each change waits for the weekly approval board",
+      "The 3 a.m. timing was the problem; changes made at night should be automatically rolled back",
+      "Audits should happen weekly, since the change process itself was working exactly as designed",
+      "Emergency changes need a recorded retrospective review and approval soon after the fact"
+    ],
+    "correct_index": 3,
+    "explanation": "An expedited path is legitimate, but it must still be logged and reviewed promptly, with rollback of anything not ratified, so that risky changes do not persist unnoticed. Banning emergency changes makes urgent fixes impossible, automatic rollbacks by time of day would undo needed fixes, and more frequent audits only detect a gap that the process itself should close.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-047",
+    "domain": "sec",
+    "subtopic": "sec.governance",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "After an insider incident, investigators find a gap in the audit trail of a database administrator's actions. The audit table lived in the same database the administrator managed, with full rights over it. What is the control failure and fix?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Audit logging was too verbose; record fewer events so the table is easier to review regularly",
+      "The administrator lacked training; run awareness sessions on why audit logs must be kept",
+      "The audited person could alter the audit trail; ship audit records to a store they cannot modify",
+      "The database lacked backups; restore last week's backup to recover the deleted audit rows"
+    ],
+    "correct_index": 2,
+    "explanation": "Audit records lose their value if the people they monitor can edit or delete them, which is a separation-of-duties failure. Forwarding audit events in real time to a separately administered, append-only store keeps them trustworthy. Less logging and training do not remove the ability to tamper, and a backup may help this case but leaves the design flaw in place.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-048",
+    "domain": "sec",
+    "subtopic": "sec.governance",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "Policy states that storage buckets must never be public, yet each annual audit finds several. Which approach best makes the policy hold between audits?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Enforce it as code: block public buckets in deployment pipelines and monitor continuously",
+      "Repeat the written policy in the annual training, and ask engineers to sign it each year",
+      "Increase the audit frequency to quarterly, and fine teams for each public bucket found",
+      "Allow public buckets but rename them with random strings, so they are hard to discover"
+    ],
+    "correct_index": 0,
+    "explanation": "Automated guardrails, such as policy checks that reject a public bucket at deploy time and an organisation-wide setting that blocks public access, plus continuous detection of drift, make the rule effective every day instead of once a year. Training and attestations rely on memory, more frequent audits still find problems after exposure, and random names are obscurity.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-049",
+    "domain": "sec",
+    "subtopic": "sec.governance",
+    "bloom_level": "application",
+    "type": "mcq",
+    "stem": "A sign-up flow collects full date of birth, home address and a national ID number, but the only business need is to confirm that users are adults. Applying data minimisation, what should it store?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "The full date of birth, since the age can be recalculated later on",
+      "A record that the user was verified as an adult, plus when and how",
+      "The three fields encrypted, since encryption makes keeping them safe",
+      "The national ID number, since it can prove age if challenged later"
+    ],
+    "correct_index": 1,
+    "explanation": "Data minimisation means collecting and keeping only what the purpose requires; here that is the outcome of the age check and enough metadata to evidence it. Every extra field adds breach impact and obligations. Encryption reduces some risks but does not justify collecting data with no purpose, and an ID number is far more sensitive than the fact it would prove.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b4-050",
+    "domain": "sec",
+    "subtopic": "sec.forensics",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "In the incident response lifecycle, which phase covers writing playbooks, setting up logging and training responders before any incident occurs?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Preparation",
+      "Containment",
+      "Lessons learned",
+      "Detection and analysis"
+    ],
+    "correct_index": 0,
+    "explanation": "Preparation builds the capability to respond: plans, contacts, tooling, log sources and practice, so that responders are not improvising during an incident. Containment, detection and analysis happen once an incident is under way, and lessons learned feed improvements back into preparation after it ends.",
+    "remediation_sim_id": "zero-trust"
+  }
+]
