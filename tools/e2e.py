@@ -752,7 +752,9 @@ with sync_playwright() as p:
             pg.wait_for_timeout(150)
             geo = []
             for _ in range(3):
-                pg.click("[data-lc=next]")
+                # tap Next like a finger does: Playwright's own click first scrolls the sticky control bar to its
+                # in-flow position, which a real tap never does, and that moved the stage off screen on slow runners
+                pg.evaluate("document.querySelector('[data-lc=next]').click()")
                 pg.wait_for_timeout(60 if not phone else 120)
                 geo.append(pg.evaluate("""(()=>{const r=q=>{const e=document.querySelector(q);if(!e)return null;const b=e.getBoundingClientRect();return [b.top,b.bottom]};
                   const d=document.querySelector('#dock').getBoundingClientRect().top,c=r('.lab-ctl'),s=r('#labStage'),n=r('#labNote'),l=r('#labCode li.on'),code=r('#labCodeWin');

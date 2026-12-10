@@ -1,4 +1,4 @@
-# Nexus: the paper world of CS, build report (8 Dec 2026)
+# Nexus: the paper world of CS, build report (10 Dec 2026)
 
 - Live artifact: https://claude.ai/artifact/GLJrHam8KFTTSFWHWQeGSL. It can be installed as a desktop app from its menu.
 - Website project: GitHub `VritantaNextgen/Nexus-OS`, branch `nexus-initial-build`, pushed and ready for a pull request into the default branch.
@@ -24,6 +24,9 @@
 - **Algorithm Lab (7–8 Dec):** 451 step-through algorithms in 36 groups. For each group a writer built the algorithms and a spec, a validator wrote an independent Python reference from the spec alone, and a content editor checked every summary, complexity line and step note (audits in `docs/audit/algo-*`).
 - **Storybooks, slides, sketchbook and welcome page (7 Dec):** 8 storybooks of 8 pages, Present mode for every skill, hand-drawn notes, 56 flowcharts, mind maps and thinking prompts, and a welcome page.
 - **Art:** 894 OpenArt images. The artifact bundle takes them by teaching value under a fixed budget so it stays within an artifact's 512 files; the website has them all.
+- **UX audit and fix wave (10 Dec):** eight auditors used the whole app as students, phone first, and reported 140 findings (`docs/audit/ux-*.md`). Every P0 and P1 was fixed by one owner per area: exams (confirm before finishing, unanswered reported as not attempted, per-question review), first screen and navigation, skill room, Studio diagrams on phones, Algorithm Lab player and search, games (sticky controls, How to play, guided first levels), sketchbook flowcharts and slides.
+- **Study Path (10 Dec):** all 64 skills in prerequisite order, 3 levels, 8/16/24-week plans and goal tracks; "You need / Next" on every chapter; a revision sheet per island; an interview shelf (80 run-checked coding problems, 384 concept questions, 120 aptitude, 25 behavioural) and 24 projects.
+- **New chapters (10 Dec):** theory of computation, compiler design, discrete mathematics, digital logic and architecture, ML maths and AI fundamentals, quorums and Raft, IaC and orchestration: 65 topics, each reviewed by an independent subject reviewer (`docs/audit/content-review-*.md`).
 - **Content:** 128 lectures, 165 free book chapters (51 openly licensed), 79 practice places, 24 GitHub learning repos, 6 Git resources, 45 arXiv papers.
 
 ## How the questions were made and checked
@@ -74,6 +77,9 @@
 | Sketchbook (`verify_notes.py`): 64 skills, 56 flowcharts well formed | PASS |
 | Game engines and levels: 16 games, including the 8 System Design games | 0 problems |
 | End-to-end, website build: every Lab player, every sketchnote, storybooks, slides, the Studio and its games | 331 checks, 0 failures, 0 console errors |
+| Interview shelf (`verify_interview.py`): 80 solutions executed, aptitude answers checked | PASS |
+| Flowcharts and sketch diagrams measured at 390 and 320 px (`verify_charts.py`) | 112 drawings, text ≥ 12 px |
+| Studio diagrams measured at 390 and 320 px (`verify_design.py --render`) | 134 drawings, text ≥ 11.5 px |
 | App states, including a broken or expired exam in progress | 0 failures on both builds |
 
 ## Fixed on 4–7 Dec

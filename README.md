@@ -28,6 +28,7 @@ Every skill is taught by **showing the machine working**: a paper-craft model yo
 | **Storybooks and slides** | 8 illustrated storybooks (64 pages, a recurring cast, a think question per page) and a Present mode for every skill (1,164 topic slides, quizzes, speaker notes, print to PDF). |
 | **Sketchbook** | Hand-drawn notes, 56 flowcharts, a mind map and "imagine / what would break" prompts for all 64 skills. |
 | **Art** | 894 papercraft illustrations made with OpenArt: island banners and skies, game backdrops by day and night, a recurring cast, storybook pages, concept and scene pictures for every skill, System Design pictures for every chapter, case and game, achievement badges, Lab family covers and 324 topic illustrations. Every one has a drawn fallback. |
+| **Study path** | `#path`: every skill in prerequisite order, in 3 levels, as an 8, 16 or 24-week plan with goal tracks (full engineer, placement prep, system design); a revision sheet per island; an interview shelf and 24 projects. |
 | **Welcome page** | `/welcome/`: what Nexus is, with live counts, on the website build. |
 | **Tutor** | Claude explains any skill another way, writes fresh questions, and answers what you ask (via `server/tutor.mjs`). |
 | **Research shelf** | The newest arXiv papers for each island, refreshed daily by a GitHub Action. |
