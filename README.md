@@ -44,6 +44,8 @@ make serve           # build + serve on http://localhost:8787 (tutor works if AN
 ```
 Browser tests need Playwright: `pip install playwright && python -m playwright install chromium`, then `make lessons e2e`. `tools/states.py` checks every state a learner can land in: first run, all mastered, locked skills, a broken or old save, data or tutor offline, dark theme, keyboard only, a 320 px phone, a phone held sideways and offline after a first visit.
 
+**On Windows:** double-click `start-nexus.bat` (or run `.\start-nexus.bat` in PowerShell). It builds the app and opens it at http://localhost:8787. It needs Python 3.10+ and Node.js 18+; set `ANTHROPIC_API_KEY` first if you want the Tutor tab.
+
 Nothing to `npm install`: the site is plain HTML, CSS and JavaScript, the tools are Python standard library, and the server is Node 18+ with no dependencies.
 
 ## Layout
