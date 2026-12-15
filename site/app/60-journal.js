@@ -14,8 +14,9 @@ $('#player').addEventListener('click',e=>{const b=e.target.closest('[data-go]');
   if(b.dataset.go==='review')startReview();
   if(b.dataset.go==='reset'){if(Date.now()-resetArmed>4000){resetArmed=Date.now();b.textContent='Tap again to wipe progress';return}const keep=S.sel;S=fresh(false);S.sel=keep;S.node=byDom(keep)[0].id;S.seeded=true;S.ach={};save();curLesson=null;renderAll();toast('Progress wiped. A fresh start.')}});
 /* ---------- what to study next (journal) ---------- */
-function weakList(){const open={};for(const id in S.box){const q=QIX[id];if(q&&NODE[q.subtopic])open[q.subtopic]=(open[q.subtopic]||0)+1}
-  return N.filter(n=>open[n.id]||(level(n.id)>0&&level(n.id)<4)).sort((a,b)=>(open[b.id]||0)-(open[a.id]||0)||level(a.id)-level(b.id)).slice(0,3).map(n=>[n,open[n.id]||0])}
+function weakList(){const open={},tw=typeof testsWeak==='function'?testsWeak():{};for(const id in S.box){const q=QIX[id];if(q&&NODE[q.subtopic])open[q.subtopic]=(open[q.subtopic]||0)+1}
+  const w=id=>(open[id]||0)+(tw[id]||0); // reviews due plus wrong answers in the latest sitting of each test (49-tests.js)
+  return N.filter(n=>w(n.id)||(level(n.id)>0&&level(n.id)<4)).sort((a,b)=>w(b.id)-w(a.id)||level(a.id)-level(b.id)).slice(0,3).map(n=>[n,open[n.id]||0,tw[n.id]||0])}
 function renderNext(){const el=$('#jNext');if(!el)return;
   const due=dueIds().length,nx=NODE[nextSkill()],nd=DOM[nx.d],newbie=!S.cnt.answers&&!Object.keys(S.lessons||{}).length&&!allPct();
   const nxBtn=`<a class="btn" href="#skill-${slugOf(nx.id)}">${newbie?'Start':'Next lesson'}: ${esc(nx.s)}</a>`;
@@ -24,7 +25,7 @@ function renderNext(){const el=$('#jNext');if(!el)return;
   let ex='';if(last){const t=exTally(last.last.ids.map(id=>QIX[id]||null),last.last.ans);if(t){const wk=D.filter(d=>t.by[d.id]&&t.by[d.id].w).sort((a,b)=>t.by[a.id].c/(t.by[a.id].c+t.by[a.id].w)-t.by[b.id].c/(t.by[b.id].c+t.by[b.id].w))[0];if(wk)ex=`<li><b>From your last mock exam:</b> ${esc(wk.name)} had the most misses (${t.by[wk.id].w} wrong of ${t.by[wk.id].c+t.by[wk.id].w} attempted). <a href="#island-${wk.id}">Visit ${esc(wk.name)}</a></li>`}}
   el.innerHTML=`<h3>What to study next</h3><ul class="jnext">
 ${due?`<li><b>${due} review${due===1?'':'s'} due today.</b> Clear these first: it takes a few minutes and keeps what you learned. <button class="btn sm" data-go="review">Review ${Math.min(10,due)} now</button></li>`:`<li><b>No reviews due.</b> Missed questions land in the review queue and come back here.</li>`}
-${w.length?`<li><b>Weakest skills:</b> <span class="skl">${w.map(([n,o])=>`<a class="chip" href="#skill-${slugOf(n.id)}"><span class="dot" style="--dc:${DOM[n.d].color}"></span>${esc(n.s)}<span class="muted">${o?`${o} to review`:LV[level(n.id)].toLowerCase()}</span></a>`).join('')}</span></li>`:''}
+${w.length?`<li><b>Weakest skills:</b> <span class="skl">${w.map(([n,o,tw])=>`<a class="chip" href="#skill-${slugOf(n.id)}"><span class="dot" style="--dc:${DOM[n.d].color}"></span>${esc(n.s)}<span class="muted">${o?`${o} to review`:tw?`${tw} wrong in tests`:LV[level(n.id)].toLowerCase()}</span></a>`).join('')}</span></li>`:''}
 ${ex}<li><b>New ground:</b> ${esc(nx.s)} on ${esc(nd.name)}. ${nxBtn}</li></ul>`}
 $('#jNext')&&$('#jNext').addEventListener('click',e=>{const b=e.target.closest('[data-go=review]');if(b)startReview()});
 
@@ -65,55 +66,69 @@ $('#gates').addEventListener('click',e=>{const b=e.target.closest('[data-exam]')
   const d=e.target.closest('[data-exdrop]');if(!d)return;if(!d.dataset.sure){d.dataset.sure='1';d.textContent='Tap again to discard';return}S.exlive=null;save();renderGates()});
 let EX=null,exBack=null;const exEl=$('#exam');
 function exOpen(){exBack=document.activeElement;exEl.hidden=false;document.body.style.overflow='hidden'}
-function exClose(){if(EX)clearInterval(EX.t);EX=null;exEl.hidden=true;exEl.innerHTML='';document.body.style.overflow='';renderGates();exBack&&exBack.isConnected&&exBack.focus({preventScroll:true})}
+function exClose(){const wasT=EX&&EX.T;if(EX)clearInterval(EX.t);if(TSJ&&TSJ.panel){TSJ.panel.destroy();TSJ=null}EX=null;exEl.hidden=true;exEl.innerHTML='';document.body.style.overflow='';renderGates();
+  if(wasT){if(ROUTE==='tests')renderTests();if(ROUTE==='skill'&&RTAB==='practice'&&typeof renderTab==='function')renderTab()}
+  exBack&&exBack.isConnected&&exBack.focus({preventScroll:true});exBack=null}
 function startExam(k){
   const live=S.exlive&&S.exlive.k===k?S.exlive:null;let qs,ans,flag,i=0,end;
   if(live){qs=live.ids.map(id=>QIX[id]).filter(Boolean);if(qs.length!==live.ids.length){S.exlive=null;return startExam(k)}ans=live.ans.slice();flag=live.flag.slice();i=live.i||0;end=live.end}
   else{if(S.exlive)return;qs=mockSet(k);if(!qs.length)return;ans=qs.map(()=>-1);flag=qs.map(()=>false);end=Date.now()+exMin(k)*60000}
   EX={k,qs,ans,flag,i,end,done:false,view:'q',back:!!live,away:!!live&&end<=Date.now()};exOpen();drawExam();clearInterval(EX.t);EX.t=setInterval(tick,1000);tick();if(!EX.done)exFocus()}
 function exFocus(){const h=$('#exTitle');h&&h.focus({preventScroll:true})}
-function tick(){if(!EX||EX.done)return;const s=Math.max(0,Math.round((EX.end-Date.now())/1000)),t=$('#exTimer');if(t){t.textContent=pad(Math.floor(s/60))+':'+pad(s%60);t.classList.toggle('low',s<300)}if(s<=0)finishExam()}
+function tick(){if(!EX||EX.done)return;if(EX.T){testsTick();return}const s=Math.max(0,Math.round((EX.end-Date.now())/1000)),t=$('#exTimer');if(t){t.textContent=pad(Math.floor(s/60))+':'+pad(s%60);t.classList.toggle('low',s<300)}if(s<=0)finishExam()}
 /* the paper in progress is saved after every change, so a closed tab or a dead battery loses nothing; the clock keeps running, as in a real exam */
-function keepExam(){if(!EX||EX.done)return;S.exlive={k:EX.k,ids:EX.qs.map(q=>q.id),ans:EX.ans.slice(),flag:EX.flag.slice(),i:EX.i,end:EX.end};save()}
+function keepExam(){if(!EX||EX.done)return;if(EX.T){testsKeep();return}S.exlive={k:EX.k,ids:EX.qs.map(q=>q.id),ans:EX.ans.slice(),flag:EX.flag.slice(),i:EX.i,end:EX.end};save()}
 /* code lines wrap with a hanging indent, so the line that decides the output is never cut off on a phone */
 function codeHtml(s){return`<pre class="qcode"><code>${String(s).replace(/\t/g,'    ').split('\n').map(l=>{const n=Math.min(24,l.length-l.trimStart().length)+2;return`<span style="padding-left:${n}ch;text-indent:-${n}ch">${esc(l)||' '}</span>`}).join('')}</code></pre>`}
 const FLAGI='<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" class="fi"><path d="M3 15V2h9l-2 3.5L12 9H4.5" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
-function qBtn(j,cur){const a=EX.ans[j]>=0,f=EX.flag[j];return`<button class="${a?'ans':''}${f?' flag':''}${cur?' cur':''}" style="--dc:${DOM[EX.qs[j].domain].color}" data-j="${j}" aria-label="Question ${j+1}, ${a?'answered':'not answered'}${f?', flagged':''}"${cur?' aria-current="true"':''}>${j+1}${f?FLAGI:''}</button>`}
-function drawExam(){keepExam();
-  const q=EX.qs[EX.i],d=DOM[q.domain],answeredN=EX.ans.filter(a=>a>=0).length,flagN=EX.flag.filter(Boolean).length,T=EX.qs.length;
-  const head=`<div class="exhead"><div class="exttl"><h3 id="exTitle" tabindex="-1">Mock exam ${ROMAN[EX.k]}</h3><span class="muted small exprog">${answeredN} of ${T} answered${flagN?`, ${flagN} flagged`:''}</span></div><span class="timer" id="exTimer" aria-live="off"></span><button class="btn sm ghost" data-e="all" aria-pressed="${EX.view!=='q'}">All ${T}</button><button class="btn sm ghost" data-e="quit">Leave for now</button></div>${EX.back?`<p class="exnote" role="status">Welcome back. Your answers were kept, and the clock kept running while you were away: ${fmtLeft(EX.end-Date.now())} left.</p>`:''}`;
-  EX.back=false;
-  if(EX.view==='confirm'){const u=T-answeredN,fu=EX.ans.indexOf(-1);
-    exEl.innerHTML=head+`<div class="exconfirm sheet" role="alertdialog" aria-modal="true" aria-labelledby="exCfH" aria-describedby="exCfP"><h3 id="exCfH">Finish the exam now?</h3><p id="exCfP">You have <b>${u} unanswered</b> and <b>${flagN} flagged</b> question${flagN===1?'':'s'}, with ${fmtLeft(EX.end-Date.now())} left on the clock. ${u?'Unanswered questions score zero; they are reported as not attempted. ':''}Once you finish, the answers are final.</p><div class="acts"><button class="btn" data-e="back" id="exKeep">Keep going</button><button class="btn ghost" data-e="finishgo">Finish and see results</button></div>${fu>=0?`<p style="margin-top:12px"><button class="btn sm ghost" data-j="${fu}">Go to the first unanswered (question ${fu+1})</button></p>`:''}</div>`;
+/* the paper's sections: a boss mock's are its islands; a test paper's come from its spec EX.T (49-tests.js) */
+const exKey=q=>EX.T?String(q.sec):q.domain;
+function exSecs(){return EX.T?EX.T.secs.map((s,si)=>({id:String(si),name:s.name,short:s.short,color:s.color,lock:!!(EX.st&&EX.st.lock[si]),idx:EX.qs.map((q,j)=>q.sec===si?j:-1).filter(j=>j>=0)})).filter(s=>s.idx.length)
+  :D.map(x=>({id:x.id,name:x.name,short:SHORT[x.id],color:x.color,lock:false,idx:EX.qs.map((y,j)=>y.domain===x.id?j:-1).filter(j=>j>=0)}))}
+const exColor=j=>EX.T?EX.T.secs[EX.qs[j].sec].color:DOM[EX.qs[j].domain].color;
+const exLeft=()=>EX.T?testsLeftMs():EX.end-Date.now();
+const exLk=j=>!!(EX.T&&tsLocked(j));
+function qBtn(j,cur){const a=EX.ans[j]>=0,f=EX.flag[j],lk=exLk(j);return`<button class="${a?'ans':''}${f?' flag':''}${cur?' cur':''}" style="--dc:${exColor(j)}" data-j="${j}" aria-label="Question ${j+1}, ${a?'answered':'not answered'}${f?', flagged':''}${lk?', time up':''}"${cur?' aria-current="true"':''}${lk?' disabled':''}>${j+1}${f?FLAGI:''}</button>`}
+function drawExam(){if(EX.T)testsSync();keepExam();
+  const q=EX.qs[EX.i],secs=exSecs(),d=secs.find(x=>x.id===exKey(q))||secs[0],answeredN=EX.ans.filter(a=>a>=0).length,flagN=EX.flag.filter(Boolean).length,T=EX.qs.length,left=exLeft(),word=EX.T?'test':'exam';
+  const clock=!EX.T||EX.T.timing==='paper'?'<span class="timer" id="exTimer" aria-live="off"></span>':EX.T.timing==='section'?'<span class="tclocks"><span class="timer" id="exTimer" aria-live="off" title="Time left in this section"></span><small>this section · paper <b id="exTimerAll"></b></small></span>':'<span class="tclocks"><span class="timer up" id="exTimer" aria-live="off" title="Time taken"></span><small>untimed</small></span>';
+  const head=`<div class="exhead"><div class="exttl"><h3 id="exTitle" tabindex="-1">${EX.T?esc(EX.T.title):`Mock exam ${ROMAN[EX.k]}`}</h3><span class="muted small exprog">${answeredN} of ${T} answered${flagN?`, ${flagN} flagged`:''}</span></div>${clock}<button class="btn sm ghost" data-e="all" aria-pressed="${EX.view!=='q'}">All ${T}</button><button class="btn sm ghost" data-e="quit">Leave for now</button></div>${EX.back?`<p class="exnote" role="status">Welcome back. Your answers were kept${left!=null?`, and the clock kept running while you were away: ${fmtLeft(left)} left`:''}.</p>`:''}${EX.note?`<p class="exnote" role="status">${esc(EX.note)}</p>`:''}`;
+  EX.back=false;EX.note='';
+  if(EX.view==='confirm'){const u=T-answeredN,fu=EX.ans.findIndex((a,j)=>a<0&&!exLk(j));
+    exEl.innerHTML=head+`<div class="exconfirm sheet" role="alertdialog" aria-modal="true" aria-labelledby="exCfH" aria-describedby="exCfP"><h3 id="exCfH">Finish the ${word} now?</h3><p id="exCfP">You have <b>${u} unanswered</b> and <b>${flagN} flagged</b> question${flagN===1?'':'s'}${left!=null?`, with ${fmtLeft(left)} left on the clock`:''}. ${u?'Unanswered questions score zero; they are reported as not attempted. ':''}Once you finish, the answers are final.</p><div class="acts"><button class="btn" data-e="back" id="exKeep">Keep going</button><button class="btn ghost" data-e="finishgo">Finish and see results</button></div>${fu>=0?`<p style="margin-top:12px"><button class="btn sm ghost" data-j="${fu}">Go to the first unanswered (question ${fu+1})</button></p>`:''}</div>`;
     tick();$('#exKeep').focus();return}
   if(EX.view==='all'){
     exEl.innerHTML=head+`<div class="exall sheet"><h3>All ${T} questions</h3><p class="muted" style="margin:6px 0 10px">${answeredN} answered, ${T-answeredN} unanswered, ${flagN} flagged. Select a number to go to that question.</p>
 <p class="exlegend"><span><i class="lg ans"></i>Answered</span><span><i class="lg"></i>Unanswered</span><span><i class="lg">${FLAGI}</i>Flagged</span></p>
-${D.map(x=>{const idx=EX.qs.map((y,j)=>y.domain===x.id?j:-1).filter(j=>j>=0);if(!idx.length)return'';const a=idx.filter(j=>EX.ans[j]>=0).length;return`<h4 class="exsec" style="--dc:${x.color}"><span class="dot"></span>${esc(x.name)} <small>${a} of ${idx.length} answered</small></h4><div class="qnav">${idx.map(j=>qBtn(j,j===EX.i)).join('')}</div>`}).join('')}
-<div class="acts exend"><button class="btn ghost" data-e="back">Back to question ${EX.i+1}</button><button class="btn" data-e="finish">Finish exam…</button></div></div>`;
+${secs.map(x=>{const idx=x.idx;if(!idx.length)return'';const a=idx.filter(j=>EX.ans[j]>=0).length;return`<h4 class="exsec" style="--dc:${x.color}"><span class="dot"></span>${esc(x.name)} <small>${a} of ${idx.length} answered${x.lock?' · time up':''}</small></h4><div class="qnav">${idx.map(j=>qBtn(j,j===EX.i)).join('')}</div>`}).join('')}
+<div class="acts exend"><button class="btn ghost" data-e="back">Back to question ${EX.i+1}</button><button class="btn" data-e="finish">Finish ${word}…</button></div></div>`;
     tick();return}
-  exEl.innerHTML=head+`<div class="exbody"><div class="exside"><div class="secs" role="group" aria-label="Sections">${D.map(x=>{const idx=EX.qs.map((y,j)=>y.domain===x.id?j:-1).filter(j=>j>=0);if(!idx.length)return'';const a=idx.filter(j=>EX.ans[j]>=0).length,on=x.id===q.domain;return`<button class="chip${on?' on':''}" data-sec="${x.id}" style="--dc:${x.color}" aria-pressed="${on}"><span class="dot"></span>${esc(SHORT[x.id])} <small>${a}/${idx.length}</small></button>`}).join('')}</div>
-<div class="qnav" role="group" aria-label="${esc(d.name)} questions">${EX.qs.map((x,j)=>x.domain!==q.domain?'':qBtn(j,j===EX.i)).join('')}</div>${flagN?`<p class="muted small" style="margin-top:10px">${flagN} flagged in all sections</p>`:''}
-<div class="exend"><button class="btn ghost sm" data-e="all">See all ${T} questions</button><button class="btn sm ghost" data-e="finish">Finish exam…</button></div></div>
-<div class="sheet exq" style="border-top:6px solid ${d.color}"><div class="qtop"><span>${esc(d.name)}</span><span>Question ${EX.i+1} of ${T}</span></div><p class="stem">${esc(q.stem)}</p>${q.code_snippet?codeHtml(q.code_snippet):''}
-${q.options.map((o,k)=>`<button class="opt${EX.ans[EX.i]===k?' pick':''}" data-pick="${k}" aria-pressed="${EX.ans[EX.i]===k}"><b>${'ABCD'[k]}</b><span>${esc(o)}</span></button>`).join('')}
-<div class="acts"><button class="btn ghost sm" data-e="prev" ${EX.i?'':'disabled'}>Previous</button><button class="btn ghost sm" data-e="flag" aria-pressed="${EX.flag[EX.i]}">${EX.flag[EX.i]?'Unflag':'Flag for later'}</button><button class="btn sm" data-e="next">${EX.i<T-1?'Next':'Review answers'}</button></div></div></div>`;
+  const lk=exLk(EX.i),card=q.kind==='code'?testsCodeHtml(q,EX.i):`<div class="sheet exq" style="border-top:6px solid ${d.color}"><div class="qtop"><span>${esc(d.name)}${q.apt&&q.topic?` · ${esc(String(q.topic).replace(/-/g,' '))}`:''}</span><span>Question ${EX.i+1} of ${T}</span></div>${q.passage_id&&TS&&TS.pass[q.passage_id]?`<details class="tpass" open><summary>Passage</summary><div class="tpbody">${ivmd(TS.pass[q.passage_id])}</div></details>`:''}${q.apt?`<div class="stem">${ivmd(q.stem)}</div>`:`<p class="stem">${esc(q.stem)}</p>`}${q.code_snippet?codeHtml(q.code_snippet):''}
+${q.options.map((o,k)=>`<button class="opt${EX.ans[EX.i]===k?' pick':''}" data-pick="${k}" aria-pressed="${EX.ans[EX.i]===k}"${lk?' disabled':''}><b>${'ABCD'[k]}</b><span>${q.apt?mdInline(o):esc(o)}</span></button>`).join('')}
+<div class="acts"><button class="btn ghost sm" data-e="prev" ${EX.i?'':'disabled'}>Previous</button><button class="btn ghost sm" data-e="flag" aria-pressed="${EX.flag[EX.i]}">${EX.flag[EX.i]?'Unflag':'Flag for later'}</button><button class="btn sm" data-e="next">${EX.i<T-1?'Next':'Review answers'}</button></div></div>`;
+  exEl.innerHTML=head+`<div class="exbody${q.kind==='code'?' tcbody':''}"><div class="exside"><div class="secs" role="group" aria-label="Sections">${secs.map(x=>{if(!x.idx.length)return'';const a=x.idx.filter(j=>EX.ans[j]>=0).length,on=x.id===d.id;return`<button class="chip${on?' on':''}" data-sec="${x.id}" style="--dc:${x.color}" aria-pressed="${on}"${x.lock?' disabled':''}><span class="dot"></span>${esc(x.short)} <small>${x.lock?'time up':`${a}/${x.idx.length}`}</small></button>`}).join('')}</div>
+<div class="qnav" role="group" aria-label="${esc(d.name)} questions">${EX.qs.map((x,j)=>exKey(x)!==exKey(q)?'':qBtn(j,j===EX.i)).join('')}</div>${flagN?`<p class="muted small" style="margin-top:10px">${flagN} flagged in all sections</p>`:''}
+<div class="exend"><button class="btn ghost sm" data-e="all">See all ${T} questions</button><button class="btn sm ghost" data-e="finish">Finish ${word}…</button></div></div>
+${card}</div>`;
+  if(EX.T){if(q.kind==='code')testsCodeMount();else if(TSJ&&TSJ.panel){TSJ.panel.destroy();TSJ=null}}
   tick();
 }
+/* moving through a paper skips any section whose time is up (placement papers) */
+function exStep(dir){let i=EX.i+dir;while(i>=0&&i<EX.qs.length&&exLk(i))i+=dir;return i}
 exEl.addEventListener('click',e=>{if(!EX)return;const t=e.target;
   const fl=t.closest('[data-rf]');if(fl&&EX.done){EX.filter=fl.dataset.rf;drawReview();return}
-  const pk=t.closest('[data-pick]');if(pk&&!EX.done){EX.ans[EX.i]=+pk.dataset.pick;drawExam();return}
-  const j=t.closest('[data-j]');if(j&&!EX.done){EX.i=+j.dataset.j;EX.view='q';drawExam();exEl.scrollTop=0;return}
-  const sc=t.closest('[data-sec]');if(sc&&!EX.done){const i=EX.qs.findIndex(q=>q.domain===sc.dataset.sec);if(i>=0){EX.i=i;drawExam()}return}
+  const pk=t.closest('[data-pick]');if(pk&&!EX.done){if(exLk(EX.i))return;EX.ans[EX.i]=+pk.dataset.pick;drawExam();return}
+  const j=t.closest('[data-j]');if(j&&!EX.done){if(exLk(+j.dataset.j))return;EX.i=+j.dataset.j;EX.view='q';drawExam();exEl.scrollTop=0;return}
+  const sc=t.closest('[data-sec]');if(sc&&!EX.done){const i=EX.qs.findIndex(q=>exKey(q)===sc.dataset.sec);if(i>=0&&!exLk(i)){EX.i=i;drawExam();exEl.scrollTop=0}return}
   const a=t.closest('[data-e]');if(!a)return;const v=a.dataset.e;
-  if(v==='prev'&&EX.i>0){EX.i--;drawExam()}
-  if(v==='next'){if(EX.i<EX.qs.length-1){EX.i++;drawExam()}else{EX.view='all';drawExam();exEl.scrollTop=0}}
+  if(v==='prev'&&EX.i>0){const i=exStep(-1);if(i>=0){EX.i=i;drawExam()}}
+  if(v==='next'){const i=exStep(1);if(i<EX.qs.length){EX.i=i;drawExam()}else{EX.view='all';drawExam();exEl.scrollTop=0}}
   if(v==='all'){EX.view=EX.view==='all'?'q':'all';drawExam();exEl.scrollTop=0}
   if(v==='back'){EX.view='q';drawExam()}
   if(v==='flag'){EX.flag[EX.i]=!EX.flag[EX.i];drawExam()}
   if(v==='finish'){EX.view='confirm';drawExam();exEl.scrollTop=0}
   if(v==='finishgo')finishExam();
-  if(v==='quit'){const left=fmtLeft(EX.end-Date.now());exClose();toast(`Paper saved. The clock keeps running: ${left} left.`)}
+  if(v==='quit'){const l=exLeft();exClose();toast(l!=null?`Paper saved. The clock keeps running: ${fmtLeft(l)} left.`:'Paper saved. Pick it up again whenever you like.')}
   if(v==='close')exClose();
   if(v==='review'){exClose();startReview()}
   if(v==='visit'){const d=a.dataset.d;exClose();go('island-'+d)}});
@@ -130,7 +145,7 @@ function radar(by){const cx=240,cy=200,R=108,pts=D.map((d,i)=>{const a=-Math.PI/
     o+=`<text x="${x.toFixed(1)}" y="${(y+dy).toFixed(1)}" text-anchor="${anc}"><tspan x="${x.toFixed(1)}">${esc(SHORT[p.d.id])}</tspan><tspan x="${x.toFixed(1)}" dy="20" class="${p.n?'v':'na'}">${p.n?Math.round(p.v*100)+'%':'not attempted'}</tspan></text>`});
   return o+'</svg>'}
 function finishExam(){
-  if(!EX||EX.done)return;EX.done=true;clearInterval(EX.t);S.exlive=null;if(!S.exams||typeof S.exams!=='object')S.exams={};
+  if(!EX||EX.done)return;if(EX.T){testsFinish();return}EX.done=true;clearInterval(EX.t);S.exlive=null;if(!S.exams||typeof S.exams!=='object')S.exams={};
   const timeout=EX.end<=Date.now()+500;let xp=0;
   EX.qs.forEach((q,j)=>{const ok=EX.ans[j]===q.correct_index;
     if(ok&&!S.seen[q.id]){S.seen[q.id]=1;if(!locked(q.subtopic)){S.pts[q.subtopic]=Math.min(8,(S.pts[q.subtopic]||0)+1)}xp+=10}if(!ok&&EX.ans[j]>=0){S.box[q.id]=1;S.due[q.id]=today()}});
@@ -163,10 +178,15 @@ ${notReached.length?`<h4 style="margin-top:16px">You did not reach</h4><p class=
   exEl.querySelectorAll('.tscroll').forEach(w=>{const f=()=>w.classList.toggle('more',w.scrollWidth>w.clientWidth+2&&w.scrollLeft+w.clientWidth<w.scrollWidth-2);f();w.addEventListener('scroll',f,{passive:true})});
   EX.filter=t.w?'wrong':t.u?'skip':'all';drawReview();exEl.scrollTop=0;exFocus();
 }
-function drawReview(){const el=$('#exRev');if(!el)return;const st=j=>EX.ans[j]<0?'skip':EX.ans[j]===EX.qs[j].correct_index?'right':'wrong';
+function drawReview(){const el=$('#exRev');if(!el)return;const st=j=>EX.qs[j].kind==='code'?testsCodeStatus(j):EX.ans[j]<0?'skip':EX.ans[j]===EX.qs[j].correct_index?'right':'wrong';
   const F=[['all','All'],['wrong','Wrong'],['skip','Not attempted'],['flag','Flagged'],['right','Right']],has=f=>EX.qs.map((_,j)=>j).filter(j=>f==='all'||(f==='flag'?EX.flag[j]:st(j)===f));
-  const list=has(EX.filter),L={right:'Right',wrong:'Wrong',skip:'Not attempted'};
+  const list=has(EX.filter),L={right:'Right',wrong:'Wrong',skip:'Not attempted'},LC={right:'All tests passed',wrong:'Some tests failed',skip:'Not submitted'};
   el.innerHTML=`<h3>Question by question</h3><div class="filters" role="group" aria-label="Show">${F.map(([k,l])=>`<button class="chip" data-rf="${k}" aria-pressed="${EX.filter===k}">${l} <small>${has(k).length}</small></button>`).join('')}</div>
-${list.length?`<ol class="rvlist">${list.map(j=>{const q=EX.qs[j],s=st(j),n=NODE[q.subtopic],a=EX.ans[j];return`<li class="rvi ${s}" style="--dc:${DOM[q.domain].color}"><div class="qtop"><span>Question ${j+1} · ${esc(SHORT[q.domain])} · ${esc(n?n.s:'')}</span><span class="tag ${s}">${L[s]}${EX.flag[j]?` · ${FLAGI} flagged`:''}</span></div><p class="stem">${esc(q.stem)}</p>${q.code_snippet?codeHtml(q.code_snippet):''}
-<p class="ya ${s}"><b>Your answer:</b> ${a<0?'not attempted':`${'ABCD'[a]}. ${esc(q.options[a])}`}</p>${s==='right'?'':`<p class="ra"><b>Right answer:</b> ${'ABCD'[q.correct_index]}. ${esc(q.options[q.correct_index])}</p>`}<div class="expl">${esc(q.explanation)}</div>${n?`<p style="margin-top:8px"><a href="#skill-${slugOf(n.id)}" data-e="close">Open ${esc(n.s)}</a></p>`:''}</li>`}).join('')}</ol>`:`<p class="empty">No questions in this group.</p>`}`}
+${list.length?`<ol class="rvlist">${list.map(j=>{const q=EX.qs[j],s=st(j),n=NODE[q.subtopic],a=EX.ans[j],ap=!!q.apt;
+  const where=EX.T?`${esc(EX.T.secs[q.sec].short)}${n?' · '+esc(n.s):q.topic?' · '+esc(String(q.topic).replace(/-/g,' ')):''}`:`${esc(SHORT[q.domain])} · ${esc(n?n.s:'')}`;
+  const head=`<div class="qtop"><span>Question ${j+1} · ${where}</span><span class="tag ${s}">${(q.kind==='code'?LC:L)[s]}${EX.flag[j]?` · ${FLAGI} flagged`:''}</span></div>`;
+  if(q.kind==='code')return`<li class="rvi ${s}" style="--dc:${exColor(j)}">${head}<p class="stem"><b>${esc(q.prob.title)}</b></p>${testsCodeReview(q,j)}</li>`;
+  const o=k=>ap?mdInline(q.options[k]):esc(q.options[k]);
+  return`<li class="rvi ${s}" style="--dc:${exColor(j)}">${head}${q.passage_id&&TS&&TS.pass[q.passage_id]?`<details class="tpass"><summary>Passage</summary><div class="tpbody">${ivmd(TS.pass[q.passage_id])}</div></details>`:''}${ap?`<div class="stem">${ivmd(q.stem)}</div>`:`<p class="stem">${esc(q.stem)}</p>`}${q.code_snippet?codeHtml(q.code_snippet):''}
+<p class="ya ${s}"><b>Your answer:</b> ${a<0?'not attempted':`${'ABCD'[a]}. ${o(a)}`}</p>${s==='right'?'':`<p class="ra"><b>Right answer:</b> ${'ABCD'[q.correct_index]}. ${o(q.correct_index)}</p>`}<div class="expl">${ap?ivmd(q.explanation):esc(q.explanation)}</div>${n?`<p style="margin-top:8px"><a href="#skill-${slugOf(n.id)}" data-e="close">Open ${esc(n.s)}</a></p>`:''}</li>`}).join('')}</ol>`:`<p class="empty">No questions in this group.</p>`}`}
 exEl.addEventListener('click',e=>{const j=e.target.closest('[data-e=jump]');if(j){e.preventDefault();const r=$('#exRev');r&&r.scrollIntoView({behavior:REDUCED?'auto':'smooth',block:'start'})}},true);

@@ -1,0 +1,1081 @@
+{
+ "skill": "db.algebra",
+ "topics": {
+  "selection-sigma": {
+   "first_principles": "Before 1970, programs reached data by following pointers through a database's physical structure: open this\nfile, walk this chain of records, test each one in a loop. Every question needed new navigation code, and\nchanging the storage broke the programs. Edgar Codd proposed treating data as relations (tables of rows) and\nasking questions with a few mathematical operators whose meaning does not depend on storage. Selection is the\nfirst and simplest: \"give me the rows that satisfy this condition\". Writing it as an operator rather than a loop\nlets the database choose how to find those rows (scan, index, partition) while the answer stays fixed. The cost\nof the abstraction is that you state what you want and must trust the engine to find it efficiently, which is\nthe optimiser's job.",
+   "intuition": "Picture the relation as a **stack of index cards**, one card per row, every card with the same fields. Selection\nis a **test you hold each card up to**: cards that pass go into a new stack, cards that fail are set aside. The\nnew stack has the same fields on every card (nothing is cut off) and never more cards than you started with. Two\ntests in a row give the same stack whichever you apply first, but the stack you carry in between can be much\nsmaller one way than the other.",
+   "steps": [
+    "**Name the parts.** In `σ_p(R)`, R is the input relation and p is the **predicate**: a condition that is true\nor false for each row. Predicates compare attributes with constants or with each other: `city = 'Paris'`,\n`total > 25`, `id < customer_id`.",
+    "**Apply row by row.** For each row of R, evaluate p using that row's values only. Keep the row if p is true.\nSelection never looks at other rows, so it cannot express \"the most expensive order\" on its own.",
+    "**Read the result's shape.** The result has exactly R's attributes (its **schema** is unchanged) and between 0\nand |R| rows, where |R| is the number of rows. That is why selection is called a filter: it changes height,\nnever width.",
+    "**Combine conditions.** Predicates combine with AND, OR and NOT. Two useful identities: `σ_(a AND b)(R) =\nσ_a(σ_b(R))` (a cascade), and `σ_a(σ_b(R)) = σ_b(σ_a(R))` (selections commute). Also `σ_(a OR b)(R) = σ_a(R) ∪\nσ_b(R)`.",
+    "**Translate to SQL.** `σ_p(R)` is `SELECT * FROM R WHERE p`. The SQL keyword SELECT is the column list\n(projection), so the algebra's \"select\" lives in WHERE. A stack of selections becomes one WHERE clause with the\npredicates joined by AND.",
+    "**Respect NULL.** SQL predicates have three outcomes: true, false and unknown (any comparison with NULL is\nunknown). WHERE keeps only true rows. So `σ_p(R)` and `σ_NOT p(R)` together can miss rows whose attributes are\nNULL."
+   ],
+   "examples": [
+    {
+     "title": "Compound predicates on the shop data",
+     "level": "basic",
+     "problem": "Using Customers(1 Asha Paris, 2 Ben Rome, 3 Chloe Paris, 4 Dev Oslo) and Orders(10 for customer 1 total 50, 11\nfor 1 total 30, 12 for 3 total 20, 13 for 3 total 40), evaluate `σ_(city='Paris' OR id>3)(Customers)` and\n`σ_(customer_id=1 AND total>=30)(Orders)`.",
+     "solution": "First query, row by row:\n- 1 Asha Paris: Paris, true. **Keep**.\n- 2 Ben Rome: not Paris, and 2 > 3 is false. Drop.\n- 3 Chloe Paris: **keep**.\n- 4 Dev Oslo: not Paris, but 4 > 3 is true, so OR is true. **Keep**.\nResult: rows 1, 3, 4 with all three columns.\n\nSecond query: order 10 (customer 1, 50 >= 30) **keep**; 11 (customer 1, 30 >= 30) **keep**, the boundary\ncounts; 12 and 13 belong to customer 3, drop. Result: orders 10 and 11.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\n\nSELECT * FROM customers WHERE city = 'Paris' OR id > 3 ORDER BY id;\nSELECT '--';\nSELECT * FROM orders WHERE customer_id = 1 AND total >= 30 ORDER BY id;\n",
+      "output": "1|Asha|Paris\n3|Chloe|Paris\n4|Dev|Oslo\n--\n10|1|50\n11|1|30"
+     }
+    },
+    {
+     "title": "Same answer, different work",
+     "level": "exam",
+     "problem": "Show that `σ_city='Paris'(σ_id>1(Customers))` and `σ_id>1(σ_city='Paris'(Customers))` give the same result, and\ncount the rows carried between the two steps in each order. Which order would an optimiser prefer?",
+     "solution": "Order A, id > 1 first: rows 2, 3, 4 survive (**3 rows** carried), then Paris keeps only 3 Chloe.\n\nOrder B, Paris first: rows 1, 3 survive (**2 rows** carried), then id > 1 keeps only 3 Chloe.\n\nBoth end with the single row (3, Chloe, Paris), as the commutativity rule promises: a row is in the result if\nand only if both predicates are true for it, which does not depend on order.\n\nThe optimiser prefers to apply the more **selective** predicate first (the one that keeps fewer rows), here\ncity = 'Paris', or better, uses an index for it so the other rows are never read. With 4 rows it hardly\nmatters; with 10 million rows and a 0.1% predicate it is everything.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\n\nSELECT COUNT(*) FROM customers WHERE id > 1;\nSELECT * FROM (SELECT * FROM customers WHERE id > 1) WHERE city = 'Paris';\nSELECT '--';\nSELECT COUNT(*) FROM customers WHERE city = 'Paris';\nSELECT * FROM (SELECT * FROM customers WHERE city = 'Paris') WHERE id > 1;\n",
+      "output": "3\n3|Chloe|Paris\n--\n2\n3|Chloe|Paris"
+     }
+    },
+    {
+     "title": "The row that is in neither half",
+     "level": "tricky",
+     "problem": "A fifth customer (5, Eve) has an unknown city, stored as NULL. Compute `σ_city='Paris'(Customers)` and\n`σ_city<>'Paris'(Customers)`. Do the two results together contain every customer?",
+     "solution": "Paris: Asha and Chloe (2 rows). Not Paris: Ben and Dev (2 rows). Total **4**, but there are **5** customers.\n\nEve is missing from both: `NULL = 'Paris'` is unknown, and `NULL <> 'Paris'` is also unknown, and WHERE keeps\nonly rows where the predicate is **true**. In pure two-valued algebra `σ_p(R) ∪ σ_NOT p(R) = R`; in SQL that\nidentity fails whenever p touches a NULL.\n\nTo include unknown cities on the \"not Paris\" side, write it explicitly: `city <> 'Paris' OR city IS NULL`\n(or a NULL-safe comparison where the dialect has one).",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\n\nINSERT INTO customers VALUES (5,'Eve',NULL);\nSELECT COUNT(*) FROM customers WHERE city = 'Paris';\nSELECT COUNT(*) FROM customers WHERE city <> 'Paris';\nSELECT COUNT(*) FROM customers;\nSELECT name FROM customers WHERE city <> 'Paris' OR city IS NULL ORDER BY id;\n",
+      "output": "2\n2\n5\nBen\nDev\nEve"
+     }
+    }
+   ],
+   "exam_angle": "Questions ask you to evaluate a selection on a small table, translate between `σ` and `WHERE`, or pick the\noperator that \"keeps rows\" (σ) versus \"keeps columns\" (π). The classic trap is the name: algebra's selection is\nSQL's WHERE, not SQL's SELECT. Expect identities: cascade (`σ_(a AND b) = σ_a σ_b`), commutativity, and OR as\na union of selections, and result-size facts: 0 to |R| rows, same schema. Optimisation questions ask why the\nmost selective predicate should be applied first. Advanced questions use NULL: a row with NULL in the tested\nattribute satisfies neither p nor NOT p in SQL.",
+   "practice": [
+    {
+     "q": "Write the algebra for: orders of customer 3 with a total above 25. Evaluate it on the shop data.",
+     "hint": "One selection with AND.",
+     "solution": "`σ_(customer_id=3 AND total>25)(Orders)`. Customer 3 has orders 12 (20) and 13 (40). Only 13 has total above\n25. Result: (13, 3, 40)."
+    },
+    {
+     "q": "A relation has 1,000 rows. What are the smallest and largest possible sizes of `σ_p(R)`, and of `σ_p(R) ∪ σ_NOT p(R)` in pure algebra?",
+     "hint": "Selection only removes rows.",
+     "solution": "`σ_p(R)` has between 0 (no row satisfies p) and 1,000 rows (every row does). In pure two-valued algebra every\nrow satisfies exactly one of p and NOT p, so the union is exactly R: 1,000 rows. In SQL with NULLs it can be\nfewer."
+    },
+    {
+     "q": "Rewrite `σ_(city='Rome' OR city='Oslo')(Customers)` as a union of two selections and evaluate both forms.",
+     "hint": "OR becomes ∪.",
+     "solution": "`σ_city='Rome'(Customers) ∪ σ_city='Oslo'(Customers)` = {(2, Ben, Rome)} ∪ {(4, Dev, Oslo)} = both rows. The\nsingle selection gives the same two rows. Optimisers use this rewrite when each branch can use an index."
+    },
+    {
+     "q": "Explain in one paragraph why `σ_a(σ_b(R)) = σ_b(σ_a(R))` always holds in algebra.",
+     "hint": "Ask when a row reaches the output.",
+     "solution": "A row reaches the output of either expression exactly when it satisfies both a and b, because each selection\ntests rows independently of other rows and does not change them. So both expressions contain the rows of R\nfor which \"a AND b\" is true and nothing else: they are equal. Only the size of the intermediate result\ndiffers, which is a cost question, not a correctness question."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between relational algebra's selection and the SQL SELECT keyword?",
+     "a": "Selection, σ, filters rows: it keeps rows satisfying a predicate and leaves the columns unchanged, which in\nSQL is the WHERE clause. The SELECT keyword lists the output columns, which is projection, π. So `SELECT name\nFROM customers WHERE city = 'Paris'` is π applied to σ. The shared word is historical and catches people out.\nIn discussions about query plans I say \"filter\" or \"sigma\" to avoid ambiguity, because plans show filter\nnodes, not select nodes."
+    },
+    {
+     "level": "intermediate",
+     "q": "If the order of selections never changes the result, why does it matter to the database?",
+     "a": "Because the cost depends on how many rows each step handles. Applying the most selective predicate first,\nespecially one that an index can answer, means the remaining predicates are evaluated on far fewer rows, and\nin the best case the other rows are never read from disk. For example, filtering ten million orders by a\ncustomer id that matches twenty rows, then by status, is far cheaper than the reverse. The optimiser uses\nstatistics to estimate selectivity, so stale statistics can make it pick the wrong order."
+    },
+    {
+     "level": "senior",
+     "q": "How do NULLs interact with selection predicates, and what bugs does that cause in practice?",
+     "a": "SQL uses three-valued logic: a comparison with NULL is unknown, and WHERE keeps only rows where the predicate\nis true. So `status <> 'closed'` silently excludes rows with NULL status, and splitting a table into \"p\" and\n\"not p\" loses the NULL rows. Typical bugs are reports whose parts do not add up to the total, and NOT IN\nsubqueries returning nothing when the list contains a NULL. I handle it by deciding what unknown should mean,\nwriting `IS NULL` explicitly, using NOT NULL constraints where values are mandatory, and testing with NULL\nrows."
+    }
+   ],
+   "remember": [
+    "σ keeps rows that satisfy a predicate; the columns never change.",
+    "Algebra's selection is SQL's WHERE, not SQL's SELECT.",
+    "Selections cascade and commute; order affects cost, not the answer.",
+    "OR splits into a union of selections.",
+    "With NULLs, a row can satisfy neither p nor NOT p."
+   ]
+  },
+  "projection-pi": {
+   "first_principles": "Real records are wide: a customer row may hold forty attributes when a question needs two. Moving and comparing\nwhole rows wastes memory, disk reads and network bandwidth, and it exposes data the question did not need.\nProjection is the operator for \"only these columns\". Because Codd defined relations as sets, a projection that\ndrops the distinguishing columns can make rows identical, and a set cannot hold the same element twice, so they\nmerge. That definition keeps the algebra mathematically clean, but removing duplicates means sorting or hashing\nthe whole result, which is expensive; that is why SQL, designed for practical use, keeps duplicates unless asked\notherwise. The cost of projection, then, is a choice: cheap and duplicate-preserving, or exact and set-like.",
+   "intuition": "Projection is **cutting a printed table vertically with scissors** and keeping only the strips you want. If you\nkeep only the city strip, you see Paris, Rome, Paris, Oslo. A set-minded librarian then crosses out the second\nParis, because the list should name each city once; a practical clerk leaves it, because two Paris rows might\nmean two customers. Algebra is the librarian, SQL without DISTINCT is the clerk. Cutting a strip off also means\nyou can no longer filter on it afterwards.",
+   "steps": [
+    "**Write the attribute list.** `π_A1,...,Ak(R)` returns a relation with only the listed attributes, in that order.\nIts **degree** (number of columns) is k. The listed attributes must exist in R.",
+    "**Compute each output row.** For every row of R, keep the values of the listed attributes and discard the rest.\nAt this point the result may contain repeated rows, for example two customers who share a city.",
+    "**Remove duplicates under set semantics.** Rows that became identical merge into one. So |π_A(R)| is at most |R|,\nand equals |R| whenever the kept attributes include a **key** of R (a key is a set of attributes whose values\ndiffer in every row), because then no two rows can become equal.",
+    "**Mind the order with selection.** `π_name(σ_city='Paris'(R))` is valid: select using city, then drop it. The\nreverse, `σ_city='Paris'(π_name(R))`, is invalid because city no longer exists. A selection may move below a\nprojection freely, but a projection may move below a selection only if it keeps the attributes the selection\nneeds.",
+    "**Use generalised projection.** Extended algebra allows computed attributes: `π_id, total*2 → doubled(Orders)`.\nThis is how arithmetic, function calls and renamed output columns in a SELECT list are expressed in the\nalgebra.",
+    "**Translate to SQL.** `π_A(R)` under set semantics is `SELECT DISTINCT A FROM R`. Plain `SELECT A FROM R` is the\nbag version: same columns, duplicates kept. Choose deliberately, since the two can give different counts and\nsums."
+   ],
+   "examples": [
+    {
+     "title": "Counting rows after projection",
+     "level": "basic",
+     "problem": "On Customers(1 Asha Paris, 2 Ben Rome, 3 Chloe Paris, 4 Dev Oslo), how many rows do `π_city`, `π_id,city` and\n`π_name` have under set semantics, and how many does SQL return for each without DISTINCT?",
+     "solution": "- `π_city`: values Paris, Rome, Paris, Oslo; Paris merges, so **3** rows. SQL without DISTINCT: 4.\n- `π_id,city`: id is a key, so no two rows can become equal: **4** rows either way.\n- `π_name`: all four names differ: **4** rows either way (true for this data, but name is not a key, so a future\n  second Asha would merge).\n\nThe program prints the bag count and the set count for each projection.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\n\nSELECT COUNT(city), COUNT(DISTINCT city) FROM customers;\nSELECT COUNT(*), (SELECT COUNT(*) FROM (SELECT DISTINCT id, city FROM customers)) FROM customers;\nSELECT COUNT(name), COUNT(DISTINCT name) FROM customers;\n",
+      "output": "4|3\n4|4\n4|4"
+     }
+    },
+    {
+     "title": "Valid and invalid orderings",
+     "level": "exam",
+     "problem": "Which of these are valid, and what do the valid ones return? (a) `π_name(σ_city='Paris'(Customers))`;\n(b) `σ_city='Paris'(π_name(Customers))`; (c) `σ_city='Paris'(π_name,city(Customers))`; (d) `π_name(σ_total>35\n(Orders))`.",
+     "solution": "(a) **Valid**. σ keeps Asha and Chloe (with all columns), then π keeps names: {Asha, Chloe}.\n\n(b) **Invalid**. After `π_name`, the relation has only name; the predicate refers to city, which no longer\nexists.\n\n(c) **Valid**. The projection kept city, so the selection works, giving {(Asha, Paris), (Chloe, Paris)}. Note it\nreturns two columns, unlike (a).\n\n(d) **Invalid**. Orders has no name attribute. You would need to join with Customers first.\n\nRule of thumb for writing algebra: select first, project last, unless you deliberately keep the attributes a\nlater step needs.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\n\nSELECT DISTINCT name FROM customers WHERE city = 'Paris' ORDER BY name;\nSELECT '--';\nSELECT * FROM (SELECT DISTINCT name, city FROM customers) WHERE city = 'Paris' ORDER BY name;\n",
+      "output": "Asha\nChloe\n--\nAsha|Paris\nChloe|Paris"
+     }
+    },
+    {
+     "title": "A projection that merges people",
+     "level": "tricky",
+     "problem": "Two different customers are both called Kim and both live in Lyon (ids 7 and 8). A report computes\n`π_name,city(Customers)` and then counts rows to report \"number of customers in Lyon\". What goes wrong, and what\nis the correct expression?",
+     "solution": "Under set semantics the two rows (Kim, Lyon) and (Kim, Lyon) become identical after dropping id and merge into\none, so the count says **1** customer in Lyon when there are **2**. Projection removed the key, and with it the\nability to tell the two people apart.\n\nCorrect: count before projecting away the key, for example `γ_COUNT(id)(σ_city='Lyon'(Customers))` (aggregation\ncomes in a later topic), or keep id in the projection. In SQL, `SELECT COUNT(*) ... WHERE city = 'Lyon'` gives\n2, while counting `SELECT DISTINCT name, city` gives 1.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\n\nINSERT INTO customers VALUES (7,'Kim','Lyon'),(8,'Kim','Lyon');\nSELECT COUNT(*) FROM (SELECT DISTINCT name, city FROM customers WHERE city = 'Lyon');\nSELECT COUNT(*) FROM customers WHERE city = 'Lyon';\n",
+      "output": "1\n2"
+     }
+    }
+   ],
+   "exam_angle": "Expect to evaluate a projection on a small table and count the result under set semantics (duplicates merge),\nthen compare with SQL, which needs DISTINCT to match. A favourite trap asks for the row count of `π_city` when\ncities repeat. Another asks which of two expressions is valid when a selection refers to an attribute that an\ninner projection removed. Know the bounds: |π_A(R)| is between 1 and |R| for non-empty R, and equals |R| when A\ncontains a key. Some questions involve generalised projection with arithmetic. Have ready: π changes width,\nσ changes height; project last unless you keep what later steps need.",
+   "practice": [
+    {
+     "q": "Orders has totals 50, 30, 20, 40. How many rows has `π_total(Orders)`? What if order 12's total were 30?",
+     "hint": "Count distinct values.",
+     "solution": "Totals are all distinct: **4** rows. If 12's total were 30, the values would be 50, 30, 30, 40, and under set\nsemantics **3** rows: the two 30s merge. Summing that projected set would give 120 instead of the true 150,\nwhich is why aggregation uses bags."
+    },
+    {
+     "q": "Write `π_customer_id(σ_total>25(Orders))` in SQL to match set semantics, and evaluate it.",
+     "hint": "DISTINCT matters here.",
+     "solution": "`SELECT DISTINCT customer_id FROM orders WHERE total > 25`. Orders above 25: 10 (customer 1), 11 (1), 13 (3).\nProjection gives 1, 1, 3, and as a set {1, 3}: **2** rows. Without DISTINCT, SQL returns 3 rows."
+    },
+    {
+     "q": "A relation R(a, b, c) has key a and 500 rows. Give the smallest and largest possible sizes of `π_b(R)` and of `π_a,b(R)`.",
+     "hint": "A key forbids merging.",
+     "solution": "`π_b(R)`: at least 1 (every b equal) and at most 500 (every b distinct). `π_a,b(R)`: exactly **500**, because a\nis a key, so no two rows agree on a, and therefore none agree on (a, b)."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Why does relational algebra remove duplicates after projection when SQL does not?",
+     "a": "In the algebra a relation is a mathematical set, and a set cannot contain the same element twice, so rows\nthat become identical after dropping columns merge. SQL works with bags because removing duplicates requires\nsorting or hashing the whole result, which is expensive, and because duplicates often carry meaning, such as\ntwo identical order lines that both need summing. SQL therefore keeps duplicates unless you write DISTINCT.\nThe practical consequence is that counts and sums can differ between the two models."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why do optimisers push projections down, and when can they not?",
+     "a": "Dropping unneeded columns early makes every intermediate row narrower, so more rows fit in memory, sorts and\nhash tables are smaller, and less data moves between operators or nodes; with column-oriented storage,\nunrequested columns are never read at all. The limit is that a projection pushed below another operator must\nkeep every attribute that operator still needs: join keys, filter columns, grouping columns. So the optimiser\ncomputes, for each subtree, the set of attributes required above it and projects to exactly that."
+    },
+    {
+     "level": "intermediate",
+     "q": "When does SELECT DISTINCT indicate a bug rather than a requirement?",
+     "a": "When it is added to hide duplicates that the query itself created, typically a join to a one-to-many table\nsuch as order lines or addresses that multiplies each parent row. DISTINCT then masks the fan-out, but any\naggregates computed before it are already inflated, and the sort or hash it adds costs time. A real\nrequirement is \"list which values exist\". When I see DISTINCT, I check the joins and ask whether an EXISTS\nsubquery or an aggregation at the right grain was intended."
+    }
+   ],
+   "remember": [
+    "π keeps columns; σ keeps rows.",
+    "Under set semantics duplicates merge; SQL needs DISTINCT for the same result.",
+    "Projecting onto a key never merges rows.",
+    "You cannot select on a column you projected away: select first, project last."
+   ]
+  },
+  "set-operators": {
+   "first_principles": "Many questions are about combining or comparing whole collections of rows rather than looking inside them: all\ncontacts from two systems, customers who both bought and complained, products in the catalogue that were never\nsold. Without set operators each of these would need a custom loop to merge or compare lists. Because relations\nare sets, the familiar operations of set theory apply directly, provided the two relations have the same shape,\nso that a row from one can meaningfully be compared with a row from the other. Codd chose union and difference as\nprimitives; intersection follows from them. The cost is the compatibility requirement, and in practice the\nduplicate removal each operator implies, which needs sorting or hashing both inputs.",
+   "intuition": "Picture two **stacks of identical-format cards**, one per relation. Union is pouring both stacks into one box and\nthrowing out exact duplicates. Intersection keeps only cards that appear in both stacks. Difference R − S takes\nstack R and removes every card that also appears in S; what is left are R's cards that S does not have. The cards\nmust have the same fields in the same order, or comparing them makes no sense: you cannot ask whether a customer\ncard equals an order card.",
+   "steps": [
+    "**Check union compatibility.** R and S must have the same degree (number of attributes) and the attributes in\nthe same positions must have compatible domains (types). Names may differ; by convention the result uses R's\nnames. If shapes differ, project or rename first.",
+    "**Union.** `R ∪ S` contains every row that is in R, in S, or in both, once. Its size is between max(|R|, |S|)\n(one contains the other) and |R| + |S| (no row in common).",
+    "**Intersection.** `R ∩ S` contains the rows present in both relations. Its size is between 0 (nothing in common)\nand min(|R|, |S|) (the smaller relation lies entirely inside the larger). It answers \"and\" questions across two\nlists.",
+    "**Difference.** `R − S` contains rows of R not present in S. It is not symmetric: R − S and S − R are usually\ndifferent. Its size is between |R| − |S| (if positive) and |R|.",
+    "**Derive intersection.** `R ∩ S = R − (R − S)`: first find R's rows missing from S, then remove them from R; what\nremains is exactly the rows also in S. That is why the basic operator set lists only union and difference.",
+    "**Translate to SQL.** UNION, INTERSECT and EXCEPT remove duplicates; adding ALL keeps them (bag semantics, where\nsupported). SQL also treats two NULLs as equal for these operators, unlike in a WHERE comparison."
+   ],
+   "examples": [
+    {
+     "title": "Combine two id lists",
+     "level": "basic",
+     "problem": "`Newsletter` holds customer ids {1, 2, 5} and `Buyers` holds {1, 3, 5, 6}. Compute ∪, ∩, Newsletter − Buyers and\nBuyers − Newsletter.",
+     "solution": "- Union: {1, 2, 5} together with {1, 3, 5, 6} = **{1, 2, 3, 5, 6}** (1 and 5 appear once). Size 5, between\n  max(3, 4) = 4 and 3 + 4 = 7.\n- Intersection: ids in both: **{1, 5}**.\n- Newsletter − Buyers: remove 1 and 5 from {1, 2, 5}: **{2}** (subscribed, never bought).\n- Buyers − Newsletter: remove 1 and 5 from {1, 3, 5, 6}: **{3, 6}** (bought, not subscribed).\n\nCheck: |∪| = |N| + |B| − |∩| = 3 + 4 − 2 = 5.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE newsletter(id INTEGER);\nINSERT INTO newsletter VALUES (1),(2),(5);\nCREATE TABLE buyers(id INTEGER);\nINSERT INTO buyers VALUES (1),(3),(5),(6);\nSELECT id FROM newsletter UNION SELECT id FROM buyers ORDER BY id;\nSELECT '--';\nSELECT id FROM newsletter INTERSECT SELECT id FROM buyers ORDER BY id;\nSELECT '--';\nSELECT id FROM newsletter EXCEPT SELECT id FROM buyers;\nSELECT '--';\nSELECT id FROM buyers EXCEPT SELECT id FROM newsletter ORDER BY id;\n",
+      "output": "1\n2\n3\n5\n6\n--\n1\n5\n--\n2\n--\n3\n6"
+     }
+    },
+    {
+     "title": "Customers who never ordered",
+     "level": "exam",
+     "problem": "Write and evaluate an algebra expression for the ids and names of customers who have placed no order, using\nCustomers(id, name, city) and Orders(id, customer_id, total).",
+     "solution": "Step 1: ids of all customers: `π_id(Customers)` = {1, 2, 3, 4}.\n\nStep 2: ids that ordered: `π_customer_id(Orders)` = {1, 1, 3, 3} as a set {1, 3}. The two projections are union\ncompatible (one integer column each), though their names differ.\n\nStep 3: difference: {1, 2, 3, 4} − {1, 3} = **{2, 4}**.\n\nStep 4: names need the Customers row back, so join (or select) on the result:\n`π_id,name(Customers ⋈ ρ_N(id)(π_id(Customers) − π_customer_id(Orders)))` = {(2, Ben), (4, Dev)}.\n\nThe common mistake is `π_id,name(Customers) − π_customer_id(Orders)`, which is not union compatible (two columns\nagainst one).",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\n\nSELECT id FROM customers EXCEPT SELECT customer_id FROM orders ORDER BY id;\nSELECT '--';\nSELECT c.id, c.name FROM customers c\nJOIN (SELECT id FROM customers EXCEPT SELECT customer_id FROM orders) n ON n.id = c.id\nORDER BY c.id;\n",
+      "output": "2\n4\n--\n2|Ben\n4|Dev"
+     }
+    },
+    {
+     "title": "Intersection from difference, and NULLs that match",
+     "level": "tricky",
+     "problem": "(a) Verify `R ∩ S = R − (R − S)` for R = {1, 2, 3, 4} and S = {3, 4, 5}. (b) A table holds a single NULL; another\nalso holds a single NULL. How many rows does INTERSECT return, and how many rows does a join on `a.x = b.x`\nreturn?",
+     "solution": "(a) R − S = {1, 2}. R − {1, 2} = **{3, 4}**. Directly, R ∩ S = {3, 4}. Equal, as claimed.\n\n(b) INTERSECT returns **1** row (containing NULL): set operators compare rows as \"not distinct\", which treats two\nNULLs as the same value. The join returns **0** rows: `NULL = NULL` in a predicate is unknown, not true. The same\ndata, two different notions of equality, a classic source of surprise when rewriting an INTERSECT as a join or\nEXISTS.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE r(x INTEGER);\nINSERT INTO r VALUES (1),(2),(3),(4);\nCREATE TABLE s(x INTEGER);\nINSERT INTO s VALUES (3),(4),(5);\nSELECT x FROM r EXCEPT SELECT x FROM (SELECT x FROM r EXCEPT SELECT x FROM s) ORDER BY x;\nSELECT '--';\nCREATE TABLE a(x INTEGER);\nINSERT INTO a VALUES (NULL);\nCREATE TABLE b(x INTEGER);\nINSERT INTO b VALUES (NULL);\nSELECT COUNT(*) FROM (SELECT x FROM a INTERSECT SELECT x FROM b);\nSELECT COUNT(*) FROM a JOIN b ON a.x = b.x;\n",
+      "output": "3\n4\n--\n1\n0"
+     }
+    }
+   ],
+   "exam_angle": "Exams give two small relations and ask for ∪, ∩ and − (both directions), or ask which pairs are union\ncompatible. Expect \"customers who did not order\" written as a difference of projections, and the identity\n`R ∩ S = R − (R − S)` with the follow-up \"why is intersection not a basic operator?\". Size bounds appear in\nmultiple-choice form. Traps: treating difference as symmetric, applying a set operator to relations of\ndifferent degree, and using union to place columns side by side (that is a join). In SQL, remember that UNION\nremoves duplicates while UNION ALL keeps them, and that EXCEPT is the SQL name for difference.",
+   "practice": [
+    {
+     "q": "|R| = 10 and |S| = 6. Give the minimum and maximum sizes of R ∪ S, R ∩ S and R − S.",
+     "hint": "Think of full overlap and no overlap.",
+     "solution": "R ∪ S: from 10 (S inside R) to 16 (disjoint). R ∩ S: from 0 (disjoint) to 6 (S inside R). R − S: from 4 (all of\nS inside R removes 6) to 10 (disjoint)."
+    },
+    {
+     "q": "Are Customers(id, name, city) and Suppliers(code, company, town) union compatible? What about Customers and Orders(id, customer_id, total)?",
+     "hint": "Degree and domains, not names.",
+     "solution": "Customers and Suppliers: both degree 3; if id and code are the same type and the text columns are text, yes,\ncompatible despite different names. Customers and Orders: degree 3 both, but positions 2 and 3 are text versus\ninteger, so the domains do not match: **not** compatible."
+    },
+    {
+     "q": "Using the shop data, compute the ids of customers who live in Paris and have at least one order of 40 or more, using one intersection.",
+     "hint": "Two projections of ids, then ∩.",
+     "solution": "`π_id(σ_city='Paris'(Customers)) ∩ π_customer_id(σ_total>=40(Orders))` = {1, 3} ∩ {1, 3} = **{1, 3}** (order 10\nis 50 for customer 1, order 13 is 40 for customer 3)."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What does union compatibility mean, and why is it required?",
+     "a": "Two relations are union compatible when they have the same number of attributes and corresponding attributes\nhave compatible types, regardless of names. It is required because union, intersection and difference compare\nwhole rows: asking whether a row of one relation equals a row of the other only makes sense when the rows have\nthe same shape. In SQL the same rule applies positionally, so the column order in each SELECT list matters,\nand the result uses the first query's column names."
+    },
+    {
+     "level": "intermediate",
+     "q": "How would you find rows that exist in one table but not in another, and which approach would you choose?",
+     "a": "Three common forms: EXCEPT between projections, NOT EXISTS with a correlated subquery, or a left join keeping\nrows where the right side is null. They differ on duplicates and NULLs: EXCEPT removes duplicates and treats\nNULLs as equal; NOT EXISTS keeps the left rows as they are and follows predicate rules; NOT IN breaks if the\nsubquery returns a NULL. I usually choose NOT EXISTS for clarity and correctness with NULLs, and most\noptimisers turn it into an efficient anti-join."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why do UNION and UNION ALL perform so differently on large inputs?",
+     "a": "UNION must remove duplicates, so the engine sorts or hashes the combined rows to find them, which costs CPU and\nmemory and may spill to disk; it also blocks streaming until the deduplication can emit rows. UNION ALL simply\nconcatenates the inputs and can stream results immediately. If the inputs cannot overlap, for instance\npartitions by date or different values of a type column, UNION ALL is correct and much cheaper. I use UNION\nonly when duplicates are possible and unwanted."
+    }
+   ],
+   "remember": [
+    "∪, ∩ and − need union-compatible inputs: same degree, matching types.",
+    "Difference is not symmetric: R − S is not S − R.",
+    "R ∩ S = R − (R − S), so intersection is derived.",
+    "Set operators stack rows; joins put columns side by side.",
+    "UNION removes duplicates, UNION ALL keeps them."
+   ]
+  },
+  "product-rename-cross": {
+   "first_principles": "Information about one thing is split across tables on purpose: customers in one, orders in another, so each fact\nis stored once. To answer questions that need both, the algebra must be able to put rows from two relations\nside by side. The most basic way is to pair every row of one with every row of the other, the Cartesian\nproduct, and let later selections keep the meaningful pairs. Codd made the product primitive because every join\ncan be defined from it. Rename is its necessary companion: once two relations sit side by side, attribute names\ncan clash, and when a relation is paired with itself, the two copies must be told apart. The cost of the product\nis size: it multiplies row counts, so engines avoid building it.",
+   "intuition": "Picture a **multiplication table**. Rows of R run down the left edge, rows of S run across the top, and every cell\nis one combined row: R's fields followed by S's fields. With 4 customers and 4 orders you get a 4 by 4 grid, 16\ncells, most of them nonsense pairs. A join is this grid with a stencil laid over it that shows only the cells you\ncare about. Rename is writing \"a.\" and \"b.\" on two photocopies of the same list so you can tell which copy a value\ncame from.",
+   "steps": [
+    "**Define the product.** `R × S` contains one row for each pair (r, s) with r in R and s in S. Its row count is\n|R| x |S| and its degree is the degree of R plus the degree of S.",
+    "**Handle clashing names.** If R and S both have an attribute `id`, the product would have two attributes with\nthe same name. Notation resolves it by qualifying them (`Customers.id`, `Orders.id`) or by renaming one side\nfirst.",
+    "**Rename.** `ρ_C(R)` names the relation C; `ρ_C(a, b, c)(R)` also renames its attributes in order. Rename changes\nno data, only names, which makes expressions with repeated or clashing names well defined.",
+    "**Pair a relation with itself.** To compare rows of the same relation (two customers in the same city, an\nemployee and their manager), rename two copies: `ρ_a(Customers) × ρ_b(Customers)`, then select with conditions\non `a.` and `b.` attributes. This is a self join.",
+    "**Build joins from products.** `R ⋈_θ S = σ_θ(R × S)`. This is the definition of what a join means, not how an\nengine computes it; real engines never build the full product when a condition exists.",
+    "**Translate to SQL.** `R × S` is `SELECT * FROM R CROSS JOIN S` or `FROM R, S` with no condition. Rename is `AS`\nfor tables and columns. Legitimate products generate combinations, such as sizes x colours or dates x shops."
+   ],
+   "examples": [
+    {
+     "title": "Size and shape of a product",
+     "level": "basic",
+     "problem": "Sizes(size) holds S, M, L. Colours(colour) holds red, blue. How many rows and columns does `Sizes × Colours`\nhave, and what are they? How many rows has `Customers × Orders` in the shop data, and how many columns?",
+     "solution": "Sizes × Colours: 3 x 2 = **6** rows, 1 + 1 = **2** columns: (L, blue), (L, red), (M, blue), (M, red), (S, blue),\n(S, red) in sorted order. This is the product as a feature: every variant of a T-shirt.\n\nCustomers × Orders: 4 x 4 = **16** rows; columns 3 + 3 = **6** (id, name, city, id, customer_id, total). Two\ncolumns are called id, which is why qualifying or renaming is needed before using them in a condition.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE sizes(size TEXT);\nINSERT INTO sizes VALUES ('S'),('M'),('L');\nCREATE TABLE colours(colour TEXT);\nINSERT INTO colours VALUES ('red'),('blue');\nSELECT size, colour FROM sizes CROSS JOIN colours ORDER BY size, colour;\nSELECT COUNT(*) FROM sizes CROSS JOIN colours;\n",
+      "output": "L|blue\nL|red\nM|blue\nM|red\nS|blue\nS|red\n6"
+     }
+    },
+    {
+     "title": "Pairs of customers in the same city",
+     "level": "exam",
+     "problem": "Using rename, write an expression for pairs of different customers who live in the same city, each pair listed\nonce, and evaluate it on the shop data. How many rows does the underlying product have?",
+     "solution": "`π_a.name, b.name(σ_(a.city = b.city AND a.id < b.id)(ρ_a(Customers) × ρ_b(Customers)))`\n\n- The product of the two copies has 4 x 4 = **16** rows.\n- `a.city = b.city` keeps pairs in the same city: (Asha, Asha), (Asha, Chloe), (Chloe, Asha), (Chloe, Chloe),\n  (Ben, Ben), (Dev, Dev): 6 rows.\n- `a.id < b.id` removes pairs of a customer with themselves and keeps one order of each pair: only (Asha, Chloe)\n  remains.\n\nResult: **(Asha, Chloe)**. Without rename, `Customers.city = Customers.city` would be ambiguous; without\n`a.id < b.id`, each pair would appear twice and everyone would pair with themselves.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\n\nSELECT COUNT(*) FROM customers a CROSS JOIN customers b;\nSELECT COUNT(*) FROM customers a CROSS JOIN customers b WHERE a.city = b.city;\nSELECT a.name, b.name FROM customers a CROSS JOIN customers b\nWHERE a.city = b.city AND a.id < b.id;\n",
+      "output": "16\n6\nAsha|Chloe"
+     }
+    },
+    {
+     "title": "The empty table that erased everything",
+     "level": "tricky",
+     "problem": "A query reads `SELECT c.name FROM customers c, promotions p WHERE c.city = 'Paris'`. The promotions table is\nempty this week. The condition does not mention p at all. What does the query return, and why? What does it\nreturn next week, when promotions holds 3 rows?",
+     "solution": "The FROM list is a product: customers × promotions. With promotions empty, |customers| x 0 = **0** rows, so the\nquery returns **nothing**, even though two customers live in Paris and the WHERE clause never refers to p.\n\nNext week: 4 x 3 = 12 rows in the product, the Paris filter keeps 2 x 3 = 6, so the query returns Asha three\ntimes and Chloe three times: **6** rows, duplicated by the unused table.\n\nBoth bugs come from a table in FROM that is not connected by any condition: an accidental product. Remove the\ntable, or join it with a real condition.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\n\nCREATE TABLE promotions(code TEXT);\nSELECT COUNT(*) FROM customers c, promotions p WHERE c.city = 'Paris';\nINSERT INTO promotions VALUES ('A'),('B'),('C');\nSELECT COUNT(*) FROM customers c, promotions p WHERE c.city = 'Paris';\n",
+      "output": "0\n6"
+     }
+    }
+   ],
+   "exam_angle": "Expect cardinality and degree questions: |R × S| = |R| x |S| rows, degree(R) + degree(S) columns. Many ask what\na join is in terms of product and selection, or what happens when a join condition is forgotten (rows multiply).\nRename questions present a self-join task, such as employees earning more than their manager or pairs in the\nsame city, and test whether you introduce two named copies and avoid self-pairs and mirror pairs (`a.id < b.id`).\nThe trap: a product with an empty relation is empty, so an unrelated empty table in FROM wipes out the result.\nHave ready: join equals selection over product.",
+   "practice": [
+    {
+     "q": "R has 20 rows and 3 attributes, S has 50 rows and 4 attributes. Give the size and degree of R × S and of R × S × S.",
+     "hint": "Multiply rows, add degrees.",
+     "solution": "R × S: 20 x 50 = **1,000** rows, 3 + 4 = **7** attributes. R × S × S (with the second S renamed): 20 x 50 x 50 =\n**50,000** rows, 3 + 4 + 4 = **11** attributes."
+    },
+    {
+     "q": "Employees(id, name, salary, manager_id). Write an expression for names of employees who earn more than their manager.",
+     "hint": "Two renamed copies: one employee, one manager.",
+     "solution": "`π_e.name(σ_(e.manager_id = m.id AND e.salary > m.salary)(ρ_e(Employees) × ρ_m(Employees)))`. The first condition\npairs each employee with their own manager; the second keeps those earning more. In SQL: `SELECT e.name FROM\nemployees e JOIN employees m ON e.manager_id = m.id WHERE e.salary > m.salary`."
+    },
+    {
+     "q": "Without the condition `a.id < b.id`, how many rows would the same-city self join on the shop data return?",
+     "hint": "Count same-city pairs including self-pairs and both orders.",
+     "solution": "Same-city pairs: Paris has 2 customers, giving 2 x 2 = 4 pairs; Rome 1 x 1 = 1; Oslo 1 x 1 = 1. Total **6**,\nincluding each customer paired with themselves and (Asha, Chloe) in both orders."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is a Cartesian product in relational terms, and when is a CROSS JOIN actually useful?",
+     "a": "It pairs every row of one relation with every row of the other, so the result has the product of the row\ncounts and the sum of the columns. On its own it is rarely what you want, since most pairs are meaningless, and\nits size explodes. It is useful when you genuinely need all combinations: generating every size and colour\nvariant, a calendar of dates by store to which you left join actual sales so missing days show as zero, or\npairing a single-row parameters table with every row."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why do you need the rename operator, or table aliases, in a self join?",
+     "a": "Because the same relation appears twice and every attribute exists twice under the same name. Without\ndistinct names, a condition like \"city equals city\" cannot say which copy each side refers to, so the\nexpression is ambiguous. Rename gives each copy its own name, such as a and b, so conditions like `a.city =\nb.city AND a.id < b.id` are well defined. In SQL, aliases do the same job, and they also make queries with\nseveral joins to one lookup table readable."
+    },
+    {
+     "level": "senior",
+     "q": "A report suddenly returns millions of rows after someone added a table to the FROM clause. How do you diagnose it?",
+     "a": "It is almost always an accidental product: a new table without a join condition, or a condition on a\nnon-key column, multiplies rows. I check the plan for a nested loop or join with no predicate and compare\nestimated against actual row counts, then count rows step by step, adding one table at a time. The fix is a\ncorrect join on keys, or an EXISTS if the table only filters. I would add a test that row counts at the report's\ngrain match a known count, so fan-out is caught early."
+    }
+   ],
+   "remember": [
+    "R × S pairs every row with every row: |R| x |S| rows, degrees add.",
+    "Join = selection over product; engines avoid building the product.",
+    "Rename gives copies and clashing attributes distinct names; essential for self joins.",
+    "Use a.id < b.id to drop self-pairs and mirror pairs.",
+    "An unconnected table in FROM multiplies rows, and an empty one erases them."
+   ]
+  },
+  "algebra-joins": {
+   "first_principles": "Normalised databases deliberately store each fact once: a customer's city in the customers table, an order's\ntotal in the orders table, linked by a key. That avoids contradictions, but almost every useful question spans\ntables: which cities produce the biggest orders? The product can put tables side by side, but it produces every\npair, and the meaningful pairs must then be selected. Joins package that common pattern into one operator: pair\nrows only when a condition links them. Naming the join separately also tells the optimiser what you mean, so it\ncan use indexes, hashing or sorting instead of building the product. The cost is that joins are where most query\ntime goes, and where most logical errors hide: wrong conditions, accidental column matches and lost unmatched\nrows.",
+   "intuition": "Think of a join as a **matchmaking table**. On the left, customer cards; on the right, order cards. The condition\nis the matchmaker's rule. An equi-join rule is \"same customer number\": each order card is clipped to the one\ncustomer card with that number. A theta join can use any rule, such as \"this order's total is bigger than that\ncustomer's credit limit\". A natural join lets the matchmaker decide by itself: \"clip cards that agree on every\nfield with the same label\", which is convenient until two fields share a label by accident.",
+   "steps": [
+    "**Define the theta join.** `R ⋈_θ S = σ_θ(R × S)`, where θ is a condition comparing attributes of R with\nattributes of S using =, <, <=, >, >= or <>, possibly combined with AND. The result has all attributes of both.",
+    "**Specialise to the equi-join.** When θ uses only equality, such as `Orders.customer_id = Customers.id`, it is\nan equi-join. Linking a foreign key to the key it references is the everyday case. Both join columns appear in\nthe result, with equal values.",
+    "**Natural join.** `R ⋈ S` (no subscript) is an equi-join on **all** attributes with the same name in R and S,\nfollowed by keeping one copy of each such attribute. With no shared names it degenerates into R × S; with an\nunintended shared name it adds an unintended condition.",
+    "**Predict the size.** |R ⋈ S| is between 0 and |R| x |S|. For a foreign key from S to the key of R, with no NULLs\nin the foreign key, each S row matches exactly one R row, so the result has exactly |S| rows.",
+    "**Notice what inner joins lose.** A row with no partner does not appear: customers without orders vanish from\n`Customers ⋈ Orders`. If those rows matter, an outer join is needed (a later topic).",
+    "**Translate to SQL.** Theta and equi-joins are `JOIN ... ON condition`. `NATURAL JOIN` is the natural join.\n`USING (col)` is an equi-join on listed same-named columns only, showing each once: safer than natural join\nbecause you choose the columns."
+   ],
+   "examples": [
+    {
+     "title": "An equi-join, pair by pair",
+     "level": "basic",
+     "problem": "Join Customers and Orders on `Orders.customer_id = Customers.id` and project name and total. Which customers\nappear, how many rows result, and why does the count equal the number of orders?",
+     "solution": "Conceptually: 16 pairs in the product. Keep pairs where the order's customer_id equals the customer's id:\n- order 10 (customer 1) with Asha: total 50\n- order 11 (customer 1) with Asha: total 30\n- order 12 (customer 3) with Chloe: total 20\n- order 13 (customer 3) with Chloe: total 40\n\n**4** rows. Ben (2) and Dev (4) have no orders and disappear. The count equals |Orders| = 4 because\ncustomer_id is a foreign key to the key id: every order matches exactly one customer.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\n\nSELECT c.name, o.total FROM customers c JOIN orders o ON o.customer_id = c.id ORDER BY o.id;\nSELECT COUNT(*) FROM customers c JOIN orders o ON o.customer_id = c.id;\n",
+      "output": "Asha|50\nAsha|30\nChloe|20\nChloe|40\n4"
+     }
+    },
+    {
+     "title": "The natural join that matched the wrong column",
+     "level": "exam",
+     "problem": "Customers(id, name, city) and Orders(id, customer_id, total) both have an attribute called `id`. Evaluate\n`Customers ⋈ Orders` (natural join). Then rename Orders to (order_id, id, total) and evaluate again.",
+     "solution": "The only shared name is `id`, so the natural join condition is `Customers.id = Orders.id`: a customer number\ncompared with an order number. Customer ids are 1-4, order ids 10-13: no pair matches, **0** rows. No error is\nraised; the query is valid, just meaningless.\n\nAfter renaming Orders to (order_id, id, total), the shared name `id` now means the customer, so the condition is\nthe intended one. Result: 4 rows, (1, Asha, Paris, 10, 50), (1, Asha, Paris, 11, 30), (3, Chloe, Paris, 12, 20),\n(3, Chloe, Paris, 13, 40), with id shown once.\n\nLesson: a natural join's meaning depends on column names, so a later schema change (adding `name` or\n`created_at` to both tables) silently changes results. Explicit `ON` conditions are safer.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\n\nSELECT COUNT(*) FROM customers NATURAL JOIN orders;\nSELECT '--';\nSELECT * FROM customers\nNATURAL JOIN (SELECT id AS order_id, customer_id AS id, total FROM orders)\nORDER BY order_id;\n",
+      "output": "0\n--\n1|Asha|Paris|10|50\n1|Asha|Paris|11|30\n3|Chloe|Paris|12|20\n3|Chloe|Paris|13|40"
+     }
+    },
+    {
+     "title": "A theta join within each customer",
+     "level": "tricky",
+     "problem": "Find pairs of orders (a, b) from the same customer where a's total is less than b's. Write the theta join, give\nthe size of the product it starts from, and evaluate it.",
+     "solution": "`π_a.id, b.id(ρ_a(Orders) ⋈_(a.customer_id = b.customer_id AND a.total < b.total) ρ_b(Orders))`\n\nThe product of Orders with itself has 4 x 4 = 16 pairs. Same customer: customer 1 has orders 10 and 11 (4\nordered pairs including self-pairs), customer 3 has 12 and 13 (4 more): 8 pairs. `a.total < b.total` then\nkeeps (11, 10) because 30 < 50, and (12, 13) because 20 < 40. Self-pairs fail the strict inequality.\n\nResult: **2** pairs: (11, 10) and (12, 13). The condition mixes equality and inequality, which is fine for a\ntheta join; engines typically use the equality part for hashing or an index and test the inequality on each\ncandidate pair.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\n\nSELECT a.id, b.id FROM orders a JOIN orders b\nON a.customer_id = b.customer_id AND a.total < b.total\nORDER BY a.id;\n",
+      "output": "11|10\n12|13"
+     }
+    }
+   ],
+   "exam_angle": "Expect definitions (theta, equi, natural), the identity `R ⋈_θ S = σ_θ(R × S)`, and small evaluations. Natural\njoin questions test the edge cases: no shared attributes gives a product; shared attributes are all used, and\nappear once in the result. Size questions: bounds 0 to |R| x |S|, and exactly |S| when joining a non-null foreign\nkey in S to R's key. Traps: thinking \"theta\" means inequality only (equality is a theta condition too), using a\nnatural join where a column such as `name` or `id` appears in both tables by coincidence, and forgetting that\nunmatched rows disappear from inner joins.",
+   "practice": [
+    {
+     "q": "R(a, b) has rows (1, x), (2, y); S(b, c) has rows (x, 10), (x, 20), (z, 30). Compute `R ⋈ S`.",
+     "hint": "The shared attribute is b.",
+     "solution": "Natural join on b: (1, x) matches (x, 10) and (x, 20); (2, y) matches nothing; (z, 30) matches nothing. Result\nwith b once: **(1, x, 10), (1, x, 20)**."
+    },
+    {
+     "q": "Orders has 1,000,000 rows, each with a non-null customer_id referencing Customers(id), which has 50,000 rows. How many rows has the equi-join? How many would a join with no condition have?",
+     "hint": "Each order matches exactly one customer.",
+     "solution": "Equi-join on the foreign key: exactly **1,000,000** rows (one per order). Without a condition: 1,000,000 x\n50,000 = **50,000,000,000** rows, the product."
+    },
+    {
+     "q": "Rewrite `Customers NATURAL JOIN Orders` with an explicit equi-join that means what was intended, in algebra and SQL.",
+     "hint": "Say which columns must be equal.",
+     "solution": "Algebra: `Customers ⋈_(Customers.id = Orders.customer_id) Orders`. SQL: `SELECT * FROM customers c JOIN orders o ON\no.customer_id = c.id`. The explicit condition cannot be changed by renaming unrelated columns."
+    },
+    {
+     "q": "Bands(name, min_total, max_total) holds (small, 0, 29), (medium, 30, 44), (large, 45, 1000). Write a theta join that labels each order, and evaluate it.",
+     "hint": "Use a range condition, not equality.",
+     "solution": "`π_o.id, b.name(Orders ⋈_(o.total >= b.min_total AND o.total <= b.max_total) Bands)`. Order 10 (50) large; 11\n(30) medium; 12 (20) small; 13 (40) medium. Each order falls in exactly one band, so 4 rows."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Explain theta join, equi-join and natural join.",
+     "a": "All three pair rows from two relations that satisfy a condition, defined as a selection over the Cartesian\nproduct. A theta join allows any comparison, such as less-than between a total and a limit. An equi-join is a\ntheta join whose condition uses only equality, typically a foreign key equal to a primary key. A natural join is\nan equi-join on every attribute name the two relations share, keeping one copy of each. In practice I write\nexplicit conditions, because a natural join changes meaning silently when someone adds a same-named column."
+    },
+    {
+     "level": "intermediate",
+     "q": "How many rows can a join return, and how do you predict it for a foreign-key join?",
+     "a": "Anything from zero up to the product of the two row counts. For a join from a child table's non-null foreign\nkey to the parent's primary key, each child row matches exactly one parent, so the result has exactly as many\nrows as the child. If the foreign key can be null, those rows drop out of an inner join. If the join column on\nthe parent side is not unique, rows multiply, which is the usual cause of inflated totals. Optimisers estimate\ngeneral joins as the product divided by the larger number of distinct join values."
+    },
+    {
+     "level": "senior",
+     "q": "When would you choose USING or NATURAL JOIN over an explicit ON condition in production SQL?",
+     "a": "USING is reasonable when the join columns share a deliberate naming convention, such as customer_id in both\ntables, because it is concise, lists the columns explicitly and returns each once. I would avoid NATURAL JOIN in\nproduction: its condition is derived from whatever columns currently share names, so adding an audit column\nsuch as updated_at to both tables can make the join return nothing, without any error. Explicit ON conditions\nalso allow non-equality parts and survive schema evolution, which matters more than brevity."
+    }
+   ],
+   "remember": [
+    "A join is a selection over a product: R ⋈_θ S = σ_θ(R × S).",
+    "Equi-join uses equality; theta allows any comparison; natural joins all same-named attributes.",
+    "A natural join with no shared names is a product; with accidental shared names it is wrong.",
+    "Foreign key to key: the join has exactly as many rows as the child (non-null keys).",
+    "Inner joins drop unmatched rows."
+   ]
+  },
+  "division": {
+   "first_principles": "Most query questions say \"some\": customers who placed **an** order, students who passed **a** course. Those map\nto joins and selections, which pair rows one at a time. But some questions say \"all\": suppliers who supply\n**every** part on a list, students who passed **all** required courses, users with **every** permission in a\nrole. No single pairing of rows can prove \"all\", because the answer depends on whether something is **missing**.\nCodd included division so that universal questions had an operator, and showed it can be built from projection,\nproduct and difference. SQL never gained a keyword for it, so programmers express \"for all\" through double\nnegation or counting, which is exactly where subtle bugs appear. The cost is conceptual: you must think about what\nis absent.",
+   "intuition": "Picture a **checklist on a clipboard** (the divisor, Required) and a **pile of signed slips** (the dividend,\nPassed): each slip says \"this student passed this course\". For each student, walk down the checklist and look for\ntheir slip for each line. One missing slip and the student is out. Extra slips for courses not on the list do not\nmatter. An empty checklist has nothing that could be missing, so everyone passes, which surprises people and\nbreaks some SQL formulations.",
+   "steps": [
+    "**Shape the inputs.** The dividend R has attributes (A, B), the divisor S has attributes (B). Here A is student\nand B is course: `Passed(student, course) ÷ Required(course)`. The quotient has attribute A only.",
+    "**State the definition.** An A-value a is in R ÷ S exactly when, for **every** b in S, the pair (a, b) is in R. Extra\npairs (a, b) with b not in S are irrelevant.",
+    "**Build all the pairs that should exist.** Take every candidate, `π_A(R)`, and pair it with every required\nvalue: `π_A(R) × S`. If everyone qualified, all these pairs would be in R.",
+    "**Find what is missing.** Subtract the pairs that do exist: `(π_A(R) × S) − R`. What remains are the missing\n(student, course) combinations. Project to the students who are missing something: `π_A((π_A(R) × S) − R)`.",
+    "**Remove the disqualified.** `R ÷ S = π_A(R) − π_A((π_A(R) × S) − R)`. Every operator here (projection, product,\ndifference) is basic, which shows that division is a derived operator, a convenient shorthand rather than new\npower.",
+    "**Write it in SQL.** Double negation: keep a where NOT EXISTS a required b such that NOT EXISTS the pair (a, b).\nOr counting: restrict R to required b, group by a, keep groups whose count of distinct b equals the size of S.\nThe two agree except when S is empty."
+   ],
+   "examples": [
+    {
+     "title": "Who is qualified for the job?",
+     "level": "basic",
+     "problem": "Skills(person, skill): (ana, python), (ana, sql), (ana, go), (raj, python), (lee, sql), (lee, python). Job(skill):\npython, sql. Compute Skills ÷ Job with both SQL patterns.",
+     "solution": "Per person, compare their skills with {python, sql}:\n- ana: {python, sql, go} contains both: **qualified** (go is extra, irrelevant).\n- raj: {python}: sql missing: out.\n- lee: {sql, python}: both: **qualified**.\n\nResult: {ana, lee}. In the counting version, the WHERE filter first drops (ana, go), then ana and lee each have\n2 distinct required skills, equal to |Job| = 2, and raj has 1.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE skills(person TEXT, skill TEXT);\nINSERT INTO skills VALUES ('ana','python'),('ana','sql'),('ana','go'),('raj','python'),('lee','sql'),('lee','python');\nCREATE TABLE job(skill TEXT);\nINSERT INTO job VALUES ('python'),('sql');\nSELECT DISTINCT s.person FROM skills s\nWHERE NOT EXISTS (SELECT 1 FROM job j\nWHERE NOT EXISTS (SELECT 1 FROM skills t WHERE t.person = s.person AND t.skill = j.skill))\nORDER BY 1;\nSELECT '--';\nSELECT person FROM skills WHERE skill IN (SELECT skill FROM job)\nGROUP BY person HAVING COUNT(DISTINCT skill) = (SELECT COUNT(*) FROM job) ORDER BY 1;\n",
+      "output": "ana\nlee\n--\nana\nlee"
+     }
+    },
+    {
+     "title": "Division by the basic operators, step by step",
+     "level": "exam",
+     "problem": "Passed: (ann, db), (ann, os), (bob, db), (cy, db), (cy, os), (cy, net). Required: db, os. Evaluate\n`π_student(Passed) − π_student((π_student(Passed) × Required) − Passed)` showing every intermediate relation.",
+     "solution": "1. `π_student(Passed)` = {ann, bob, cy}.\n2. `× Required`: every student with every required course, 3 x 2 = 6 pairs: (ann, db), (ann, os), (bob, db),\n   (bob, os), (cy, db), (cy, os).\n3. `− Passed`: remove pairs that exist. All are present except **(bob, os)**. Missing = {(bob, os)}.\n4. `π_student(missing)` = {bob}: the disqualified.\n5. {ann, bob, cy} − {bob} = **{ann, cy}**.\n\nCy's extra (cy, net) never enters step 2, so it cannot hurt or help. The program computes each step with\nEXCEPT and a cross join.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE passed(student TEXT, course TEXT);\nINSERT INTO passed VALUES ('ann','db'),('ann','os'),('bob','db'),('cy','db'),('cy','os'),('cy','net');\nCREATE TABLE required(course TEXT);\nINSERT INTO required VALUES ('db'),('os');\nCREATE VIEW allpairs AS SELECT s.student, r.course FROM (SELECT DISTINCT student FROM passed) s CROSS JOIN required r;\nSELECT COUNT(*) FROM allpairs;\nCREATE VIEW missing AS SELECT student, course FROM allpairs EXCEPT SELECT student, course FROM passed;\nSELECT * FROM missing;\nSELECT '--';\nSELECT student FROM passed EXCEPT SELECT student FROM missing ORDER BY 1;\n",
+      "output": "6\nbob|os\n--\nann\ncy"
+     }
+    },
+    {
+     "title": "Dividing by an empty list",
+     "level": "tricky",
+     "problem": "Required is empty this term. Passed holds (ann, db), (ann, os), (bob, db). What is Passed ÷ Required by the\ndefinition, by the double NOT EXISTS query, and by the counting query?",
+     "solution": "Definition: a student qualifies if for every course in Required they passed it. With no required courses, the\ncondition is true for every student (nothing can be missing): **{ann, bob}**. This is called vacuous truth.\n\nDouble NOT EXISTS: \"no required course is missing\" is true when there are no required courses: **ann, bob**.\nMatches the definition.\n\nCounting: `WHERE course IN (SELECT course FROM required)` removes every row, so there are no groups at all and\nthe query returns **nothing** (the program counts its rows: 0), even though the HAVING test against a size of 0\nlooks as if it should keep everyone.\n\nSo the two standard SQL patterns disagree on the empty divisor. Decide which answer the business wants (often\n\"everyone\", sometimes \"nobody, because the list is not set up\") and test that case explicitly.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE passed(student TEXT, course TEXT);\nINSERT INTO passed VALUES ('ann','db'),('ann','os'),('bob','db');\nCREATE TABLE required(course TEXT);\nSELECT DISTINCT p.student FROM passed p\nWHERE NOT EXISTS (SELECT 1 FROM required r\nWHERE NOT EXISTS (SELECT 1 FROM passed q WHERE q.student = p.student AND q.course = r.course))\nORDER BY 1;\nSELECT '--';\nSELECT COUNT(*) FROM (SELECT student FROM passed WHERE course IN (SELECT course FROM required)\nGROUP BY student HAVING COUNT(DISTINCT course) = (SELECT COUNT(*) FROM required));\n",
+      "output": "ann\nbob\n--\n0"
+     }
+    }
+   ],
+   "exam_angle": "Division appears whenever a question says \"all\" or \"every\". Expect to evaluate R ÷ S on a small table, to write\nit using basic operators (`π_A(R) − π_A((π_A(R) × S) − R)`), or to translate it into SQL with NOT EXISTS twice\nor with GROUP BY and HAVING COUNT. Traps: answering with students who passed **any** required course (that is a\njoin or semijoin), dropping students with extra courses, and forgetting the filter and DISTINCT in the counting\npattern. Advanced questions ask about the empty divisor. Have ready: the quotient's attributes are the\ndividend's attributes minus the divisor's.",
+   "practice": [
+    {
+     "q": "Supplies(supplier, part): (s1, p1), (s1, p2), (s2, p1), (s3, p1), (s3, p2), (s3, p3). Parts(part): p1, p2. Compute Supplies ÷ Parts.",
+     "hint": "Check each supplier against {p1, p2}.",
+     "solution": "s1 has {p1, p2}: yes. s2 has {p1}: missing p2, no. s3 has {p1, p2, p3}: yes, p3 extra. Result **{s1, s3}**."
+    },
+    {
+     "q": "Why does the counting pattern need both `WHERE part IN (SELECT part FROM parts)` and `COUNT(DISTINCT part)`? Give a row that breaks each omission.",
+     "hint": "Extra rows and repeated rows.",
+     "solution": "Without the WHERE filter, s3's extra row (s3, p3) makes its count 3, not equal to |Parts| = 2, and s3 is wrongly\ndropped. Without DISTINCT, a duplicate row (s2, p1), (s2, p1) gives s2 a count of 2 with only p1, and s2 is\nwrongly included."
+    },
+    {
+     "q": "In R(a, b, c) ÷ S(c), what attributes does the result have? And in R(a, b, c) ÷ S(b, c)?",
+     "hint": "Dividend attributes minus divisor attributes.",
+     "solution": "R ÷ S(c) has attributes **(a, b)**: pairs (a, b) that appear with every c in S. R ÷ S(b, c) has attribute **a**:\nvalues of a that appear with every (b, c) pair in S."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What kind of question needs relational division, and how do you write it in SQL?",
+     "a": "Questions with \"all\" or \"every\": suppliers who supply every part on a list, users who hold every permission in a\nrole, students who passed all required courses. SQL has no division keyword. The robust pattern is double\nnegation: select candidates for which there does not exist a required item for which there does not exist a\nmatching row. The other pattern groups by candidate, filters to required items and compares the count of\ndistinct matches with the size of the required set. Both need care with duplicates and with an empty list."
+    },
+    {
+     "level": "intermediate",
+     "q": "The counting approach to division and the double NOT EXISTS approach sometimes disagree. When, and which is right?",
+     "a": "They disagree when the divisor is empty: double NOT EXISTS returns every candidate, which matches the\nmathematical definition, because nothing can be missing; the counting query returns nobody, because filtering\nto required items leaves no groups. They also disagree if the counting query omits DISTINCT or the filter, which\nis simply a bug. Which is right depends on the business meaning of an empty list, so I make that decision\nexplicit and add a test for it."
+    },
+    {
+     "level": "senior",
+     "q": "How would you implement \"users who have every permission in a role\" efficiently on large tables?",
+     "a": "For a single role I would use the counting form with a pre-filtered join: join user permissions to the role's\npermissions on permission id, group by user, and compare COUNT(DISTINCT permission) with the role's size,\nwhich an index on (permission, user) makes a cheap index-driven aggregate. For many roles at once, the same\ngrouped join keyed by role and user. Double NOT EXISTS is clearer but can turn into repeated probes. I would\ncompare plans with realistic data, handle the empty-role case explicitly, and ensure uniqueness constraints so\nduplicates cannot inflate counts."
+    }
+   ],
+   "remember": [
+    "Division answers 'for all': items related to every member of a set.",
+    "R ÷ S = π_A(R) − π_A((π_A(R) × S) − R).",
+    "Extra pairs never disqualify; one missing pair does.",
+    "SQL: double NOT EXISTS, or filter, GROUP BY, COUNT(DISTINCT) = size.",
+    "An empty divisor makes everyone qualify, and breaks the counting pattern."
+   ]
+  },
+  "outer-aggregation": {
+   "first_principles": "The basic algebra was built for questions about which rows exist. Business reporting asks two other kinds of\nquestion constantly. First, list everything on one side even if it has no partner: all customers, including\nthose who never ordered, all products, including those never sold. An inner join silently drops them, so reports\nlooked complete when they were not. Second, summarise: totals per customer, counts per day, averages per region.\nSelection and projection cannot compute a value from many rows. Extended algebra therefore added outer joins,\nwhich keep unmatched rows padded with NULL, and the grouping operator γ, which partitions rows and computes\naggregates per group. The cost is NULL handling: padded rows interact with counting, summing and later filters\nin ways that need care.",
+   "intuition": "Picture an **attendance register** next to a **pile of receipts**. An inner join lists only customers who have\nreceipts. A left outer join lists every name in the register, and writes \"none\" (NULL) next to those with no\nreceipt. Aggregation is **sorting the receipts into envelopes by customer** and writing one total on each\nenvelope. Combine them and you get the report a manager actually wants: everyone on the register, with a total,\nzero for the empty envelopes if you ask for it.",
+   "steps": [
+    "**Left outer join.** `R ⟕_θ S` returns every pair of the inner join, plus each row of R that matched nothing,\npadded with NULL in all of S's attributes. Its size is at least |R| (when each R row matches at most once or\nnot at all) and at least the inner join's size.",
+    "**Right and full outer joins.** `R ⟖ S` keeps unmatched rows of S instead; `R ⟗ S` keeps unmatched rows of both\nsides. A full outer join of two lists shows matches, left-only and right-only rows in one result, which is the\nbasis of reconciliation reports.",
+    "**Grouping and aggregation.** `_G γ_F(R)` splits R into groups that share values of the grouping attributes G,\napplies the aggregate functions F (COUNT, SUM, AVG, MIN, MAX) to each group, and outputs one row per group with\nG and the aggregate values. With no G, the whole relation is one group and the result is one row.",
+    "**Aggregates and NULL.** SUM, AVG, MIN, MAX and COUNT(attribute) ignore NULLs; COUNT(*) counts rows. So after a\nleft join, `COUNT(o.id)` gives 0 for a customer with no orders, while `COUNT(*)` gives 1, because the padded row\nis still a row. SUM over only NULLs is NULL, not 0.",
+    "**Filtering after grouping.** HAVING is a selection applied to γ's output: `σ_spend>70(_customer_id γ_SUM(total)\n→spend(Orders))`. WHERE filters rows before grouping. Filtering on an aggregate in WHERE is impossible because\nthe aggregate does not exist yet.",
+    "**Keep the outer join outer.** A condition on the right table's columns placed in WHERE removes the NULL-padded\nrows (NULL fails the comparison), turning the outer join back into an inner join. Put such conditions in the ON\nclause to restrict which rows match while keeping every left row."
+   ],
+   "examples": [
+    {
+     "title": "COUNT(*) versus COUNT(column) after a left join",
+     "level": "basic",
+     "problem": "List every customer with their number of orders, using `Customers ⟕ Orders` and then grouping by customer.\nCompare COUNT(*) with COUNT(o.id).",
+     "solution": "The left join has 6 rows: Asha twice, Chloe twice, and one NULL-padded row each for Ben and Dev.\n\nGrouping by customer:\n- Asha: 2 rows, both with an order id: COUNT(*) = 2, COUNT(o.id) = 2.\n- Ben: 1 padded row with o.id NULL: COUNT(*) = **1**, COUNT(o.id) = **0**.\n- Chloe: 2 and 2.\n- Dev: 1 and 0, like Ben.\n\nThe right answer for \"number of orders\" is COUNT(o.id). COUNT(*) reports a phantom order for every customer\nwithout orders.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\n\nSELECT c.name, COUNT(*), COUNT(o.id)\nFROM customers c LEFT JOIN orders o ON o.customer_id = c.id\nGROUP BY c.id ORDER BY c.id;\n",
+      "output": "Asha|2|2\nBen|1|0\nChloe|2|2\nDev|1|0"
+     }
+    },
+    {
+     "title": "γ, then σ: big spenders",
+     "level": "exam",
+     "problem": "Evaluate `σ_spend>=70(_customer_id γ_SUM(total)→spend, COUNT(*)→n, AVG(total)→avg(Orders))`. Then write the SQL.",
+     "solution": "Group Orders by customer_id:\n- customer 1: orders 50 and 30. spend = 80, n = 2, avg = 40.\n- customer 3: orders 20 and 40. spend = 60, n = 2, avg = 30.\n\nγ output: (1, 80, 2, 40) and (3, 60, 2, 30). Then σ spend >= 70 keeps **(1, 80, 2, 40)**.\n\nSQL: `SELECT customer_id, SUM(total) AS spend, COUNT(*) AS n, AVG(total) FROM orders GROUP BY customer_id HAVING\nSUM(total) >= 70`. The selection after γ is HAVING; a WHERE clause could not refer to spend. The program prints\nthe γ output, then the HAVING result (averages print as decimals).",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\n\nSELECT customer_id, SUM(total), COUNT(*), AVG(total) FROM orders GROUP BY customer_id ORDER BY customer_id;\nSELECT '--';\nSELECT customer_id, SUM(total) AS spend FROM orders GROUP BY customer_id HAVING SUM(total) >= 70;\n",
+      "output": "1|80|2|40.0\n3|60|2|30.0\n--\n1|80"
+     }
+    },
+    {
+     "title": "The WHERE that undid the outer join",
+     "level": "tricky",
+     "problem": "A report should list every customer with their large orders (total above 35), showing NULL for customers with\nnone. Compare: (A) `LEFT JOIN orders o ON o.customer_id = c.id WHERE o.total > 35` and (B) `LEFT JOIN orders o\nON o.customer_id = c.id AND o.total > 35`.",
+     "solution": "(A) The left join first produces 6 rows (including padded Ben and Dev). WHERE then tests `o.total > 35`: for\npadded rows, `NULL > 35` is unknown, so they are removed; order 11 (30) and 12 (20) also fail. Result: Asha 10\nand Chloe 13 only, **2 rows**. Ben and Dev vanished: it behaves as an inner join.\n\n(B) The condition is part of matching. Asha matches only order 10; Chloe only 13; Ben and Dev match nothing and\nare padded. Result: **4 rows**, every customer, which is what the report wanted.\n\nRule: conditions on the optional side go in ON; conditions on the preserved side can go in WHERE.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\n\nSELECT c.name, o.id FROM customers c LEFT JOIN orders o ON o.customer_id = c.id\nWHERE o.total > 35 ORDER BY c.id;\nSELECT '--';\nSELECT c.name, o.id FROM customers c LEFT JOIN orders o ON o.customer_id = c.id AND o.total > 35\nORDER BY c.id;\n",
+      "output": "Asha|10\nChloe|13\n--\nAsha|10\nBen|\nChloe|13\nDev|"
+     }
+    }
+   ],
+   "exam_angle": "Expect row counts for outer joins (inner matches plus unmatched rows from the preserved side), identification of\nwhich side is preserved by ⟕, ⟖ and ⟗, and evaluation of γ with grouping attributes and several aggregates.\nTranslation questions map γ to GROUP BY and a selection after γ to HAVING. Traps: COUNT(*) versus COUNT(column)\nafter an outer join, filtering the optional side in WHERE, SUM of an empty or all-NULL group returning NULL rather\nthan 0, and using γ under set semantics (duplicate totals must both count). Have ready: |R ⟕ S| = |R ⋈ S| +\nnumber of unmatched R rows.",
+   "practice": [
+    {
+     "q": "How many rows does `Orders ⟕ Customers` (orders on the left) return for the shop data? And `Customers ⟗ Orders`?",
+     "hint": "Which side has unmatched rows?",
+     "solution": "Every order matches a customer, so `Orders ⟕ Customers` has exactly **4** rows, the same as the inner join.\nFull outer join: 4 matched pairs + 2 unmatched customers (Ben, Dev) + 0 unmatched orders = **6** rows."
+    },
+    {
+     "q": "Write γ for the number of customers per city and evaluate it.",
+     "hint": "Group by city, count rows.",
+     "solution": "`_city γ_COUNT(*)→n(Customers)` = (Oslo, 1), (Paris, 2), (Rome, 1). SQL: `SELECT city, COUNT(*) FROM customers\nGROUP BY city`."
+    },
+    {
+     "q": "Write SQL listing every customer with their total spend, showing 0 (not NULL) for customers without orders.",
+     "hint": "SUM of nothing is NULL.",
+     "solution": "`SELECT c.name, COALESCE(SUM(o.total), 0) AS spend FROM customers c LEFT JOIN orders o ON o.customer_id = c.id\nGROUP BY c.id, c.name`. Results: Asha 80, Ben 0, Chloe 60, Dev 0. Without COALESCE, Ben and Dev show NULL because\nSUM ignores the NULL padding and has no values left."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What does a left outer join return that an inner join does not?",
+     "a": "Every row of the left table that found no matching row on the right, with NULLs in all of the right table's\ncolumns. The inner join returns only matched pairs. So listing all customers with their orders needs a left\njoin, otherwise customers without orders disappear. The size is the inner join's rows plus one row for each\nunmatched left row. The caveat is downstream: those NULLs affect counts, sums and later filters, so I count a\nright-side column and keep right-side conditions in the ON clause."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is the difference between WHERE and HAVING, in relational algebra terms?",
+     "a": "WHERE is a selection applied to rows before grouping; HAVING is a selection applied to the output of the\ngrouping operator, where each row is a group with its aggregate values. So `WHERE total > 25` drops individual\norders, while `HAVING SUM(total) > 70` drops whole customers whose sum is small. Conditions that do not use\naggregates can go in either place, but putting them in WHERE is better: fewer rows enter the grouping, and\nmany optimisers move such HAVING conditions down for exactly that reason."
+    },
+    {
+     "level": "senior",
+     "q": "A dashboard shows fewer customers than the customer table holds, even though it uses a LEFT JOIN. What are the likely causes?",
+     "a": "Most often a condition on the right-hand table in WHERE, which discards the NULL-padded rows and makes the join\neffectively inner; the fix is moving it into ON. Other causes: a second inner join after the left join to a\ntable reached through the optional side, which also drops padded rows; a HAVING clause on an aggregate that is\nNULL for those customers; or a later filter on a COUNT that treats zero as missing. I would check the plan or\ncount rows after each join step."
+    }
+   ],
+   "remember": [
+    "⟕ keeps unmatched left rows padded with NULL; ⟖ the right; ⟗ both.",
+    "γ groups by attributes and computes one row of aggregates per group.",
+    "COUNT(*) counts padded rows; COUNT(column) ignores NULLs.",
+    "HAVING is σ after γ; WHERE is σ before it.",
+    "Conditions on the optional side go in ON, not WHERE."
+   ]
+  },
+  "sets-vs-bags": {
+   "first_principles": "Codd's relational model treats a relation as a mathematical set, so a row is either present or absent, never\npresent twice. That gives clean laws and simple proofs. SQL's designers made a pragmatic choice: tables and\nquery results are bags (multisets), where a row may appear several times and the count matters. Removing\nduplicates after every operation would mean sorting or hashing every intermediate result, which was too slow,\nand many duplicates are meaningful: two identical sale lines are two sales. The price of the choice is that\nalgebra and SQL can disagree on row counts and on aggregates, that some algebraic laws no longer hold for bags,\nand that programmers must decide each time whether \"how many\" or \"which\" is being asked.",
+   "intuition": "Picture a **guest list** and a **shopping basket**. On the guest list (a set), writing a name twice does not\ninvite the person twice. In the basket (a bag), two identical apples are two apples and the till charges for\nboth. Projection on a set crosses out repeated names; projection on a bag leaves both apples. Union of two\nguest lists merges them; pouring two baskets together keeps every item. Which model is right depends on whether\nyou are asking who is coming or what to pay.",
+   "steps": [
+    "**Count multiplicities.** In a bag every row has a multiplicity, the number of copies. A set is a bag where every\nmultiplicity is 0 or 1. Bag operators are defined by what they do to multiplicities.",
+    "**Bag union adds.** If row t appears m times in R and n times in S, it appears m + n times in R ∪ S under bag\nsemantics (SQL `UNION ALL`). Set union gives it once.",
+    "**Bag intersection takes the minimum, bag difference subtracts.** t appears min(m, n) times in the bag\nintersection (`INTERSECT ALL`) and max(m − n, 0) times in the bag difference (`EXCEPT ALL`). Set versions give 1\nor 0.",
+    "**Projection and join keep copies.** Bag projection keeps one output row per input row. A bag join produces\nm x n copies when a row matching m times on one side meets n matching rows on the other, which is how one-to-many\njoins multiply rows.",
+    "**Aggregates need bags.** SUM, COUNT and AVG must see every copy: two sales of 20 total 40. Computing them on a\nset would merge the copies and give 20. Extended algebra therefore defines γ on bags.",
+    "**Some laws change.** For sets, `R ∪ R = R` and `R ∩ (S ∪ T) = (R ∩ S) ∪ (R ∩ T)`. For bags, R ∪ R doubles every\nmultiplicity, and the distributive law can fail. Optimisers must use rules valid for bags, and DISTINCT is an\nexplicit duplicate-elimination operator (δ) in the extended algebra."
+   ],
+   "examples": [
+    {
+     "title": "Multiplicities under each operator",
+     "level": "basic",
+     "problem": "R is the bag {a, a, a, b} and S is {a, b, b, c}. Compute union, intersection and difference R − S under bag and\nset semantics.",
+     "solution": "Multiplicities: R has a:3, b:1; S has a:1, b:2, c:1.\n\nBag:\n- union adds: a:4, b:3, c:1, **8** rows.\n- intersection takes min: a:min(3,1)=1, b:min(1,2)=1, c:0, so {a, b}, **2** rows.\n- difference subtracts, floored at 0: a:3−1=2, b:max(1−2,0)=0, c:0, so {a, a}, **2** rows.\n\nSet (first collapse to {a, b} and {a, b, c}):\n- union {a, b, c}; intersection {a, b}; difference **empty**, because every element of R is in S.\n\nThe difference is the most striking: bag R − S keeps two a's, set R − S is empty.",
+     "code": {
+      "lang": "python",
+      "src": "from collections import Counter\nR = Counter({\"a\": 3, \"b\": 1})\nS = Counter({\"a\": 1, \"b\": 2, \"c\": 1})\ndef show(c):\n    return dict(sorted(c.items()))\nprint(\"bag union:       \", show(R + S))\nprint(\"bag intersection:\", show(R & S))\nprint(\"bag difference:  \", show(R - S))\nr, s = set(R), set(S)\nprint(\"set union:       \", sorted(r | s))\nprint(\"set intersection:\", sorted(r & s))\nprint(\"set difference:  \", sorted(r - s))\n",
+      "output": "bag union:        {'a': 4, 'b': 3, 'c': 1}\nbag intersection: {'a': 1, 'b': 1}\nbag difference:   {'a': 2}\nset union:        ['a', 'b', 'c']\nset intersection: ['a', 'b']\nset difference:   []"
+     }
+    },
+    {
+     "title": "Totals inflated by a one-to-many join",
+     "level": "exam",
+     "problem": "Order 10 (total 50) was sent in two shipments, order 11 (total 30) in one. A report joins orders to shipments and\nsums the order totals. What does it report, what is the true figure, and how do you fix the query?",
+     "solution": "The join is a bag join: order 10 matches 2 shipment rows, so it appears **twice**; order 11 once. SUM sees 50 +\n50 + 30 = **130**. The true total of the two orders is 50 + 30 = **80**.\n\nAdding DISTINCT inside the sum (`SUM(DISTINCT total)`) is not a fix: it would also merge two different orders\nthat happen to have the same total. Fixes: aggregate at the right grain before joining (sum orders on their\nown, count shipments in a subquery), or replace the join with EXISTS if shipments only filter.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE orders(id INTEGER PRIMARY KEY, total INTEGER);\nINSERT INTO orders VALUES (10,50),(11,30);\nCREATE TABLE shipments(order_id INTEGER, parcel TEXT);\nINSERT INTO shipments VALUES (10,'A'),(10,'B'),(11,'C');\nSELECT SUM(o.total) FROM orders o JOIN shipments s ON s.order_id = o.id;\nSELECT SUM(total) FROM orders WHERE id IN (SELECT order_id FROM shipments);\nSELECT o.id, o.total, (SELECT COUNT(*) FROM shipments s WHERE s.order_id = o.id) AS parcels\nFROM orders o ORDER BY o.id;\n",
+      "output": "130\n80\n10|50|2\n11|30|1"
+     }
+    },
+    {
+     "title": "UNION inside a SUM",
+     "level": "tricky",
+     "problem": "Two shops each sold one item for 30 today. A query combines the day's sales with `SELECT price FROM shop_a UNION\nSELECT price FROM shop_b` and sums the result. What total does it report, and why?",
+     "solution": "UNION applies **set** semantics: the two rows (30) and (30) are identical, so one is removed. SUM sees only one\n30 and reports **30** instead of **60**.\n\nThe data had no duplicate sales, only two sales with the same price. Removing duplicates destroyed real\ninformation because the rows carried no identifying attribute (shop, sale id).\n\nFix: `UNION ALL`, which keeps both rows, and ideally include a distinguishing column such as the shop, so rows are\nnever accidentally identical. Rule: if you will count or sum, combine with UNION ALL.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE shop_a(price INTEGER);\nINSERT INTO shop_a VALUES (30);\nCREATE TABLE shop_b(price INTEGER);\nINSERT INTO shop_b VALUES (30);\nSELECT SUM(price) FROM (SELECT price FROM shop_a UNION SELECT price FROM shop_b);\nSELECT SUM(price) FROM (SELECT price FROM shop_a UNION ALL SELECT price FROM shop_b);\n",
+      "output": "30\n60"
+     }
+    }
+   ],
+   "exam_angle": "Questions ask whether a given SQL query returns the same number of rows as the algebra expression, and where\nduplicates appear (projection without DISTINCT, UNION ALL, joins on non-unique columns). Bag-operator counts are\nexamined with small multiplicity tables: union adds, intersection takes the minimum, difference subtracts\nfloored at zero. Expect \"why does SQL use bags\" (cost of duplicate removal, meaning of repeated rows) and \"why\nmust aggregation use bags\". Traps: believing pure relational algebra keeps duplicates, using SUM(DISTINCT) as a\nfix for fan-out, and UNION where UNION ALL was meant. Have ready: sets answer which, bags answer how many.",
+   "practice": [
+    {
+     "q": "A bag R has x with multiplicity 2; S has x with multiplicity 5. Give x's multiplicity in R ∪ S, R ∩ S, R − S and S − R under bag semantics.",
+     "hint": "Add, minimum, subtract floored at zero.",
+     "solution": "Union: 2 + 5 = **7**. Intersection: min(2, 5) = **2**. R − S: max(2 − 5, 0) = **0**. S − R: max(5 − 2, 0) = **3**."
+    },
+    {
+     "q": "Does `R ∪ R = R` hold for bags? Give a counterexample or explain.",
+     "hint": "Union adds multiplicities.",
+     "solution": "No. If R = {a}, bag union gives {a, a}: multiplicities add, so R ∪ R doubles every row. The law holds for sets\n(and for SQL's UNION, which removes duplicates), not for UNION ALL."
+    },
+    {
+     "q": "A sales table has rows (pen, 20), (pen, 20), (book, 50). Give the results of SUM(price), SUM(DISTINCT price), COUNT(*) and COUNT(DISTINCT item).",
+     "hint": "DISTINCT collapses values before aggregating.",
+     "solution": "SUM(price) = 20 + 20 + 50 = **90**. SUM(DISTINCT price) = 20 + 50 = **70**. COUNT(*) = **3**. COUNT(DISTINCT item) =\n**2** (pen, book)."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Does SQL use set or bag semantics, and why does it matter?",
+     "a": "Bag semantics: tables and query results can contain identical rows, and operators keep them unless you ask\notherwise with DISTINCT, UNION, INTERSECT or EXCEPT. It matters because row counts and aggregates differ from\nthe set-based algebra: a projection keeps repeated values, a join on a non-unique column multiplies rows, and\nsums see every copy. That is usually what you want for totals, but it means you must decide, for every query,\nwhether the question is which values exist or how many rows there are."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do you tell a legitimate duplicate from one introduced by a bad join?",
+     "a": "By grain. I state what one result row should represent, say one order, and check whether the query's keys can\nmake two rows identical at that grain. If the result has more rows than distinct order ids, a join to a\none-to-many table, such as shipments or addresses, is multiplying them. Legitimate duplicates come from data\nthat genuinely repeats at the chosen grain, like two identical sale lines, which should both count. Comparing\nCOUNT(*) with COUNT(DISTINCT key) after each join is a quick diagnostic."
+    },
+    {
+     "level": "senior",
+     "q": "Which algebraic rewrite rules are safe for sets but not for bags, and why does an optimiser care?",
+     "a": "Idempotence of union fails: R ∪ R equals R for sets but doubles multiplicities for bags. Some distributive laws,\nsuch as intersection over union, fail for bags. Rewrites that remove or introduce duplicate elimination change\nresults unless a key guarantees uniqueness, so an optimiser may convert IN to a join only when the subquery side\nis unique or after adding duplicate removal. Optimisers track uniqueness from keys and constraints precisely to\nknow which rewrites preserve multiplicities, and they treat DISTINCT as an explicit operator with its own cost."
+    }
+   ],
+   "remember": [
+    "Algebra relations are sets; SQL tables and results are bags.",
+    "Bag union adds, intersection takes the minimum, difference subtracts floored at zero.",
+    "Joins on non-unique columns multiply rows; fix the grain, not with DISTINCT.",
+    "Aggregates must see every copy; UNION before SUM can lose real rows.",
+    "Sets answer 'which', bags answer 'how many'."
+   ]
+  },
+  "query-trees": {
+   "first_principles": "SQL is declarative: you say what result you want, not the order of steps. Early systems that executed queries\nroughly as written could be thousands of times slower than necessary, because a careless order of joins and\nfilters produces enormous intermediate results. Relational algebra made a better approach possible. A query can\nbe written as a tree of operators, and the algebra has proven equivalences: rewrites that never change the\nanswer. The optimiser can therefore transform the tree freely, searching for a cheaper equivalent, without the\nprogrammer's involvement. This is the main reason the relational model won: correctness is fixed by the algebra,\nand speed is the engine's job. The cost is complexity inside the engine and occasional surprises when its\nchoices are poor.",
+   "intuition": "Picture a **river system flowing up a page**. Tables are springs at the bottom (leaves). Each operator is a\njunction or a filter station; data flows upward through them to a single mouth at the top, the result. The\namount of water in each stretch is the size of an intermediate result. Equivalence rules let you move filter\nstations upstream, closer to the springs, and change the order in which tributaries join, without changing what\nreaches the mouth, while the rivers in between carry far less water.",
+   "steps": [
+    "**Translate SQL into a canonical tree.** FROM becomes the leaves combined by products or joins, WHERE becomes a\nselection above them, GROUP BY becomes γ, and the SELECT list becomes a projection at the root. This first tree\nis correct but usually slow.",
+    "**Split conjunctions.** `σ_(a AND b AND c)` becomes `σ_a(σ_b(σ_c(...)))`, so each predicate can travel on its\nown. Each piece mentions some attributes; that set decides where it may go.",
+    "**Push selections down.** A selection that uses attributes of only one input of a join moves below the join onto\nthat input: `σ_p(R ⋈ S) = σ_p(R) ⋈ S` when p uses only R's attributes. A selection comparing attributes of both\ninputs turns a product below it into a join.",
+    "**Push projections down.** Below each operator, keep only the attributes needed above it (output columns, join\nkeys, predicate columns). Narrower rows mean less memory and I/O, and with column storage the dropped columns are\nnever read.",
+    "**Reorder joins.** Joins are commutative (`R ⋈ S = S ⋈ R`) and associative (`(R ⋈ S) ⋈ T = R ⋈ (S ⋈ T)`), so\nthe optimiser can pick the order that keeps intermediate results small, usually joining the most filtered\ninputs first and avoiding products.",
+    "**Know where rules stop.** A selection on the optional side of an outer join cannot move below it; a selection\non an aggregate value cannot move below γ (only selections on grouping attributes can); bag semantics forbids\nrewrites that change duplicate counts. Rules change cost, never the answer, and only valid rules may be\napplied."
+   ],
+   "examples": [
+    {
+     "title": "Count the water in each stretch",
+     "level": "basic",
+     "problem": "1,000 customers, of which 10 live in Paris; 10,000 orders, 10 per customer, with totals 5, 15, ..., 95 for each\ncustomer. Query: names and order ids for Paris customers with orders above 25. Compare the intermediate sizes of\nthe canonical tree (join, then filter) and the pushed-down tree (filter each side, then join).",
+     "solution": "Canonical: the join pairs every order with its customer: **10,000** rows flow into the selection, which keeps\nParis customers' orders above 25.\n\nPushed down: σ city = Paris on customers leaves **10** rows; σ total > 25 on orders leaves 7 of every 10, so\n**7,000** rows; the join of 10 customers with those orders produces 10 x 7 = **70** rows.\n\nSame final answer, 70 rows, but the join's output is 70 instead of 10,000, and with an index on city the 990\nother customers would never be read. The program builds both trees in plain Python and compares.",
+     "code": {
+      "lang": "python",
+      "src": "customers = [(i, f\"c{i}\", \"Paris\" if i % 100 == 0 else f\"town{i % 100}\") for i in range(1000)]\norders = [(j, j % 1000, (j // 1000) * 10 + 5) for j in range(10000)]\nby_id = {c[0]: c for c in customers}\njoined = [(by_id[o[1]], o) for o in orders]\ncanonical = [(c[1], o[0]) for c, o in joined if c[2] == \"Paris\" and o[2] > 25]\nparis = {c[0]: c for c in customers if c[2] == \"Paris\"}\nbig = [o for o in orders if o[2] > 25]\npushed = [(paris[o[1]][1], o[0]) for o in big if o[1] in paris]\nprint(\"canonical: join output\", len(joined), \"-> result\", len(canonical))\nprint(\"pushed: customers\", len(paris), \"orders\", len(big), \"-> result\", len(pushed))\nprint(\"same answer:\", sorted(canonical) == sorted(pushed))\n",
+      "output": "canonical: join output 10000 -> result 70\npushed: customers 10 orders 7000 -> result 70\nsame answer: True"
+     }
+    },
+    {
+     "title": "Rewrite a tree rule by rule",
+     "level": "exam",
+     "problem": "Start from `π_name(σ_(city='Paris' AND total>25)(Customers ⋈_(id=customer_id) Orders))`. Apply, in order: split\nthe conjunction, push each selection to its side, push projections down. Write the final tree and confirm on the\nshop data that both forms give the same names.",
+     "solution": "1. Split: `π_name(σ_city='Paris'(σ_total>25(Customers ⋈ Orders)))`.\n2. Push `σ_total>25` to Orders (it uses only total): `π_name(σ_city='Paris'(Customers ⋈ σ_total>25(Orders)))`.\n3. Push `σ_city='Paris'` to Customers: `π_name(σ_city='Paris'(Customers) ⋈ σ_total>25(Orders))`.\n4. Push projections: above the join we need name, and the join needs id and customer_id. So\n   `π_name(π_id,name(σ_city='Paris'(Customers)) ⋈ π_customer_id(σ_total>25(Orders)))`.\n\nShop data: Paris customers {1 Asha, 3 Chloe}; orders above 25: 10 (customer 1), 11 (1), 13 (3). Join: Asha twice,\nChloe once; as a set, π_name = **{Asha, Chloe}**. Both forms agree.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\n\nSELECT DISTINCT c.name FROM customers c JOIN orders o ON o.customer_id = c.id\nWHERE c.city = 'Paris' AND o.total > 25 ORDER BY 1;\nSELECT '--';\nSELECT DISTINCT p.name\nFROM (SELECT id, name FROM customers WHERE city = 'Paris') p\nJOIN (SELECT customer_id FROM orders WHERE total > 25) b ON b.customer_id = p.id\nORDER BY 1;\n",
+      "output": "Asha\nChloe\n--\nAsha\nChloe"
+     }
+    },
+    {
+     "title": "A selection that must stay above γ",
+     "level": "tricky",
+     "problem": "Customers who spent at least 70 in total: `σ_spend>=70(_customer_id γ_SUM(total)→spend(Orders))`. A colleague\n\"optimises\" it by pushing the filter below the grouping: `_customer_id γ_SUM(total)→spend(σ_total>=70(Orders))`.\nCompare the answers. Which selections may legally move below γ?",
+     "solution": "Correct form: sums are customer 1: 80, customer 3: 60. Keep spend >= 70: **(1, 80)**.\n\n\"Optimised\" form: no single order is at least 70 (largest is 50), so the filtered input is empty and the result\nis **empty**. Different answer, so the rewrite is invalid: the predicate is about the group's sum, which does not\nexist before grouping.\n\nLegal: a selection on a **grouping attribute** commutes with γ, because it keeps or removes whole groups:\n`σ_customer_id=1(γ(...)) = γ(σ_customer_id=1(...))`. Selections on aggregate values must stay above γ (as\nHAVING). The program shows all three.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\n\nSELECT customer_id, SUM(total) FROM orders GROUP BY customer_id HAVING SUM(total) >= 70;\nSELECT '--';\nSELECT COUNT(*) FROM (SELECT customer_id, SUM(total) FROM orders WHERE total >= 70 GROUP BY customer_id);\nSELECT '--';\nSELECT customer_id, SUM(total) FROM orders WHERE customer_id = 1 GROUP BY customer_id;\n",
+      "output": "1|80\n--\n0\n--\n1|80"
+     }
+    }
+   ],
+   "exam_angle": "Expect to draw the query tree for a SQL statement, then apply heuristic optimisation: split conjunctive\nselections, push selections and projections down, replace products followed by selections with joins, and order\njoins so the most restrictive come first. Questions often ask for the final optimised tree or the number of\ntuples at each level for given sizes. Traps: pushing a selection that mentions both sides of a join to one side,\npushing a filter below an outer join's optional side or below γ, and believing rewrites can change the result.\nHave ready: rules change cost, not answers; filter early, project early, join small first.",
+   "practice": [
+    {
+     "q": "Draw (as indented text) the canonical tree for `SELECT c.name FROM customers c, orders o WHERE c.id = o.customer_id AND o.total > 40`.",
+     "hint": "Leaves, product, one selection, projection.",
+     "solution": "```text\nπ c.name\n └─ σ c.id = o.customer_id AND o.total > 40\n     └─ ×\n         ├─ Customers\n         └─ Orders\n```\nOptimised: push `σ_total>40` onto Orders and turn σ over × into a join: `π_name(Customers ⋈_(id=customer_id)\nσ_total>40(Orders))`, which on the shop data gives {Asha} (order 10, total 50)."
+    },
+    {
+     "q": "R has 10,000 rows, S has 100,000. A predicate on R keeps 1%, one on S keeps 10%, and the join of the filtered inputs keeps rows where keys match one-to-many with 5 S rows per R row. Estimate intermediate sizes with and without pushing the selections.",
+     "hint": "Compute each stretch of the river.",
+     "solution": "Pushed: σR = 100 rows, σS = 10,000 rows; each of the 100 R rows matches 5 S rows, of which 10% pass, so about\n100 x 5 x 0.1 = **50** rows out of the join. Not pushed: the join of R and S produces 10,000 x 5 = **50,000**\nrows, then the filters cut it to 50. The pushed plan's largest intermediate result is 10,000 (σS), the other\nplan's is 50,000, and the join itself handles 100 instead of 10,000 R rows."
+    },
+    {
+     "q": "Can `σ_(c.limit < o.total)` be pushed below the join of Customers c and Orders o? What does an optimiser do with it instead?",
+     "hint": "Which relations does the predicate mention?",
+     "solution": "No. It compares an attribute of each input, so neither input alone can evaluate it. The optimiser turns it into\npart of the join condition (a theta join), so it is tested while pairs are formed rather than after a product."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is a query tree, and why do databases build one?",
+     "a": "It is a representation of a query as relational operators: tables at the leaves, operators such as selection,\njoin, grouping and projection as internal nodes, and the result at the root, with data flowing upward. The\ndatabase builds it because the algebra provides equivalence rules: it can transform the tree into many\nequivalent trees, estimate the cost of each, and execute the cheapest, without changing the answer. The tree\nfrom a literal translation of the SQL is almost never the one that runs."
+    },
+    {
+     "level": "intermediate",
+     "q": "Explain predicate pushdown and give a case where it is not allowed.",
+     "a": "Pushdown moves a filter as close as possible to where data is read, ideally into the scan or index lookup of\nthe table its columns come from, so later operators process fewer rows. It is valid when the filter only\nreferences that input. It is not allowed for a filter on the nullable side of a left join placed in WHERE\nsemantics differently from ON, for a filter on an aggregate such as a sum, which must stay above the grouping,\nand for a filter comparing columns from two tables, which becomes part of the join condition instead."
+    },
+    {
+     "level": "senior",
+     "q": "How does an optimiser choose a join order for a query with many tables, and what goes wrong?",
+     "a": "It enumerates candidate orders, typically by dynamic programming over subsets of tables for moderate counts,\nrestricted to trees without cross products, and switches to heuristics or randomised search when the number of\ntables makes that too costly. Each candidate is costed from cardinality estimates. Things go wrong when\nestimates are poor: correlated predicates, skew, stale statistics or estimates compounding through many joins,\nso a plan that looked cheap meets a huge intermediate result. Remedies are better statistics, simpler queries,\nand as a last resort, hints."
+    }
+   ],
+   "remember": [
+    "A query tree has tables as leaves and the result at the root; data flows upward.",
+    "Equivalence rules change cost, never the answer.",
+    "Split conjunctions, push selections and projections down, join small inputs first.",
+    "Filters on aggregates stay above γ; filters on two tables become join conditions."
+   ]
+  },
+  "join-algorithms": {
+   "first_principles": "The algebra defines a join as a selection over a product, but computing it that way is ruinous: two tables of a\nmillion rows each would form a trillion pairs. Real tables also live on disk in pages, so the true cost is\nmeasured in pages read and written, not rows compared. Database researchers in the 1970s and 1980s developed\nthree families of algorithms that avoid the product: nested loops that use indexes or memory blocks, sort-merge\nthat exploits order, and hash joins that exploit equality. Each wins in different conditions, which is why the\noptimiser needs statistics to choose. The cost of the choice being wrong is often a factor of a hundred or more\nin run time.",
+   "intuition": "Imagine matching **wedding guests to their table cards**. Nested loop: for each guest, walk past every card\n(slow), or check an alphabetical index of cards (fast). Sort-merge: line guests up alphabetically, sort the\ncards the same way, then walk both lines together with two fingers. Hash: sort the cards into 26 boxes by first\nletter, then each guest goes straight to one box. The first works for any matching rule; the last two only for\n\"same name\".",
+   "steps": [
+    "**Count in pages.** Write B(R) for the number of disk pages R occupies and M for the memory pages available.\nReading a page is the unit of cost; CPU comparisons are cheaper. The textbook costs below ignore writing the\nfinal result, which is the same for every method.",
+    "**Nested loop.** For each row (or page) of the outer relation, scan the inner. Page-oriented cost is B(R) +\nB(R) x B(S). **Block** nested loop loads M − 2 outer pages at a time and scans the inner once per block:\nB(R) + ceil(B(R) / (M − 2)) x B(S). It handles any condition, including inequalities.",
+    "**Index nested loop.** If the inner relation has an index on the join column, each outer row does an index\nlookup instead of a scan. Cost is roughly B(R) + |R| x (lookup cost). Excellent when the outer side is small\nafter filtering.",
+    "**Sort-merge join.** Sort both inputs on the join key, then advance two pointers: if keys are equal, output the\nmatching groups; otherwise advance the smaller. With external sorting the cost is about the sort cost plus\nB(R) + B(S); if inputs are already sorted (from an index or a previous sort), only the merge remains. The\noutput is sorted, which can save a later ORDER BY.",
+    "**Hash join.** Build a hash table on the smaller input's join key, then probe it with each row of the larger.\nIn memory the cost is one pass over each: B(R) + B(S). If the build side does not fit, partition both inputs\nto disk by hash and join partition by partition (Grace hash join), about 3(B(R) + B(S)). Equality only.",
+    "**Choose.** Small or highly filtered outer side with an index on the inner: index nested loop. Large unsorted\ninputs with equality: hash join. Inputs already sorted, or sorted output wanted: sort-merge. Inequality or\narbitrary conditions: nested loop, using an index range scan when possible."
+   ],
+   "examples": [
+    {
+     "title": "Three algorithms, one answer",
+     "level": "basic",
+     "problem": "R has join keys [1, 3, 3, 5, 7] and S has [3, 3, 4, 5, 8]. Join them on equality with a nested loop, a sort-merge\nand a hash join, and count comparisons (nested loop), pointer steps (merge) and probes (hash). Do the results\nagree?",
+     "solution": "Matches: key 3 appears twice in each, giving 2 x 2 = 4 pairs; key 5 once in each: 1 pair. Total **5** pairs.\n\n- Nested loop: 5 x 5 = **25** comparisons.\n- Sort-merge: both are already sorted; the pointers step through both lists, outputting the 3-group and the\n  5-group; the program counts the comparisons made while advancing.\n- Hash: build a table on S (5 inserts), probe with each R key: **5** probes.\n\nAll three return the same 5 pairs, the algebra fixes the answer; the method only changes the work.",
+     "code": {
+      "lang": "python",
+      "src": "R = [1, 3, 3, 5, 7]\nS = [3, 3, 4, 5, 8]\nnl, cmp_nl = [], 0\nfor r in R:\n    for s in S:\n        cmp_nl += 1\n        if r == s:\n            nl.append((r, s))\nsm, i, j, cmp_sm = [], 0, 0, 0\nR2, S2 = sorted(R), sorted(S)\nwhile i < len(R2) and j < len(S2):\n    cmp_sm += 1\n    if R2[i] < S2[j]:\n        i += 1\n    elif R2[i] > S2[j]:\n        j += 1\n    else:\n        k = R2[i]\n        i2 = i\n        while i2 < len(R2) and R2[i2] == k:\n            i2 += 1\n        j2 = j\n        while j2 < len(S2) and S2[j2] == k:\n            j2 += 1\n        sm += [(k, k)] * ((i2 - i) * (j2 - j))\n        i, j = i2, j2\ntable = {}\nfor s in S:\n    table.setdefault(s, []).append(s)\nhj = [(r, s) for r in R for s in table.get(r, [])]\nprint(\"nested loop:\", len(nl), \"pairs,\", cmp_nl, \"comparisons\")\nprint(\"sort-merge: \", len(sm), \"pairs,\", cmp_sm, \"pointer comparisons\")\nprint(\"hash join:  \", len(hj), \"pairs,\", len(R), \"probes\")\nprint(\"same result:\", sorted(nl) == sorted(sm) == sorted(hj))\n",
+      "output": "nested loop: 5 pairs, 25 comparisons\nsort-merge:  5 pairs, 5 pointer comparisons\nhash join:   5 pairs, 5 probes\nsame result: True"
+     }
+    },
+    {
+     "title": "Page costs on disk",
+     "level": "exam",
+     "problem": "R occupies 1,000 pages, S 500 pages, and 102 memory pages are available. Compute the I/O cost of: page nested loop\nwith R outer and with S outer; block nested loop with each as outer; Grace hash join; and sort-merge when both\ninputs are already sorted.",
+     "solution": "- Page nested loop, R outer: 1,000 + 1,000 x 500 = **501,000**. S outer: 500 + 500 x 1,000 = **500,500**.\n- Block nested loop uses M − 2 = 100 pages per block. R outer: 1,000 + ceil(1,000 / 100) x 500 = 1,000 + 10 x 500 =\n  **6,000**. S outer: 500 + ceil(500 / 100) x 1,000 = 500 + 5 x 1,000 = **5,500**. Put the smaller relation\n  outside.\n- Grace hash: 3 x (1,000 + 500) = **4,500** (read both, write partitions, read partitions). Memory suffices\n  because the partitions of the smaller input fit in about 100 pages.\n- Sort-merge on pre-sorted inputs: one pass each, 1,000 + 500 = **1,500**.\n\nThe spread, from 1,500 to over 500,000 page reads, is why the optimiser's choice matters.",
+     "code": {
+      "lang": "python",
+      "src": "import math\nBR, BS, M = 1000, 500, 102\nprint(\"page NL, R outer: \", BR + BR * BS)\nprint(\"page NL, S outer: \", BS + BS * BR)\nprint(\"block NL, R outer:\", BR + math.ceil(BR / (M - 2)) * BS)\nprint(\"block NL, S outer:\", BS + math.ceil(BS / (M - 2)) * BR)\nprint(\"grace hash:       \", 3 * (BR + BS))\nprint(\"merge, pre-sorted:\", BR + BS)\n",
+      "output": "page NL, R outer:  501000\npage NL, S outer:  500500\nblock NL, R outer: 6000\nblock NL, S outer: 5500\ngrace hash:        4500\nmerge, pre-sorted: 1500"
+     }
+    },
+    {
+     "title": "When the loop beats the hash",
+     "level": "tricky",
+     "problem": "A query filters Customers to 50 rows (city = 'Paris') and joins them to Orders (500 pages, 40,000 rows) on\ncustomer_id. Orders has a B-tree index on customer_id; a lookup costs 3 page reads to reach the leaf plus 1 per\nmatching order (8 orders per customer on average, assume each on a different page). Compare index nested loop\nwith a Grace hash join, ignoring the cost of filtering Customers.",
+     "solution": "Index nested loop: per customer, 3 index pages + 8 order pages = 11 page reads. For 50 customers: 50 x 11 =\n**550** page reads.\n\nGrace hash join: must read all of Orders: 3 x (500 + pages of the 50 customers, about 1) = about **1,503**. Even an\nin-memory hash join reads all 500 pages of Orders.\n\nSo the index nested loop wins by roughly 3x here, despite the reputation of nested loops as slow. If the filter\nkept 5,000 customers instead, the loop would cost 5,000 x 11 = 55,000 reads and the hash join would win easily.\nThe crossover depends on the outer size, which is exactly the estimate the optimiser must get right.",
+     "code": {
+      "lang": "python",
+      "src": "per_lookup = 3 + 8\nfor outer in (50, 5000):\n    inl = outer * per_lookup\n    grace = 3 * (500 + 1)\n    best = \"index nested loop\" if inl < grace else \"hash join\"\n    print(f\"outer {outer:5}: index NL {inl:6} vs grace hash {grace} -> {best}\")\n",
+      "output": "outer    50: index NL    550 vs grace hash 1503 -> index nested loop\nouter  5000: index NL  55000 vs grace hash 1503 -> hash join"
+     }
+    }
+   ],
+   "exam_angle": "Expect cost formulas in page I/Os with given B(R), B(S) and M: page and block nested loop (and the advice to put\nthe smaller relation outside), index nested loop, sort-merge, and hash join, including two-phase versions. Many\nquestions ask which algorithm suits a case: inequality join (nested loop), equality on large unsorted inputs\n(hash), already-sorted inputs or sorted output needed (sort-merge), small outer with an index (index nested\nloop). Traps: claiming hash joins work for range conditions, forgetting that the outer relation's own pages are\nread once, and assuming nested loops are always the worst choice.",
+   "practice": [
+    {
+     "q": "With B(R) = 2,000, B(S) = 300 and M = 52, compute block nested loop cost with S as the outer relation.",
+     "hint": "Blocks of M − 2 pages.",
+     "solution": "M − 2 = 50 pages per block. Blocks of S: ceil(300 / 50) = 6. Cost = 300 + 6 x 2,000 = **12,300** page reads.\nWith R outer: 2,000 + ceil(2,000 / 50) x 300 = 2,000 + 40 x 300 = 14,000, so S outside is better."
+    },
+    {
+     "q": "Why can a hash join not answer `R.a < S.b`?",
+     "hint": "Where does hashing put neighbouring values?",
+     "solution": "A hash function scatters values pseudo-randomly across buckets, so values that are close in order (say 41 and 42)\nland in unrelated buckets. A probe can only find exact equal keys in its own bucket; it cannot find all keys\ngreater than a value. Range conditions need order, which sorting or B-tree indexes provide."
+    },
+    {
+     "q": "A sort-merge join's inputs each contain the key 7 many times: 1,000 rows in R and 1,000 in S. How many output rows does key 7 produce, and why can that hurt the merge phase?",
+     "hint": "Matching groups produce their product.",
+     "solution": "1,000 x 1,000 = **1,000,000** rows for that key alone. The merge must hold one group while pairing it with the\nother, and if the groups do not fit in memory it has to re-read one of them repeatedly. Heavy skew on join keys\nhurts sort-merge and hash joins alike."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Name the three main join algorithms and when each is best.",
+     "a": "Nested loop compares each outer row with the inner input; with an index on the inner join column it becomes\nindex nested loop, which is best when the outer side is small, for example after a selective filter. Hash join\nbuilds a hash table on the smaller input and probes it with the larger; it is best for large, unsorted inputs\njoined on equality, given enough memory. Sort-merge sorts both inputs and merges them; it is best when inputs\nare already sorted or the output must be sorted. Only nested loop handles arbitrary conditions."
+    },
+    {
+     "level": "intermediate",
+     "q": "What happens when a hash join's build side does not fit in memory?",
+     "a": "The engine partitions both inputs by a hash of the join key into partitions written to disk, so matching keys\nland in matching partitions, then joins each pair of partitions in memory: the Grace approach, costing about\nthree passes over the data instead of one. Hybrid versions keep the first partition in memory to save I/O. If a\npartition is still too big, usually because of a skewed key, it is partitioned again with another hash\nfunction. That is why underestimating the build side's size can turn a fast plan into a slow, spilling one."
+    },
+    {
+     "level": "senior",
+     "q": "A query that ran in seconds yesterday takes an hour today; the plan switched from hash join to nested loop. How do you investigate?",
+     "a": "Compare estimated and actual row counts at each plan node. The usual cause is a cardinality estimate that\ndropped, so the optimiser expected a tiny outer input and chose a nested loop, but the real input was large:\nstale statistics after a bulk load, a parameter value far more common than the typical one, or correlated\npredicates. Fixes, in order: refresh statistics, add multi-column statistics for correlated columns, address\nthe parameter-sensitivity issue, check for a missing index, and only then pin or hint the plan."
+    }
+   ],
+   "remember": [
+    "The algebra fixes the answer; the join algorithm fixes the cost.",
+    "Block nested loop: B(R) + ceil(B(R) / (M − 2)) x B(S); put the smaller outside.",
+    "Hash join: equality only, about one pass in memory, about 3(B(R) + B(S)) when partitioned.",
+    "Sort-merge shines on pre-sorted inputs; index nested loop on small outer sides.",
+    "The best choice flips with input size, so estimates decide."
+   ]
+  },
+  "cost-based-optimisation": {
+   "first_principles": "Equivalence rules can generate many correct plans for one query: dozens of join orders, each with several join\nalgorithms, with or without each index. Heuristics such as \"push selections down\" help, but they cannot decide\nwhether an index lookup beats a full scan, or which of two joins to do first; that depends on the data. Cost-based\noptimisation, introduced in the late 1970s, answered this by estimating the cost of each candidate plan from\nstatistics about the tables and picking the cheapest. Its weakness is built in: the plan is only as good as the\nestimates, which rest on simplifying assumptions such as uniform values and independent columns. The cost is\nstatistics that must be gathered and kept fresh, and planning time that must stay small compared with run time.",
+   "intuition": "The optimiser is a **route planner with a traffic model**. It never drives every route; it estimates each from\nnumbers it holds: road lengths (table sizes), typical traffic (distinct values, histograms), and assumptions such\nas \"traffic on two roads is unrelated\". It then picks the route with the lowest estimated time. When the traffic\ndata is old, or two roads always jam together, it confidently picks a slow route. Most bad plans are bad\nestimates, not bad algorithms.",
+   "steps": [
+    "**Gather statistics.** For each table: row count and pages. For each column: number of distinct values V,\nminimum and maximum, the fraction of NULLs, often a histogram of value ranges and a list of the most common\nvalues. Commands such as ANALYZE refresh them.",
+    "**Estimate selectivity of simple predicates.** Equality `col = c`: about 1 / V (or the stored frequency if c is a\ncommon value). Range `col BETWEEN a AND b`: about (b − a) / (max − min) under uniformity, or summed histogram\nbuckets. The estimated output is rows x selectivity.",
+    "**Combine predicates.** Under the independence assumption, AND multiplies selectivities and OR uses s1 + s2 −\ns1 x s2, and NOT p uses 1 − s. These are approximations; correlated columns, such as city and postcode, break\nthem badly.",
+    "**Estimate join sizes.** For an equi-join on attribute a: |R| x |S| / max(V(R, a), V(S, a)). For a foreign key to\na key, this gives |child| x (fraction of parents kept by any filter).",
+    "**Cost and compare plans.** For each candidate (access path, join order, join algorithm) the optimiser sums\nestimated I/O and CPU using the cardinalities, typically with dynamic programming over join orders, and keeps\nthe cheapest. A plan needing 250,000 random index lookups loses to a sequential scan; one needing 10 wins.",
+    "**Read and fix plans.** `EXPLAIN` shows the chosen plan with estimates; `EXPLAIN ANALYZE` (where available) runs\nit and shows actual counts. Large gaps between estimate and actual point to stale statistics, skew or\ncorrelation. Fixes: refresh statistics, add histograms or multi-column statistics, add the right index, or\nrewrite the query."
+   ],
+   "examples": [
+    {
+     "title": "Selectivity arithmetic",
+     "level": "basic",
+     "problem": "Orders has 1,000,000 rows. status has 4 distinct values; price is spread uniformly from 0 to 1,000. Estimate the\nrows for: (a) status = 'open'; (b) price BETWEEN 100 AND 200; (c) both with AND; (d) either with OR.",
+     "solution": "(a) 1 / 4 = 0.25, so 1,000,000 x 0.25 = **250,000** rows.\n(b) (200 − 100) / (1,000 − 0) = 0.1, so **100,000** rows.\n(c) Independence: 0.25 x 0.1 = 0.025, so **25,000** rows.\n(d) 0.25 + 0.1 − 0.025 = 0.325, so **325,000** rows.\n\nWith (a) keeping a quarter of the table, a full scan is cheaper than an index; for (c), at 2.5%, an index on a\nselective column may win, depending on how the rows are laid out on disk.",
+     "code": {
+      "lang": "python",
+      "src": "rows = 1_000_000\ns_status = 1 / 4\ns_price = (200 - 100) / (1000 - 0)\nprint(\"status = 'open':\", int(rows * s_status))\nprint(\"price 100-200:   \", int(rows * s_price))\nprint(\"AND:             \", round(rows * s_status * s_price))\nprint(\"OR:              \", round(rows * (s_status + s_price - s_status * s_price)))\n",
+      "output": "status = 'open': 250000\nprice 100-200:    100000\nAND:              25000\nOR:               325000"
+     }
+    },
+    {
+     "title": "Pick the join order",
+     "level": "exam",
+     "problem": "Customers C: 10,000 rows, a filter country = 'FR' keeps 1/50. Orders O: 1,000,000 rows, customer_id with 10,000\ndistinct values. Items I: 5,000,000 rows, order_id with 1,000,000 distinct values. Estimate intermediate sizes for\nplan 1, (O ⋈ I) ⋈ σC, and plan 2, (σC ⋈ O) ⋈ I. Which plan does the optimiser prefer?",
+     "solution": "σC: 10,000 / 50 = 200 rows.\n\nPlan 1: O ⋈ I = 1,000,000 x 5,000,000 / max(1,000,000, 1,000,000) = **5,000,000** rows. Then join with σC on\ncustomer_id: 5,000,000 x 200 / 10,000 = **100,000** rows.\n\nPlan 2: σC ⋈ O = 200 x 1,000,000 / 10,000 = **20,000** rows. Then join with I: 20,000 x 5,000,000 / 1,000,000 =\n**100,000** rows.\n\nSame final size, as it must be. But plan 1 builds a 5,000,000-row intermediate result, plan 2 only 20,000.\nSumming intermediate sizes as a crude cost: plan 1 about 5,100,000, plan 2 about 120,000. The optimiser chooses\n**plan 2**: start from the filtered, small relation.",
+     "code": {
+      "lang": "python",
+      "src": "C, O, I = 10_000, 1_000_000, 5_000_000\nsigma_c = C // 50\ndef join(r, s, v1, v2):\n    return r * s // max(v1, v2)\np1_a = join(O, I, 1_000_000, 1_000_000)\np1_b = join(p1_a, sigma_c, 10_000, 10_000)\np2_a = join(sigma_c, O, 10_000, 10_000)\np2_b = join(p2_a, I, 1_000_000, 1_000_000)\nprint(\"plan 1:\", p1_a, \"->\", p1_b, \"cost\", p1_a + p1_b)\nprint(\"plan 2:\", p2_a, \"->\", p2_b, \"cost\", p2_a + p2_b)\n",
+      "output": "plan 1: 5000000 -> 100000 cost 5100000\nplan 2: 20000 -> 100000 cost 120000"
+     }
+    },
+    {
+     "title": "Correlated columns fool the estimate",
+     "level": "tricky",
+     "problem": "A table of 1,000,000 addresses has 100 cities and 10,000 postcodes, and every postcode belongs to exactly one city.\nEstimate `city = 'Paris' AND postcode = '75001'` under independence, compute the real count, and explain the\nconsequence for the plan.",
+     "solution": "Independence: 1,000,000 x (1/100) x (1/10,000) = **1** row.\n\nReality: the postcode determines the city, so the city condition removes nothing extra. Rows with postcode 75001:\n1,000,000 / 10,000 = **100** (assuming even spread). The estimate is 100 times too low.\n\nConsequence: believing only 1 row comes out, the optimiser may choose a nested loop that re-scans or probes\nanother table once per row; with 100 rows that is 100 times the expected work, and with larger skew it is a\ndisaster. Fix: multi-column (extended) statistics on (city, postcode), which record that they are dependent, or\ndrop the redundant predicate. The simulation builds such data and compares.",
+     "code": {
+      "lang": "python",
+      "src": "rows = 1_000_000\npostcodes = 10_000\ndata = [(p % 100, p) for p in (i % postcodes for i in range(rows))]   # city = postcode % 100\ntarget_city, target_pc = 1, 1                                          # postcode 1 lies in city 1\nest = rows * (1 / 100) * (1 / postcodes)\nactual = sum(1 for c, p in data if c == target_city and p == target_pc)\nprint(\"independence estimate:\", est)\nprint(\"actual rows:\", actual)\nprint(\"underestimate factor:\", actual / est)\n",
+      "output": "independence estimate: 1.0\nactual rows: 100\nunderestimate factor: 100.0"
+     }
+    }
+   ],
+   "exam_angle": "Expect numerical estimation: selectivity of equality (1/V), ranges (interpolation), conjunctions and\ndisjunctions under independence, and join sizes (|R| x |S| / max(V)). Plan-choice questions ask whether a\npredicate keeping 40% of rows should use an index (no: scan) or which join order a cost-based optimiser prefers\n(the one with smaller intermediate results). Conceptual questions: why statistics go stale, what histograms fix\n(skew), what multi-column statistics fix (correlation), and the difference between EXPLAIN and EXPLAIN ANALYZE.\nThe trap is believing the optimiser knows the data; it knows estimates.",
+   "practice": [
+    {
+     "q": "A column has 200 distinct values in a 2,000,000-row table, but one value covers 50% of rows. Estimate rows for that value with only V, and with a most-common-values list.",
+     "hint": "1/V assumes uniformity.",
+     "solution": "With only V: 2,000,000 / 200 = **10,000** rows. With the most-common-values list recording 50%: **1,000,000**\nrows, 100 times more. The second estimate correctly steers the optimiser to a full scan for that value, while\nrare values still get index plans."
+    },
+    {
+     "q": "Estimate the size of `Employees ⋈ Departments` on dept_id, with 50,000 employees, 200 departments, V(Employees, dept_id) = 180 and V(Departments, dept_id) = 200.",
+     "hint": "Divide by the larger V.",
+     "solution": "50,000 x 200 / max(180, 200) = 10,000,000 / 200 = **50,000** rows: each employee matches about one department,\nas expected for a foreign key to a key."
+    },
+    {
+     "q": "After loading 5 million new rows overnight, a report's plan changes for the worse. What is the most likely cause and the first fix?",
+     "hint": "When were the statistics gathered?",
+     "solution": "Stale statistics: the optimiser still believes the table has its old size and distributions, so its cardinality\nestimates (and plan) fit the old data. First fix: refresh statistics (ANALYZE or the engine's equivalent) after\nlarge loads, and make that part of the load job."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is selectivity, and how does the optimiser use it?",
+     "a": "Selectivity is the fraction of rows a predicate keeps, estimated from statistics: about one over the number of\ndistinct values for equality, an interpolation over the value range or a histogram for ranges. Multiplying by\nthe table size gives the estimated cardinality, which drives every decision: index or scan, join order and join\nalgorithm. For example, a status column with four values keeps about a quarter of rows, so a full scan usually\nbeats an index, while a customer id equality keeps a handful, so the index wins."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why do cardinality estimates get worse as a query joins more tables?",
+     "a": "Each estimate rests on assumptions such as uniform values, independent predicates and matching join keys, and\nevery join multiplies the previous estimate by another estimated factor. Errors therefore compound\nmultiplicatively: two estimates each off by a factor of 10 can produce a hundredfold error after a couple of\njoins. The optimiser then chooses algorithms suited to the wrong size, such as nested loops for what is really a\nbig input. Better statistics, multi-column statistics and simpler queries help; some engines also re-optimise at\nrun time."
+    },
+    {
+     "level": "senior",
+     "q": "How would you approach a production query whose plan is unstable, fast for some parameter values and very slow for others?",
+     "a": "This is parameter sensitivity: the plan cached for one value is reused for values with very different\nselectivity, typically on a skewed column. I would confirm it by comparing plans and actual row counts for a\ncommon and a rare value. Options: make sure histograms or most-common-value statistics capture the skew;\nlet the engine re-plan per execution for that statement or keep several plans by selectivity range, where\nsupported; split the query by case; or as a last resort fix the plan with hints, documenting why. Then monitor\nits latency distribution."
+    }
+   ],
+   "remember": [
+    "Cost-based optimisers pick the cheapest plan by estimate, not by trying.",
+    "Equality selectivity is about 1/V; ranges interpolate; AND multiplies under independence.",
+    "Join size is about |R| x |S| / max(V).",
+    "Skew needs histograms; correlation needs multi-column statistics; loads need fresh statistics.",
+    "Compare estimated and actual rows to find bad estimates."
+   ]
+  },
+  "relational-calculus": {
+   "first_principles": "Codd offered two languages for the relational model. The algebra describes a computation, step by step. The\ncalculus, based on first-order logic, describes only the properties the answer must have, which is how people\nnaturally phrase questions: \"names of customers for which there exists an order over 45\". Codd then proved that\nthe two have exactly the same expressive power for safe queries (relational completeness). That theorem matters\nin practice: it means a declarative language such as SQL, whose WHERE EXISTS clauses read like calculus, can always\nbe translated into algebra operators the engine executes. The cost of the declarative style is that some logical\nformulas describe infinite or ill-defined answers, so only safe expressions are allowed.",
+   "intuition": "Algebra is a **recipe**: chop, filter, combine, in that order. Calculus is a **description of the dish**: \"a\nsoup containing carrots and no meat\", leaving the kitchen to work out how. Tuple calculus talks about whole rows\n(\"a row c from Customers such that...\"); domain calculus talks about individual values (\"a name n such that some\nid and city exist with...\"). The kitchen (the optimiser) translates the description into a recipe.",
+   "steps": [
+    "**Write a tuple calculus query.** The form is `{ t | P(t) }`: the set of tuples t for which the formula P is\ntrue. `{ c.name | Customers(c) AND c.city = 'Paris' }` reads: names of rows c of Customers whose city is Paris.\n`Customers(c)` says c ranges over that relation.",
+    "**Use quantifiers.** `∃o (Orders(o) AND o.customer_id = c.id)` says some order of c exists; it maps to SQL's\nEXISTS. `∀o (Orders(o) AND o.customer_id = c.id → o.total > 25)` says every order of c is over 25. Free variables\n(like c) appear in the result; bound variables (like o) are only tested.",
+    "**Remove ∀ for SQL.** SQL has no \"for all\", so use `∀x P = NOT ∃x NOT P` and `A → B = NOT A OR B`. \"Every order of c\nis over 25\" becomes \"there is no order of c with total not over 25\": `NOT EXISTS (order of c with total <= 25)`.\nDivision is this pattern twice.",
+    "**Domain calculus.** Variables range over single values: `{ ⟨n⟩ | ∃i ∃c (Customers(i, n, c) AND c = 'Paris') }`.\n`Customers(i, n, c)` means the triple is a row. This value-by-value style inspired grid-based query interfaces in\nwhich users fill example values into a table skeleton.",
+    "**Insist on safety.** `{ t | NOT Customers(t) }` asks for every possible tuple not in Customers: infinite. A\n**safe** expression only produces values that appear in the database or in the query, typically by requiring\neach result variable to range over a relation. Codd's equivalence holds for safe expressions.",
+    "**Translate both ways.** Selection is a condition on a range variable, projection chooses the output attributes,\njoin is two range variables linked by a condition, ∃ is a semijoin or EXISTS, and NOT ∃ is a difference or NOT\nEXISTS. SQL's FROM, WHERE and EXISTS are tuple calculus with friendlier syntax."
+   ],
+   "examples": [
+    {
+     "title": "From formula to SQL",
+     "level": "basic",
+     "problem": "Translate `{ c.name | Customers(c) AND c.city = 'Paris' AND ∃o (Orders(o) AND o.customer_id = c.id AND o.total >\n45) }` into SQL and evaluate it on the shop data.",
+     "solution": "Reading the formula: rows c of Customers, in Paris, for which some order o of c has total above 45.\n\nSQL: `SELECT c.name FROM customers c WHERE c.city = 'Paris' AND EXISTS (SELECT 1 FROM orders o WHERE\no.customer_id = c.id AND o.total > 45)`.\n\nEvaluation: Paris customers are Asha and Chloe. Asha has order 10 with 50, above 45: true. Chloe's orders are 20\nand 40: no order above 45, so ∃ is false. Result: **{Asha}**.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\n\nSELECT c.name FROM customers c\nWHERE c.city = 'Paris'\n  AND EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id AND o.total > 45);\n",
+      "output": "Asha"
+     }
+    },
+    {
+     "title": "Turning ∀ into NOT EXISTS",
+     "level": "exam",
+     "problem": "Write in tuple calculus, then SQL: names of customers all of whose orders have a total above 25. Evaluate it, and\nexplain why customers with no orders appear.",
+     "solution": "Calculus: `{ c.name | Customers(c) AND ∀o ((Orders(o) AND o.customer_id = c.id) → o.total > 25) }`.\n\nRemove ∀: `∀o (A → B)` = `NOT ∃o (A AND NOT B)`, giving `NOT ∃o (Orders(o) AND o.customer_id = c.id AND\no.total <= 25)`.\n\nSQL: `... WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id AND o.total <= 25)`.\n\nEvaluation: Asha (50, 30): no order at or below 25: **in**. Ben: no orders, so there is no counterexample: **in**\n(vacuously). Chloe has 20: **out**. Dev: **in** (vacuously). Result: **Asha, Ben, Dev**. If customers without\norders should be excluded, add `∃o (Orders(o) AND o.customer_id = c.id)` explicitly.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\n\nSELECT c.name FROM customers c\nWHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id AND o.total <= 25)\nORDER BY c.id;\nSELECT '--';\nSELECT c.name FROM customers c\nWHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id AND o.total <= 25)\n  AND EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id)\nORDER BY c.id;\n",
+      "output": "Asha\nBen\nDev\n--\nAsha"
+     }
+    },
+    {
+     "title": "NOT IN is not NOT EXISTS",
+     "level": "tricky",
+     "problem": "\"Customers with no orders\" is `{ c.name | Customers(c) AND NOT ∃o (Orders(o) AND o.customer_id = c.id) }`. A\ndeveloper writes it as `WHERE c.id NOT IN (SELECT customer_id FROM orders)`. An order with an unknown customer\n(customer_id NULL) is added. Compare the two SQL forms.",
+     "solution": "Before the NULL row both return **Ben, Dev**.\n\nAfter it, `NOT IN` returns **nothing**. For Ben, `2 NOT IN (1, 1, 3, 3, NULL)` means `2 <> 1 AND 2 <> 3 AND 2 <>\nNULL`; the last comparison is unknown, so the whole condition is unknown, and WHERE drops the row. The same\nhappens for every customer.\n\n`NOT EXISTS` still returns **Ben, Dev**: the subquery looks for an order with `o.customer_id = c.id`; the NULL\norder matches no one (its comparison is unknown, not true), so it simply is not found. NOT EXISTS is the faithful\ntranslation of NOT ∃; NOT IN adds three-valued logic over the whole list.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\n\nINSERT INTO orders VALUES (14, NULL, 15);\nSELECT COUNT(*) FROM customers c WHERE c.id NOT IN (SELECT customer_id FROM orders);\nSELECT '--';\nSELECT c.name FROM customers c\nWHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id)\nORDER BY c.id;\n",
+      "output": "0\n--\nBen\nDev"
+     }
+    }
+   ],
+   "exam_angle": "Questions present a calculus formula and ask for its result on small tables, its SQL equivalent, or its algebra\nequivalent; or the reverse. Know the vocabulary: procedural (algebra) versus declarative (calculus), tuple versus\ndomain variables, free versus bound variables, safe versus unsafe expressions, relational completeness (safe\ncalculus and algebra are equally expressive). The ∀-to-NOT-EXISTS rewrite is a favourite, often tied to\ndivision. Traps: forgetting that ∀ over an empty set is true, mixing TRC and DRC notation, calling\n`{ t | NOT R(t) }` valid, and translating NOT ∃ as NOT IN when NULLs are possible.",
+   "practice": [
+    {
+     "q": "Write a domain calculus query for the ids of orders over 30, using Orders(i, c, t).",
+     "hint": "Result variable is the order id; bind the others.",
+     "solution": "`{ ⟨i⟩ | ∃c ∃t (Orders(i, c, t) AND t > 30) }`. On the shop data: orders 10 (50) and 13 (40), so {10, 13}. In SQL,\n`SELECT id FROM orders WHERE total > 30`."
+    },
+    {
+     "q": "Is `{ t | Orders(t) OR t.total > 100 }` safe? Explain.",
+     "hint": "Can t be something not in any relation?",
+     "solution": "**Unsafe**. The OR lets t be any tuple with total above 100, whether or not it is in Orders, and there are\ninfinitely many such tuples. A safe version restricts t to the relation: `{ t | Orders(t) AND t.total > 100 }`."
+    },
+    {
+     "q": "Translate into algebra: `{ c.name | Customers(c) AND ∃o (Orders(o) AND o.customer_id = c.id) }`.",
+     "hint": "∃ over a joined relation becomes a join and projection.",
+     "solution": "`π_name(Customers ⋈_(id = customer_id) Orders)` under set semantics. On the shop data: {Asha, Chloe}. In SQL with\nbags, a plain join would repeat Asha and Chloe (two orders each), which is why EXISTS or DISTINCT matches the\ncalculus exactly."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between relational algebra and relational calculus?",
+     "a": "Algebra is procedural: an expression is a sequence of operators, such as select, project and join, that computes\nthe answer. Calculus is declarative: a logical formula describes the properties the result tuples must have,\nusing variables and quantifiers, without saying how to compute them. Codd showed that safe calculus and algebra\nare equally expressive. SQL's surface is close to tuple calculus, especially with EXISTS, while database engines\ntranslate queries into algebra trees to optimise and execute them."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do you express a 'for all' condition in SQL, given that SQL has no universal quantifier?",
+     "a": "Rewrite the universal as a negated existential: for every x P holds is the same as there is no x for which P\nfails. In SQL that is NOT EXISTS with the negated condition in the subquery, for example customers with no order\nat or below 25 means every order is above 25. Two nested NOT EXISTS clauses express division, for every required\nitem there is a matching row. Remember that the condition is vacuously true when there are no items to check,\nand decide whether that is the intended meaning."
+    },
+    {
+     "level": "senior",
+     "q": "Why do experienced SQL developers prefer NOT EXISTS to NOT IN for anti-joins?",
+     "a": "Correctness first: if the subquery can return a NULL, NOT IN evaluates to unknown for every outer row and returns\nnothing, while NOT EXISTS follows the logic of not exists and ignores rows that do not match. NOT EXISTS is also\nthe direct translation of a negated existential, so it reads like the specification. For performance, modern\noptimisers usually turn both into an anti-join, but NOT IN on nullable columns may need extra null checks that\nblock that transformation. If NOT IN is used, the subquery column should be declared NOT NULL."
+    }
+   ],
+   "remember": [
+    "Algebra says how; calculus says what. Safe calculus and algebra are equally expressive.",
+    "TRC variables are rows; DRC variables are values.",
+    "∃ is EXISTS; ∀ is NOT EXISTS of a counterexample.",
+    "∀ over an empty set is true: vacuous truth.",
+    "Only safe expressions are allowed; prefer NOT EXISTS to NOT IN with NULLs."
+   ]
+  }
+ }
+}

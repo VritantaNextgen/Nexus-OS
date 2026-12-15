@@ -6,6 +6,8 @@ function palIndex(){
   CURR.sims.filter(x=>x.status==='playable').forEach(x=>items.push({k:'Game',t:x.name,s:`${DOM[x.domain].name}: ${x.pitch}`,r:'sim-'+x.id,c:DOM[x.domain].color}));
   if(typeof dzPalItems==='function')dzPalItems(items);
   if(typeof pathPalItems==='function')pathPalItems(items); // 48-path.js
+  if(typeof testsPalItems==='function')testsPalItems(items); // 49-tests.js
+  if(typeof mockPalItems==='function')mockPalItems(items); // 46-interview.js
   (ALGIX||[]).forEach(r=>{const n=NODE[r[3]];if(n)items.push({k:'Algorithm',t:r[1],s:`${r[4]} · ${DOM[n.d].name}`,r:'lab-'+r[0],c:DOM[n.d].color,x:n.s})});
   (GINDEX||[]).forEach(([sid,tid,title])=>{const n=NODE[sid];if(n)items.push({k:'Topic',t:title,s:`${DOM[n.d].name} · ${n.s}`,r:'skill-'+slugOf(sid),g:tid,c:DOM[n.d].color})});
   D.forEach(d=>items.push({k:'Island',t:d.name,s:d.full,r:'island-'+d.id,c:d.color,x:d.topics}));

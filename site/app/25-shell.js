@@ -35,6 +35,8 @@ function parseRoute(){
   if(h==='review')return{v:'journal',review:true};
   if(h==='design')return{v:'design'};if((m=/^design-(case|game)-([a-z0-9-]+)$/.exec(h)))return{v:'design',k:m[1],id:m[2]};if((m=/^design-([a-z0-9-]+)$/.exec(h)))return{v:'design',k:'topic',id:m[1]};
   {const pr=typeof pathParse==='function'?pathParse(h):null;if(pr)return pr} // #path, #interview, #projects, #sheet-<island> (48-path.js)
+  {const tr=typeof testsParse==='function'?testsParse(h):null;if(tr)return tr} // #tests, #tests-<paper or kind> (49-tests.js)
+  {const mi=typeof mockParse==='function'?mockParse(h):null;if(mi)return mi} // #mock-interview (46-interview.js)
   if(VIEWS.includes(h))return{v:h};
   return{v:'atlas'};
 }
@@ -53,6 +55,8 @@ function applyRoute(){
   if(r.v==='story')openStory(r.d,r.p);if(r.v==='present')openPresent(r.id);else closePresent();
   if(r.v==='design')openDesign(r);else if(typeof dzLeave==='function')dzLeave();
   if(typeof pathRoute==='function')pathRoute(r); // 48-path.js
+  if(typeof testsRoute==='function')testsRoute(r); // 49-tests.js
+  if(typeof mockRoute==='function')mockRoute(r); // 46-interview.js
   if(r.v==='research')renderPapers();
   if(r.v==='library'){LT=S.sel;renderLibrary()}
   if(r.v!=='skill'&&lessonInst){lessonInst.destroy();lessonInst=null;curLesson=null}
@@ -189,7 +193,7 @@ function toggleMenu(force){
   m.innerHTML=`<a href="#path" data-m="path" class="mi-path">${ic('path',20)}Study path: what to learn, in order</a>
 <button type="button" data-m="about">What is Nexus? (about and words)</button>${INSTALL?'<button type="button" data-m="install">Install Nexus as an app</button>':''}${DESK?`<button type="button" data-m="desk">${DESK.state==='installed'?'Open the desktop app':'Install as a desktop app'}</button>`:''}
 <div class="mtheme" role="group" aria-label="Theme"><span>Theme</span>${THEMES.map(t=>`<button type="button" data-m="theme-${t}" aria-pressed="${t===th}">${t[0].toUpperCase()+t.slice(1)}</button>`).join('')}</div>
-<button type="button" data-m="stories">Storybooks</button><button type="button" data-m="design">System Design Studio</button><button type="button" data-m="journal">Journal and progress</button><button type="button" data-m="shortcuts">Keyboard shortcuts</button><button type="button" data-m="reset">${S.sample?'Start fresh (clear sample progress)':'Reset progress'}</button>`;
+<a href="#tests" data-m="tests">Tests: placement mocks, skill tests, coding rounds</a><button type="button" data-m="stories">Storybooks</button><button type="button" data-m="design">System Design Studio</button><button type="button" data-m="journal">Journal and progress</button><button type="button" data-m="shortcuts">Keyboard shortcuts</button><button type="button" data-m="reset">${S.sample?'Start fresh (clear sample progress)':'Reset progress'}</button>`;
   m.querySelector('button')?.focus();
 }
 $('#menu').addEventListener('click',async e=>{const b=e.target.closest('[data-m]');if(!b)return;const k=b.dataset.m;

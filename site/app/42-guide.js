@@ -51,6 +51,7 @@ ${t.mistakes&&t.mistakes.length?`<h5 id="gt-${tid}-mis">Common mistakes</h5><ul 
 ${t.terms&&t.terms.length?`<h5>Key terms</h5><dl class="gterms">${t.terms.map(x=>`<dt>${esc(x.term)}</dt><dd>${mdInline(x.def)}</dd>`).join('')}</dl>`:''}
 ${ck?`<div class="gcheck" id="gt-${tid}-check" data-gq="${tid}"><h5>Quick check</h5><p>${mdInline(ck.q)}</p><div class="gopts">${ck.options.map((o,j)=>`<button type="button" class="opt" data-ga="${j}">${mdInline(o)}</button>`).join('')}</div><p class="gwhy" hidden></p></div>`:''}
 ${t.summary?`<div class="gsum" id="gt-${tid}-sum"><b>In short</b><p>${mdInline(t.summary)}</p></div>`:''}
+${typeof guruSlot==='function'?guruSlot(n,t):''}
 <nav class="gpn" aria-label="Topic ${k+1} of ${N}">${pv?`<button type="button" class="btn sm ghost" data-gjump="${esc(pv.id)}" data-gfrom="${tid}" aria-label="Previous topic: ${esc(pv.title)}">← Previous</button>`:'<span></span>'}<span class="muted small">${k+1} of ${N}</span>${nx?`<button type="button" class="btn sm" data-gjump="${esc(nx.id)}" data-gfrom="${tid}" aria-label="Next topic: ${esc(nx.title)}">Next topic →</button>`:'<span class="muted small">End of chapter</span>'}</nav></div></details>`}
 /* "You need: … · Next: …" for a chapter, only when the build's guide index (or the guide itself) carries
    pre/next for this skill. Accepts skill ids, [skill, topic] pairs or {skill, topic, title} objects. */
@@ -90,7 +91,7 @@ ${G.intro?`<div class="gintro">${md(G.intro)}</div>`:''}
 <ol class="gtoc" aria-label="Topics">${T.map((t,k)=>`<li><a href="#gt-${esc(t.id)}" data-gjump="${esc(t.id)}"><span class="gn">${k+1}</span><span class="gtt">${esc(t.title)}</span><span class="lvdot lv-${esc(t.level||'core')}" title="${GLV[t.level]||'Core'}"></span></a></li>`).join('')}</ol></details>
 ${lk>0?`<button type="button" class="btn sm gresume" data-gjump="${esc(last)}" aria-label="Resume at topic ${lk+1}: ${esc(T[lk].title)}">Resume at ${lk+1}</button>`:''}</div>
 ${T.map((t,k)=>guideTopicHtml(n,t,k,T)).join('')}</section>`;
-    gProgress(n.id);gFit(box);
+    gProgress(n.id);gFit(box);typeof guruFill==='function'&&guruFill(n);
     if(GOPEN){const el=document.getElementById('gt-'+GOPEN);GOPEN=null;if(el){el.open=true;markRead(n.id,el.dataset.gt);gSetLast(n.id,el.dataset.gt);gScroll(el)}}
     else{markRead(n.id,T[0].id,true);gProgress(n.id);if(GJUMP){const j=GJUMP;GJUMP=null;gScroll(j==='resume'&&lk>0?(document.getElementById('gt-'+last).open=true,document.getElementById('gt-'+last)):box.querySelector('.guide'))}}
   }).catch(()=>{if(box.isConnected)box.innerHTML='<p class="empty">The guide didn’t load. Check your connection, then reload.</p>'})}
@@ -131,3 +132,76 @@ document.addEventListener('click',e=>{
 });
 /* palette: every guide topic is searchable (data/guides/index.json is small and loads at start) */
 function guideIndex(){return GINDEX||[]}
+
+/* ---------- Guru's path: the deeper layer under each chapter topic (data/guru/<island>.json, built from data/guru/<skill>.json) ----------
+   First principles → The picture → Step by step (one step at a time with "Next step", or all at once) → Worked examples
+   (code with its output and "Try it") → How it is examined → Practise (hint, solution, mark done) → Interview questions
+   (think first, reveal the model answer, rate yourself) → Remember. Loads per island, only when a chapter opens; a topic
+   without data shows nothing. The section is collapsible and remembers whether the reader keeps it open (this device).
+   Progress lives in S.guru: p = practice done, r = interview self-ratings (2 nailed, 1 partly, 0 missed),
+   mr = the mock interview's review list (46-interview.js), keyed 'g:<skill>/<topic>/<k>'. */
+let GURU={},GURUWAIT={};const GUSTEP={};
+const loadGuru=d=>GURU[d]!==undefined?Promise.resolve(GURU[d]):GURUWAIT[d]||(GURUWAIT[d]=fetch('data/guru/'+d+'.json').then(r=>r.ok?r.json():null)
+  .then(j=>GURU[d]=j&&typeof j==='object'&&!Array.isArray(j)?j:false).catch(()=>{GURUWAIT[d]=null;return false}));
+const GULV={basic:'Basic',exam:'Exam style',tricky:'Tricky',intermediate:'Intermediate',senior:'Senior'};
+const GURATE=[[2,'Nailed it'],[1,'Partly'],[0,'Missed']];
+function guS(){let g=S.guru;if(!g||typeof g!=='object'||Array.isArray(g))g=S.guru={};
+  ['p','r'].forEach(k=>{if(!g[k]||typeof g[k]!=='object'||Array.isArray(g[k]))g[k]={}});
+  if(!Array.isArray(g.mr))g.mr=[];g.mr=g.mr.filter(x=>typeof x==='string');return g}
+function guMark(qk,v){const g=guS(),k='g:'+qk;if(v===0){if(!g.mr.includes(k))g.mr.push(k)}else if(v===2)g.mr=g.mr.filter(x=>x!==k)}
+const guPref=(k,v)=>{try{if(v===undefined)return localStorage.getItem('nexus-guru-'+k)==='1';localStorage.setItem('nexus-guru-'+k,v?'1':'0')}catch(e){}return false};
+function guruOf(sid,tid){const n=NODE[sid],g=n&&GURU[n.d],t=g&&g[sid]&&g[sid][tid];return t&&typeof t==='object'&&!Array.isArray(t)?t:null}
+const guL=(t,k)=>Array.isArray(t[k])?t[k]:[];
+/* authors write *italic* and wrap long list items: the interview shelf's reader (48-path.js ivmd) handles both */
+const guMd=x=>typeof ivmd==='function'?ivmd(x):md(x);
+const guInline=x=>mdInline(String(x??'').replace(/(^|[\s(])\*([^*\s][^*\n]*?)\*(?=[\s).,;:!?]|$)/g,'$1_$2_'));
+const guWords=t=>JSON.stringify(t).split(/\s+/).length;
+function guruSlot(n,t){return`<div class="guslot" data-guslot="${esc(t.id)}">${GURU[n.d]!==undefined?guruShell(n,t.id):''}</div>`}
+function guruShell(n,tid){const t=guruOf(n.id,tid);if(!t)return'';const open=guPref('open'),st=guL(t,'steps').length,ex=guL(t,'examples').length,iv=guL(t,'interview').length;
+  const bits=[st&&`${st} steps`,ex&&`${ex} worked example${ex>1?'s':''}`,iv&&`${iv} interview question${iv>1?'s':''}`].filter(Boolean).join(' · ');
+  return`<details class="guru" data-guru="${esc(tid)}"${open?' open':''}><summary><span class="guh"><span class="guk">Go deeper</span><b class="gut">Guru’s path</b><small>${bits}${bits?' · ':''}about ${Math.max(5,Math.round(guWords(t)/180))} min</small></span></summary><div class="gurub"></div></details>`}
+/* pr: the print copy shows every step, hint, solution and answer */
+function guruBody(n,tid,t,pr){const md=guMd;
+  const L=k=>guL(t,k),key=n.id+'/'+tid,g=guS(),id='gu-'+tid+(pr?'-p':''),steps=L('steps').filter(x=>typeof x==='string');
+  const all=pr||guPref('steps'),shown=all?steps.length:Math.min(steps.length,Math.max(1,GUSTEP[key]||1));
+  const sec=(k,h,body)=>body?`<section class="gusec gu-${k}" aria-labelledby="${id}-${k}"><h5 id="${id}-${k}">${h}</h5>${body}</section>`:'';
+  const rev=(l,body)=>`<details class="gurev"${pr?' open':''}><summary>${l}</summary><div>${body}</div></details>`;
+  const ex=L('examples').filter(e=>e&&typeof e==='object'),prc=L('practice').filter(p=>p&&typeof p==='object'),iv=L('interview').filter(q=>q&&typeof q==='object'&&q.q);
+  return sec('fp','First principles',t.first_principles?md(t.first_principles):'')
+  +sec('pic','The picture',t.intuition?`<div class="gupic">${md(t.intuition)}</div>`:'')
+  +sec('steps','Step by step',steps.length?`<ol class="gusteps" data-gukey="${esc(key)}">${steps.map((s,i)=>`<li tabindex="-1"${i>=shown?' hidden':''}>${md(s)}</li>`).join('')}</ol>${pr||steps.length<2?'':`<div class="gustepc"><button type="button" class="btn sm" data-gunext${shown>=steps.length?' hidden':''}>Next step <span class="gusn">(${Math.min(shown+1,steps.length)} of ${steps.length})</span></button><button type="button" class="btn sm ghost" data-guall aria-pressed="${all}">All steps at once</button></div>`}`:'')
+  +sec('ex','Worked examples',ex.map((e,k)=>{const c=e.code&&typeof e.code==='object'&&typeof e.code.src==='string'?e.code:null,pl=c&&PLAYLANG[c.lang];
+    return`<article class="guex lv-${esc(e.level||'basic')}"><header><span class="gulv">${esc(GULV[e.level]||'Example')}</span><h6>${guInline(e.title||'Example '+(k+1))}</h6></header>
+<div class="guprob">${md(e.problem)}</div><div class="guwork"><p class="gul">Worked solution</p>${md(e.solution)}</div>
+${c?`<div class="gex"><div class="gexh"><b>Code</b><span>${esc(CODELANG[c.lang]||c.lang||'')}</span>${pl&&!pr?`<button type="button" class="btn sm" data-gutry="${k}">Try it</button>`:''}</div><pre class="${codeCls(c.src)}"><code>${codeLines(c.src)}</code></pre>${c.output!=null&&c.output!==''?`<div class="gout"><b>Output</b><pre class="${GDIAG.test(String(c.output))?'nowrap':''}"><code>${codeLines(c.output)}</code></pre></div>`:''}</div>`:''}</article>`}).join(''))
+  +sec('exam','How it is examined',t.exam_angle?md(t.exam_angle):'')
+  +sec('prac','Practise',prc.length?`<ol class="guprac">${prc.map((p,k)=>{const dn=g.p[key+'/'+k]===1;return`<li class="${dn?'done':''}"><div class="guq">${md(p.q)}</div>${p.hint?rev('Hint',md(p.hint)):''}${p.solution?rev('Solution',md(p.solution)):''}${pr?'':`<button type="button" class="btn sm ghost gudone" data-gudone="${k}" aria-pressed="${dn}">${dn?'✓ Done':'Mark done'}</button>`}</li>`}).join('')}</ol>`:'')
+  +sec('iv','Interview questions',iv.length?`<ol class="guivs">${iv.map((q,k)=>{const r=g.r[key+'/'+k],last=GURATE.find(x=>x[0]===r);
+    return`<li class="guiv"><p class="guivq"><span class="gulv">${esc(GULV[q.level]||'Question')}</span>${last&&!pr?`<span class="gulast r${r}">Last time: ${last[1]}</span>`:''}<b>${guInline(q.q)}</b></p>
+${pr?'':`<p class="guthink">Think first: say your answer out loud or jot it down, then compare.</p><button type="button" class="btn sm" data-gureveal="${k}" aria-expanded="false" aria-controls="${id}-a${k}">Reveal the model answer</button>`}
+<div class="guans" id="${id}-a${k}"${pr?'':' hidden'}>${md(q.a)}${pr?'':`<div class="gurate" role="group" aria-label="How did you do?"><span>How did you do?</span>${GURATE.map(([v,l])=>`<button type="button" class="pill" data-gurate="${k}" data-v="${v}" aria-pressed="${r===v}">${l}</button>`).join('')}</div>`}</div></li>`}).join('')}</ol>`:'')
+  +(L('remember').length?`<div class="gurem"><b>Remember</b><ul>${L('remember').map(x=>`<li>${guInline(x)}</li>`).join('')}</ul></div>`:'')
+  +(pr?'':`<p class="guft"><a href="#mock-interview">Mock interview</a><button type="button" class="btn sm ghost" data-guprint>Print this path</button></p>`)}
+function guFillBody(det){if(!det||!det.open)return;const b=det.querySelector('.gurub'),n=NODE[S.node];if(!b||b.childElementCount||!n)return;
+  const t=guruOf(n.id,det.dataset.guru);if(!t)return;b.innerHTML=guruBody(n,det.dataset.guru,t);gFit(b)}
+function guruFill(n){loadGuru(n.d).then(()=>{if(S.node!==n.id||ROUTE!=='skill')return;
+  document.querySelectorAll('#guideBox [data-guslot]').forEach(sl=>{if(!sl.firstElementChild)sl.innerHTML=guruShell(n,sl.dataset.guslot)});
+  document.querySelectorAll('#guideBox .gtopic[open] .guru[open]').forEach(guFillBody)})}
+document.addEventListener('toggle',e=>{const d=e.target;if(!d||!d.classList)return;
+  if(d.classList.contains('guru')){guPref('open',d.open);guFillBody(d)}
+  else if(d.classList.contains('gtopic')&&d.open)guFillBody(d.querySelector('.guru[open]'))},true);
+document.addEventListener('click',e=>{const box=e.target.closest('.guru .gurub');if(!box)return;const det=box.closest('.guru'),tid=det.dataset.guru,n=NODE[S.node],t=n&&guruOf(n.id,tid);if(!t)return;
+  const key=n.id+'/'+tid,g=guS();let b;
+  if((b=e.target.closest('[data-gunext]'))){const li=[...box.querySelectorAll('.gusteps>li')],k=li.findIndex(x=>x.hidden);if(k<0)return;li[k].hidden=false;GUSTEP[key]=k+1;
+    if(k+1>=li.length)b.hidden=true;else b.querySelector('.gusn').textContent=`(${k+2} of ${li.length})`;li[k].focus({preventScroll:true});li[k].scrollIntoView({block:'nearest',behavior:REDUCED?'auto':'smooth'});return}
+  if((b=e.target.closest('[data-guall]'))){const on=b.getAttribute('aria-pressed')!=='true';guPref('steps',on);b.setAttribute('aria-pressed',String(on));const li=[...box.querySelectorAll('.gusteps>li')],nx=box.querySelector('[data-gunext]');
+    if(on){li.forEach(x=>x.hidden=false);GUSTEP[key]=li.length;if(nx)nx.hidden=true}return}
+  if((b=e.target.closest('[data-gureveal]'))){const a=document.getElementById(b.getAttribute('aria-controls')),o=a.hidden;a.hidden=!o;b.setAttribute('aria-expanded',String(o));b.textContent=o?'Hide the model answer':'Reveal the model answer';if(o)gFit(a);return}
+  if((b=e.target.closest('[data-gurate]'))){const k=+b.dataset.gurate,v=+b.dataset.v,qk=key+'/'+k;g.r[qk]=v;guMark(qk,v);save();b.parentElement.querySelectorAll('[data-gurate]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));return}
+  if((b=e.target.closest('[data-gudone]'))){const pk=key+'/'+b.dataset.gudone,on=g.p[pk]!==1;if(on)g.p[pk]=1;else delete g.p[pk];save();b.setAttribute('aria-pressed',String(on));b.textContent=on?'✓ Done':'Mark done';b.closest('li').classList.toggle('done',on);return}
+  if((b=e.target.closest('[data-gutry]'))){const ex=guL(t,'examples')[+b.dataset.gutry],c=ex&&ex.code;if(!c||!PLAYLANG[c.lang])return;
+    TRY={id:n.id,snippet:{title:ex.title||'Worked example',lang:PLAYLANG[c.lang],code:c.src,expect:c.output||'',task:'Change the example, predict the output, then run it.'}};
+    RTAB='practice';PMODE='code';renderDetail();const h=$('#playHost');if(h)h.scrollIntoView({block:'start',behavior:REDUCED?'auto':'smooth'});return}
+  if(e.target.closest('[data-guprint]')){const G=GUIDES[n.d]&&GUIDES[n.d][n.id],tt=G&&G.topics.find(x=>x.id===tid);let p=$('#guruPrint');if(!p){p=document.createElement('div');p.id='guruPrint';document.body.appendChild(p)}
+    p.innerHTML=`<p class="pkick">${esc(DOM[n.d].name)} · ${esc(n.s)}</p><h1>${esc(tt?tt.title:tid)}: the Guru’s path</h1>${guruBody(n,tid,t,true)}`;document.body.classList.add('gprint');
+    const done=()=>{document.body.classList.remove('gprint');removeEventListener('afterprint',done)};addEventListener('afterprint',done);try{window.print()}catch(err){done()}}});

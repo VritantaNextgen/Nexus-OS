@@ -156,11 +156,20 @@ with sync_playwright() as p:
     ctx.close()
 
     # 5. corrupted and old saved state
-    for label, raw in (("corrupted save", "{not json"), ("old save missing new keys", json.dumps({"v": 1, "pts": {IDS[0]: 4}, "xp": 120}))):
+    # (tests) a save from before the Tests hub, and one with broken test results and a broken paper in progress (49-tests.js)
+    broken_tests = json.dumps({"v": 1, "pts": {IDS[0]: 2}, "tests": {"bad": {"score": "x"}, "pl-1": {"score": 30, "total": 90, "last": {"ids": [1]}}},
+                               "tlive": {"id": "pl-1", "ids": ["x"], "ans": [99], "flag": []}})
+    for label, raw in (("corrupted save", "{not json"), ("old save missing new keys", json.dumps({"v": 1, "pts": {IDS[0]: 4}, "xp": 120})), ("broken test saves", broken_tests)):
         ctx, pg = page_for(b, 1280, 800, raw=raw)
         settle(pg)
         st = pg.evaluate(f"JSON.parse(localStorage.getItem('{KEY}'))")
         check(f"{label}: app starts and repairs the save", isinstance(st, dict) and "notes" in st and "ach" in st and "day" in st)
+        check(f"{label}: test results and the paper in progress are repaired", isinstance(st.get("tests"), dict) and st.get("tlive") is None
+              and (label != "broken test saves" or (list(st["tests"]) == ["pl-1"] and "last" not in st["tests"]["pl-1"])))
+        if label == "broken test saves":
+            pg.evaluate("location.hash='#tests'")
+            pg.wait_for_timeout(600)
+            check(f"{label}: the Tests hub opens", pg.locator("#v-tests.open").count() == 1 and pg.locator("#tsBody").inner_text().strip() != "")
         sane(pg, label)
         ctx.close()
 

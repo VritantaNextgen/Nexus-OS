@@ -40,6 +40,8 @@ self.addEventListener("fetch", (e) => {
   if (url.pathname.includes("/api/")) return; // the tutor is always live
   if (url.origin !== location.origin) {
     if (/fonts\.(googleapis|gstatic)\.com$/.test(url.hostname)) e.respondWith(stale(req));
+    // Python for the playground and the coding judge: a versioned build, so once fetched it works offline
+    else if (url.hostname === "cdn.jsdelivr.net" && url.pathname.startsWith("/pyodide/")) e.respondWith(stale(req));
     return;
   }
   if (req.mode === "navigate" || url.pathname.endsWith(".json") || url.pathname.endsWith("/index.html")) { e.respondWith(fresh(req)); return; }

@@ -1,0 +1,691 @@
+{
+ "skill": "net.layers",
+ "topics": {
+  "what-is-a-network": {
+   "first_principles": "Before networks, every computer was an island. To share a file you copied it to a disk or tape and carried it across the room, and every office needed its own printer. Joining two machines with a wire fixes that for one pair, but only if both sides agree on everything: what a signal means, where a message starts, what the bytes say, who speaks next. That agreement is a **protocol**, and it is the real invention. The second problem is scale: wiring every pair of 100 machines directly needs 4,950 cables. So we add devices whose only job is to forward data for others. The cost of all this is new complexity: shared links that can be busy, addresses so data finds the right machine, and more devices that can fail.",
+   "intuition": "Draw the network as a graph. Each **node** is a dot, each **link** is a line between two dots, and stapled to every line is a rulebook, the **protocol**, that both ends obey. Dots at the edge run programs: those are **hosts**. Dots in the middle have many lines and only pass things along: switches and routers. Now zoom out: the internet is thousands of such drawings, each owned by someone different, touching at a few border dots. Nothing holds them together except that every drawing uses the same rulebook for crossing between them.",
+   "steps": [
+    "**One link, two nodes.** Start with two laptops and one cable. Physically the cable carries changes in voltage. To turn those into a message, both ends must agree on how a 1 and a 0 look, how fast bits arrive, and where a message begins and ends. Without that agreement the receiver sees noise.",
+    "**What a protocol fixes.** A protocol pins down three things. **Syntax**: the format, such as \"first 2 bytes are the length\". **Semantics**: what each field means and what to do on receipt. **Timing**: who speaks when, and how long to wait before giving up. A protocol is rules written down; a program that follows them is an implementation.",
+    "**Adding nodes: the wiring problem.** Connect every node to every other one (a **full mesh**) and you need n(n-1)/2 links: 6 nodes need 15, 100 nodes need 4,950. Instead connect each node to one central forwarding device: a **star**, with only n links. The price is a single point that everything depends on.",
+    "**Hosts and forwarding nodes.** Now the nodes split into two roles. A **host** (end system) runs applications: a laptop, a phone, a web server. A forwarding node such as a switch or router moves data between links on behalf of others and usually runs no user applications. Data starts and ends at hosts; everything between only relays.",
+    "**Naming by reach.** Networks are named by how far they reach and who owns the links. A **PAN** covers one person (earbuds to phone). A **LAN** covers a building and is owned by the people in it. A **MAN** spans a city. A **WAN** crosses regions or countries, usually over links rented from a carrier.",
+    "**A network of networks.** Separate networks are joined by routers into an **internetwork**. The internet is the largest one: thousands of independently run networks that agree to carry each other's traffic and all speak the same family of protocols, TCP/IP. No single owner exists; the shared protocols are what make it one system."
+   ],
+   "examples": [
+    {
+     "title": "Name the parts of a home network",
+     "level": "basic",
+     "problem": "A home has a laptop, a phone, a printer, a box that combines a Wi-Fi access point, a switch and a router, a copper cable from the printer to the box, and a Wi-Fi radio channel. The laptop fetches a web page using HTTP. Label each item as host, forwarding node, link or protocol.",
+     "solution": "Ask of each item: does it run applications (host), relay for others (forwarding node), connect two nodes (link), or is it a rule set (protocol)?\n\n| Item | Role | Why |\n|---|---|---|\n| laptop | host | runs the browser |\n| phone | host | runs apps |\n| printer | host | an end system that receives print jobs |\n| the combined box | forwarding node | moves data between the devices and the outside |\n| copper cable | link | joins printer and box |\n| Wi-Fi channel | link | a radio link between laptop or phone and the box |\n| HTTP | protocol | rules for asking for and returning a page |\n\nThe printer is a host even though it runs no apps you chose: data ends there. HTTP is not a device at all, which is why it never appears in a wiring diagram."
+    },
+    {
+     "title": "Full mesh or star for six offices",
+     "level": "exam",
+     "problem": "Six branch offices must all be able to reach each other. How many links does a full mesh need, and how many does a star around one central site need? What does each design gain?",
+     "solution": "Full mesh: each of the 6 nodes links to the other 5, giving 6 x 5 = 30 link-ends. Each link has two ends, so 30 / 2 = **15 links**. General rule: n(n-1)/2.\n\nStar: each branch links to the hub, giving **5 links** (n - 1 when the hub is one of the six; 6 if the hub is a separate seventh device).\n\nTrade-off: the mesh survives any single link failure and every pair is one hop apart, but costs three times the links. The star is cheap, but every message between two branches takes two hops and the hub is a single point of failure. The script checks the counts for several sizes.",
+     "code": {
+      "lang": "python",
+      "src": "def mesh_links(n):\n    return n * (n - 1) // 2\n\nfor n in (4, 6, 10, 100):\n    print(f\"{n} nodes: mesh {mesh_links(n)} links, star {n - 1} links\")\n",
+      "output": "4 nodes: mesh 6 links, star 3 links\n6 nodes: mesh 15 links, star 5 links\n10 nodes: mesh 45 links, star 9 links\n100 nodes: mesh 4950 links, star 99 links"
+     }
+    },
+    {
+     "title": "LAN, WAN or internet?",
+     "level": "tricky",
+     "problem": "A company has one office network in each of three cities. Each office network has its own router, and the three routers are joined by lines leased from a carrier. Is the whole thing a LAN, a WAN, or an internetwork? Is it part of the Internet?",
+     "solution": "Work outward:\n\n1. Each office network covers one building: each is a **LAN**.\n2. The leased lines cross cities: those links form a **WAN**.\n3. Three separate networks joined by routers is, by definition, an **internetwork** (lower-case \"internet\").\n\nIt is part of the public **Internet** only if one of the routers also connects to a provider that exchanges traffic with the rest of the world. Joining networks with routers does not by itself make you part of the Internet. The trap is answering a single word: the precise answer is \"three LANs joined over WAN links into a private internetwork\"."
+    }
+   ],
+   "exam_angle": "Questions here are short and definitional: match PAN, LAN, MAN and WAN to an example; say what a protocol defines; pick the odd one out among host, switch and router; or count links in a topology. The formula to have ready is **n(n-1)/2 links for a full mesh**, against n - 1 (or n) for a star. A favourite trap is the claim that the internet is one network run by one company: it is many independent networks joined by shared protocols. Another is treating a protocol as a program, when it is a set of rules that programs implement. Expect also \"which topology has a single point of failure\" (star) and \"which needs the most cabling\" (mesh). Read device questions carefully: a printer or a server is a host, not a forwarding node.",
+   "practice": [
+    {
+     "q": "A phone talks to wireless earbuds over a short radio link. Name the network size, the nodes and the link.",
+     "hint": "How far does it reach, and who carries it?",
+     "solution": "It reaches about one person, so it is a **PAN**. The nodes are the phone and each earbud; the link is the short-range radio channel between them. The protocol is the shared radio standard both devices implement."
+    },
+    {
+     "q": "A full mesh has 10 nodes. How many links does it have, and how many more are needed when an eleventh node joins?",
+     "hint": "Use n(n-1)/2, or think about what the new node must reach.",
+     "solution": "10 x 9 / 2 = **45 links**. The new node must link to all 10 existing nodes, so it adds **10 links**, giving 55 = 11 x 10 / 2. Each extra node costs more than the last, which is why meshes do not scale."
+    },
+    {
+     "q": "Why must a protocol say how long to wait for a reply, not only what messages look like?",
+     "hint": "What if a reply never comes?",
+     "solution": "Messages can be lost. If a sender waits forever for a reply that will never come, the conversation stalls. A timing rule (\"wait 3 seconds, then resend; give up after 3 tries\") turns a lost message into a recovery action. Format (syntax) and meaning (semantics) are not enough; **timing** completes the protocol."
+    },
+    {
+     "q": "Eight nodes are connected in a ring, each linked to its two neighbours. How many links are there, what is the largest number of hops between two nodes, and what happens to that number if one link breaks?",
+     "hint": "Count around the ring both ways.",
+     "solution": "A ring of n nodes has n links: **8**. Between two nodes you can go either way, so the worst case is the node opposite: 8 / 2 = **4 hops**. When one link breaks the ring becomes a line of 8 nodes and 7 links. The two nodes at either side of the break must now go all the way round: **7 hops**. The ring survives one failure but its paths get much longer."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between a host and a router?",
+     "a": "A **host** is an end system that runs applications and is where data starts or ends: a laptop, phone or server. A **router** is a forwarding node: it receives packets on one interface and sends them out another toward their destination, using the destination IP address and its routing table. Hosts have usually one or two interfaces; routers join several networks. The line can blur: a Linux server with forwarding turned on acts as a router, and a router runs management software of its own. The role, not the box, decides the name."
+    },
+    {
+     "level": "intermediate",
+     "q": "Who owns the internet, and why do independent networks carry each other's traffic?",
+     "a": "Nobody owns it as a whole. It is tens of thousands of independently operated networks, each with its own owner and policies. They interconnect through business agreements: **transit**, where a customer pays a provider to reach everything, and **peering**, where two networks exchange their own customers' traffic, often without payment. Technically they share IP for addressing and a routing protocol between networks, BGP, to announce which addresses each can reach. The caveat is that this cooperation is commercial and policy-driven, so the path a packet takes reflects contracts as well as distance."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why are office LANs built as a switched star rather than a mesh of cables?",
+     "a": "Cost and manageability. A full mesh needs n(n-1)/2 links, so 48 desks would need 1,128 cables, while a star needs one cable per desk to a switch port: 48. The switch learns which device is on which port and forwards frames only where needed, so the star loses little performance. The trade-off is the single point of failure at the switch; designs that cannot accept that add a second switch and redundant uplinks rather than going to a full mesh."
+    },
+    {
+     "level": "senior",
+     "q": "When you design a protocol, what must you specify beyond the message format?",
+     "a": "The format is the easy part. You also need **semantics**: what each message means and the exact action a receiver takes. **Timing and state**: who speaks first, the states each side moves through, timeouts and retries. **Error handling**: what happens on a malformed, duplicated or out-of-order message. **Versioning and extension**: how two sides with different versions agree, usually by negotiating or ignoring unknown fields. And **security assumptions**: whether peers are trusted. Most real protocol bugs live in state and error handling, not in the byte layout."
+    }
+   ],
+   "remember": [
+    "A network is nodes joined by links, talking by protocols.",
+    "A protocol is rules (syntax, semantics, timing); a program only implements it.",
+    "Full mesh needs n(n-1)/2 links; a star needs about n.",
+    "Hosts run applications; switches and routers forward for others.",
+    "The internet is a network of independently owned networks joined by TCP/IP."
+   ]
+  },
+  "packet-vs-circuit-switching": {
+   "first_principles": "The first long-distance networks carried voice. A phone call needs a steady stream of sound with no gaps, so the telephone network reserved a fixed path, a **circuit**, for the whole call. When computers began talking, that design fitted badly. Computer traffic is **bursty**: a big burst while a page loads, then silence while you read. A reserved circuit sits idle most of the time, yet nobody else may use it. Packet switching came from asking a different question: what if no capacity were reserved, and every piece of data took its turn on each link, labelled with where it is going? Links then stay busy and serve many more users. The cost is unpredictability: when too many packets arrive together they queue, delay varies, and some are dropped.",
+   "intuition": "Think of a railway line. Circuit switching books a whole private train from A to B for your trip; the train runs even if you send one parcel. Packet switching is a conveyor belt that everyone shares: you put labelled parcels on, they ride with everyone else's, and at each junction a worker reads the label and sends each parcel on. When the belt is quiet your parcel flies through. When everybody loads at once, parcels pile up at the junctions, and if the pile is too high some fall off and must be sent again.",
+   "steps": [
+    "**Circuit switching.** Before any data moves, a setup phase reserves a fixed share of every link on the path, for example one 64 kb/s slot out of 24 on each line. Data then flows at that rate with steady delay and in order. At the end the circuit is released. If any link has no free slot, the call is refused.",
+    "**The waste.** A reserved slot is used only while the user is actually sending. If a user sends 10 percent of the time, 90 percent of the reserved capacity carries nothing, and no one else can borrow it. With bursty computer traffic this waste is the normal case, not the exception.",
+    "**Packet switching.** Data is cut into **packets**, each with a header holding the destination address. A router receives a whole packet, stores it, reads the header and forwards it on the right link: **store-and-forward**. Sending an L-bit packet onto a link of rate R takes L/R seconds, so over N links in a row it takes about N x L/R.",
+    "**Statistical multiplexing.** Because no capacity is reserved, idle users cost nothing and active users get the whole link in turns. The bet is that not everyone sends at once. With 35 users each active 10 percent of the time on a link that fits 10 at once, the chance that 11 or more are active together is only about 0.0004.",
+    "**The price: queues and loss.** When packets arrive faster than a link can send them, they wait in a buffer, so delay varies. When the buffer fills, new packets are **dropped**. Packet networks therefore need end-to-end recovery, such as TCP noticing a gap and resending, and they give no fixed guarantee of delay.",
+    "**Which to use.** Circuits suit steady, delay-sensitive streams on networks built for them. Packets suit bursty data and survive failures, since each packet can be routed around a broken link. The internet is packet-switched; modern voice and video run over it by adding buffering and priority instead of reserved circuits."
+   ],
+   "examples": [
+    {
+     "title": "How many users fit",
+     "level": "basic",
+     "problem": "A link carries 10 Mb/s. Each user needs 1 Mb/s while active. How many users can circuit switching accept? Why can packet switching accept more?",
+     "solution": "Circuit switching must reserve 1 Mb/s per user whether or not they are sending: 10 / 1 = **10 users**. The eleventh is refused.\n\nPacket switching reserves nothing. A user who is reading a page uses no capacity, so the link only needs to carry the users who are active at this instant. If each user is active only 10 percent of the time, 10 users leave the link 90 percent idle on average, so many more can share it before overload becomes likely. The next example puts a number on \"likely\"."
+    },
+    {
+     "title": "Chance of overload with shared links",
+     "level": "exam",
+     "problem": "On the same 10 Mb/s link, n users each transmit independently, active with probability 0.1. The link is overloaded when 11 or more are active together. Find the overload probability for 35, 40, 50 and 60 users.",
+     "solution": "The number of active users follows a **binomial distribution**: P(k active) = C(n, k) x 0.1^k x 0.9^(n-k). Overload is the sum for k = 11 up to n.\n\nFor n = 35 the sum is about **0.000424**: overload roughly 1 instant in 2,400. Packet switching serves 35 users where circuits serve 10.\n\nThe script shows how fast the risk grows: 0.00147 at 40, 0.0094 at 50 and 0.034 at 60. Statistical multiplexing is a bet that becomes bad as load rises, which is why operators watch link usage and add capacity long before the average reaches the link rate.",
+     "code": {
+      "lang": "python",
+      "src": "from math import comb\n\ndef overload(n, p=0.1, limit=10):\n    return sum(comb(n, k) * p**k * (1 - p)**(n - k) for k in range(limit + 1, n + 1))\n\nfor n in (35, 40, 50, 60):\n    print(f\"{n} users: P(overload) = {overload(n):.6f}\")\n",
+      "output": "35 users: P(overload) = 0.000424\n40 users: P(overload) = 0.001470\n50 users: P(overload) = 0.009355\n60 users: P(overload) = 0.034209"
+     }
+    },
+    {
+     "title": "Setup time against store-and-forward",
+     "level": "tricky",
+     "problem": "(a) A circuit network divides a 1.536 Mb/s link into 24 equal slots, and setting up a circuit takes 500 ms. How long does it take to send a 640,000-bit file? (b) A packet network sends one 8 Mb packet over 3 links in a row, each 10 Mb/s, store-and-forward, ignoring distance and queueing. How long until it fully arrives?",
+     "solution": "(a) One slot carries 1.536 Mb/s / 24 = **64 kb/s**. The file needs 640,000 / 64,000 = **10 s**. Add 0.5 s of setup: **10.5 s**. Note the circuit only gets its slot, even when the other 23 are idle.\n\n(b) Each router must receive the whole packet before sending it on. One link takes L/R = 8,000,000 / 10,000,000 = **0.8 s**. Three links in a row: 3 x 0.8 = **2.4 s**.\n\nThe trap in (b) is answering 0.8 s, as if bits flowed straight through. Store-and-forward pays the transmission time again at every hop, which is one reason large data is cut into many small packets: then the hops work in parallel, like a pipeline."
+    }
+   ],
+   "exam_angle": "Expect a comparison table question (setup, reservation, delay, failure handling), a numeric question on circuit capacity (\"how many users fit\"), and a delay calculation. Have ready: **transmission time = L/R**, and store-and-forward over N links costs **N x L/R** for one packet. With TDM, one circuit gets the link rate divided by the number of slots. The trap examiners set is to forget the setup time of a circuit, or to forget that a router must receive the whole packet before forwarding. Another favourite: \"which method guarantees constant delay?\" (circuit) against \"which uses capacity efficiently for bursty traffic?\" (packet). For the probability question, recognise the binomial model and that overload means \"more active users than the link can carry\".",
+   "practice": [
+    {
+     "q": "Name two things a circuit gives a user that packet switching does not, and one thing packet switching gives that a circuit does not.",
+     "hint": "Think of delay and of failures.",
+     "solution": "A circuit gives **constant delay** and **guaranteed capacity** (no queueing loss once set up). Packet switching gives **efficient sharing** of idle capacity, plus resilience: packets can be rerouted around a failed link, while a circuit drops the call."
+    },
+    {
+     "q": "A 2 Mb/s link is shared by TDM into 8 slots. How long does a 500,000-bit file take on one slot, with 250 ms setup?",
+     "hint": "Find the rate of one slot first.",
+     "solution": "One slot: 2,000,000 / 8 = 250,000 b/s. Transfer: 500,000 / 250,000 = 2 s. Plus setup 0.25 s: **2.25 s**."
+    },
+    {
+     "q": "One 12,000-bit packet crosses 4 links of 1 Mb/s, store-and-forward. Ignoring propagation and queueing, how long until it fully arrives? What if it were cut into 3 packets of 4,000 bits?",
+     "hint": "With several packets the hops overlap like a pipeline.",
+     "solution": "One packet: L/R = 12,000 / 1,000,000 = 12 ms per link, x 4 links = **48 ms**.\n\nThree packets of 4,000 bits: each takes 4 ms per link. The first arrives after 4 x 4 = 16 ms; each later packet follows 4 ms behind: 16 + 2 x 4 = **24 ms**. Cutting data into smaller packets lets the links work at the same time (ignoring the extra header bytes)."
+    },
+    {
+     "q": "With 10 users per link under circuit switching and 35 under packet switching (each active 10 percent of the time), an engineer proposes 60 users \"because the average load is only 6 Mb/s\". Using the binomial model, what is the risk, and what would you advise?",
+     "hint": "Average load is not the whole story; look at the tail.",
+     "solution": "The average is 60 x 0.1 x 1 Mb/s = 6 Mb/s, below 10, but overload depends on the chance of 11 or more being active at once. From the binomial sum this is about **0.034**: the link is overloaded about 3.4 percent of the time, causing queues and loss. Advise either capping users near 35-40 (risk 0.0004-0.0015) or adding capacity. Plan for the peak, not the average."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Explain circuit switching versus packet switching in one minute.",
+     "a": "Circuit switching sets up a dedicated path and reserves capacity on every link before data flows, like an old phone call: steady delay and in-order delivery, but reserved capacity is wasted when idle and calls are refused when lines are full. Packet switching cuts data into addressed packets that share links in turns, forwarded hop by hop: no setup and excellent use of capacity for bursty traffic, but delay varies with queueing and packets can be dropped. The internet is packet-switched, with TCP recovering losses end to end."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is statistical multiplexing, and when does the bet behind it fail?",
+     "a": "It means sharing a link among users who reserve nothing, relying on the fact that they rarely all send at once. With 35 users each active 10 percent of the time on a link that fits 10, overload happens with probability about 0.0004. The bet fails when traffic becomes correlated, everyone sending together, as at a big live event, or when average load creeps toward link capacity: at 60 such users the overload probability is about 3 percent. Then queues grow, delay jumps and loss rises, so operators provision for peaks and use queue management."
+    },
+    {
+     "level": "senior",
+     "q": "Voice needs steady delay, yet nearly all voice now runs over packet networks. How is that made to work?",
+     "a": "By managing the variation instead of eliminating it. The receiver keeps a **jitter buffer**, holding packets for a few tens of milliseconds so they can be played at a steady pace. Networks mark voice packets for **priority queueing**, so they skip ahead of bulk traffic. Codecs send small packets often and can hide an occasional loss. Links are provisioned so voice is a small share of capacity. The trade-off: the jitter buffer adds fixed delay, and priority only helps on links you control; across the public internet it is best effort."
+    }
+   ],
+   "remember": [
+    "Circuits reserve capacity: steady delay, wasted when idle.",
+    "Packets share capacity: efficient for bursty data, delay varies.",
+    "Transmission time is L/R; store-and-forward pays it at every hop.",
+    "Statistical multiplexing bets that users rarely all send at once.",
+    "Queues cause delay; full queues cause loss, which TCP repairs."
+   ]
+  },
+  "layers-and-tcpip-model": {
+   "first_principles": "Imagine writing a web browser that also had to know how to drive a Wi-Fi radio, how to recover a lost piece of a page, and how to find a route through ten countries. Every program would repeat all that work, and switching from Wi-Fi to fibre would mean rewriting every program. Early networks were built roughly like that, as one tangled whole per vendor, and they could not talk to each other. **Layering** splits the job into stacked pieces, each with a fixed promise to the piece above and a fixed use of the piece below. Then any piece can be replaced without touching the rest: the same browser runs over Wi-Fi, cable or a mobile network. The cost is some repeated overhead, since every layer adds its own header, and occasionally performance lost because a layer cannot see what the others know.",
+   "intuition": "Picture sending a letter through a company. You write the letter (application). The mailroom clerk puts it in an envelope addressed to a person in a department (transport, ports). The post office adds a street address and picks a route between cities (network, IP). Each van driver only knows the next depot (link). The road itself carries the van (physical). Nobody does anyone else's job, and you can swap vans for trains without the letter writer noticing. Each person deals with their counterpart at the far end, not with the layers in between.",
+   "steps": [
+    "**Service and interface.** A layer offers a **service** to the layer above (\"give me bytes and a destination port, I will deliver them in order\") and uses the service of the layer below. The boundary between them is an **interface**. As long as the interface stays fixed, the inside of a layer can change freely.",
+    "**The physical and link layers.** The bottom layer, **physical**, turns bits into signals on copper, fibre or radio. The **link** layer moves a **frame** across one link between two directly connected nodes, using hardware (MAC) addresses, and checks it for damage. Ethernet and Wi-Fi live here.",
+    "**The network layer.** One link is not enough to cross the world. The **network** layer, IP, gives every host an IP address and moves a **packet** from source host to destination host across many links, with routers picking the next hop. It makes a best effort and promises nothing about loss or order.",
+    "**The transport layer.** A host runs many programs, so the **transport** layer adds **port numbers** to pick the right one. TCP adds reliability on top of IP: sequence numbers, acknowledgements, resending and ordering, giving a **segment** stream. UDP adds only ports and a checksum, giving a **datagram**: lighter, with no promises.",
+    "**The application layer.** At the top, protocols define what programs say to each other: HTTP for web pages, DNS for looking up names, SMTP for mail. The unit is a **message**. Applications pick the transport that suits them: a web page over TCP, a quick name lookup usually over UDP.",
+    "**Peers and the cost.** Each layer talks logically to its **peer** layer on the other host, using its own header, while physically handing data down the stack. Every layer adds a header, so a small message carries a large share of overhead, and that is the price of independence. Routers implement only the bottom three layers; hosts implement all five."
+   ],
+   "examples": [
+    {
+     "title": "Place each protocol on its layer",
+     "level": "basic",
+     "problem": "Place these on the five TCP/IP layers: HTTP, TCP, IP, Ethernet, DNS, UDP, Wi-Fi, fibre-optic cable. Give each layer's unit of data.",
+     "solution": "Ask for each one: what does it deliver, and between what?\n\n| Layer | Items | Unit |\n|---|---|---|\n| 5 Application | HTTP, DNS | message |\n| 4 Transport | TCP, UDP | segment (TCP), datagram (UDP) |\n| 3 Network | IP | packet |\n| 2 Link | Ethernet, Wi-Fi | frame |\n| 1 Physical | fibre-optic cable | bits |\n\nDNS is an application protocol even though users never see it: it delivers meaning (a name lookup) between programs. Wi-Fi defines both radio signals and frames; it is usually placed at the link layer with a physical part underneath."
+    },
+    {
+     "title": "How much of the wire is header",
+     "level": "exam",
+     "problem": "An application sends a 1,000-byte message over TCP, IP and Ethernet. TCP and IP headers are 20 bytes each (no options); Ethernet adds 14 bytes of header and 4 bytes of FCS. How many bytes go on the wire, and what share is useful data? Repeat for a 100-byte message.",
+     "solution": "Add the per-layer overhead: 20 + 20 + 14 + 4 = **58 bytes**.\n\n- 1,000-byte message: 1,000 + 58 = **1,058 bytes**; useful share 1,000 / 1,058 = **94.5 percent**.\n- 100-byte message: 100 + 58 = **158 bytes**; useful share 100 / 158 = **63.3 percent**.\n\nOverhead is fixed per packet, so small messages pay dearly. That is why chatty protocols that send many tiny messages waste capacity, and why batching helps. (The physical layer also adds a preamble and a gap between frames, ignored here.)",
+     "code": {
+      "lang": "python",
+      "src": "headers = {\"TCP\": 20, \"IP\": 20, \"Ethernet header\": 14, \"Ethernet FCS\": 4}\noverhead = sum(headers.values())\nprint(\"overhead per packet:\", overhead, \"bytes\")\nfor msg in (1000, 100):\n    wire = msg + overhead\n    print(f\"message {msg}: wire {wire} bytes, useful {msg / wire:.1%}\")\n",
+      "output": "overhead per packet: 58 bytes\nmessage 1000: wire 1058 bytes, useful 94.5%\nmessage 100: wire 158 bytes, useful 63.3%"
+     }
+    },
+    {
+     "title": "What changes when you swap Wi-Fi for a cable",
+     "level": "tricky",
+     "problem": "A laptop running a video call moves from Wi-Fi to a wired Ethernet port on the same network. Which layers change, which stay the same, and does the video app need to know?",
+     "solution": "Go layer by layer from the bottom:\n\n1. **Physical** changes: radio becomes copper.\n2. **Link** changes: Wi-Fi frames become Ethernet frames, with a different network card and its own MAC address.\n3. **Network**: the laptop usually gets a new IP address on the wired interface, even on the same network, since the address belongs to an interface.\n4. **Transport and application**: the code does not change at all.\n\nThe trap: \"the app does not need to change\" is true, but an existing TCP connection is tied to the old IP address, so the running call may drop and reconnect. Layering keeps the **code** independent, not every live **connection**."
+    }
+   ],
+   "exam_angle": "The common question forms are: put a list of protocols on layers; name the PDU of each layer; say which layer provides a given service (port numbers, routing, framing, signalling); and state how many layers a router or switch implements. Have ready the table: application/message, transport/segment, network/packet, link/frame, physical/bits. The trap examiners set most often is putting HTTP and TCP on the same layer, or calling IP reliable. IP is best effort; reliability comes from TCP. Another trap is counting layers: some books show four TCP/IP layers by merging link and physical into \"network access\", so read the question's own model before answering a numbered-layer question. Overhead calculations (header bytes over total bytes) also appear.",
+   "practice": [
+    {
+     "q": "Which layer adds port numbers, and why can the network layer not do that job?",
+     "hint": "What does an IP address identify?",
+     "solution": "The **transport** layer. An IP address identifies a host (an interface), not a program. One host runs many programs at once, so a second number, the port, is needed to deliver data to the right one. IP routers never need ports to forward, so keeping ports out of IP keeps routers simpler."
+    },
+    {
+     "q": "A 40-byte message is sent over TCP/IP on Ethernet with the same header sizes as the worked example (58 bytes in all). What share of the frame is useful data?",
+     "hint": "Useful over total.",
+     "solution": "Total 40 + 58 = 98 bytes. Useful share 40 / 98 = **40.8 percent**. More than half the frame is overhead. (Real Ethernet also pads frames to a 64-byte minimum, which here is already met.)"
+    },
+    {
+     "q": "How many TCP/IP layers does a host, a router and a switch each implement? Explain why a router does not need the transport layer.",
+     "hint": "What does each device read to make its decision?",
+     "solution": "Host: all **5**. Router: **3** (physical, link, network) because it forwards by destination IP address and never needs to know which program the data is for. Switch: **2** (physical, link), forwarding by MAC address. Many real routers also run transport-layer software for their own management, but that is not needed to forward."
+    },
+    {
+     "q": "A colleague says \"layering costs nothing because the CPU is fast\". Give two real costs of strict layering.",
+     "hint": "Think of bytes and of information hidden between layers.",
+     "solution": "1. **Header overhead**: every layer adds bytes, which for small messages can exceed the data (63 percent useful at 100 bytes).\n2. **Hidden information**: TCP cannot see that a loss was caused by radio noise rather than congestion, so it slows down needlessly on a wireless link. Designs sometimes break layering on purpose, such as a TCP that adapts to the link, to win that performance back."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Walk me through the TCP/IP layers and what each is responsible for.",
+     "a": "Five layers, top down. **Application**: what programs say, such as HTTP or DNS. **Transport**: delivery between programs using ports; TCP adds ordering and reliability, UDP adds only ports and a checksum. **Network**: IP addressing and routing between hosts across networks, best effort. **Link**: delivering frames over one link with MAC addresses, like Ethernet or Wi-Fi. **Physical**: bits as signals. Each layer adds a header and talks to its peer on the other side. Some texts merge link and physical, giving four layers."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why is IP best effort, and where does reliability come from?",
+     "a": "IP is deliberately simple so routers can be fast and the network can work over any link: it forwards each packet independently and may drop, duplicate or reorder them. Reliability is pushed to the ends, the **end-to-end principle**: TCP on the two hosts numbers bytes, acknowledges them, resends losses and reorders. That way the network core keeps no per-connection state. The caveat is that some links, such as Wi-Fi, also retry at the link layer for performance, but the final guarantee still comes from the endpoints."
+    },
+    {
+     "level": "senior",
+     "q": "Give an example where strict layering hurts performance, and how it is handled in practice.",
+     "a": "Classic TCP treats every loss as congestion and halves its sending rate. On a lossy wireless link, losses come from noise, so TCP slows down for no reason. Fixes cross layers on purpose: Wi-Fi retransmits at the link layer to hide most losses; newer congestion control estimates bandwidth and delay rather than reacting to every loss. Another example is the MSS: TCP sizes segments using knowledge of the link MTU to avoid fragmentation. The trade-off is coupling: each shortcut makes layers less independent."
+    }
+   ],
+   "remember": [
+    "Application, transport, network, link, physical: message, segment, packet, frame, bits.",
+    "Ports pick the program; IP addresses pick the host; MAC addresses pick the next device.",
+    "IP is best effort; TCP adds reliability at the ends.",
+    "Each layer adds a header and talks to its peer.",
+    "Routers implement three layers, switches two, hosts all five."
+   ]
+  },
+  "encapsulation": {
+   "first_principles": "Layers only work if each one can do its job without understanding the others. But a router in the middle of the internet must read an address, and a receiving host must know which program a piece of data is for. Where does that information travel? Each layer needs a place for its own notes that the other layers will carry without reading. **Encapsulation** is the answer: each layer treats whatever it receives from above as an opaque payload and puts its own header in front, like a sealed envelope inside a bigger envelope. Without it, every layer would need to agree on one giant shared header format, and changing anything would break everything. The cost is bytes: every wrapper adds overhead to every single packet, forever.",
+   "intuition": "Think of Russian nesting dolls being shipped. The smallest doll is your message. TCP puts it inside a doll painted with port numbers. IP puts that inside a bigger doll painted with host addresses. Ethernet puts that inside the biggest doll, painted with the next device's address, plus a seal (the FCS) to show if it was crushed. Along the way, each switch peeks at only the outer doll; each router opens the outer doll, reads the next one, then puts it in a fresh outer doll for the next link. Only the receiver opens all the way down.",
+   "steps": [
+    "**Down the stack.** The application hands a message to TCP. TCP adds a header with source and destination ports and a sequence number, making a **segment**. It hands that to IP, which adds source and destination IP addresses, a protocol number and a TTL, making a **packet**. A layer never edits the payload it was given.",
+    "**Framing for one link.** The link layer adds a header with the destination and source MAC addresses and a type field (0x0800 means \"IPv4 inside\"), plus a trailer, the **FCS**, a CRC that detects damage. That is a **frame**. The physical layer sends it as bits. Each header has a field naming what is inside, so the receiver knows which layer to hand it to.",
+    "**Size limits.** A link carries at most a fixed payload, its **MTU**; for Ethernet that is 1,500 bytes. With 20-byte IP and 20-byte TCP headers, the most application data per segment is 1,500 - 40 = **1,460 bytes**, the **MSS**. Larger messages are cut into several segments, each with its own full set of headers.",
+    "**At each router.** A router strips the incoming Ethernet header and trailer, reads the IP header, lowers the **TTL** by one (dropping the packet if it would hit zero), updates the IP header checksum, and wraps the packet in a **new** frame for the next link with new MAC addresses. The IP addresses and everything inside stay the same, unless the router also does address translation.",
+    "**Decapsulation at the receiver.** The receiving host checks the FCS, strips the Ethernet header, sees type IPv4 and passes up; IP checks the address and sees protocol 6 (TCP) and passes up; TCP uses the destination port to find the right program, puts segments in order using sequence numbers, and delivers the bytes. Each layer removes exactly what its peer added."
+   ],
+   "examples": [
+    {
+     "title": "Wrap a DNS query",
+     "level": "basic",
+     "problem": "A laptop sends a DNS question over UDP to a server on another network. Draw the nesting and name the PDU at each layer.",
+     "solution": "Work top down, each layer wrapping the one above:\n\n1. Application: the DNS question is a **message**.\n2. Transport: UDP adds source port (a random high number) and destination port 53: a **datagram**.\n3. Network: IP adds the laptop's and server's IP addresses, protocol 17 (UDP) and a TTL: a **packet**.\n4. Link: Ethernet adds the MAC of the laptop and of the **router** (the next device, not the far server), type 0x0800, and an FCS: a **frame**.\n\n```\n[ETH dst=router-MAC [IP dst=server proto=17 [UDP dport=53 [DNS question]]] FCS]\n```\n\nThe destination MAC is the local router's because MAC addresses only reach across one link."
+    },
+    {
+     "title": "How many segments, how many bytes",
+     "level": "exam",
+     "problem": "A program sends 10,000 bytes over TCP on Ethernet (MTU 1,500). TCP and IP headers are 20 bytes each; Ethernet adds 18 bytes (14 header + 4 FCS). How many segments are sent, how big is the last one, and how many bytes cross the wire?",
+     "solution": "MSS = 1,500 - 20 - 20 = **1,460 bytes** of data per segment.\n\nSegments = ceil(10,000 / 1,460) = ceil(6.85) = **7**. Six full ones carry 6 x 1,460 = 8,760 bytes; the last carries 10,000 - 8,760 = **1,240 bytes**.\n\nEach segment pays 20 + 20 + 18 = 58 bytes of headers: 7 x 58 = 406 bytes. On the wire: 10,000 + 406 = **10,406 bytes**, so data is about 96.1 percent of it. (Preamble and inter-frame gap are not counted.)",
+     "code": {
+      "lang": "python",
+      "src": "import math\ndata, mtu, tcp, ip, eth = 10000, 1500, 20, 20, 18\nmss = mtu - ip - tcp\nsegments = math.ceil(data / mss)\nlast = data - (segments - 1) * mss\nwire = data + segments * (tcp + ip + eth)\nprint(\"MSS\", mss, \"segments\", segments, \"last\", last)\nprint(\"wire bytes\", wire, f\"useful {data / wire:.1%}\")\n",
+      "output": "MSS 1460 segments 7 last 1240\nwire bytes 10406 useful 96.1%"
+     }
+    },
+    {
+     "title": "What a router changes",
+     "level": "tricky",
+     "problem": "A packet leaves a host with TTL 64 and crosses 5 routers before reaching the server. (a) What TTL does the server see? (b) Which fields in the frame are different on the last link compared with the first link? (c) Which are the same?",
+     "solution": "(a) Each router lowers TTL by one: 64 - 5 = **59**.\n\n(b) Different: the **Ethernet header** is rebuilt at every hop, so source and destination MAC addresses differ; the **FCS** is recomputed; the **TTL** and so the **IP header checksum** have changed.\n\n(c) Same (assuming no address translation on the way): source and destination **IP addresses**, the protocol number, and the whole TCP segment, including ports, sequence number and data.\n\nThe trap is answering that MAC addresses travel end to end. They are only meaningful on one link; the IP addresses are the end-to-end ones. This split is exactly what encapsulation allows: the outer wrapper is replaced, the inner contents are carried untouched."
+    }
+   ],
+   "exam_angle": "Typical questions: give the order of headers in a frame; name the PDU at a layer; say which header a switch, a router or a host reads; compute segments and overhead for a given MTU; and say what happens to TTL. The fact to have ready is **MSS = MTU - IP header - TCP header = 1,460** on standard Ethernet. The trap examiners set: claiming MAC addresses are unchanged end to end (they change every hop) or that IP addresses change at each router (they do not, unless NAT is used). Another trap is a packet arriving with TTL 1: the router drops it rather than forwarding with TTL 0, and normally sends an ICMP \"time exceeded\" message, which is how traceroute discovers each hop.",
+   "practice": [
+    {
+     "q": "List, outermost first, the headers in an Ethernet frame carrying an HTTP request over TCP and IPv4. Where is the trailer?",
+     "hint": "Outer is the lowest layer.",
+     "solution": "Ethernet header, IP header, TCP header, then the HTTP request as data, and finally the Ethernet trailer (FCS) at the very end. In short: `[ETH [IP [TCP [HTTP]]] FCS]`."
+    },
+    {
+     "q": "A link has an MTU of 1,400 bytes. With 20-byte IP and 20-byte TCP headers, what is the MSS, and how many segments carry 5,000 bytes?",
+     "hint": "MSS first, then round up.",
+     "solution": "MSS = 1,400 - 40 = **1,360**. Segments = ceil(5,000 / 1,360) = ceil(3.68) = **4** (three of 1,360 = 4,080 bytes, last one 920 bytes)."
+    },
+    {
+     "q": "A traceroute tool sends packets with TTL 1, then 2, then 3, and so on. Explain how this reveals each router on the path.",
+     "hint": "What does a router do when TTL runs out?",
+     "solution": "A packet with TTL 1 is dropped by the **first** router, which sends back an ICMP \"time exceeded\" message from its own address. TTL 2 survives the first router (now 1) and is dropped by the second, which reports itself. Each increase of the TTL reveals the next router, until the packet finally reaches the destination, which answers differently. The tool lists the reporting addresses in order."
+    },
+    {
+     "q": "A frame arrives at a router with a correct FCS but an IP header with TTL 1. Describe everything the router does, layer by layer.",
+     "hint": "Check, strip, read, decide.",
+     "solution": "1. Link: checks the FCS (good), strips the Ethernet header and trailer, sees type 0x0800 and hands the packet to IP.\n2. Network: checks the destination is not itself, then lowers TTL to 0. Since TTL would be 0, it **drops** the packet instead of forwarding.\n3. It normally builds an ICMP \"time exceeded\" message addressed to the packet's source, encapsulates it in a new IP packet and a new frame, and sends it back.\nIt never reads the TCP header for forwarding; ICMP just copies the first bytes of the dropped packet so the sender can match it."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is encapsulation in networking?",
+     "a": "Each layer takes the data from the layer above as an opaque payload and adds its own header, and sometimes a trailer, before handing it down. Application data becomes a TCP segment, then an IP packet, then an Ethernet frame with an FCS trailer, then bits. The receiver reverses it, decapsulation, with each layer removing its own header and using a type or protocol field to pick the next layer up. The benefit is independence between layers; the cost is per-packet header overhead, about 58 bytes for TCP over IPv4 over Ethernet."
+    },
+    {
+     "level": "intermediate",
+     "q": "As a packet crosses three routers, which header fields change and which stay the same?",
+     "a": "The link-layer header is rebuilt at each hop: new source and destination MAC addresses and a new FCS. In the IP header, TTL drops by one per router and the header checksum is recomputed to match. Source and destination IP addresses stay the same, as does the transport header and payload, unless a device does NAT, which rewrites addresses and ports, or the packet must be fragmented. A quick check: MAC addresses are per link, IP addresses are end to end."
+    },
+    {
+     "level": "senior",
+     "q": "What are MTU and MSS, and what goes wrong when a path has a smaller MTU than the endpoints expect?",
+     "a": "MTU is the largest payload one link carries, 1,500 bytes on standard Ethernet. MSS is the largest TCP data per segment, normally MTU minus 40, so 1,460. If a link on the path has a smaller MTU, for example a tunnel adding headers, IPv4 packets with \"don't fragment\" set are dropped and the router should return an ICMP \"fragmentation needed\" message. If a firewall blocks that ICMP, small packets work but large ones vanish: a **black hole**, where connections open and then hang. Fixes include clamping the MSS at the tunnel and allowing the ICMP."
+    }
+   ],
+   "remember": [
+    "Each layer wraps the one above: segment, packet, frame, bits.",
+    "MSS = MTU - 40 = 1,460 bytes on standard Ethernet with plain TCP/IPv4.",
+    "MAC addresses change every hop; IP addresses stay end to end (without NAT).",
+    "Each router lowers TTL by one and drops the packet when it would reach zero.",
+    "Headers cost about 58 bytes per TCP/IPv4/Ethernet frame, so small messages pay most."
+   ]
+  },
+  "osi-model": {
+   "first_principles": "In the 1970s every large vendor had its own network design, and machines from two vendors could not talk. Standards bodies set out to define one open architecture, and the first product was a reference model: seven layers, each with a named job. The protocols designed for it were mostly overtaken by TCP/IP, which was already running and free to use. But the model survived because it solved a different problem: people needed shared words for **where** in the system something happens. \"It is a layer 2 problem\" tells a colleague in four words to look at cabling-side switching and MAC addresses, not routing or the application. That vocabulary is the lasting value. The cost of a reference model is that the real world does not fit it exactly, so you must know where the fit is loose.",
+   "intuition": "Treat the OSI model as a building directory, not a building. Seven floors, each with a department: on floor 1 the wiring room, floor 2 the local couriers, floor 3 the long-distance dispatch, floor 4 the reliable-delivery desk, floors 5 and 6 small offices for conversation management and formatting, floor 7 the reception that programs talk to. The real company (TCP/IP) merged floors 5, 6 and 7 into one open-plan office and lumped 1 and 2 into the basement. The directory is still how everyone says where a fault is.",
+   "steps": [
+    "**Bottom three: getting bits between machines.** Layer 1, **physical**: signals, connectors, bit rates; a hub and a cable live here. Layer 2, **data link**: frames over one link, MAC addresses, error detection; switches and Wi-Fi access points. Layer 3, **network**: logical addresses and routing across networks; IP and routers.",
+    "**Layer 4, transport.** End-to-end delivery between programs on two hosts: ports, segmentation, and for TCP reliability and flow control. It is the first layer that exists only in the two end hosts; routers in the middle do not need it to forward. TCP and UDP are the examples.",
+    "**Layers 5 and 6.** **Session** (5) opens, maintains and closes a dialogue, and can add checkpoints so a long transfer resumes from the last one. **Presentation** (6) settles how data is represented: character sets, compression, encryption, image formats. In practice these jobs are done by libraries and applications, such as TLS or a format parser, not by a separate layer.",
+    "**Layer 7, application.** The protocols programs use directly: HTTP, DNS, SMTP, FTP. Note that the browser itself is not layer 7; the protocol it speaks is. The memory phrase from the top is \"All People Seem To Need Data Processing\": application, presentation, session, transport, network, data link, physical.",
+    "**Mapping to TCP/IP.** OSI 7, 6 and 5 together form the TCP/IP application layer. 4 is transport, 3 is network (internet), and 2 and 1 are the link and physical layers (one \"network access\" layer in four-layer versions). Learn this mapping, because exam questions mix the two numberings.",
+    "**Using the model to troubleshoot.** Work bottom up. Link light off: layer 1. Light on but no address learned or wrong VLAN: layer 2. Address present but cannot reach the gateway or another network: layer 3. Host reachable but port refused or blocked: layer 4. Everything reachable but the page or name lookup fails: layer 7. Each answer rules out everything below it."
+   ],
+   "examples": [
+    {
+     "title": "Give each item its OSI layer",
+     "level": "basic",
+     "problem": "Name the OSI layer number for: a hub, a switch, a router, TCP, IP, HTTP, Ethernet MAC addresses, a fibre cable, JPEG encoding, a checkpoint that lets a long transfer resume.",
+     "solution": "Ask what each one reads or decides.\n\n| Item | Layer | Reason |\n|---|---|---|\n| fibre cable, hub | 1 | carry or repeat signals, read nothing |\n| switch, Ethernet MAC | 2 | forward frames by MAC address |\n| router, IP | 3 | forward packets by IP address |\n| TCP | 4 | end-to-end delivery between ports |\n| checkpoint and resume | 5 | session management |\n| JPEG encoding | 6 | data representation |\n| HTTP | 7 | application protocol |\n\nA hub is layer 1 because it repeats every bit out of every port without reading any address."
+    },
+    {
+     "title": "Find the layer of the fault",
+     "level": "exam",
+     "problem": "Three users report \"the internet is down\". User A: the network port light on the laptop is off. User B: `ping 203.0.113.10` works but `ping example.com` says \"unknown host\". User C: the page loads by name but the browser warns the certificate is invalid. Place each fault on an OSI layer and say what to check.",
+     "solution": "Work bottom up for each.\n\n- **A**: no link light means no signal. **Layer 1**: cable, port, or the switch port being off.\n- **B**: reaching an IP address proves layers 1 to 3 work. A name failing means the name lookup failed: DNS, an application protocol, **layer 7**. Check the configured DNS server.\n- **C**: names and the connection work; the certificate is part of encryption and identity, which OSI puts at **layer 6** (presentation), handled by TLS. Check the system clock and the certificate.\n\nThe method matters more than the labels: each test that passes rules out every layer below it."
+    },
+    {
+     "title": "Where does TLS sit?",
+     "level": "tricky",
+     "problem": "An exam option says \"TLS is a layer 4 protocol because it runs right on top of TCP\". Is that right? Where would you place it in OSI and in TCP/IP?",
+     "solution": "No. Running on top of TCP means TLS is **above** layer 4, since it uses TCP's service.\n\n- In **TCP/IP**, TLS is part of the application layer (often called a sublayer between the application protocol and TCP): HTTP runs over TLS, which runs over TCP.\n- In **OSI**, its jobs (encryption, data representation, managing a secure session) correspond to layers **6 and 5**; many texts list it at the presentation layer.\n\nThe deeper point is that OSI is a reference model and real protocols do not fit one box. A good answer says \"above transport; presentation/session jobs in OSI terms; application layer in TCP/IP\". The script shows the OSI to TCP/IP mapping.",
+     "code": {
+      "lang": "python",
+      "src": "osi = [\"Physical\", \"Data link\", \"Network\", \"Transport\", \"Session\", \"Presentation\", \"Application\"]\ntcpip = {1: \"Link/Physical\", 2: \"Link/Physical\", 3: \"Network\", 4: \"Transport\",\n         5: \"Application\", 6: \"Application\", 7: \"Application\"}\nfor n in range(7, 0, -1):\n    print(f\"OSI {n} {osi[n - 1]:12} -> TCP/IP {tcpip[n]}\")\n",
+      "output": "OSI 7 Application  -> TCP/IP Application\nOSI 6 Presentation -> TCP/IP Application\nOSI 5 Session      -> TCP/IP Application\nOSI 4 Transport    -> TCP/IP Transport\nOSI 3 Network      -> TCP/IP Network\nOSI 2 Data link    -> TCP/IP Link/Physical\nOSI 1 Physical     -> TCP/IP Link/Physical"
+     }
+    }
+   ],
+   "exam_angle": "Nearly every networking exam asks the OSI layers in order, a device's layer (hub 1, switch 2, router 3), a protocol's layer (TCP 4, IP 3, HTTP 7), and which layer does a named job (routing 3, encryption and compression 6, dialogue control 5, framing 2). Have the order and the mapping to TCP/IP ready. Traps: numbering confusion between the models (application is 7 in OSI, 5 or 4 in TCP/IP); calling a switch layer 3 (a plain switch is layer 2, though \"layer 3 switches\" that route also exist); and claiming the internet runs the OSI stack. Scenario questions ask you to name the layer of a fault, so practise the bottom-up method. PDUs by OSI layer: bits 1, frames 2, packets 3, segments 4, data above.",
+   "practice": [
+    {
+     "q": "List the seven OSI layers from 1 to 7 and give one device or protocol for layers 1 to 4.",
+     "hint": "Reverse the memory phrase.",
+     "solution": "1 Physical (cable, hub), 2 Data link (switch, Ethernet), 3 Network (router, IP), 4 Transport (TCP, UDP), 5 Session, 6 Presentation, 7 Application."
+    },
+    {
+     "q": "Which OSI layer is responsible for each: compression, choosing a path between networks, splitting a byte stream into segments, putting frames on a link?",
+     "hint": "Format, route, end-to-end, one link.",
+     "solution": "Compression: **6** (presentation). Path between networks: **3** (network). Splitting into segments: **4** (transport). Frames on a link: **2** (data link)."
+    },
+    {
+     "q": "A user can open web pages by name, but a single internal application on port 8443 times out. Ping to its server works. Which layer would you suspect first, and what would you check?",
+     "hint": "Ping proves layers 1 to 3.",
+     "solution": "Ping working rules out layers 1 to 3. A timeout on one port points at **layer 4**: a firewall dropping port 8443, or the service not listening. Check with a connection test to that port and look at firewall rules; only if the port connects would you move up to the application itself."
+    },
+    {
+     "q": "Explain why some texts say the session and presentation layers are \"missing\" from TCP/IP, and why that does not mean their jobs are missing.",
+     "hint": "Who does encryption and resume today?",
+     "solution": "TCP/IP has no separate protocol layer for them; its application layer sits straight on transport. The jobs still exist: encryption and format handling are done by TLS and the application's own libraries (presentation), and session handling such as login state or resuming a transfer is done by the application protocol (for example HTTP range requests). So the functions moved into the application layer rather than disappearing."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Name the OSI layers and say where a switch and a router operate.",
+     "a": "From 1 to 7: physical, data link, network, transport, session, presentation, application. A classic switch works at **layer 2**: it learns MAC addresses and forwards frames within a network. A router works at **layer 3**: it forwards packets between networks by IP address using a routing table. Many modern switches also route, the so-called layer 3 switches, so in practice the device name is less precise than the function. A hub, now rare, is layer 1: it repeats bits out of every port."
+    },
+    {
+     "level": "intermediate",
+     "q": "How would you use the OSI model to troubleshoot a user who cannot reach an internal site?",
+     "a": "Bottom up, ruling out a layer at each step. Physical: link light and cable. Data link: is the interface up, on the right VLAN, has the switch learned it? Network: does the host have an address and gateway, can it ping the gateway and the server's IP? Transport: can it open a TCP connection to the port, or is a firewall blocking it? Application: does the name resolve, does the server answer correctly, is the certificate valid? A useful shortcut: if pinging the server by IP works, skip straight to layers 4 and 7."
+    },
+    {
+     "level": "senior",
+     "q": "Is the OSI model still useful when the internet runs TCP/IP?",
+     "a": "Yes, as vocabulary, not as an implementation. Engineers say \"layer 2 domain\", \"L4 load balancer\" or \"L7 proxy\" and everyone knows what the device reads: a L4 balancer decides on addresses and ports, a L7 proxy reads HTTP. Its weakness is that modern protocols straddle layers: TLS, tunnels that carry layer 2 frames inside layer 4 datagrams, or QUIC, which puts transport features inside UDP in user space. So use it to communicate and to troubleshoot, but do not force a protocol into a single box."
+    }
+   ],
+   "remember": [
+    "OSI top down: All People Seem To Need Data Processing.",
+    "Hub 1, switch 2, router 3; IP 3, TCP 4, HTTP 7.",
+    "OSI 5-7 map to the TCP/IP application layer.",
+    "The internet runs TCP/IP; OSI is the shared vocabulary.",
+    "Troubleshoot bottom up: each passing test clears the layers below."
+   ]
+  },
+  "error-detection": {
+   "first_principles": "Every physical link flips bits now and then: electrical noise, a scratched fibre connector, radio interference. A single wrong bit can turn an amount of 100 into 228, or send a packet to the wrong address. A receiver cannot tell good data from damaged data by looking at it, because any bit pattern is valid data. The only way is **redundancy**: the sender computes a few extra bits from the data and sends them along; the receiver repeats the calculation and compares. If they differ, the data was damaged. The design question is which calculation catches the most likely damage for the fewest extra bits and the least work. Parity is cheapest and weakest, a checksum is cheap and moderate, and a CRC catches the burst errors real links produce, at the cost of a little more computation.",
+   "intuition": "Think of a shop's till receipt where the total is printed at the bottom. If one item's price is misread, the items no longer add up to the total, and the clerk knows something is wrong without knowing what. Parity is the crudest receipt: it only records whether the total is odd or even. A checksum records the actual sum, but if one price goes up by 5 and another down by 5 it still adds up. A CRC is like a total computed with a tricky rule designed so that common slips, especially several neighbouring digits being smudged together, always change it.",
+   "steps": [
+    "**Even parity.** Count the 1s in the data and add one bit to make the count even. `1011001` has four 1s, so the parity bit is 0; `1101000` has three, so it is 1. The receiver counts again: an odd count means damage. One bit flipped changes the count by one, so it is caught; two flips change it by two and are missed.",
+    "**The Internet checksum.** Treat the data as 16-bit words and add them. Whenever the sum overflows 16 bits, add the carry back into the bottom: **end-around carry** (ones' complement addition). Send the bitwise inverse of the result. The receiver adds all words including the checksum; an undamaged block gives `0xFFFF`. IPv4, TCP and UDP use this because it is cheap in software.",
+    "**Checksum weakness.** Addition does not care about order, so two words swapped in transit give the same sum. And errors that add and subtract the same amount cancel. These are not rare in practice: a buggy device that reorders bytes would go unnoticed.",
+    "**CRC as division.** Treat the data bits as one long binary number. Pick a fixed **generator** of r + 1 bits. Append r zeros to the data and divide by the generator using XOR instead of subtraction (no borrows). The r-bit **remainder** is the CRC and is appended to the data. The receiver divides data plus CRC by the same generator; remainder zero means no detected error.",
+    "**Why CRC is strong.** With a well-chosen generator, CRC-32 catches all single and double bit errors in normal frame sizes, all odd numbers of errors for many generators, and every **burst** (run of damaged bits) of 32 bits or fewer. Other damage slips through about once in 2^32. Hardware computes it with a shift register as bits stream past, so it costs almost nothing.",
+    "**What happens on failure, and what none of them do.** Detection only says \"bad\". Ethernet drops the frame silently; TCP notices the missing data later and resends it. None of these codes resists an attacker, who can change the data and recompute the check. Against deliberate change you need a keyed cryptographic MAC."
+   ],
+   "examples": [
+    {
+     "title": "Parity bits, even and odd",
+     "level": "basic",
+     "problem": "Find the even-parity bit and the odd-parity bit for `1101001`. Then show what the receiver sees with even parity if bit 3 flips, and if bits 3 and 4 both flip.",
+     "solution": "Count the 1s in `1101001`: 1+1+0+1+0+0+1 = **4**.\n\n- Even parity: 4 is already even, so the bit is **0**: sent `11010010`.\n- Odd parity: the bit must make the count odd, so it is **1**.\n\nBit 3 flips (counting from the left): `1111001` plus parity 0 has five 1s, odd, so the receiver flags an **error**.\n\nBits 3 and 4 flip: `1110001` plus parity 0 has four 1s, even, so the receiver sees **no error**, though the data is wrong. Parity catches any odd number of flips and misses any even number."
+    },
+    {
+     "title": "Compute an Internet checksum",
+     "level": "exam",
+     "problem": "Compute the Internet checksum of the 16-bit words `0x8000` and `0x9000`. Then show the receiver's check.",
+     "solution": "1. Add: 0x8000 + 0x9000 = **0x11000**, which is 17 bits.\n2. End-around carry: take the carry (0x1) and add it to the low 16 bits: 0x1000 + 0x1 = **0x1001**.\n3. Invert every bit: 0x1001 = `0001 0000 0000 0001` becomes `1110 1111 1111 1110` = **0xEFFE**. That is the checksum.\n\nReceiver: 0x8000 + 0x9000 + 0xEFFE = 0x20FFE; fold: 0x0FFE + 0x2 = **0xFFFF**, so the data passes. Any single damaged bit would change the sum away from 0xFFFF.",
+     "code": {
+      "lang": "python",
+      "src": "def ones_sum(words):\n    s = 0\n    for w in words:\n        s += w\n        s = (s & 0xFFFF) + (s >> 16)   # end-around carry\n    return s\n\ndata = [0x8000, 0x9000]\ns = ones_sum(data)\ncheck = ~s & 0xFFFF\nprint(\"sum\", hex(s), \"checksum\", hex(check))\nprint(\"receiver sum\", hex(ones_sum(data + [check])))\nprint(\"swapped words give the same sum:\", ones_sum([0x9000, 0x8000]) == s)\n",
+      "output": "sum 0x1001 checksum 0xeffe\nreceiver sum 0xffff\nswapped words give the same sum: True"
+     }
+    },
+    {
+     "title": "CRC by long division",
+     "level": "tricky",
+     "problem": "Data `1101011011`, generator `10011` (r = 4). Compute the CRC, the transmitted bits, and show the receiver's remainder.",
+     "solution": "Append r = 4 zeros: `11010110110000`. Divide by `10011`: wherever the leading remaining bit is 1, XOR the generator in under it; skip over 0s.\n\n```\n11010110110000\n10011            -> 01001110110000\n 10011           -> 00000010110000\n      10011      -> 00000000101000\n        10011    -> 00000000001110\n```\n\nOnly the last 4 bits are left non-zero, so the remainder is **1110**.\n\nTransmitted: data followed by CRC, `1101011011` `1110` = **11010110111110**.\n\nReceiver divides all 14 bits by `10011` and gets remainder **0000**, so it accepts. Flip any one bit and the remainder becomes non-zero. The trap is forgetting to append the r zeros before dividing, which gives a wrong remainder.",
+     "code": {
+      "lang": "python",
+      "src": "def remainder(bits, gen):\n    r = len(gen) - 1\n    work = [int(b) for b in bits]\n    g = [int(b) for b in gen]\n    for i in range(len(work) - r):\n        if work[i]:\n            for j in range(len(g)):\n                work[i + j] ^= g[j]\n    return \"\".join(map(str, work[-r:]))\n\ndata, gen = \"1101011011\", \"10011\"\ncrc = remainder(data + \"0000\", gen)\nsent = data + crc\nprint(\"crc\", crc, \"sent\", sent)\nprint(\"receiver remainder\", remainder(sent, gen))\ndamaged = sent[:5] + (\"0\" if sent[5] == \"1\" else \"1\") + sent[6:]\nprint(\"one bit flipped, remainder\", remainder(damaged, gen))\n",
+      "output": "crc 1110 sent 11010110111110\nreceiver remainder 0000\none bit flipped, remainder 0101"
+     }
+    }
+   ],
+   "exam_angle": "Expect to compute a parity bit (even or odd), an Internet checksum of two or three 16-bit words with end-around carry, and a CRC remainder by XOR long division with a small generator. Have ready: append **r zeros** (r = generator length minus 1) before dividing; transmitted frame = data followed by remainder; receiver remainder zero means accept. Conceptual questions ask which errors each method misses: parity misses even numbers of flips, checksums miss reordering and cancelling errors, CRC-r catches all bursts up to r bits. A favourite trap: \"CRC corrects errors\". It does not; it only detects, and a higher layer resends. Another: thinking a CRC or checksum protects against tampering. It does not, since anyone can recompute it.",
+   "practice": [
+    {
+     "q": "Give the even-parity bit for `0110111`, and say whether `10110110` (data plus even parity) is accepted.",
+     "hint": "Count the ones.",
+     "solution": "`0110111` has five 1s, so the even-parity bit is **1**. `10110110` has five 1s, an odd count, so the receiver **rejects** it."
+    },
+    {
+     "q": "Compute the Internet checksum of `0x1234` and `0xF00F`.",
+     "hint": "Add, fold the carry, invert.",
+     "solution": "0x1234 + 0xF00F = 0x10243. Fold: 0x0243 + 0x1 = **0x0244**. Invert: **0xFDBB**. Check: 0x1234 + 0xF00F + 0xFDBB folds to 0xFFFF."
+    },
+    {
+     "q": "Compute the CRC of data `1001` with generator `1011`.",
+     "hint": "Append three zeros, then XOR-divide.",
+     "solution": "Append 3 zeros: `1001000`.\n- Leading bit (position 0) is 1: XOR `1011` under positions 0-3: `1001` XOR `1011` = `0010`, so the row is `0010000`.\n- Position 1 is 0: skip.\n- Position 2 is 1: XOR `1011` under positions 2-5, which hold `1000`: result `0011`, so the row is `0000110`.\n- Position 3 is 0: stop (only the last 3 bits remain).\n\nRemainder: **110**. Sent: `1001110`. Keeping the columns aligned is the whole skill; shifting the generator one place too far changes the answer."
+    },
+    {
+     "q": "A link suffers noise bursts up to 20 bits long. Would you choose a 16-bit checksum or CRC-32 for frames, and why?",
+     "hint": "What does each guarantee for bursts?",
+     "solution": "**CRC-32**. It catches every burst of 32 bits or fewer, so all 20-bit bursts are detected, and other damage slips by about once in 4.3 billion. A 16-bit ones' complement checksum gives no burst guarantee and misses reordered or cancelling errors. The CRC's extra cost is small because hardware computes it as bits arrive."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between parity, a checksum and a CRC?",
+     "a": "All add redundancy computed from the data so the receiver can recompute and compare. **Parity** adds one bit making the count of 1s even or odd; it catches any odd number of flipped bits and misses even numbers. A **checksum** sums the data words; the Internet checksum is a 16-bit ones' complement sum, cheap in software but blind to reordering and cancelling errors. A **CRC** is the remainder of polynomial division; CRC-32 catches all bursts up to 32 bits and is computed in hardware, which is why Ethernet uses it."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why does Ethernet use a CRC while TCP and IP use a simple checksum?",
+     "a": "Different places, different constraints. Ethernet's FCS is computed by the network card in hardware as bits stream past, so a strong CRC-32 costs almost nothing and catches the burst errors real links produce. TCP and IP were designed to be computed in software on every host and, for IP, re-checked at every router, so a fast 16-bit addition was chosen. The weak transport checksum mostly catches errors introduced inside devices, such as memory or bus faults, that the link CRC cannot see because they happen after it is checked."
+    },
+    {
+     "level": "senior",
+     "q": "A service stores files with a CRC-32 per file to detect tampering. What is your review comment?",
+     "a": "A CRC detects accidental corruption, not deliberate change. CRC is linear, so an attacker can modify a file and recompute, or even adjust a few bytes so the old CRC still matches. For integrity against an attacker use a keyed MAC such as HMAC-SHA-256, with the key kept away from the storage, or a digital signature if third parties must verify. If they only need to detect bit rot, CRC-32 or a fast non-cryptographic hash is fine, though for very large data sets a longer check lowers the chance of an undetected error."
+    }
+   ],
+   "remember": [
+    "Detection needs redundancy: extra bits the receiver recomputes.",
+    "Parity misses any even number of flips.",
+    "Internet checksum: 16-bit ones' complement sum, inverted; receiver gets 0xFFFF.",
+    "CRC: append r zeros, XOR-divide, send the remainder; it catches bursts up to r bits.",
+    "None of them stops an attacker; that needs a keyed MAC."
+   ]
+  },
+  "hamming-code": {
+   "first_principles": "Detection is enough when you can ask for the data again. Sometimes you cannot. A memory chip read by the processor has no sender to ask; a probe beyond the planets is hours away by radio; a stored file may have been written years ago. In those places a flipped bit must be **fixed** by the receiver alone, using only what arrived. In 1950, tired of weekend batch jobs failing on a single bad bit, Richard Hamming asked how few extra bits could pinpoint which bit had flipped. One parity bit says \"something is wrong\" but not where. His answer: use several parity bits over overlapping groups, arranged so each position belongs to a unique set of groups. The pattern of failing checks then names the position. The cost is extra bits on every block, and the scheme corrects only one error per block.",
+   "intuition": "Picture seven lockers numbered 1 to 7 and three guards. Guard A watches lockers whose number has the 1s bit set (1, 3, 5, 7), guard B those with the 2s bit (2, 3, 6, 7), guard C those with the 4s bit (4, 5, 6, 7). If someone tampers with one locker, exactly the guards watching it raise their hands. Write the raised hands as a binary number C B A and you get the locker's number. Locker 6 is watched by C and B: 110 = 6. Nobody raising a hand means 0: all is well.",
+   "steps": [
+    "**How many check bits.** With r check bits the failure pattern has 2^r values. One means \"no error\"; the rest must name each of the m + r positions (data and check bits can both flip). So you need **2^r >= m + r + 1**. For m = 4, r = 3 (8 >= 8). For m = 64, r = 7 (128 >= 72), because r = 6 gives 64, less than 71.",
+    "**Where the check bits go.** Number positions from 1. Put check bits at the powers of two: 1, 2, 4, 8 and so on. Data bits fill the rest in order: for Hamming(7,4) the layout is p1 p2 d1 p4 d2 d3 d4. Placing checks at powers of two means each check bit is covered only by its own group, which keeps encoding simple.",
+    "**What each check covers.** Check bit at position 2^k covers every position whose binary number has bit k set. p1 covers 1, 3, 5, 7; p2 covers 2, 3, 6, 7; p4 covers 4, 5, 6, 7. Each check bit is chosen to make its group's count of 1s even. For data 1011: d1=1, d2=0, d3=1, d4=1, giving p1 = 1^0^1 = 0, p2 = 1^1^1 = 1, p4 = 0^1^1 = 0, codeword **0110011**.",
+    "**Decoding: the syndrome.** The receiver recomputes each group's parity over the received bits. A group that now has an odd count fails. Writing the failures as binary (p4 p2 p1) gives the **syndrome**. Since position n belongs exactly to the groups for the 1-bits of n, the syndrome equals the position of a single flipped bit. Flip it back, then read the data from positions 3, 5, 6, 7.",
+    "**The limit: two errors.** Two flips give a syndrome equal to the XOR of the two positions, which names a third position. The decoder \"corrects\" an innocent bit, leaving three bits wrong. Adding one **overall parity bit** across the whole block gives SECDED: syndrome non-zero and overall parity wrong means one error (fix it); syndrome non-zero and overall parity right means two errors (report, do not fix).",
+    "**Cost and use.** Overhead shrinks with block size: 3 checks for 4 data bits is 75 percent, but 8 checks (7 plus overall) for 64 data bits is 12.5 percent. That is why ECC memory stores 72 bits per 64-bit word. Larger, stronger codes (Reed-Solomon, LDPC) protect disks, optical media and radio links where bursts and many errors are common."
+   ],
+   "examples": [
+    {
+     "title": "Encode four data bits",
+     "level": "basic",
+     "problem": "Encode the data `0110` with Hamming(7,4), layout p1 p2 d1 p4 d2 d3 d4.",
+     "solution": "d1 = 0, d2 = 1, d3 = 1, d4 = 0, placed at positions 3, 5, 6, 7.\n\n- p1 covers positions 3, 5, 7: d1 ^ d2 ^ d4 = 0 ^ 1 ^ 0 = **1**.\n- p2 covers 3, 6, 7: d1 ^ d3 ^ d4 = 0 ^ 1 ^ 0 = **1**.\n- p4 covers 5, 6, 7: d2 ^ d3 ^ d4 = 1 ^ 1 ^ 0 = **0**.\n\nCodeword: positions 1 to 7 = p1 p2 d1 p4 d2 d3 d4 = **1100110**.\n\nCheck: group 1 (positions 1, 3, 5, 7) holds 1, 0, 1, 0, two 1s, even. Group 2 (2, 3, 6, 7) holds 1, 0, 1, 0, even. Group 4 (4, 5, 6, 7) holds 0, 1, 1, 0, even. All pass."
+    },
+    {
+     "title": "Find and fix a single error",
+     "level": "exam",
+     "problem": "The codeword for `1011` is `0110011`. The receiver gets `0100011`. Find the error position and the data.",
+     "solution": "Received, by position: 1:0, 2:1, 3:0, 4:0, 5:0, 6:1, 7:1.\n\n- Check 1 (1, 3, 5, 7): 0 + 0 + 0 + 1 = 1, odd: **fails**, s1 = 1.\n- Check 2 (2, 3, 6, 7): 1 + 0 + 1 + 1 = 3, odd: **fails**, s2 = 1.\n- Check 4 (4, 5, 6, 7): 0 + 0 + 1 + 1 = 2, even: passes, s4 = 0.\n\nSyndrome s4 s2 s1 = 011 = **3**. Flip position 3: `0110011`. Data from positions 3, 5, 6, 7: **1011**, matching what was sent. The script runs the same decode, and also shows the double-error case of the next example.",
+     "code": {
+      "lang": "python",
+      "src": "def syndrome(c):\n    s1 = c[0] ^ c[2] ^ c[4] ^ c[6]\n    s2 = c[1] ^ c[2] ^ c[5] ^ c[6]\n    s4 = c[3] ^ c[4] ^ c[5] ^ c[6]\n    return s4 * 4 + s2 * 2 + s1\n\ndef decode(word):\n    c = [int(b) for b in word]\n    pos = syndrome(c)\n    if pos:\n        c[pos - 1] ^= 1\n    return pos, \"\".join(str(c[i]) for i in (2, 4, 5, 6))\n\nfor received in (\"0100011\", \"0010111\"):\n    pos, data = decode(received)\n    print(f\"received {received}: syndrome {pos}, data {data}\")\n",
+      "output": "received 0100011: syndrome 3, data 1011\nreceived 0010111: syndrome 7, data 1110"
+     }
+    },
+    {
+     "title": "Two errors fool the decoder",
+     "level": "tricky",
+     "problem": "`0110011` (data `1011`) is sent and positions 2 and 5 both flip, giving `0010111`. What does a plain Hamming(7,4) decoder output? How would SECDED behave?",
+     "solution": "Recompute the checks on `0010111` (1:0, 2:0, 3:1, 4:0, 5:1, 6:1, 7:1):\n\n- Check 1 (1, 3, 5, 7): 0 + 1 + 1 + 1 = 3, fails.\n- Check 2 (2, 3, 6, 7): 0 + 1 + 1 + 1 = 3, fails.\n- Check 4 (4, 5, 6, 7): 0 + 1 + 1 + 1 = 3, fails.\n\nSyndrome 111 = **7**, which is 2 XOR 5 (010 XOR 101). The decoder flips position 7 and outputs data **1110** instead of 1011: three bits now wrong, and no warning.\n\nWith SECDED an extra bit makes the overall count of 1s even. Two flips leave the overall parity **correct** while the syndrome is non-zero, which signals a double error: the decoder reports it instead of \"fixing\" the wrong bit."
+    }
+   ],
+   "exam_angle": "Exams ask four things: how many check bits m data bits need (**2^r >= m + r + 1**), encoding a 4-bit or 8-bit word, decoding a received word with one error by computing the syndrome, and what happens with two errors. Have the coverage table ready: p1 covers positions with bit 1 set, p2 with bit 2 set, p4 with bit 4 set. Traps: numbering positions from 0 instead of 1; reading the syndrome in the wrong order (it is p4 p2 p1, highest first); reading the data from the wrong positions (3, 5, 6, 7 for (7,4)); and claiming Hamming corrects two errors. Also expect \"Hamming distance\": the minimum distance of Hamming(7,4) is 3, so it corrects 1 or detects 2; SECDED raises it to 4.",
+   "practice": [
+    {
+     "q": "How many check bits does a Hamming code need for 8 data bits, and for 32?",
+     "hint": "Find the smallest r with 2^r >= m + r + 1.",
+     "solution": "m = 8: r = 3 gives 8 >= 12? No. r = 4 gives 16 >= 13, so **4**. m = 32: r = 5 gives 32 >= 38? No. r = 6 gives 64 >= 39, so **6**."
+    },
+    {
+     "q": "Encode `1100` with Hamming(7,4).",
+     "hint": "p1 = d1^d2^d4, p2 = d1^d3^d4, p4 = d2^d3^d4.",
+     "solution": "d1=1, d2=1, d3=0, d4=0. p1 = 1^1^0 = 0; p2 = 1^0^0 = 1; p4 = 1^0^0 = 1. Codeword p1 p2 d1 p4 d2 d3 d4 = **0111100**."
+    },
+    {
+     "q": "Received `1100100` (Hamming(7,4)). Find the syndrome, correct it and give the data.",
+     "hint": "Check groups (1,3,5,7), (2,3,6,7), (4,5,6,7).",
+     "solution": "Bits 1:1, 2:1, 3:0, 4:0, 5:1, 6:0, 7:0.\n- Group 1: 1+0+1+0 = 2, passes (s1 = 0).\n- Group 2: 1+0+0+0 = 1, fails (s2 = 1).\n- Group 4: 0+1+0+0 = 1, fails (s4 = 1).\nSyndrome 110 = **6**. Flip bit 6: `1100110`. Data from 3, 5, 6, 7: **0110** (the codeword of the basic example)."
+    },
+    {
+     "q": "ECC memory stores 64 data bits with 8 check bits. Explain where the 8 come from and what the memory controller does on a single and on a double error.",
+     "hint": "Hamming plus one.",
+     "solution": "Hamming needs r = 7 for 64 bits (128 >= 72; 64 < 71). One more overall parity bit makes SECDED: **7 + 1 = 8**. Single error: syndrome non-zero, overall parity wrong, so the controller corrects the bit and carries on (often logging a corrected error). Double error: syndrome non-zero, overall parity right, so it cannot correct; it reports an uncorrectable error, typically stopping the affected process or the machine rather than using bad data."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between error detection and error correction?",
+     "a": "Detection tells the receiver that data is damaged; correction also tells it which bits, so it can repair them without help. Detection, such as a CRC, needs few bits and relies on resending, which is fine on a network where TCP can retransmit. Correction, such as a Hamming code, costs more bits but is needed where resending is impossible or too slow: memory, storage, deep-space links, or broadcast. A Hamming(7,4) code adds 3 bits to 4 and corrects any single-bit error per block."
+    },
+    {
+     "level": "intermediate",
+     "q": "How does a Hamming code locate the flipped bit?",
+     "a": "Check bits sit at positions 1, 2, 4, and so on, and the check at position 2^k covers every position whose binary number has bit k set. Each position therefore belongs to a unique combination of checks. When one bit flips, exactly the checks covering it fail, and writing the failures as a binary number gives the position: the syndrome. For example, if checks 4 and 1 fail, the syndrome is 101 = 5. A zero syndrome means no detected error. With two errors the syndrome points at the wrong bit, which is why SECDED adds an overall parity bit."
+    },
+    {
+     "level": "senior",
+     "q": "Why does server memory use ECC, and what does it not protect against?",
+     "a": "At scale, bit flips from radiation, electrical noise and failing cells are routine; large studies of server fleets found correctable errors far more common than early estimates. SECDED on each 64-bit word corrects single-bit errors and detects double-bit ones, turning silent corruption into either a fix or a crash. It does not cover errors outside the protected path, such as a CPU computing a wrong value or a bug writing bad data, and multi-bit failures of a whole chip need stronger schemes that spread each word across chips. Operators also scrub memory and watch corrected-error rates to replace failing modules."
+    }
+   ],
+   "remember": [
+    "Correction lets the receiver fix data without a resend.",
+    "Check bits sit at positions 1, 2, 4, 8; bit at 2^k covers positions with bit k set.",
+    "The syndrome (p4 p2 p1) is the position of a single flipped bit.",
+    "Need 2^r >= m + r + 1: 3 checks for 4 data bits, 7 for 64.",
+    "Two errors fool plain Hamming; SECDED's extra parity bit detects them."
+   ]
+  },
+  "packet-capture": {
+   "first_principles": "Networks are invisible. When a page is slow or a connection fails, every program in the path only reports its own view, and those views disagree. The one ground truth is the bytes that actually crossed the wire. Engineers needed a way to record those bytes and read them back layer by layer, and so packet capture was built: the network card is asked to hand a copy of every frame to a recording program, which saves it with a timestamp. With it you can answer questions no log answers: did the request leave, did a reply come back, how long between them, was it resent? The costs are real too: captures can contain passwords, messages and personal data, so they are sensitive, and capturing on a network you do not run may be illegal.",
+   "intuition": "A capture is a flight recorder for the network. Each frame is a row in the recording: when it was seen, how long it was, and its raw bytes. Reading the raw bytes is like reading a form whose box positions you have memorised: byte 0 is version and header length, byte 8 is TTL, bytes 12-15 are the sender. Once you know the layout, a wall of hex becomes a filled-in form you can read aloud, and every layer's header sits at a predictable offset after the one before.",
+   "steps": [
+    "**Getting the frames.** A capture tool asks the operating system to copy frames from a network interface, usually needing administrator rights. A **filter** limits what is kept: only one host, or only port 53. On a switched network you see only traffic to and from your own machine, plus broadcasts, unless the switch is configured to mirror a port to you.",
+    "**Hex basics.** Bytes are shown as two hexadecimal digits, 00 to ff. Convert with 16 x first digit + second: `40` = 64, `0a` = 10, `c0` = 192. Multi-byte numbers are **big-endian** on the wire (network byte order): `00 28` = 0x0028 = 40.",
+    "**Ethernet header: 14 bytes.** Bytes 0-5 are the destination MAC, 6-11 the source MAC, and 12-13 the **EtherType** naming what follows: `08 00` is IPv4, `86 dd` IPv6, `08 06` ARP. The IP header therefore starts at byte 14 of the frame.",
+    "**IPv4 header.** The first byte holds two numbers: the high 4 bits are the version (4), the low 4 bits the header length in 4-byte words (**IHL**). `45` means version 4, 5 words = 20 bytes. Then total length at bytes 2-3, TTL at byte 8, protocol at byte 9 (6 TCP, 17 UDP, 1 ICMP), header checksum at 10-11, source at 12-15, destination at 16-19.",
+    "**Finding the transport header.** The TCP or UDP header starts right after the IP header, at 14 + 4 x IHL bytes into the frame. Its first 4 bytes are source and destination ports. If IHL is larger than 5, there are IP options, and assuming 20 bytes would read the wrong bytes as ports.",
+    "**Reading the story.** Beyond single headers, a capture shows timing and order: a TCP handshake (SYN, SYN-ACK, ACK), a request and the gap before its reply, duplicate packets showing resends. With TLS the payload is encrypted, but addresses, ports, sizes and timing stay visible. Capture only where you are authorised and store captures as carefully as the data in them."
+   ],
+   "examples": [
+    {
+     "title": "Read an IPv4 header by hand",
+     "level": "basic",
+     "problem": "Decode these 20 bytes of an IPv4 header: `45 00 00 3c 1c 46 40 00 40 11 00 00 c0 a8 00 01 c6 33 64 07`.",
+     "solution": "Go field by field:\n\n| Bytes | Hex | Meaning |\n|---|---|---|\n| 0 | `45` | version 4, IHL 5, so a 20-byte header |\n| 2-3 | `00 3c` | total length 3 x 16 + 12 = **60** bytes |\n| 6-7 | `40 00` | flags: the 0x4000 bit is \"don't fragment\" |\n| 8 | `40` | TTL 4 x 16 = **64** |\n| 9 | `11` | protocol 17 = **UDP** |\n| 12-15 | `c0 a8 00 01` | source **192.168.0.1** |\n| 16-19 | `c6 33 64 07` | destination **198.51.100.7** |\n\n60 total minus 20 header leaves 40 bytes: an 8-byte UDP header and 32 bytes of data. The checksum field is `00 00` here because it was blanked for the example."
+    },
+    {
+     "title": "Compute and verify the header checksum",
+     "level": "exam",
+     "problem": "For the header `45 00 00 28 00 01 00 00 40 06 [00 00] c0 a8 01 0a cb 00 71 05` (checksum field zero), compute the IPv4 header checksum and show that the receiver's check passes.",
+     "solution": "Treat the 20 bytes as ten 16-bit words: 4500, 0028, 0001, 0000, 4006, 0000, c0a8, 010a, cb00, 7105.\n\n1. Sum with end-around carry. Running total: 4500 + 0028 + 0001 + 0000 + 4006 + 0000 = 852f; + c0a8 = 145d7, fold the carry to 45d8; + 010a = 46e2; + cb00 = 111e2, fold to 11e3; + 7105 = **82e8**.\n2. Invert: ~0x82e8 = **0x7d17**. That goes in bytes 10-11.\n3. Receiver sums all ten words including 7d17: 0x82e8 + 0x7d17 = **0xffff**, so the header is accepted.\n\nEach router recomputes this after lowering the TTL, because the TTL is inside the checksummed header.",
+     "code": {
+      "lang": "python",
+      "src": "import struct\n\ndef ones_sum(b):\n    s = 0\n    for (w,) in struct.iter_unpack(\"!H\", b):\n        s += w\n        s = (s & 0xFFFF) + (s >> 16)\n    return s\n\nhdr = bytes.fromhex(\"45000028000100004006\" \"0000\" \"c0a8010a\" \"cb007105\")\ns = ones_sum(hdr)\ncheck = ~s & 0xFFFF\nprint(\"sum\", hex(s), \"checksum\", hex(check))\nfilled = hdr[:10] + struct.pack(\"!H\", check) + hdr[12:]\nprint(\"receiver sum\", hex(ones_sum(filled)))\n",
+      "output": "sum 0x82e8 checksum 0x7d17\nreceiver sum 0xffff"
+     }
+    },
+    {
+     "title": "A header with options",
+     "level": "tricky",
+     "problem": "A captured frame (58 bytes) is shown below. Find the EtherType, the IP header length, the TTL, the addresses, and the TCP ports and flags. Watch the first IP byte.\n\n```\n00 11 22 33 44 55 66 77 88 99 aa bb 08 00\n46 00 00 2c 00 01 40 00 80 06 00 00 0a 00 00 05 cb 00 71 09 01 01 01 00\nc3 50 01 bb 00 00 00 01 00 00 00 00 50 02 ff ff 00 00 00 00\n```",
+     "solution": "1. Bytes 12-13: `08 00`, so IPv4 follows at byte 14.\n2. First IP byte `46`: version 4, IHL **6**, so the header is 6 x 4 = **24 bytes** (4 bytes of options: `01 01 01 00`).\n3. TTL (IP byte 8) `80` = **128**; protocol `06` = TCP; total length `00 2c` = 44 = 24 + 20, so no data.\n4. Source `0a 00 00 05` = **10.0.0.5**; destination `cb 00 71 09` = **203.0.113.9**.\n5. TCP starts at 14 + 24 = **38**: ports `c3 50` = **50000** and `01 bb` = **443**.\n6. TCP byte 12 `50`: data offset 5 words (20 bytes); byte 13 `02`: the **SYN** flag. This is the first packet of a handshake to a secure web server.\n\nThe trap: assuming a 20-byte IP header would read `01 01 01 00` as ports 257 and 256.",
+     "code": {
+      "lang": "python",
+      "src": "import struct\nframe = bytes.fromhex(\n    \"001122334455\" \"66778899aabb\" \"0800\"\n    \"4600002c\" \"00014000\" \"80060000\" \"0a000005\" \"cb007109\" \"01010100\"\n    \"c35001bb\" \"00000001\" \"00000000\" \"5002ffff\" \"00000000\")\nethertype = struct.unpack(\"!H\", frame[12:14])[0]\nip = frame[14:]\nihl = (ip[0] & 15) * 4\ndotted = lambda b: \".\".join(map(str, b))\nprint(\"ethertype\", hex(ethertype), \"ip header\", ihl, \"bytes\", \"ttl\", ip[8], \"proto\", ip[9])\nprint(\"from\", dotted(ip[12:16]), \"to\", dotted(ip[16:20]))\ntcp = ip[ihl:]\nsport, dport = struct.unpack(\"!HH\", tcp[:4])\nflags = tcp[13]\nprint(\"ports\", sport, dport, \"SYN\" if flags & 2 else \"\", \"ACK\" if flags & 16 else \"\")\nwrong = struct.unpack(\"!HH\", ip[20:24])\nprint(\"if you assumed 20 bytes:\", wrong)\n",
+      "output": "ethertype 0x800 ip header 24 bytes ttl 128 proto 6\nfrom 10.0.0.5 to 203.0.113.9\nports 50000 443 SYN\nif you assumed 20 bytes: (257, 256)"
+     }
+    }
+   ],
+   "exam_angle": "Capture questions give a hex dump and ask you to pull out fields: version and header length from the first byte, total length, TTL, protocol number, addresses in dotted decimal, and sometimes ports. Have ready the offsets (TTL byte 8, protocol byte 9, source 12-15, destination 16-19), the protocol numbers (1 ICMP, 6 TCP, 17 UDP) and EtherTypes (0x0800 IPv4, 0x0806 ARP, 0x86DD IPv6). The trap examiners set is a header length other than 5, which moves the transport header, or a hex value that looks decimal (`40` is 64). Conceptual questions ask what TLS hides (payload) and what it does not (addresses, ports, sizes, timing), and whether capturing on someone else's network is acceptable: it is not without authorisation.",
+   "practice": [
+    {
+     "q": "Convert these header bytes: TTL `ff`, protocol `01`, total length `05 dc`.",
+     "hint": "Hex to decimal, big-endian for two bytes.",
+     "solution": "TTL 0xff = **255**. Protocol 1 = **ICMP**. Total length 0x05dc = 5 x 256 + 13 x 16 + 12 = 1280 + 208 + 12 = **1500** bytes, a full-size Ethernet payload."
+    },
+    {
+     "q": "A frame's bytes 12-13 are `08 06`. What follows, and would you expect an IP address at byte 26 of the frame?",
+     "hint": "Check the EtherType.",
+     "solution": "`08 06` is **ARP**, not IPv4. ARP has its own layout (hardware type, protocol type, sizes, operation, then addresses), so byte 26 is not an IP source field in the IPv4 sense. Always read the EtherType before applying a layout."
+    },
+    {
+     "q": "In a capture of a slow web request you see the client's SYN, then the same SYN again 1 second later, then a SYN-ACK. What happened, and how much delay did it add?",
+     "hint": "Repeated identical packets mean a resend.",
+     "solution": "The first SYN (or its reply) was lost, so the client's TCP timer expired and it **resent** the SYN. The connection could only start after the second one, adding about **1 second** before any data moved. Typical causes: a congested link, or a firewall or server dropping the first attempt."
+    },
+    {
+     "q": "An IP header begins `47`. How long is it, at what frame byte does the TCP header start, and how many option bytes are present?",
+     "hint": "IHL counts 4-byte words.",
+     "solution": "IHL 7 means 7 x 4 = **28 bytes**, so **8 bytes** of options beyond the basic 20. TCP starts at 14 + 28 = frame byte **42**."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What can you learn from a packet capture of encrypted (TLS) traffic?",
+     "a": "Quite a lot, though not the content. Addresses and ports show who talked to whom and which service. Sizes and timing show how much data moved and where the delays were: slow DNS, a slow handshake, retransmissions, or a slow server reply. The TLS handshake itself reveals the protocol version and, in most deployments, the server name the client asked for. What stays hidden is the payload: URL paths, headers and bodies. To see those you need the endpoint's cooperation, such as logging session keys on a test machine you control."
+    },
+    {
+     "level": "intermediate",
+     "q": "Users say an internal app is slow. How would you use a packet capture to find out whether the network or the server is at fault?",
+     "a": "Capture on or near the client, filtered to the server's address. Then measure the gaps. The TCP handshake time, SYN to SYN-ACK, approximates network round-trip time. If that is small but the time from the request to the first byte of the reply is large, the server is slow. If you see retransmissions, duplicate ACKs or a shrinking window, the network or a busy receiver is the problem. Also check DNS lookups before the connection. A second capture near the server confirms where time is spent."
+    },
+    {
+     "level": "senior",
+     "q": "What policies would you put around packet capture in a production environment?",
+     "a": "Treat captures as sensitive data. Require authorisation and a stated purpose for each capture, limited to the hosts and ports needed. Capture headers only (a snap length) where payloads are not needed. Store captures encrypted, with access control, and delete them after a short retention period. Log who captured what and when. Prefer capture points you own, such as a mirrored switch port, over tools on user machines. The caveat: even header-only captures reveal who talks to whom, which can be personal data under privacy law."
+    }
+   ],
+   "remember": [
+    "A capture records real frames: the ground truth of what crossed the wire.",
+    "Ethernet is 14 bytes; IP starts at byte 14; EtherType 0x0800 means IPv4.",
+    "First IP byte: version and header length in 4-byte words (45 = 20 bytes).",
+    "Hex is not decimal: 0x40 = 64, 0x11 = 17 (UDP).",
+    "TLS hides payloads, not addresses, ports, sizes or timing; capture only with authorisation."
+   ]
+  }
+ }
+}

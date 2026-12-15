@@ -1,0 +1,1108 @@
+{
+ "skill": "swe.testing",
+ "topics": {
+  "unit-tests": {
+   "first_principles": "Software is checked by running it, and for a long time that meant a person clicking through the program after each change. Manual checking does not scale: a change in one function can break another far away, nobody re-checks everything every time, and the knowledge of \"what should happen\" lives in people's heads. A **unit test** writes that knowledge down as code: call one small piece (the **unit**, usually a function) with a known input, compare the result with the expected answer, and report pass or fail. Because it is code, it runs in milliseconds, after every change, forever. The costs are the effort of writing tests, keeping them in step with intended behaviour, and the risk of false comfort: a test proves only the cases it checks.",
+   "intuition": "A unit test is a **receipt** for a promise. \"`to_fahrenheit(100)` is 212\" is a promise the function makes; the test is the receipt you can hand back to the function at any time and ask: is this still true? A suite of tests is a folder of receipts. You cannot have a receipt for every possible input, so you keep receipts for the promises that matter most and the ones most likely to be broken: the typical case, the edges and the cases that bit you before.",
+   "steps": [
+    "**Choose the unit and one claim.** A unit is a small piece with a clear job, such as a function that converts, validates or calculates. A claim is one input-output fact about it, stated from the specification, not from reading the code: \"0 degrees Celsius is 32 degrees Fahrenheit\".",
+    "**Write the claim as code.** In Python: a function named `test_...` that calls the unit and uses `assert` to compare the result with the expected value. If the comparison is false, the assertion raises `AssertionError` and the test fails. A message after a comma, `assert x == 32, f\"got {x!r}\"`, makes failures self-explaining.",
+    "**Let a runner find and run tests.** A **test runner** discovers tests by naming convention (pytest collects `test_*` functions in `test_*.py` files), runs each one in isolation, catches failures and prints a summary. It exits with a non-zero status if anything failed, which is how build servers know to stop.",
+    "**Read red and green.** A passing test is **green**, a failing one **red**. A red test shows the expected and actual values. A red test is good news when you have just written it for a bug or a new behaviour: it proves the test can detect the problem.",
+    "**Make tests fast, independent and repeatable.** Milliseconds each, no dependence on other tests or their order, no network, real database or clock. A test that gives different results on different runs teaches people to ignore red, which destroys the suite's value.",
+    "**Know what a pass means.** Green means the checked cases behave as expected. It does not mean the code is correct for other inputs; a suite that tests `abs_diff(5, 3)` but never `abs_diff(3, 5)` can pass on broken code. Choosing cases well (edges, partitions, past bugs) is the real skill, covered in later topics."
+   ],
+   "examples": [
+    {
+     "title": "Four claims and one floating-point lesson",
+     "level": "basic",
+     "problem": "Write tests for `to_fahrenheit(c) = c * 9 / 5 + 32`: freezing (0 to 32), boiling (100 to 212), -40 (the same on both scales) and normal body temperature 36.6 (97.88). Run them with a tiny runner. One fails: why, and how should it be written?",
+     "solution": "Hand calculations: 0 x 9/5 + 32 = 32; 100 x 9/5 + 32 = 180 + 32 = 212; -40 x 9/5 + 32 = -72 + 32 = -40; 36.6 x 9/5 + 32 = 65.88 + 32 = 97.88.\n\nThe runner sorts the `test_` names and calls each. Three exact tests pass. `test_body_temperature_exact` fails: the result is `97.88000000000001`, because 36.6 has no exact binary representation and the error survives the arithmetic. The code is fine; the **test** is wrong to demand exact equality of floats.\n\n`test_body_temperature_close` checks `abs(result - 97.88) < 1e-9` and passes. In pytest you would write `assert to_fahrenheit(36.6) == pytest.approx(97.88)`. Lesson: a red test can be a bug in the test, so read the failure message before touching the code.",
+     "code": {
+      "lang": "python",
+      "src": "def to_fahrenheit(c):\n    return c * 9 / 5 + 32\n\n# Each test is an executable claim with a name that says what it claims.\ndef test_freezing_point():\n    assert to_fahrenheit(0) == 32\n\ndef test_boiling_point():\n    assert to_fahrenheit(100) == 212\n\ndef test_minus_forty_is_the_same_on_both_scales():\n    assert to_fahrenheit(-40) == -40\n\ndef test_body_temperature_exact():\n    assert to_fahrenheit(36.6) == 97.88, f\"got {to_fahrenheit(36.6)!r}\"\n\ndef test_body_temperature_close():\n    assert abs(to_fahrenheit(36.6) - 97.88) < 1e-9\n\n# What a runner does: find test_ functions, call each, record pass or fail.\ntests = [(n, f) for n, f in sorted(globals().items()) if n.startswith(\"test_\")]\nfor name, fn in tests:\n    try:\n        fn()\n        print(\"PASS\", name)\n    except AssertionError as e:\n        print(\"FAIL\", name, \"-\", e)\n",
+      "output": "PASS test_body_temperature_close\nFAIL test_body_temperature_exact - got 97.88000000000001\nPASS test_boiling_point\nPASS test_freezing_point\nPASS test_minus_forty_is_the_same_on_both_scales"
+     }
+    },
+    {
+     "title": "A green suite on broken code",
+     "level": "exam",
+     "problem": "`abs_diff(a, b)` should return the distance between two numbers but returns `a - b`. Its suite checks (5, 3), (9, 0) and (4, 4). Do the tests pass? Which single new test exposes the bug?",
+     "solution": "The suite's cases all have a >= b: 5 - 3 = 2, 9 - 0 = 9, 4 - 4 = 0, all as expected, so the suite is **green**. The missing claim is the case where a < b: `abs_diff(3, 5)` should be 2 but is **-2**.\n\nWhat went wrong is case selection: all three inputs belong to the same class (\"first is larger or equal\"), so the suite tested one behaviour three times. One test from the other class (a < b) would have caught it. This is why \"the tests pass\" means only \"the cases we chose behave as expected\", and why the next topics on boundaries and partitions matter.",
+     "code": {
+      "lang": "python",
+      "src": "def abs_diff(a, b):\n    return a - b                      # bug: forgets the absolute value\n\nsuite = {\"5 and 3\": (abs_diff(5, 3), 2), \"9 and 0\": (abs_diff(9, 0), 9), \"equal\": (abs_diff(4, 4), 0)}\nprint(\"original suite:\", all(got == want for got, want in suite.values()))\nprint(\"new case 3 and 5:\", abs_diff(3, 5), \"expected 2\")\n",
+      "output": "original suite: True\nnew case 3 and 5: -2 expected 2"
+     }
+    },
+    {
+     "title": "Is it a unit test?",
+     "level": "tricky",
+     "problem": "Classify each check as a good unit test or not, and say why: (a) a test that calls `price_with_tax(100)` and asserts 120; (b) a test that calls a live currency API and asserts the rate is above 0.5; (c) a test that calls `parse_date` and prints the result for a human to read; (d) a test that uses the current time to check that `is_weekend()` returns False.",
+     "solution": "- (a) **Good**: one unit, known input, exact expected value, fast and repeatable.\n- (b) **Not a unit test**: it depends on the network and on a value that changes, so it is slow and can fail for reasons unrelated to the code. Replace the API with a stub that returns a fixed rate, and keep a separate, small integration test for the real API.\n- (c) **Not a test at all**: it has no assertion, so it cannot fail. A person must read output every time, which is exactly what tests exist to avoid.\n- (d) **Flaky**: it passes on weekdays and fails every Saturday and Sunday. Pass the date in (`is_weekend(date(2026, 12, 14))`, a Monday) or inject a fake clock.\n\nThe common thread: a unit test must be **deterministic** and **self-checking**."
+    }
+   ],
+   "exam_angle": "Expect definitions (unit, unit test, test runner, test suite, green and red, happy path) and \"which of these is a good unit test\" items, where the right answer is fast, isolated, deterministic and has an assertion. Common traps: believing passing tests prove correctness (testing shows the presence of bugs, not their absence), tests without assertions, tests that call the network, database or clock, and exact equality on floats. You may be asked to write a test for a small function, so practise the shape: a descriptive name, a known input, an expected value worked out by hand from the specification, and an assertion. Know that runners discover tests by naming convention and exit non-zero on failure.",
+   "practice": [
+    {
+     "q": "Write two unit tests for `is_palindrome(s)`, which ignores case: one that should pass and one edge case.",
+     "hint": "Name the claim; work the answer out by hand.",
+     "solution": "`def test_mixed_case_palindrome(): assert is_palindrome(\"Level\")` (\"level\" reversed is \"level\"). Edge: `def test_empty_string_is_palindrome(): assert is_palindrome(\"\")`. Other good edges: one character (\"a\"), and a near miss that must be False (\"levels\"). Decide what the specification says about spaces and punctuation before writing that test."
+    },
+    {
+     "q": "A test reads `assert total(cart) == total(cart)`. What is wrong with it?",
+     "hint": "Can it ever fail?",
+     "solution": "It compares the function with itself, so it passes whatever `total` returns (unless the function is non-deterministic). The expected value must come from an independent source: the specification or a hand calculation, for example a cart of 18 and 2 should total 20."
+    },
+    {
+     "q": "Your suite of 400 tests takes 9 minutes because many tests open a real database. Why is this a problem for unit testing, and what would you change?",
+     "hint": "Feedback speed decides how often tests are run.",
+     "solution": "Slow tests are run less often, so breakage is found later and is harder to trace. Unit tests should take milliseconds. Separate pure logic from database access so the logic can be tested with plain values, use an in-memory fake for most repository behaviour, and keep a smaller set of integration tests against a real database, run separately or in CI. Target: the unit suite in seconds, run on every save."
+    },
+    {
+     "q": "A function `split_name(full)` returns `(first, last)`. List four test cases from the specification \"the last word is the last name, everything before it is the first name\", including at least two edge cases, with expected results.",
+     "hint": "Typical, one word, extra words, extra spaces.",
+     "solution": "(1) \"Ana Silva\" gives (\"Ana\", \"Silva\"). (2) \"Ana Maria Silva\" gives (\"Ana Maria\", \"Silva\"). (3) One word, \"Ana\": the specification must decide, for example (\"\", \"Ana\") or an error; the test forces that decision. (4) Extra spaces, \"  Ana   Silva  \", gives (\"Ana\", \"Silva\") if whitespace is normalised. Also consider the empty string (likely a `ValueError`)."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What exactly is a unit test, and what is the unit?",
+     "a": "A unit test is an automated check that calls one small piece of code, the **unit**, with known inputs and asserts that the outcome matches the expected behaviour. The unit is usually a function or a class's public method, small enough that a failure points at a few lines. Good unit tests are fast (milliseconds), isolated from networks, databases and clocks, deterministic and named for the behaviour they claim, such as `test_zero_percent_changes_nothing`. They are cheap to run after every change. The caveat is that they only check the cases chosen and cannot see faults in how units are wired together; that is what integration tests are for."
+    },
+    {
+     "level": "intermediate",
+     "q": "Your tests are all green but a customer found a bug. What does that tell you, and what do you do?",
+     "a": "It tells me the suite never checked the behaviour that broke: a missing case, an assertion that was too weak, or a fault between units that unit tests cannot see. I first reproduce the bug with a new failing test at the lowest level that can show it, then fix the code and watch the test go green. Then I ask why it was missed: if inputs from that class were never tested, I add partitions and boundaries for that area; if a mock hid it, I add an integration test. It is a cue to improve test design, not just to add one test."
+    },
+    {
+     "level": "senior",
+     "q": "How do you judge whether a codebase's unit tests are actually good, beyond counting them?",
+     "a": "I read a sample: do names state behaviours, do tests assert specific values rather than just running code, do they cover edges and error paths, and do they test through public interfaces rather than private details? I check the suite's **speed** and **flakiness** history, since slow or flaky suites stop being run or trusted. I look at whether bug fixes come with regression tests. For strength, mutation testing on core modules shows whether tests notice deliberate faults, which coverage cannot. Finally I ask developers whether they refactor confidently; fear of changing code is the clearest sign the tests are not doing their job."
+    }
+   ],
+   "remember": [
+    "A unit test is an executable claim: known input, expected output, an assertion.",
+    "Expected values come from the specification, never from the code's own output.",
+    "Fast, independent, repeatable; no network, database or clock.",
+    "Green means the chosen cases work, not that the code is correct.",
+    "Compare floats with a tolerance."
+   ]
+  },
+  "arrange-act-assert": {
+   "first_principles": "Early test code tended to grow into long scripts: set up some data, call a function, check something, call another function, check again, and so on for fifty lines. When such a test failed, you had to reverse-engineer which step broke and which earlier step had set up the state it depended on. **Arrange, Act, Assert** (AAA) is the simple discipline that fixed this: each test builds its own starting state, performs **one** action, and checks the outcome of that action. The shape makes every test read like a small story with a beginning, an event and a verdict. The cost is a few more, shorter tests, and some repetition in setup, which helper functions or fixtures can absorb.",
+   "intuition": "A good test is a **science experiment write-up**: materials and setup (arrange), procedure (act), observation compared with the hypothesis (assert). One experiment tests one hypothesis; if you change three things in one experiment you cannot say which caused the result. A test that adds items, removes items, applies a coupon and checks five numbers is three experiments stapled together: when it goes red, the write-up does not tell you which hypothesis failed.",
+   "steps": [
+    "**Arrange.** Build everything the test needs inside the test: create the object, set up inputs, prepare stand-ins for collaborators. Use the smallest data that shows the behaviour. Helper functions or fixtures can build common setups, but each test must get a **fresh** copy, never one shared with other tests.",
+    "**Act.** Perform exactly one action that represents the behaviour under test, usually one call: `total = cart.total()`. If you feel the need for a second act, you probably have a second test. Storing the result in a variable makes the act visible as its own line.",
+    "**Assert.** Check the outcome of that action. Several assertions are fine if they describe **one** behaviour (for example the fields of one returned object); unrelated checks belong in separate tests. Use the most specific assertion available: equality with an exact value beats \"is truthy\".",
+    "**Test behaviour, not internals.** Assert on what the unit returns, raises or visibly changes, not on private attributes or the order of internal calls. Tests that depend on internals break on every refactor even when behaviour is unchanged, and teach people to fear refactoring.",
+    "**Assert the exact exception.** For error behaviour, assert the specific exception type, in pytest `with pytest.raises(ValueError):`, in unittest `with self.assertRaises(ValueError):`. A handler that accepts any exception also accepts a typo's `NameError`, and the test passes for the wrong reason.",
+    "**Write failure messages for the reader.** Runners usually show expected and actual values; add a message when context helps (`f\"total was {total}\"`). Name the test as a sentence (`test_quantity_multiplies_price`), so a red line in a report reads like a broken specification."
+   ],
+   "examples": [
+    {
+     "title": "One big test versus three small ones",
+     "level": "basic",
+     "problem": "`Cart.total()` ignores quantities. `test_everything` checks an empty cart, a mug, three pens and a rejected zero quantity in one function. Three AAA tests check the same behaviours separately. Compare their failure reports.",
+     "solution": "`test_everything` fails with no message: the first two assertions pass (0, then 18), and the third expects 24 but the buggy total is 18 + 2 = 20. The report says only \"test_everything failed\". You must read the test to find which of four behaviours broke, and the zero-quantity check after it never ran at all.\n\nThe AAA tests:\n\n- `test_empty_cart_total_is_zero`: PASS.\n- `test_quantity_multiplies_price`: arrange a cart with 3 pens at 2, act `total()`, expect 6: **FAIL**, \"total was 2\". The name and message pinpoint the bug.\n- `test_zero_quantity_is_rejected`: PASS, and it still ran, so we know validation works.\n\nOne failing claim, clearly named, plus evidence that everything else still holds.",
+     "code": {
+      "lang": "python",
+      "src": "class Cart:\n    def __init__(self):\n        self.items = []\n    def add(self, name, price, qty=1):\n        if qty < 1:\n            raise ValueError(\"qty must be at least 1\")\n        self.items.append((name, price, qty))\n    def total(self):\n        return sum(p for _, p, q in self.items)          # bug: ignores qty\n\ndef test_everything():                   # many acts, many asserts\n    cart = Cart()\n    assert cart.total() == 0\n    cart.add(\"mug\", 18)\n    assert cart.total() == 18\n    cart.add(\"pen\", 2, qty=3)\n    assert cart.total() == 24\n    try:\n        cart.add(\"cup\", 5, qty=0)\n        assert False\n    except ValueError:\n        pass\n\ndef test_empty_cart_total_is_zero():\n    cart = Cart()                        # arrange\n    total = cart.total()                 # act\n    assert total == 0                    # assert\n\ndef test_quantity_multiplies_price():\n    cart = Cart()\n    cart.add(\"pen\", 2, qty=3)\n    total = cart.total()\n    assert total == 6, f\"total was {total}\"\n\ndef test_zero_quantity_is_rejected():\n    cart = Cart()\n    try:\n        cart.add(\"cup\", 5, qty=0)\n    except ValueError:\n        return\n    raise AssertionError(\"no ValueError for qty=0\")\n\nfor name, fn in list(globals().items()):\n    if name.startswith(\"test_\"):\n        try:\n            fn()\n            print(\"PASS\", name)\n        except AssertionError as e:\n            print(\"FAIL\", name, e)\n",
+      "output": "FAIL test_everything\nPASS test_empty_cart_total_is_zero\nFAIL test_quantity_multiplies_price total was 2\nPASS test_zero_quantity_is_rejected"
+     }
+    },
+    {
+     "title": "A refactor breaks the wrong test",
+     "level": "exam",
+     "problem": "`CartV2` stores items in a dictionary instead of a list; totals are unchanged. One test asserts the private `_items` list, another asserts `total()` for two mugs at 18. Which tests pass for each version, and which test is badly designed?",
+     "solution": "Two mugs at 18 should total 36 in both versions.\n\n| Version | internals test | behaviour test |\n|---|---|---|\n| CartV1 (list) | True | True |\n| CartV2 (dict) | **False** | True |\n\nThe internals test breaks after a correct refactor: it checked **how** the cart stores items, a private detail (the leading underscore says so), rather than **what** the cart does. Such tests produce false alarms, slow refactoring and train people to \"fix\" tests by copying new internals into them. The behaviour test survived because it went through the public interface. Rule: assert on outputs and visible effects; if something is worth asserting, it is probably worth exposing as behaviour.",
+     "code": {
+      "lang": "python",
+      "src": "class CartV1:\n    def __init__(self):\n        self._items = []                         # list of (name, price)\n    def add(self, name, price):\n        self._items.append((name, price))\n    def total(self):\n        return sum(p for _, p in self._items)\n\nclass CartV2:                                    # refactor: a dict of name -> [price, count]\n    def __init__(self):\n        self._items = {}\n    def add(self, name, price):\n        self._items.setdefault(name, [price, 0])[1] += 1\n    def total(self):\n        return sum(p * n for p, n in self._items.values())\n\ndef test_internals(cart_cls):\n    cart = cart_cls()\n    cart.add(\"mug\", 18); cart.add(\"mug\", 18)\n    return cart._items == [(\"mug\", 18), (\"mug\", 18)]\n\ndef test_behaviour(cart_cls):\n    cart = cart_cls()\n    cart.add(\"mug\", 18); cart.add(\"mug\", 18)\n    return cart.total() == 36\n\nfor cls in (CartV1, CartV2):\n    print(cls.__name__, \"| internals test:\", test_internals(cls), \"| behaviour test:\", test_behaviour(cls))\n",
+      "output": "CartV1 | internals test: True | behaviour test: True\nCartV2 | internals test: False | behaviour test: True"
+     }
+    },
+    {
+     "title": "A test that passes for the wrong reason",
+     "level": "tricky",
+     "problem": "`parse_age_typo` contains a typo (`txt` instead of `text`) and `parse_age(\"\")` returns `None` instead of raising. A loose test catches `Exception`; strict tests use `assertRaises(ValueError)`. What does each report?",
+     "solution": "- **Loose**: `parse_age_typo(\"abc\")` raises `NameError` because of the typo, `except Exception` accepts it, and the test passes. The function never even tried to parse.\n- **Strict**, bad age: `assertRaises(ValueError)` does not match `NameError`, so the `NameError` escapes and unittest reports an **error** (an unexpected exception), pointing straight at the typo.\n- **Strict**, empty age: `parse_age(\"\")` returns `None` and raises nothing, so the context manager reports a **failure**: the expected `ValueError` never happened.\n\nunittest distinguishes **failures** (an assertion was false) from **errors** (the test itself blew up). Both are red, but they point to different kinds of problems. Always assert the specific exception type, and ideally its message too (`assertRaisesRegex`).",
+     "code": {
+      "lang": "python",
+      "src": "import unittest\n\ndef parse_age(text):\n    return int(text) if text.strip() else None   # bug: \"\" gives None instead of an error\n\ndef parse_age_typo(text):\n    return int(txt)                                          # bug: NameError, a typo\n\nclass LooseTests(unittest.TestCase):\n    def test_bad_age_raises(self):\n        for fn in (parse_age_typo,):\n            try:\n                fn(\"abc\")\n                self.fail(\"no error\")\n            except Exception:                                # any error counts: too loose\n                pass\n\nclass StrictTests(unittest.TestCase):\n    def test_bad_age_raises_value_error(self):\n        with self.assertRaises(ValueError):\n            parse_age_typo(\"abc\")\n    def test_empty_age_raises_value_error(self):\n        with self.assertRaises(ValueError):\n            parse_age(\"\")\n\nfor case in (LooseTests, StrictTests):\n    r = unittest.TestResult()\n    unittest.defaultTestLoader.loadTestsFromTestCase(case).run(r)\n    print(f\"{case.__name__}: ran {r.testsRun}, failures {len(r.failures)}, errors {len(r.errors)}\")\n    for test, _ in r.failures + r.errors:\n        print(\"  \", test.id().split(\".\")[-1])\n",
+      "output": "LooseTests: ran 1, failures 0, errors 0\nStrictTests: ran 2, failures 1, errors 1\n   test_empty_age_raises_value_error\n   test_bad_age_raises_value_error"
+     }
+    }
+   ],
+   "exam_angle": "Expect to label the parts of a given test (arrange, act, assert) or to spot what is wrong with one: several acts, unrelated assertions, no assertion, assertions on private state, shared mutable state between tests, or exact float comparison. A frequent question is \"why one behaviour per test?\": a failure then names the broken behaviour, and later checks are not skipped. Know how to assert exceptions (`pytest.raises`, `assertRaises`) and why catching any `Exception` is too loose. Be ready to name the difference between a test failure and a test error in xUnit-style frameworks, and to explain why behaviour-focused tests survive refactoring.",
+   "practice": [
+    {
+     "q": "Label each line as arrange, act or assert:\n\n```python\ndef test_withdraw_reduces_balance():\n    acct = Account(balance=100)\n    acct.withdraw(30)\n    assert acct.balance == 70\n```",
+     "hint": "Setup, the one action, the check.",
+     "solution": "`acct = Account(balance=100)` is **arrange**; `acct.withdraw(30)` is **act**; `assert acct.balance == 70` is **assert**. Here the act changes state, so the assertion reads the visible state afterwards (a public `balance`, not a private field)."
+    },
+    {
+     "q": "Split this test into well-named AAA tests:\n\n```python\ndef test_stack():\n    s = Stack()\n    assert s.is_empty()\n    s.push(1); s.push(2)\n    assert s.pop() == 2\n    assert s.pop() == 1\n    with pytest.raises(IndexError):\n        s.pop()\n```",
+     "hint": "Each assert describes a different behaviour.",
+     "solution": "`test_new_stack_is_empty`: arrange `Stack()`, assert `is_empty()`. `test_pop_returns_last_pushed`: push 1 and 2, act `top = s.pop()`, assert `top == 2`. `test_pops_come_out_in_reverse_order`: push 1 and 2, act `[s.pop(), s.pop()]`, assert `== [2, 1]` (one behaviour, one assertion on a list). `test_pop_on_empty_raises_index_error`: arrange empty, assert `pytest.raises(IndexError)` around `s.pop()`."
+    },
+    {
+     "q": "Three tests use a module-level `cart = Cart()` and each adds items. They pass when run in file order but one fails when run alone. Explain and fix.",
+     "hint": "Shared arrange.",
+     "solution": "The tests share state: each sees items added by the tests before it, so expected totals depend on order. Run alone, a test lacks the earlier items and its expectation is wrong (or vice versa). Fix: arrange inside each test (`cart = Cart()`), or use a fixture or `setUp` that creates a **new** cart for every test. Then each test passes alone and in any order."
+    },
+    {
+     "q": "When is it acceptable to have several assertions in one test? Give one acceptable and one unacceptable example.",
+     "hint": "One behaviour, possibly several facets.",
+     "solution": "Acceptable: one behaviour with several observable facets, for example `user = create_user(\"Ana\")` followed by asserting `user.name == \"Ana\"`, `user.active is True` and `user.id is not None`; together they describe \"creating a user returns an active user with an id\". Unacceptable: asserting the cart total, then removing an item and asserting the new total, then applying a coupon and asserting again: three behaviours, and a failure in the first hides the others."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Describe the Arrange-Act-Assert pattern and why it helps.",
+     "a": "Each test has three parts: **arrange** builds the starting state and inputs, **act** performs one action, usually a single call, and **assert** checks the outcome of that action. It helps because a reader immediately sees the setup, the event and the expectation, and because a failure names one behaviour: `test_quantity_multiplies_price` failing tells you what broke without reading code. It also discourages tests that chain many actions, where an early failure hides later checks. In behaviour-driven style the same structure is called Given, When, Then. The caveat is setup duplication, which I handle with small builder helpers or fixtures that create fresh objects per test."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why do tests that check private fields or internal call order become a problem?",
+     "a": "They couple the tests to the **implementation** instead of the **behaviour**. A correct refactor, such as switching a list to a dictionary or merging two internal calls, turns them red although nothing a user can observe changed. That creates noise, slows refactoring and teaches people to update tests mechanically, at which point the tests stop protecting anything. I test through the public interface: return values, raised errors, visible state and effects on collaborators that matter, such as \"an email was sent\". If a private detail feels important to test, that usually means it deserves its own unit with its own public interface."
+    },
+    {
+     "level": "senior",
+     "q": "How do you keep test setup readable when the objects under test need a lot of data?",
+     "a": "I use **test data builders** or factory functions with sensible defaults, so each test states only what matters to it: `make_order(total=60)` rather than thirty fields. Fixtures provide fresh instances per test; I avoid deep fixture chains that hide what the arrange step really contains. Builders are code, so I keep them simple and tested indirectly. When setup is still huge, I treat it as design feedback: the unit probably has too many responsibilities or dependencies, and splitting it improves both the code and the tests. Shared, mutable \"golden\" objects are the thing I avoid most, because they create order-dependent failures."
+    }
+   ],
+   "remember": [
+    "Arrange the state, act once, assert the outcome.",
+    "One behaviour per test, named as a sentence.",
+    "Assert on behaviour through the public interface, not on internals.",
+    "Assert the specific exception type, never any Exception.",
+    "Every test builds its own fresh state."
+   ]
+  },
+  "boundary-values": {
+   "first_principles": "A function that accepts integers has billions of possible inputs; a function that accepts strings has infinitely many. Testing all of them is impossible, so every tester must choose. Choosing randomly or picking \"typical\" values finds few bugs, because programs rarely fail in the middle of a range. They fail where behaviour **changes**: at the border between \"child\" and \"adult\" price, at the last page, at an empty list. Two techniques make the choice systematic. **Equivalence partitioning** groups inputs the code should treat the same way and tests one representative per group. **Boundary value analysis** then tests the values on and around each border, where off-by-one mistakes (`>` versus `>=`, `n` versus `n + 1`) live. The cost is thinking carefully about the specification before writing tests.",
+   "intuition": "Think of a country's map. Inside each region, life is the same everywhere: if one village follows a rule, the next village does too, so you visit one village per region. The trouble is at the **borders**, where a road crosses from one rule to another, and where mapmakers make mistakes about which side a town belongs to. So you check one town in each region, then stand right on each border and one step either side. Partitions are the regions; boundary values are the border posts.",
+   "steps": [
+    "**Find the partitions from the specification.** List the groups of inputs that should produce the same kind of result. \"Child under 13 pays 5, adult pays 10, senior 65 and over pays 6, negative age is invalid\" gives four partitions: invalid (below 0), child (0 to 12), adult (13 to 64), senior (65 and over).",
+    "**Test one value per partition.** Values such as 7, 40 and 80 confirm that each region works. They are cheap insurance, but they rarely find off-by-one errors, because they are far from the edges.",
+    "**Test each boundary.** For every border, test the last value of one side and the first of the next: 12 and 13, 64 and 65, -1 and 0. **Two-value** analysis tests each boundary and its outside neighbour; **three-value** analysis also tests the inside neighbour (for a valid range 1 to 100: 0, 1, 2, 99, 100, 101).",
+    "**Add the special values of the type.** Numbers: 0, negative, the largest allowed, decimals. Text: empty string, one character, spaces only, very long, non-ASCII letters. Collections: empty, one element, duplicates, already sorted. Missing values: `None` or null. These are boundaries of the data type itself.",
+    "**Test invalid partitions explicitly.** Each invalid region (negative age, quantity 0, text where a number is expected) deserves a test that asserts a clear rejection, usually a specific exception. Silent acceptance of invalid input is a common and dangerous bug.",
+    "**Watch for hidden boundaries.** Not every border is in the specification: page sizes (10 items per page means 10 and 11 are a border), buffer sizes, array lengths, time (midnight, month ends, leap days, daylight-saving changes) and limits in other systems. Ask \"where might the code change behaviour?\" and test there."
+   ],
+   "examples": [
+    {
+     "title": "Ticket prices by age",
+     "level": "basic",
+     "problem": "Specification: under 13 pays 5, 13 to 64 pays 10, 65 and over pays 6, negative ages are rejected. The code uses `age > 65` for seniors. Which tests find the bug?",
+     "solution": "One value per partition: 7 gives 5, 40 gives 10, 80 gives 6. All correct, so partition tests alone miss the bug.\n\nBoundaries: 12 and 13 (child to adult), 64 and 65 (adult to senior), plus -1 (invalid).\n\n| Age | Expected | Got |\n|---|---|---|\n| 12 | 5 | 5 |\n| 13 | 10 | 10 |\n| 64 | 10 | 10 |\n| **65** | **6** | **10** |\n| 66 | 6 | 6 |\n| -1 | rejected | rejected |\n\nOnly age 65 exposes the bug: `65 > 65` is false, so a 65-year-old pays the adult price. Fix: `age >= 65`. Six boundary tests found what three partition tests and any number of \"typical\" ages would miss.",
+     "code": {
+      "lang": "python",
+      "src": "def ticket_price(age):\n    if age < 0:\n        raise ValueError(\"age cannot be negative\")\n    if age < 13:\n        return 5            # child\n    if age > 65:            # bug: the rule says 65 and over\n        return 6            # senior\n    return 10               # adult\n\npartitions = {\"child\": 7, \"adult\": 40, \"senior\": 80}\nprint(\"one value per partition:\", {k: ticket_price(v) for k, v in partitions.items()})\nexpected = {12: 5, 13: 10, 64: 10, 65: 6, 66: 6}\nfor age, want in expected.items():\n    got = ticket_price(age)\n    print(f\"age {age}: got {got}, want {want}{'' if got == want else '  <-- boundary bug'}\")\ntry:\n    ticket_price(-1)\nexcept ValueError:\n    print(\"age -1: rejected\")\n",
+      "output": "one value per partition: {'child': 5, 'adult': 10, 'senior': 6}\nage 12: got 5, want 5\nage 13: got 10, want 10\nage 64: got 10, want 10\nage 65: got 10, want 6  <-- boundary bug\nage 66: got 6, want 6\nage -1: rejected"
+     }
+    },
+    {
+     "title": "Two-value and three-value boundaries",
+     "level": "exam",
+     "problem": "A quantity field accepts whole numbers from 1 to 100. List the two-value and three-value boundary test values, then check a validator written as `1 <= q < 100`.",
+     "solution": "The valid range has two borders: between 0 and 1, and between 100 and 101.\n\n- **Two-value**: each boundary and its nearest outside neighbour: **0, 1, 100, 101** (4 tests).\n- **Three-value**: add the nearest inside neighbours: **0, 1, 2, 99, 100, 101** (6 tests).\n\nRunning the two-value set against `1 <= q < 100`:\n\n| q | Expected valid | Got |\n|---|---|---|\n| 0 | False | False |\n| 1 | True | True |\n| 100 | **True** | **False** |\n| 101 | False | False |\n\n100 is wrongly rejected because `<` should be `<=`. A typical value such as 50 would have passed. Exam questions often ask for exactly these lists, so remember: boundaries come in pairs across each border.",
+     "code": {
+      "lang": "python",
+      "src": "def boundary_values(lo, hi, three_point=False):\n    vals = {lo - 1, lo, hi, hi + 1}\n    if three_point:\n        vals |= {lo + 1, hi - 1}\n    return sorted(vals)\n\nprint(\"quantity 1..100, two-value:\", boundary_values(1, 100))\nprint(\"quantity 1..100, three-value:\", boundary_values(1, 100, True))\n\ndef valid_qty(q):\n    return 1 <= q < 100          # bug: 100 should be allowed\nprint([(q, valid_qty(q)) for q in boundary_values(1, 100)])\n",
+      "output": "quantity 1..100, two-value: [0, 1, 100, 101]\nquantity 1..100, three-value: [0, 1, 2, 99, 100, 101]\n[(0, False), (1, True), (100, False), (101, False)]"
+     }
+    },
+    {
+     "title": "A hidden boundary: the last page",
+     "level": "tricky",
+     "problem": "`page_count(n, 10)` computes how many pages of 10 items are needed with `n // 10`. The specification says nothing about pages being partly full. Find the hidden boundaries and the bug.",
+     "solution": "The page size creates borders every 10 items: 0 versus 1 (first item), 10 versus 11 (a new page starts), 20 versus 21, and so on.\n\n| Items | Buggy `n // 10` | Correct |\n|---|---|---|\n| 0 | 0 | 0 |\n| 1 | **0** | 1 |\n| 9 | **0** | 1 |\n| 10 | 1 | 1 |\n| 11 | **1** | 2 |\n| 20 | 2 | 2 |\n| 21 | **2** | 3 |\n\nFloor division drops the partial last page, so 1 to 9 items show zero pages and 11 items show one. Tests at exact multiples (10, 20) pass, which is why such bugs survive. Fix: ceiling division, `-(-n // 10)` or `(n + 9) // 10` or `math.ceil(n / 10)`. The boundaries came from the **implementation's** structure (page size), not from the requirement, which is why you also ask where the code changes behaviour.",
+     "code": {
+      "lang": "python",
+      "src": "def page_count(n_items, per_page):\n    return n_items // per_page              # bug: drops the partial last page\n\ndef page_count_fixed(n_items, per_page):\n    return -(-n_items // per_page)          # ceiling division\n\nfor n in (0, 1, 9, 10, 11, 20, 21):\n    print(f\"{n:>2} items: buggy {page_count(n, 10)}, fixed {page_count_fixed(n, 10)}\")\n",
+      "output": " 0 items: buggy 0, fixed 0\n 1 items: buggy 0, fixed 1\n 9 items: buggy 0, fixed 1\n10 items: buggy 1, fixed 1\n11 items: buggy 1, fixed 2\n20 items: buggy 2, fixed 2\n21 items: buggy 2, fixed 3"
+     }
+    }
+   ],
+   "exam_angle": "This is one of the most examined testing topics. Typical items give a rule (\"orders of 50 or more ship free\", \"passwords of 8 to 64 characters\", \"ages 18 to 65\") and ask for the equivalence partitions, the boundary values, or the minimum number of tests. Know two-value analysis (the boundary and its outside neighbour) versus three-value (plus the inside neighbour), and include the invalid partitions. A favourite trap is a rule with an inclusive edge implemented with `>` instead of `>=`, which only a test exactly on the boundary detects. Be ready to explain why testing typical values or random values is weaker, and to add type-specific edges: empty, zero, one, maximum, null.",
+   "practice": [
+    {
+     "q": "Free delivery applies to orders of 50.00 or more; prices have two decimals. List the partitions and the boundary values to test.",
+     "hint": "The smallest step is one cent.",
+     "solution": "Partitions: invalid (negative totals), paid delivery (0.00 to 49.99), free delivery (50.00 and above). Boundaries: **49.99** and **50.00** for the main border (and 50.01 for three-value), **-0.01** and **0.00** for the invalid border. With money in cents, test 4999, 5000 and 5001 cents to avoid float noise."
+    },
+    {
+     "q": "A password must be 8 to 64 characters. How many tests does two-value boundary analysis need, and which lengths?",
+     "hint": "Two borders, two values each.",
+     "solution": "**Four** lengths: 7 (invalid), 8 (valid), 64 (valid), 65 (invalid). Add an empty password (length 0) as a special value of the type, and one typical valid length if you also want a partition representative."
+    },
+    {
+     "q": "A function `discount(qty)` returns 0% for 1-9 items, 5% for 10-49 and 10% for 50 or more; 0 or fewer is invalid. Give the full three-value boundary set.",
+     "hint": "Three borders: 0/1, 9/10, 49/50.",
+     "solution": "Border 0/1: 0, 1, 2. Border 9/10: 8, 9, 10, 11. Border 49/50: 48, 49, 50, 51. Combined and sorted: **0, 1, 2, 8, 9, 10, 11, 48, 49, 50, 51** (11 values). Add a large value (for example 10,000) and a negative (-1) to check the open end and the invalid region."
+    },
+    {
+     "q": "A report groups events by calendar day using local time. Name four hidden boundaries worth testing that are not in the written requirement.",
+     "hint": "Time is full of borders.",
+     "solution": "(1) **Midnight**: events at 23:59:59 and 00:00:00. (2) **Month and year ends**: 31 December to 1 January, 30 April to 1 May. (3) **Leap day**: 29 February 2028 (and 2100, which is not a leap year). (4) **Daylight-saving changes**: the day with a repeated or missing hour, which may have 23 or 25 hours. Also test time-zone conversion if events arrive in UTC."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What are equivalence partitioning and boundary value analysis, and how do they work together?",
+     "a": "**Equivalence partitioning** divides the input space into groups the program should treat the same way, then tests one representative per group, so you avoid testing the same behaviour many times. **Boundary value analysis** tests the values on each side of every border between groups, because off-by-one mistakes cluster there. Together: partitions give you breadth with few tests, boundaries give you precision where bugs are likely. For \"65 and over pays the senior price\", the partitions are below and at or above 65, and the boundary tests are 64 and 65. Without the 65 test, a `>` written for `>=` survives."
+    },
+    {
+     "level": "intermediate",
+     "q": "Besides the limits written in the requirements, where else do you look for boundaries?",
+     "a": "In the **data types**: empty strings and collections, zero, negative numbers, maximum integer sizes, very long text, non-ASCII characters and null. In the **implementation**: page and batch sizes, buffer lengths, cache capacities, retry counts, timeouts. In **time**: midnight, month and year ends, leap days, daylight-saving transitions, time zones. In **other systems**: column lengths in the database, field limits in an external API, rate limits. A useful question is \"where could the code switch from one branch to another?\", and the answers become test values."
+    },
+    {
+     "level": "senior",
+     "q": "How would you test a function with three numeric inputs, each with several partitions, without an explosion of test cases?",
+     "a": "Full combinations multiply quickly: three inputs with five interesting values each give 125 cases. I start with boundary values for each input while holding the others at typical values, which grows linearly. Then I cover interactions with **pairwise** (all-pairs) combination, which tests every pair of values for every pair of inputs, usually 25 to 30 cases here, since most interaction bugs involve two factors. I add specific combinations the domain says matter. For pure functions, a **property-based** test can explore random combinations and shrink failures. The judgement is risk-based: critical calculations deserve more combinations."
+    }
+   ],
+   "remember": [
+    "Partition inputs by how the code should treat them; test one value per partition.",
+    "Bugs live at borders: test on each boundary and just across it.",
+    "Two-value: 0, 1, 100, 101 for a 1..100 range; three-value adds 2 and 99.",
+    "Always test empty, zero, one, maximum, null and invalid input.",
+    "Look for hidden boundaries: page sizes, midnight, month ends, leap days."
+   ]
+  },
+  "integration-tests": {
+   "first_principles": "Unit tests replace a unit's collaborators with stand-ins so that each piece can be tested alone, fast. That is exactly their blind spot: the stand-in behaves the way the test author **believed** the real collaborator behaves. Real databases enforce unique constraints and types; real services use their own date formats and field names; real files have encodings. When two correct pieces disagree about such a detail, every unit test passes and the system fails. **Integration tests** exist to check the seams: they run real components together, such as code plus a real (often throwaway) database, two modules with their real data formats, or a service with a realistic version of its dependency. The costs are speed (seconds rather than milliseconds), setup work and failures that point to a seam rather than a line.",
+   "intuition": "Think of building a bridge from both banks at once. Each team measures its half perfectly against its own drawings: those are the unit tests. The integration test is the day the two halves meet in the middle. If one team worked in metres and the other in feet, both passed every internal check, and the gap shows only now. You cannot find that mismatch by inspecting either half alone; you have to join them.",
+   "steps": [
+    "**Identify the seams.** A **seam** is a place where your code meets something it does not fully control: a SQL query and the database schema, a serialised message between two modules, an HTTP call to another service, a file format. List the seams that matter most, where mismatches would be expensive or likely.",
+    "**Use the real thing, or a faithful one.** Run against the real database engine (an in-memory or throwaway instance), the real serialiser and parser, the real file system in a temporary folder. The value of an integration test comes precisely from **not** mocking the collaborator at that seam.",
+    "**Give each test a clean world.** Create a fresh database or schema per test, or wrap each test in a transaction that is rolled back afterwards, and use temporary folders. Tests that share state pass or fail depending on order and become flaky. Containers make the same database version available to every developer and the build server.",
+    "**Test realistic interactions.** Save and read back through the real schema; send the real output of module A into module B; check constraints (unique, not null, foreign keys), types and encodings. Focus on behaviour at the boundary, not on logic already covered by unit tests.",
+    "**Keep them fewer and well-targeted.** Integration tests are slower and point to a seam rather than a line, so write fewer of them than unit tests: one or a few per important seam. When one fails, add a unit test that pins down the exact mismatch, so the next failure points to the line.",
+    "**Separate and schedule them.** Mark or place integration tests so they can be run separately (`pytest -m integration`, a separate folder or task). Run them in continuous integration on every change if fast enough, or at least before merging; slow ones nightly."
+   ],
+   "examples": [
+    {
+     "title": "The fake that forgot the unique constraint",
+     "level": "basic",
+     "problem": "Registration lower-cases and strips emails before saving. Unit tests use a list-based fake repository. Register `ana@example.com` and then `Ana@Example.com ` against the fake and against a real SQLite table with `email TEXT UNIQUE`. What happens?",
+     "solution": "Both inputs normalise to `ana@example.com`.\n\n- **Fake**: the list appends anything, so both registrations succeed and 2 rows exist. The unit tests are green and the duplicate account goes unnoticed.\n- **Real database**: the second `INSERT` violates the `UNIQUE` constraint and raises `IntegrityError`; only 1 row exists.\n\nThe integration test reveals two facts the fake hid: the database enforces uniqueness, and the registration code does not handle that error (a user would see a crash instead of \"this email is already registered\"). Fixes: catch `IntegrityError` and return a clear message, and teach the fake to enforce uniqueness too, or better, run these repository tests against the real engine.",
+     "code": {
+      "lang": "python",
+      "src": "import sqlite3\n\nclass FakeUsers:                       # what the unit tests used\n    def __init__(self):\n        self.rows = []\n    def add(self, email):\n        self.rows.append(email)\n    def count(self):\n        return len(self.rows)\n\nclass SqlUsers:                        # the real thing\n    def __init__(self, db):\n        self.db = db\n        db.execute(\"CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL)\")\n    def add(self, email):\n        self.db.execute(\"INSERT INTO users (email) VALUES (?)\", (email,))\n    def count(self):\n        return self.db.execute(\"SELECT COUNT(*) FROM users\").fetchone()[0]\n\ndef register(repo, email):\n    repo.add(email.strip().lower())\n    return \"registered\"\n\nfor repo in (FakeUsers(), SqlUsers(sqlite3.connect(\":memory:\"))):\n    results = []\n    for email in (\"ana@example.com\", \"Ana@Example.com \"):\n        try:\n            results.append(register(repo, email))\n        except sqlite3.IntegrityError:\n            results.append(\"IntegrityError\")\n    print(type(repo).__name__, results, \"rows:\", repo.count())\n",
+      "output": "FakeUsers ['registered', 'registered'] rows: 2\nSqlUsers ['registered', 'IntegrityError'] rows: 1"
+     }
+    },
+    {
+     "title": "A clean database for every test",
+     "level": "exam",
+     "problem": "Two integration tests: one inserts an order and expects 1 row, the other expects a new database to have 0 rows. Run them against one shared database and against a fresh database created in `setUp`. Explain the results.",
+     "solution": "unittest runs test methods in alphabetical order, so `test_a_insert_order` runs before `test_b_new_database_is_empty`.\n\n- **Shared**: test a inserts a row (count 1, passes). Test b then sees that row and counts 1 instead of 0: **1 failure**. Run alone, test b would pass; the result depends on order, which is the definition of a test isolation problem.\n- **Fresh**: `setUp` creates a new in-memory database before **each** test and `tearDown` closes it. Test b sees an empty table: **0 failures**, in any order.\n\nWith a server database, the common equivalents are a new schema per test run plus a transaction rolled back after each test, or truncating tables in setup. The rule is the same: each test arranges its own world.",
+     "code": {
+      "lang": "python",
+      "src": "import sqlite3\nimport unittest\n\nSHARED = sqlite3.connect(\":memory:\")\nSHARED.execute(\"CREATE TABLE orders (id INTEGER PRIMARY KEY, total INTEGER)\")\n\ndef fresh_db():\n    db = sqlite3.connect(\":memory:\")\n    db.execute(\"CREATE TABLE orders (id INTEGER PRIMARY KEY, total INTEGER)\")\n    return db\n\nclass SharedDb(unittest.TestCase):\n    def test_a_insert_order(self):\n        SHARED.execute(\"INSERT INTO orders VALUES (1, 20)\")\n        self.assertEqual(SHARED.execute(\"SELECT COUNT(*) FROM orders\").fetchone()[0], 1)\n    def test_b_new_database_is_empty(self):\n        self.assertEqual(SHARED.execute(\"SELECT COUNT(*) FROM orders\").fetchone()[0], 0)\n\nclass FreshDb(unittest.TestCase):\n    def setUp(self):\n        self.db = fresh_db()            # a new, empty database for every test\n    def tearDown(self):\n        self.db.close()\n    def test_a_insert_order(self):\n        self.db.execute(\"INSERT INTO orders VALUES (1, 20)\")\n        self.assertEqual(self.db.execute(\"SELECT COUNT(*) FROM orders\").fetchone()[0], 1)\n    def test_b_new_database_is_empty(self):\n        self.assertEqual(self.db.execute(\"SELECT COUNT(*) FROM orders\").fetchone()[0], 0)\n\nfor case in (SharedDb, FreshDb):\n    r = unittest.TestResult()\n    unittest.defaultTestLoader.loadTestsFromTestCase(case).run(r)\n    print(f\"{case.__name__}: ran {r.testsRun}, failed {len(r.failures)}\")\n",
+      "output": "SharedDb: ran 2, failed 1\nFreshDb: ran 2, failed 0"
+     }
+    },
+    {
+     "title": "Two correct modules that cannot talk",
+     "level": "tricky",
+     "problem": "Module A exports orders with dates formatted `%d/%m/%Y`; module B imports with `date.fromisoformat`. Each module's unit tests pass. Show the integration failure and say how to prevent this class of bug.",
+     "solution": "A's unit test checks that it produces `'14/12/2026'`, which matches A's author's assumption. B's unit test feeds `'2026-12-14'`, which matches B's author's assumption. Both are green.\n\nThe integration test feeds A's **real output** into B: `fromisoformat('14/12/2026')` raises `ValueError`. The fault is not inside either module; it is in the unwritten contract between them.\n\nPrevention:\n\n1. Write the contract down (\"dates are ISO 8601, `YYYY-MM-DD`\") in a schema or shared type, and make both sides use it.\n2. Add an integration test at this seam that round-trips real data from A to B.\n3. In service architectures, **contract tests** let the consumer publish its expectations, which the provider's build checks, so mismatches fail before deployment.",
+     "code": {
+      "lang": "python",
+      "src": "from datetime import date\n\ndef export_order(order_id, day):                 # module A, tested alone: OK\n    return {\"id\": order_id, \"day\": day.strftime(\"%d/%m/%Y\")}\n\ndef import_order(record):                        # module B, tested alone: OK\n    return date.fromisoformat(record[\"day\"])\n\n# unit tests, each with its own assumption about the format\nprint(\"A alone:\", export_order(7, date(2026, 12, 14)))\nprint(\"B alone:\", import_order({\"id\": 7, \"day\": \"2026-12-14\"}))\n# integration: A's real output into B\ntry:\n    import_order(export_order(7, date(2026, 12, 14)))\n    print(\"integration: ok\")\nexcept ValueError:\n    print(\"integration: ValueError, the two modules disagree on the date format\")\n",
+      "output": "A alone: {'id': 7, 'day': '14/12/2026'}\nB alone: 2026-12-14\nintegration: ValueError, the two modules disagree on the date format"
+     }
+    }
+   ],
+   "exam_angle": "Questions ask for the difference between unit and integration tests (scope, speed, real versus faked dependencies, what a failure points to) and give scenarios: \"all unit tests pass but the system fails; which test level would have caught it?\" The answer is usually integration, when the fault is a mismatch between components: column names, data formats, constraints, protocol details. Know the integration strategies by name if your syllabus includes them: big bang (all at once), top-down with stubs, bottom-up with drivers, and incremental or sandwich. Traps: claiming integration tests make unit tests unnecessary, mocking the very dependency the integration test is meant to exercise, and sharing one dirty database between tests.",
+   "practice": [
+    {
+     "q": "A query uses the column `userid`; the table defines `user_id`. Unit tests mock the database and pass. Which test level catches this, and why can't the unit tests?",
+     "hint": "The mock never parses SQL.",
+     "solution": "An **integration test** against a real database engine (even an in-memory one) catches it: the engine parses the SQL and reports the unknown column. The mock returns whatever the test configured, without reading the query, so the mismatch is invisible to unit tests."
+    },
+    {
+     "q": "Define top-down and bottom-up integration, and say what a stub and a driver are in this context.",
+     "hint": "Which side is missing in each?",
+     "solution": "**Top-down** integration starts from the top-level modules and adds lower ones step by step; missing lower modules are replaced by **stubs**, simple stand-ins that return fixed answers. **Bottom-up** starts from the lowest modules and adds higher ones; missing callers are replaced by **drivers**, small programs that call the module under test. Top-down shows the overall flow early; bottom-up tests the foundations thoroughly first."
+    },
+    {
+     "q": "Your integration tests against a shared test database fail randomly when two developers run them at the same time. Propose two fixes.",
+     "hint": "Each run needs its own world.",
+     "solution": "(1) Give each run its own database: start a throwaway database in a container per run, or create a uniquely named schema or database per run and drop it afterwards. (2) Isolate each test: wrap it in a transaction that is rolled back at the end, and generate unique keys (for example random suffixes) so concurrent runs cannot collide. Both remove shared mutable state."
+    },
+    {
+     "q": "A payment service integration test calls the real payment provider's sandbox and takes 40 seconds; it sometimes fails when the sandbox is down. How would you restructure the testing of this seam?",
+     "hint": "Separate your side of the contract from theirs.",
+     "solution": "Test your client code against a **local fake or recorded responses** of the provider's API (including error responses such as declines and timeouts) in fast integration tests that run on every change. Verify the contract with the real sandbox in a small, separate suite run on a schedule or before release, with retries limited and failures alerting rather than blocking every build. Add contract tests if the provider publishes a schema. This keeps fast feedback while still detecting real API changes."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Give an example of a bug that only an integration test would catch.",
+     "a": "A repository method writes `INSERT INTO orders (userid, total)` while the schema's column is `user_id`. Unit tests replace the database with a mock that accepts any SQL, so they pass; only running the query on a real engine reveals the error. Other examples: a unique constraint the in-memory fake does not enforce, one service sending dates as `14/12/2026` while another expects ISO format, or text encoded differently on each side of a file exchange. In each case both components are correct by their own assumptions, and the fault is the mismatch at the seam."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do you keep database-backed tests isolated and reasonably fast?",
+     "a": "I run a real engine of the same type and version as production, started once per test session, usually in a container. Schema migrations run once at startup. Each test then runs inside a **transaction that is rolled back** at the end, so tests see a clean state without recreating the database, which keeps them in the tens of milliseconds. Where code commits explicitly, I truncate the touched tables instead. Test data comes from builders inside each test, not from a shared seed file that everyone modifies. I keep these tests to the repository layer and seams, leaving logic to unit tests."
+    },
+    {
+     "level": "senior",
+     "q": "In a system of many services, how do you test integrations without a huge, fragile shared test environment?",
+     "a": "I layer it. Each service tests its own adapters against real local dependencies, such as its database or a broker in containers. Between services I use **consumer-driven contract tests**: each consumer records the requests it makes and the response fields it relies on, and the provider's pipeline verifies it still satisfies every consumer's contract, so a breaking change fails in the provider's build. A small number of end-to-end tests then cover critical journeys in a shared environment. This finds most seam bugs early and keeps the shared environment from becoming the only line of defence."
+    }
+   ],
+   "remember": [
+    "Integration tests check the seams between real components.",
+    "Do not mock the dependency the test is meant to exercise.",
+    "Each test gets a clean world: fresh database, rollback or temp folder.",
+    "Fewer than unit tests; one or a few per important seam.",
+    "Write contracts down: formats, field names, constraints."
+   ]
+  },
+  "end-to-end-tests": {
+   "first_principles": "Unit and integration tests check parts and seams, but a user experiences the whole: a page loads, a button is pressed, a request crosses the network, a server talks to a database, and a message appears. Faults can hide in places no smaller test reaches: a button wired to the wrong handler, a missing script on the page, a proxy that strips a header, a configuration value that differs in the deployed system. **End-to-end (E2E) tests** drive the complete, running system through its real external interface, usually a browser or the public API, exactly as a user or client would, and check the outcome the user would see. They give the highest confidence that a journey works. They also cost the most: they are slow, need a full environment, fail for many reasons and are the hardest to diagnose.",
+   "intuition": "An E2E test is a **mystery shopper**. Instead of inspecting the kitchen, the till and the stockroom separately, the shopper walks in the front door, orders a meal, pays and checks the receipt. If anything along the way is broken, the shopper notices. But when the shopper reports \"my order never arrived\", you still have to find out whether the kitchen, the waiter or the till was at fault. That is why you send a mystery shopper occasionally, along the routes that matter most, and rely on inspections for everything else.",
+   "steps": [
+    "**Pick the critical journeys.** List the few paths where failure costs most: sign-up, login, search, add to cart, checkout, password reset. Write E2E tests for those, not for every screen and option. Variations of logic are cheaper to test lower down.",
+    "**Drive the system from outside.** A browser-automation tool controls a real browser: open a URL, find elements, type, click, read the page. For services without a user interface, an E2E test calls the public HTTP API. Either way, the system runs as deployed: real server, real database, real configuration.",
+    "**Locate elements robustly.** Find elements by a stable test id or by accessible role and name (\"the button named Pay\"), not by position, layout or styling. Position-based selectors break on any redesign, and text selectors break when wording changes.",
+    "**Wait for conditions, never for fixed time.** Web pages update asynchronously. Wait until a specific condition holds (\"the text Order confirmed is visible\") with a generous timeout. A fixed `sleep(2)` is both too slow when the page is fast and too short when the server is slow, the leading cause of flaky E2E tests.",
+    "**Control the data and the environment.** Create the test's data through the API or a seed step before the journey, use unique values (a fresh email per run), and clean up afterwards. Run against an environment that resembles production and is not shared with people clicking around.",
+    "**Make failures diagnosable.** Capture a screenshot, the page's HTML, browser console messages, network requests and server logs on failure, tagged with a run id. Without these, an E2E failure reads only \"timed out waiting for button\", which could have a dozen causes."
+   ],
+   "examples": [
+    {
+     "title": "A journey through a real HTTP server",
+     "level": "basic",
+     "problem": "A tiny shop server holds 2 mugs in stock. Drive this journey over real HTTP: add a mug, add a second, try a third, check out. What should each step return, and what does this test exercise that a unit test of `add_to_cart` would not?",
+     "solution": "The test starts the server on a free port (port 0 asks the operating system for one) and sends real POST requests with `urllib`.\n\n1. Add mug: stock 2 to 1, status **200**, cart `['mug']`.\n2. Add mug: stock 1 to 0, **200**, cart `['mug', 'mug']`.\n3. Add mug: stock is 0, so **409** Conflict with `{'error': 'out of stock'}`.\n4. Checkout: the order is recorded, **200**, `{'order': 1}`.\n\nBeyond the logic, the test exercised routing (paths reaching the right handler), HTTP status codes, headers, JSON encoding on the server and decoding on the client, and a concurrent server thread. A browser-based E2E test would add the page, its scripts and the user's clicks on top. Real E2E suites run against a deployed environment, but the shape is identical.",
+     "code": {
+      "lang": "python",
+      "src": "import json\nimport threading\nimport urllib.request\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\n\nSTATE = {\"stock\": {\"mug\": 2}, \"cart\": [], \"orders\": []}\n\nclass Shop(BaseHTTPRequestHandler):\n    def log_message(self, *args):          # keep the server quiet\n        pass\n    def reply(self, code, body):\n        data = json.dumps(body).encode()\n        self.send_response(code)\n        self.send_header(\"Content-Type\", \"application/json\")\n        self.send_header(\"Content-Length\", str(len(data)))\n        self.end_headers()\n        self.wfile.write(data)\n    def do_POST(self):\n        if self.path == \"/cart/mug\":\n            if STATE[\"stock\"][\"mug\"] == 0:\n                return self.reply(409, {\"error\": \"out of stock\"})\n            STATE[\"stock\"][\"mug\"] -= 1\n            STATE[\"cart\"].append(\"mug\")\n            return self.reply(200, {\"cart\": STATE[\"cart\"]})\n        if self.path == \"/checkout\":\n            STATE[\"orders\"].append(STATE[\"cart\"][:])\n            STATE[\"cart\"].clear()\n            return self.reply(200, {\"order\": len(STATE[\"orders\"])})\n        self.reply(404, {\"error\": \"no such page\"})\n\nserver = ThreadingHTTPServer((\"127.0.0.1\", 0), Shop)     # port 0: any free port\nthreading.Thread(target=server.serve_forever, daemon=True).start()\nbase = f\"http://127.0.0.1:{server.server_address[1]}\"\n\ndef post(path):\n    try:\n        with urllib.request.urlopen(urllib.request.Request(base + path, method=\"POST\")) as r:\n            return r.status, json.load(r)\n    except urllib.error.HTTPError as e:\n        return e.code, json.load(e)\n\n# the user journey, step by step, through real HTTP\nprint(\"add mug:\", post(\"/cart/mug\"))\nprint(\"add mug:\", post(\"/cart/mug\"))\nprint(\"add mug:\", post(\"/cart/mug\"))\nprint(\"checkout:\", post(\"/checkout\"))\nserver.shutdown()\n",
+      "output": "add mug: (200, {'cart': ['mug']})\nadd mug: (200, {'cart': ['mug', 'mug']})\nadd mug: (409, {'error': 'out of stock'})\ncheckout: (200, {'order': 1})"
+     }
+    },
+    {
+     "title": "Fixed sleep versus waiting for a condition",
+     "level": "exam",
+     "problem": "After clicking Pay, \"Order confirmed\" appears after the server responds, which takes 0.4 s, 1.9 s or 3.5 s depending on load. Compare a test that sleeps 2 s then checks with one that polls every 0.1 s for up to 10 s. Use simulated time so the result does not depend on the machine.",
+     "solution": "| Server time | Fixed 2 s sleep | Poll until visible |\n|---|---|---|\n| 0.4 s | passes, but wastes 1.6 s | passes after 0.4 s |\n| 1.9 s | passes, barely | passes after 1.9 s |\n| 3.5 s | **fails** although the app works | passes after 3.5 s |\n\nThe fixed sleep is wrong in both directions: too long on fast runs (a suite of 200 such waits wastes minutes) and too short on slow runs, which produces a false failure, the classic **flaky** E2E test. Polling for the condition finishes as soon as the app is ready and fails only if the text never appears within the timeout, which would be a real problem. Browser-automation tools build this in as auto-waiting assertions; use them, and never add sleeps to \"fix\" flakiness.",
+     "code": {
+      "lang": "python",
+      "src": "class FakePage:\n    \"\"\"A page whose confirmation text appears `delay` seconds after the click.\"\"\"\n    def __init__(self, delay):\n        self.delay, self.now = delay, 0.0\n    def sleep(self, s):\n        self.now += s                      # simulated time: the result never depends on machine speed\n    def has_text(self, text):\n        return self.now >= self.delay\n\ndef fixed_sleep_check(page):\n    page.sleep(2.0)\n    return page.has_text(\"Order confirmed\")\n\ndef wait_until(page, timeout=10.0, step=0.1):\n    waited = 0.0\n    while waited < timeout:\n        if page.has_text(\"Order confirmed\"):\n            return True, round(waited, 1)\n        page.sleep(step)\n        waited += step\n    return False, timeout\n\nfor delay in (0.4, 1.9, 3.5):\n    print(f\"server takes {delay}s: fixed 2s sleep ->\", fixed_sleep_check(FakePage(delay)),\n          \"| wait_until ->\", wait_until(FakePage(delay)))\n",
+      "output": "server takes 0.4s: fixed 2s sleep -> True | wait_until -> (True, 0.4)\nserver takes 1.9s: fixed 2s sleep -> True | wait_until -> (True, 1.9)\nserver takes 3.5s: fixed 2s sleep -> False | wait_until -> (True, 3.5)"
+     }
+    },
+    {
+     "title": "Selectors after a redesign",
+     "level": "tricky",
+     "problem": "A checkout page had two buttons, Back and \"Pay now\". The redesign adds \"Save for later\" and renames Pay to \"Complete purchase\". Three tests locate the pay button by position, by visible text and by a test id. What does each find after the redesign?",
+     "solution": "| Strategy | Before | After |\n|---|---|---|\n| second button | Pay now | **Save for later** |\n| text \"Pay now\" | Pay now | **nothing** |\n| test id `pay` | Pay now | Complete purchase |\n\n- The position selector is the worst: it silently clicks the **wrong** button, so the test may fail much later with a confusing message, or even pass while testing the wrong path.\n- The text selector fails loudly, which is better, but it breaks on every copy change and translation.\n- The test id survives because it names the element's purpose, which did not change.\n\nAccessible role plus name (\"button named Complete purchase\") is another good choice because it also checks that the page is usable with assistive technology; it still needs updating when wording changes.",
+     "code": {
+      "lang": "python",
+      "src": "before = [{\"tag\": \"button\", \"text\": \"Back\", \"testid\": \"back\"},\n          {\"tag\": \"button\", \"text\": \"Pay now\", \"testid\": \"pay\"}]\nafter = [{\"tag\": \"button\", \"text\": \"Back\", \"testid\": \"back\"},\n         {\"tag\": \"button\", \"text\": \"Save for later\", \"testid\": \"save\"},\n         {\"tag\": \"button\", \"text\": \"Complete purchase\", \"testid\": \"pay\"}]\n\nby_position = lambda page: page[1]                                  # \"the second button\"\nby_text = lambda page: next((e for e in page if e[\"text\"] == \"Pay now\"), None)\nby_testid = lambda page: next((e for e in page if e[\"testid\"] == \"pay\"), None)\n\nfor name, find in ((\"position\", by_position), (\"text\", by_text), (\"test id\", by_testid)):\n    old, new = find(before), find(after)\n    print(f\"{name:<9} before: {old['text'] if old else None!s:<14} after redesign: {new['text'] if new else None}\")\n",
+      "output": "position  before: Pay now        after redesign: Save for later\ntext      before: Pay now        after redesign: None\ntest id   before: Pay now        after redesign: Complete purchase"
+     }
+    }
+   ],
+   "exam_angle": "Questions compare E2E tests with unit and integration tests on scope, speed, realism, maintenance and diagnosability, and ask when E2E tests are worth it: critical user journeys and smoke checks after deployment. Expect \"why are E2E tests flaky?\" (timing, shared data, environments, brittle selectors) with fixes (wait for conditions, unique test data, stable selectors, controlled environments). A trap is proposing many E2E tests to compensate for missing unit tests, which leads to the ice-cream-cone anti-pattern. Know what a smoke test is (a quick check that the main paths work after a release) and that E2E tests are black-box: they use only the external interface.",
+   "practice": [
+    {
+     "q": "List five E2E tests you would write for an online bookshop, and two things you would deliberately not test end to end.",
+     "hint": "Critical journeys only.",
+     "solution": "E2E: (1) sign up and log in; (2) search for a title and open its page; (3) add to cart and check out with a test card; (4) reset a forgotten password; (5) view past orders. Not E2E: every discount rule combination (unit tests on the pricing function) and validation messages for each malformed field (unit or component tests). Those are many variations of logic that lower layers check faster and more precisely."
+    },
+    {
+     "q": "An E2E test fails one run in fifteen with \"element not found: #confirm\". Give three likely causes and the fix for each.",
+     "hint": "Timing, data, selectors.",
+     "solution": "(1) **Timing**: the test looks before the element renders; replace any sleep with a wait for visibility. (2) **Shared or leftover data**: another run or test changed state (the cart was emptied, the user already exists); create unique data per run and clean up. (3) **Brittle selector**: `#confirm` sometimes refers to a different or re-rendered element, or an A/B variant uses another id; use a dedicated test id or role-based locator and pin the experiment variant in the test environment."
+    },
+    {
+     "q": "Why should an E2E test create its own user through the API instead of clicking through the sign-up page every time?",
+     "hint": "What is the test about?",
+     "solution": "The sign-up page is already covered by its own E2E test. Repeating it in every journey makes each test slower (seconds per click path) and more fragile (a sign-up change breaks all tests, hiding the real failure). Creating the user through the API is fast and reliable and lets each test focus on its own journey. The data is still real, created in the system under test."
+    },
+    {
+     "q": "Your suite has 250 E2E tests running for 70 minutes before each release. Propose a plan to cut feedback time while keeping confidence.",
+     "hint": "Push checks down the pyramid; parallelise what remains.",
+     "solution": "(1) Classify tests by what they really check; move logic variations (validation rules, calculations, permissions matrices) to unit or API-level integration tests. (2) Keep E2E tests for 15 to 30 critical journeys. (3) Run the rest in parallel on isolated data, and run a small smoke subset on every change with the full set nightly. (4) Remove sleeps and quarantine flaky tests to fix them. (5) Track runtime and flake rate per test, deleting tests that duplicate others."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What does an end-to-end test give you that unit and integration tests cannot?",
+     "a": "Confidence that a real user journey works through the **whole deployed system**: the page and its scripts, the network, configuration, the server, the database and other services, wired together as in production. Unit tests check pieces in isolation and integration tests check selected seams; neither catches a button bound to the wrong handler, a missing environment variable in the deployed build or a proxy misconfiguration. The cost is that E2E tests are slow, brittle and hard to diagnose, so I keep them to a handful of critical journeys, such as login and checkout, and rely on lower layers for the detail."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do you make browser-based tests stable?",
+     "a": "Four habits. **Wait for conditions**, never fixed sleeps, using the tool's auto-waiting assertions. Use **stable locators**: dedicated test ids or accessible role and name, not CSS paths or positions. **Own the data**: each test creates unique data through the API and does not depend on other tests or leftovers. **Control the environment**: a dedicated test environment, fixed feature flags and stubbed third-party services where they are not the point of the test. Then I measure: track flake rate per test, quarantine and fix offenders quickly, and capture screenshots, logs and network traces on failure so failures can be diagnosed."
+    },
+    {
+     "level": "senior",
+     "q": "Should end-to-end tests block deployment? How would you set that up?",
+     "a": "A **small, reliable** set should. I would run a smoke suite of the most critical journeys against the release candidate in a staging environment and block promotion on failure, but only for tests with a proven low flake rate; a flaky gate trains people to override it. The broader E2E suite runs nightly or in parallel and alerts rather than blocks. After deployment, the same smoke journeys run against production, often as synthetic monitoring, combined with gradual rollout and automatic rollback on error metrics. The gate's value depends on trust, so ownership and flake budgets are part of the design."
+    }
+   ],
+   "remember": [
+    "E2E tests drive the whole running system through its real interface.",
+    "Keep them few: critical journeys and smoke checks only.",
+    "Wait for conditions, never fixed sleeps.",
+    "Locate elements by test id or role, not position or styling.",
+    "Own the data and capture evidence on failure."
+   ]
+  },
+  "test-pyramid": {
+   "first_principles": "Once teams had unit, integration and end-to-end tests, they had to decide how much of each to write. Without a rule, suites drift towards what is easiest to imagine: clicking through the product, so many slow browser tests and few unit tests. Such suites take hours, fail randomly, and when they fail nobody knows where. The **test pyramid** is the rule of thumb that answered this: many small fast tests at the base, fewer integration tests in the middle, very few end-to-end tests at the top. The reasoning is economic: each layer up buys realism with speed, precision and stability. The pyramid is not a law; some systems are mostly glue and gain more from integration tests. Its lasting idea is to check each behaviour at the cheapest layer that can catch its failure.",
+   "intuition": "Think of security at an airport. Hundreds of quick, cheap checks (boarding-pass scans, metal detectors) handle almost everything, a smaller number of slower checks (bag searches) handle what the quick ones flag, and a very few full interviews handle the rare remaining cases. Putting every passenger through a full interview would be thorough and catastrophically slow. A test suite works the same way: push most checks to the fast, precise layer, and reserve the expensive ones for what only they can see.",
+   "steps": [
+    "**Know the three layers.** **Unit tests**: one function or class, milliseconds, faked dependencies, a failure points at a few lines. **Integration tests**: several real components or a real dependency, seconds, a failure points at a seam. **End-to-end tests**: the whole system through its user interface or public API, many seconds, a failure could be anywhere.",
+    "**Draw the shape.** Many unit tests at the base, a middle band of integration tests, a small top of E2E tests. Ratios vary by project; a mid-sized application might have hundreds of unit tests, tens to a few hundred integration tests, and tens of E2E tests.",
+    "**Understand why it is a pyramid.** Going up, each test costs more to run, more to maintain and more to diagnose, and is more likely to fail for reasons unrelated to the code (flakiness). Going down, tests are faster and more precise but see less. The shape keeps total feedback time short while still covering the system as a whole.",
+    "**Place each check at the cheapest layer that can catch it.** A tax rule belongs in a unit test; a SQL query against the real schema in an integration test; \"a customer can check out\" in one E2E test. Testing the same rule at every layer triples cost without adding much confidence.",
+    "**Recognise the ice-cream cone.** The inverted shape (many manual or E2E checks, few unit tests) gives slow feedback, flaky builds and expensive maintenance. It usually means logic is tangled with the user interface or database, so the cure includes refactoring towards testable units, not only writing different tests.",
+    "**Adapt the shape to the system.** Some teams prefer a \"trophy\" with more weight on integration tests, especially for thin services that mostly connect other systems, or a \"honeycomb\" for microservices, emphasising tests at service boundaries. The names matter less than the principle: fast, precise feedback for most checks, realistic checks where only realism finds the fault."
+   ],
+   "examples": [
+    {
+     "title": "Pyramid versus ice-cream cone in minutes",
+     "level": "basic",
+     "problem": "Assume 5 ms per unit test, 0.5 s per integration test and 10 s per E2E test. Compare a pyramid of 700 / 200 / 20 tests with an ice-cream cone of 50 / 100 / 300.",
+     "solution": "Pyramid: 700 x 0.005 = 3.5 s; 200 x 0.5 = 100 s; 20 x 10 = 200 s. Total 303.5 s, about **5.1 minutes** for 920 tests.\n\nCone: 50 x 0.005 = 0.25 s; 100 x 0.5 = 50 s; 300 x 10 = 3000 s. Total 3050.25 s, about **50.8 minutes** for only 450 tests.\n\nThe cone has half the tests and takes ten times longer, and 300 E2E tests will also fail more often for reasons unrelated to the code. With 5-minute feedback, developers run the suite on every change; with 50 minutes, they batch changes, and each failure is harder to trace. (These timings are assumptions; real numbers vary, but the ratio between layers is typical.)",
+     "code": {
+      "lang": "python",
+      "src": "secs = {\"unit\": 0.005, \"integration\": 0.5, \"e2e\": 10.0}\nshapes = {\"pyramid\": {\"unit\": 700, \"integration\": 200, \"e2e\": 20},\n          \"ice-cream cone\": {\"unit\": 50, \"integration\": 100, \"e2e\": 300}}\nfor shape, counts in shapes.items():\n    total = sum(n * secs[k] for k, n in counts.items())\n    print(f\"{shape:<15} {sum(counts.values()):>4} tests  {total / 60:6.1f} min\")\n",
+      "output": "pyramid          920 tests     5.1 min\nice-cream cone   450 tests    50.8 min"
+     }
+    },
+    {
+     "title": "Flakiness compounds at the top",
+     "level": "exam",
+     "problem": "Each E2E test independently produces a false failure 0.5% of the time. What is the chance that a run of 20, 100 or 300 E2E tests is completely clean?",
+     "solution": "Each test is clean with probability 0.995, so n independent tests are all clean with probability 0.995^n.\n\n| E2E tests | All clean | At least one false alarm |\n|---|---|---|\n| 20 | 0.995^20 = 90.5% | 9.5% |\n| 100 | 0.995^100 = 60.6% | 39.4% |\n| 300 | 0.995^300 = 22.2% | 77.8% |\n\nWith 300 E2E tests, more than three runs in four contain a false alarm, even though each test is \"99.5% reliable\". Teams then learn to re-run until green, and real failures get dismissed as noise. This is a numerical reason the top of the pyramid must stay small, and why flake rate must be tracked per test.",
+     "code": {
+      "lang": "python",
+      "src": "flake = 0.005                         # each E2E test fails spuriously 1 time in 200\nfor n in (20, 100, 300):\n    green = (1 - flake) ** n\n    print(f\"{n:>3} E2E tests: clean run {green:.1%}, at least one false alarm {1 - green:.1%}\")\n",
+      "output": " 20 E2E tests: clean run 90.5%, at least one false alarm 9.5%\n100 E2E tests: clean run 60.6%, at least one false alarm 39.4%\n300 E2E tests: clean run 22.2%, at least one false alarm 77.8%"
+     }
+    },
+    {
+     "title": "Which layer should catch it?",
+     "level": "tricky",
+     "problem": "Assign each check to the cheapest layer that can catch its failure: (a) VAT is rounded half up to the cent; (b) the orders query uses the right column names; (c) a customer can sign up, buy and receive a confirmation page; (d) the payment client handles a timeout from the provider; (e) the login form shows an error for a wrong password.",
+     "solution": "| Check | Layer | Why |\n|---|---|---|\n| (a) VAT rounding | **unit** | pure calculation; many cases, milliseconds each |\n| (b) query columns | **integration** | needs a real database engine to parse the SQL |\n| (c) sign-up, buy, confirm | **E2E** | only the whole system shows the journey works |\n| (d) provider timeout | **integration** (client against a fake server that delays) or unit with a stub raising a timeout | the behaviour is your handling, not the provider |\n| (e) wrong-password message | **unit or component** test of the form logic, plus perhaps one E2E login test | variations of messages do not need a browser each |\n\nThe trick is (e): it is visible in the user interface, so it feels like an E2E check, but the logic deciding the message can be tested far more cheaply. One E2E login test proves the wiring; unit tests cover the variations."
+    }
+   ],
+   "exam_angle": "Expect to draw or describe the pyramid, name each layer's trade-offs (speed, isolation, realism, cost, precision of failure) and explain why the shape is wide at the bottom. The ice-cream cone anti-pattern is a favourite: describe it, its symptoms (slow, flaky, expensive feedback) and its root cause (logic not testable in isolation). Questions may give a scenario and ask which layer should test it, or present numbers and ask for total suite time. Traps: thinking integration tests make unit tests unnecessary, or that more E2E tests always mean more confidence. Mentioning that the pyramid is a guideline, with alternatives such as the trophy, shows maturity.",
+   "practice": [
+    {
+     "q": "A team has 40 unit tests, 30 integration tests and 400 manual test cases run before each release. Name the shape, its costs, and two first steps to improve it.",
+     "hint": "Upside down.",
+     "solution": "An **ice-cream cone** (manual and slow checks dominate). Costs: releases wait days for manual testing, regressions are found late, results vary by tester. First steps: (1) take the manual cases that check calculations or rules and turn them into unit tests, refactoring logic out of the user interface where needed; (2) automate the few critical journeys as E2E tests and keep a short exploratory manual session instead of scripted checks."
+    },
+    {
+     "q": "With 5 ms per unit test, 400 ms per integration test and 8 s per E2E test, how long does a suite of 1,200 / 150 / 25 take?",
+     "hint": "Multiply and add.",
+     "solution": "1,200 x 0.005 = 6 s; 150 x 0.4 = 60 s; 25 x 8 = 200 s. Total **266 s**, about **4.4 minutes**. The 25 E2E tests take 75% of the time although they are under 2% of the tests, which is typical."
+    },
+    {
+     "q": "Why does an E2E failure usually take longer to diagnose than a unit test failure? Give the information you would capture to shorten it.",
+     "hint": "How many places could be at fault?",
+     "solution": "An E2E test passes through the browser, front-end code, network, server, database and other services, so a failure could originate in any of them, or in the environment. A unit failure names one function and shows expected versus actual. To shorten E2E diagnosis capture: screenshots or a video, page HTML, browser console errors, the network requests and responses, server logs filtered by a request or run id, and the test data used."
+    },
+    {
+     "q": "A microservice mostly translates requests between two other services and has almost no logic of its own. Would you still follow a classic pyramid? Justify.",
+     "hint": "Where are its bugs likely to be?",
+     "solution": "Not strictly. Its risk lies in the **seams**: request and response formats, error mapping, timeouts and retries. Unit tests of trivial mapping functions add little. I would weight integration tests more heavily (against fakes of both neighbours and contract tests with them), keep a few unit tests for non-trivial mapping and error logic, and rely on a handful of E2E tests owned at the system level. The principle, test at the cheapest layer that catches the failure, still holds; the cheapest layer here is integration."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Explain the test pyramid and the reasoning behind its shape.",
+     "a": "It is a guideline for the mix of tests: **many unit tests** at the base, **fewer integration tests** in the middle and **few end-to-end tests** at the top. The shape follows cost: going up, tests become slower, more expensive to maintain, more prone to flakiness and harder to diagnose, while gaining realism. So most checks should sit where they are cheap and precise, and the expensive layers should cover only what lower ones cannot see, such as wiring and full journeys. A typical healthy suite runs in minutes on every change. The caveat is that it is a heuristic; the right mix depends on where a system's risk lives."
+    },
+    {
+     "level": "intermediate",
+     "q": "Your team's CI takes 45 minutes and fails randomly. How would you use the pyramid idea to fix it?",
+     "a": "First measure: runtime and flake rate per test, grouped by layer. Usually most time and most flakes come from a large E2E or UI layer. I would identify E2E tests that really check logic (validation, calculations, permissions) and move those checks down to unit or API-level tests, keeping E2E for critical journeys. I would quarantine flaky tests so they stop blocking, fix their causes, and parallelise what remains. Where logic cannot be unit tested because it is tangled with the user interface or database, I would refactor it out. The goal is fast, trusted feedback on every change, with a full suite nightly."
+    },
+    {
+     "level": "senior",
+     "q": "Some engineers argue for a testing trophy with mostly integration tests instead of a pyramid. When do you agree?",
+     "a": "I agree when a system's risk is mainly in **integration**: front-end applications built from framework components, services that mostly orchestrate other services, or code where unit tests would need so many mocks that they test the mocks. There, tests that render a component with its real children, or run a service against a real database and fakes of its neighbours, catch more real bugs per minute of runtime. I disagree when there is dense domain logic, such as pricing, scheduling or calculations, where unit tests are faster and more precise. Both shapes share the principle: put each check at the cheapest layer that catches the failure, and measure speed and flakiness."
+    }
+   ],
+   "remember": [
+    "Many unit, some integration, few end-to-end tests.",
+    "Going up buys realism with speed, precision and stability.",
+    "Test each behaviour at the cheapest layer that can catch it.",
+    "The ice-cream cone (mostly slow tests) means slow, flaky, costly feedback.",
+    "Flakiness compounds: 0.995^300 is only 22%."
+   ]
+  },
+  "mocks-stubs-fakes": {
+   "first_principles": "A unit rarely works alone: it reads the clock, calls a payment provider, saves to a database, sends emails. Testing it with the real collaborators makes tests slow, non-deterministic (time and networks change), dangerous (real emails, real charges) and sometimes impossible (how do you make a real provider time out on demand?). **Test doubles** are stand-ins for collaborators, named after stunt doubles in films. Different jobs need different doubles: a **stub** feeds the unit fixed answers, a **fake** is a lightweight working implementation, a **mock** records calls so the test can verify what the unit did. Doubles make unit tests fast and controllable. Their cost is that each double encodes an assumption about the real collaborator, and if that assumption is wrong or becomes outdated, the test keeps passing while production breaks.",
+   "intuition": "Picture a flight simulator. A **stub** is a recorded weather report: whatever happens, it says \"crosswind 20 knots\", so you can practise that one situation. A **fake** is a simplified but working model of the aircraft: it really responds to the controls, just without the real engines. A **mock** is the instructor with a checklist: it does not fly anything, it notes whether you pressed the right buttons in the right order. All three let you train safely, and none of them is the real sky.",
+   "steps": [
+    "**Make dependencies replaceable.** A double can only be used if the unit receives its collaborators instead of creating them: pass the clock, repository or mailer in as an argument or constructor parameter (**dependency injection**). Code that calls `datetime.now()` or opens a connection deep inside is hard to test without patching.",
+    "**Stub what the unit reads.** A **stub** returns fixed values: \"the time is 09:00\", \"the weather service says 30 degrees\", \"the provider returns a decline\". Use stubs to put the unit into a specific situation, including errors and timeouts that are hard to trigger for real. Assert on the unit's **output**, not on the stub.",
+    "**Fake what the unit stores.** A **fake** works, but in a simplified way: an in-memory repository with a dictionary, a fake file system, a local SMTP sink. Fakes allow realistic sequences (save, then load) without the real infrastructure. Keep fakes honest: if the real database enforces unique emails, the fake should too.",
+    "**Mock what the unit must do.** A **mock** records calls so the test can check interactions: `mailer.send.assert_called_once_with(to=..., subject=...)`. Use mocks when the important behaviour **is** the call, such as sending a notification or publishing an event, and the effect is not visible in a return value. (A **spy** is a similar double that wraps a real object and records calls to it.)",
+    "**Avoid over-mocking.** Mock at boundaries you do not own or that are slow or non-deterministic: network, clock, randomness, email, payment. Do not mock your own simple classes or, worst of all, the unit under test. Tests that verify every internal call break on every refactor and mostly test the mocks.",
+    "**Keep doubles faithful.** Use specification-checked mocks (`create_autospec` in Python) so a misspelled method or wrong arguments fail. Back each important double with an integration or contract test against the real collaborator, so a change in the real interface turns something red."
+   ],
+   "examples": [
+    {
+     "title": "A stub for the clock",
+     "level": "basic",
+     "problem": "`greeting()` says Good morning before 12:00, Good afternoon before 18:00, otherwise Good evening. It reads the real clock unless a time is passed in. Test the boundaries with stubbed times.",
+     "solution": "Calling the real clock would make the test pass or fail depending on when it runs. Passing `now` in is a minimal form of dependency injection; the fixed `datetime` values act as **stubs** for \"what time is it?\".\n\n| Hour | Expected | Why |\n|---|---|---|\n| 9 | Good morning | 9 < 12 |\n| 11 | Good morning | last morning hour |\n| 12 | Good afternoon | 12 is not < 12 (boundary) |\n| 17 | Good afternoon | 17 < 18 |\n| 18 | Good evening | boundary |\n\nAll five match. With a stub, the boundary hours 12 and 18 can be tested deterministically at any time of day. In production, `greeting()` with no argument still reads the real clock, so callers need no change.",
+     "code": {
+      "lang": "python",
+      "src": "from datetime import datetime\n\ndef greeting(now=None):\n    now = now or datetime.now()            # real clock only when nothing is injected\n    if now.hour < 12:\n        return \"Good morning\"\n    if now.hour < 18:\n        return \"Good afternoon\"\n    return \"Good evening\"\n\n# stubs: fixed answers for \"what time is it?\"\nfor h in (9, 11, 12, 17, 18):\n    print(h, greeting(datetime(2026, 12, 15, h, 0)))\n",
+      "output": "9 Good morning\n11 Good morning\n12 Good afternoon\n17 Good afternoon\n18 Good evening"
+     }
+    },
+    {
+     "title": "A fake for storage, a mock for email",
+     "level": "exam",
+     "problem": "`place_order` validates the total, saves the order and sends a confirmation email. Test it with an in-memory fake repository and a mock mailer: check the saved data, the exact email call, and that a rejected order sends nothing.",
+     "solution": "- The **fake** `InMemoryOrders` really stores and returns data, so the test can check the outcome: `orders.get(7)` is **20**.\n- The **mock** mailer records calls. `assert_called_once_with(to=..., subject=\"Order 7 confirmed\")` verifies the interaction exactly: one call, these arguments. `call_count` is 1 and the recorded subject is \"Order 7 confirmed\".\n- For a total of 0, `place_order` raises `ValueError` before saving or sending; `mailer2.send.assert_not_called()` passes, so no email went out for a rejected order.\n\nWhy a mock for the mailer but a fake for storage? Sending an email has no return value to assert; the call **is** the behaviour. Storage has observable state, so a fake lets the test assert on results instead of on calls, which survives refactoring better.",
+     "code": {
+      "lang": "python",
+      "src": "from unittest.mock import Mock\n\nclass InMemoryOrders:                       # a fake: small but really works\n    def __init__(self):\n        self.rows = {}\n    def save(self, oid, total):\n        self.rows[oid] = total\n    def get(self, oid):\n        return self.rows.get(oid)\n\ndef place_order(oid, total, orders, mailer):\n    if total <= 0:\n        raise ValueError(\"total must be positive\")\n    orders.save(oid, total)\n    mailer.send(to=\"ana@example.com\", subject=f\"Order {oid} confirmed\")\n\norders, mailer = InMemoryOrders(), Mock()     # mailer is a mock: it records calls\nplace_order(7, 20, orders, mailer)\nprint(\"fake stored:\", orders.get(7))\nmailer.send.assert_called_once_with(to=\"ana@example.com\", subject=\"Order 7 confirmed\")\nprint(\"mock calls:\", mailer.send.call_count, mailer.send.call_args.kwargs[\"subject\"])\n\nmailer2 = Mock()\ntry:\n    place_order(8, 0, InMemoryOrders(), mailer2)\nexcept ValueError:\n    pass\nmailer2.send.assert_not_called()\nprint(\"no email for a rejected order:\", mailer2.send.call_count == 0)\n",
+      "output": "fake stored: 20\nmock calls: 1 Order 7 confirmed\nno email for a rejected order: True"
+     }
+    },
+    {
+     "title": "The mock that accepts anything",
+     "level": "tricky",
+     "problem": "`notify` calls `mailer.sendd(...)`, a typo; `notify_ok` calls `send` with a missing argument. What happens with a plain `Mock()` and with `create_autospec(Mailer, instance=True)`?",
+     "solution": "A plain `Mock` creates any attribute on demand, so `mailer.sendd(...)` silently succeeds and records 1 call. The test passes; in production the real `Mailer` has no `sendd`, and the code crashes with `AttributeError` on the first order. This is **mock drift** in its simplest form.\n\n`create_autospec` builds the mock from the real class's interface:\n\n- `sendd` does not exist on `Mailer`, so the mock raises **AttributeError**, exactly as production would.\n- `send(\"ana@example.com\")` lacks the required `subject`, so the mock checks the signature and raises **TypeError**.\n\nAutospec catches name and signature mismatches, but not behavioural ones (for example, the real mailer rejecting long subjects). That still needs an integration or contract test against the real thing.",
+     "code": {
+      "lang": "python",
+      "src": "from unittest.mock import Mock, create_autospec\n\nclass Mailer:\n    def send(self, to, subject):\n        raise RuntimeError(\"would send a real email\")\n\ndef notify(mailer):\n    mailer.sendd(to=\"ana@example.com\", subject=\"hi\")      # typo in the method name\n\nloose = Mock()\nnotify(loose)\nprint(\"plain Mock accepted the typo; calls recorded:\", loose.sendd.call_count)\n\nstrict = create_autospec(Mailer, instance=True)\ntry:\n    notify(strict)\nexcept AttributeError:\n    print(\"autospec mock rejected the typo: AttributeError\")\n\ndef notify_ok(mailer):\n    mailer.send(\"ana@example.com\")                        # missing the subject argument\ntry:\n    notify_ok(strict)\nexcept TypeError:\n    print(\"autospec mock rejected the wrong signature: TypeError\")\n",
+      "output": "plain Mock accepted the typo; calls recorded: 1\nautospec mock rejected the typo: AttributeError\nautospec mock rejected the wrong signature: TypeError"
+     }
+    }
+   ],
+   "exam_angle": "Expect definitions and matching: **stub** (returns canned answers to feed the unit), **fake** (simplified working implementation, such as an in-memory database), **mock** (records and verifies interactions), sometimes **spy** and **dummy** (passed but never used). A classic question is \"stub versus mock\": a stub controls inputs and you assert on the unit's output (state verification); a mock is itself asserted on (behaviour verification). Scenario items ask which double to use for a clock, a payment gateway, an email sender or a database. Traps: mocking the unit under test, over-mocking so tests break on refactors, and mocks that drift from the real interface, which is why integration tests are still needed.",
+   "practice": [
+    {
+     "q": "Choose a double for each and justify: (a) the current time in a function that decides if a coupon has expired; (b) a repository in tests of an order service that saves then loads orders; (c) an SMS sender that must be called once when a parcel ships.",
+     "hint": "Feed input, simulate storage, or verify a call?",
+     "solution": "(a) **Stub** the clock: feed fixed times on both sides of the expiry moment and assert on the returned decision. (b) **Fake** repository (in memory): realistic save-then-load sequences, assertions on state. (c) **Mock** the SMS sender: the behaviour is the call itself, so assert it was called once with the right number and text."
+    },
+    {
+     "q": "Using `unittest.mock`, write a test that a function `charge(gateway, amount)` returns \"declined\" when the gateway's `pay` method returns `{\"status\": \"declined\"}`.",
+     "hint": "Configure return_value.",
+     "solution": "```python\nfrom unittest.mock import Mock\n\ndef test_declined_payment_is_reported():\n    gateway = Mock()\n    gateway.pay.return_value = {\"status\": \"declined\"}   # stub behaviour\n    result = charge(gateway, 20)\n    assert result == \"declined\"\n    gateway.pay.assert_called_once_with(20)               # optional: verify the call\n```\nHere the mock object is used mainly as a stub; the key assertion is on the function's output."
+    },
+    {
+     "q": "A test suite mocks the database layer everywhere. After a schema change renames a column, all tests stay green and production fails. Explain and propose a fix to the testing strategy.",
+     "hint": "What did the mocks know about the schema?",
+     "solution": "The mocks encoded the old interface and never ran SQL, so they could not notice the rename: the tests were checking agreement with the mocks, not with the database. Fix: keep mocks for unit tests of business logic, but add **integration tests** of the repository layer against a real database engine with migrations applied, run in CI. Optionally make the domain logic independent of the repository through an interface with a fake that is itself tested against the same contract as the real implementation."
+    },
+    {
+     "q": "How would you test that a function retries three times when a remote API times out, then gives up with an error, without waiting for real timeouts?",
+     "hint": "Stub raising, mock counting, fake sleep.",
+     "solution": "Inject the API client and the sleep function. Use a double whose method raises a timeout exception every time (`side_effect = TimeoutError()`), call the function, and assert that it raises the documented error, that the client method was called **3** times (`call_count == 3`), and that the injected sleep was called with the expected backoff delays (for example 1, 2 seconds). With `side_effect = [TimeoutError(), TimeoutError(), {\"ok\": True}]` a second test checks that success on the third attempt is returned."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between a stub, a fake and a mock?",
+     "a": "A **stub** returns canned answers so the unit can be placed in a chosen situation, such as \"the clock says 09:00\" or \"the gateway declines\"; the test then asserts on the unit's output. A **fake** is a simplified working implementation, such as an in-memory repository, used when the test needs realistic behaviour without real infrastructure. A **mock** records how it was called so the test can verify interactions, such as \"send was called once with this address\". Many libraries use one object type for all three, so the distinction is about the role in the test. I prefer state checks with stubs and fakes, and use mocks where the call itself is the behaviour."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do you tell when a test suite is over-mocked, and what do you do about it?",
+     "a": "Signs: tests that set up five mocks to test ten lines; assertions mostly about which internal methods were called in which order; tests that break on every refactor although behaviour is unchanged; and production bugs at seams that the green suite never saw. I fix it by mocking only at **boundaries** I do not own or cannot control, such as network, clock, randomness and external services, using real objects for my own simple classes, and asserting on outcomes rather than calls. Where many mocks are needed, the code often has too many dependencies, so I refactor towards smaller units or move logic into pure functions."
+    },
+    {
+     "level": "senior",
+     "q": "How do you stop mocks of an external service from drifting away from the real service over time?",
+     "a": "I treat the double as a claim that must be verified. Mocks are generated from the real interface where possible, autospec in Python or typed clients, so names and signatures cannot drift. The behaviour encoded in fakes or recorded responses is checked by **contract tests**: either the provider verifies consumer expectations in its pipeline, or my side runs the same test suite against both the fake and the real sandbox on a schedule. Recorded fixtures are refreshed periodically and diffed. And a few integration tests against the real service catch what contracts miss, run outside the main blocking path if the service is slow."
+    }
+   ],
+   "remember": [
+    "Stub: feeds fixed answers. Fake: simplified working version. Mock: records and verifies calls.",
+    "Make collaborators injectable so doubles can replace them.",
+    "Mock at boundaries you do not own; never mock the unit under test.",
+    "Prefer asserting outcomes over asserting calls.",
+    "Autospec and integration tests keep doubles honest."
+   ]
+  },
+  "tdd": {
+   "first_principles": "Writing tests after the code has two weaknesses. The tests tend to confirm what the code does rather than what it should do, because their expectations are read off the implementation; and some code turns out to be hard to test, because it was designed without tests in mind, so those parts go untested. **Test-driven development** (TDD) reverses the order in very small steps: write one failing test that describes the next small behaviour, write the simplest code that makes it pass, then improve the design while all tests stay green. The test comes from the requirement, so it can disagree with the code. Every line of code is written to satisfy a test, and design pressure towards small, testable units comes for free. The costs are discipline, slower starts, and awkwardness when the problem itself is not yet understood.",
+   "intuition": "TDD is **climbing with a rope and anchors**. Each test is an anchor you fix into the rock before moving up: you know it holds because you tugged it (watched it fail, then pass). Then you climb a small step (the code), clip in, and tidy your rope (refactor). You never climb far above your last anchor, so a slip costs a few minutes, not the whole climb. Writing all the code first and testing afterwards is free-climbing to the top and then deciding where the anchors should have been.",
+   "steps": [
+    "**Red: write one small failing test.** Pick the next smallest behaviour, such as `to_roman(1) == \"I\"`, and write the test as if the code existed. Run it and **watch it fail** for the expected reason (missing function or wrong value). A test you never saw fail might not be able to fail at all.",
+    "**Green: make it pass with the simplest code.** Write the least code that passes, even if it looks naive: `return \"I\"`. This feels silly but keeps steps tiny and makes the next test necessary, so the tests drive the generality rather than your guesses about future needs.",
+    "**Refactor: improve the design with tests green.** Remove duplication, rename, extract functions, replace special cases with a general rule. Run the tests after each small change. Refactoring changes structure, not behaviour, and the growing suite is the safety net that makes it cheap.",
+    "**Triangulate with the next test.** Add a test that the naive code fails (`to_roman(3) == \"III\"`), forcing a more general implementation (`\"I\" * n`). Each new example pushes the code one step towards the real rule; special cases accumulate until a refactor turns them into a table or algorithm.",
+    "**Keep cycles short.** A full red-green-refactor cycle usually takes minutes. If you are red for long, the step was too big: undo it and take a smaller one. Commit at green states, so you can always return to working code.",
+    "**Know where TDD fits.** It shines for logic with clear rules: calculations, parsers, validation, state machines, bug fixes (write the failing test for the bug first). It is awkward for exploratory work where the problem is unclear (explore with a throwaway spike first, then test-drive the real code), for visual layout, and for thin glue over external systems."
+   ],
+   "examples": [
+    {
+     "title": "Test-driving Roman numerals",
+     "level": "basic",
+     "problem": "Six tests are written one at a time: 1 is I, 3 is III, 4 is IV, 5 is V, 9 is IX, 14 is XIV. Four code versions were written along the way, each the simplest that passed the tests existing at that moment. Show how each version scores against all six tests.",
+     "solution": "| Version | Written after test | Code idea | Score on all six |\n|---|---|---|---|\n| v1 | 1 (I) | `return \"I\"` | `.FFFFF` |\n| v2 | 2 (III) | `\"I\" * n` | `..FFFF` |\n| v3 | 4 (IV, V) | special cases for 4 and 5 | `....FF` |\n| v4 | 6 (IX, XIV) | refactor into a value table | `......` |\n\nEach version passes every test written before it (green) and fails the next one (the new red), which is exactly the rhythm. At v3 the special cases begin to repeat, a signal to refactor: v4 replaces them with a table of (10, X), (9, IX), (5, V), (4, IV), (1, I) and a greedy loop. For 14: take X (4 left), then IV: XIV. The table also handles cases no test mentioned yet, such as 8 (VIII), which a new test can now confirm.",
+     "code": {
+      "lang": "python",
+      "src": "# Each version is the simplest code that passed the tests written so far.\ndef v1(n):\n    return \"I\"\n\ndef v2(n):\n    return \"I\" * n\n\ndef v3(n):\n    if n == 4:\n        return \"IV\"\n    if n == 5:\n        return \"V\"\n    return \"I\" * n\n\ndef v4(n):                                   # after refactoring the special cases into a table\n    out = \"\"\n    for value, letters in ((10, \"X\"), (9, \"IX\"), (5, \"V\"), (4, \"IV\"), (1, \"I\")):\n        while n >= value:\n            out += letters\n            n -= value\n    return out\n\ntests = [(1, \"I\"), (3, \"III\"), (4, \"IV\"), (5, \"V\"), (9, \"IX\"), (14, \"XIV\")]\nwritten = [1, 2, 4, 6]                       # how many tests existed when each version was written\nfor (name, fn), k in zip(((\"v1\", v1), (\"v2\", v2), (\"v3\", v3), (\"v4\", v4)), written):\n    results = \"\".join(\".\" if fn(n) == want else \"F\" for n, want in tests)\n    print(f\"{name}: tests so far {k}, all six: {results}\")\n",
+      "output": "v1: tests so far 1, all six: .FFFFF\nv2: tests so far 2, all six: ..FFFF\nv3: tests so far 4, all six: ....FF\nv4: tests so far 6, all six: ......"
+     }
+    },
+    {
+     "title": "Test-after copies the bug",
+     "level": "exam",
+     "problem": "The specification says delivery is free for orders of 50 or more. The code says `total > 50`. One developer writes tests after the code by recording what it returns for 49, 50 and 51. Another writes the same three tests first, from the specification. Compare.",
+     "solution": "Test-after records the current outputs: 49 costs 5, **50 costs 5**, 51 costs 0. Since the expectations were copied from the code, all tests pass, and the bug at 50 is now **locked in** by a test that defends it.\n\nTest-first takes expectations from the specification: 49 costs 5, 50 costs **0**, 51 costs 0. Run against the code, the test for 50 fails (\"got 5\"), pointing at `>` versus `>=`.\n\nThe difference is the **source of truth**. Tests are valuable because they are independent of the code; deriving expectations from the specification keeps them independent. TDD enforces that by making the code not exist yet, but the lesson holds even when you test afterwards: never compute expected values by running the code under test.",
+     "code": {
+      "lang": "python",
+      "src": "def shipping(total):\n    return 0 if total > 50 else 5            # spec: free at 50 or more\n\n# test-after: expectations copied from what the code printed\nafter = {49: shipping(49), 50: shipping(50), 51: shipping(51)}\nprint(\"test-after expectations:\", after, \"-> all pass:\", all(shipping(k) == v for k, v in after.items()))\n\n# test-first: expectations written from the specification before the code existed\nspec = {49: 5, 50: 0, 51: 0}\nprint(\"test-first:\", {k: (\"pass\" if shipping(k) == v else f\"FAIL got {shipping(k)}\") for k, v in spec.items()})\n",
+      "output": "test-after expectations: {49: 5, 50: 5, 51: 0} -> all pass: True\ntest-first: {49: 'pass', 50: 'FAIL got 5', 51: 'pass'}"
+     }
+    },
+    {
+     "title": "A bug fix done the TDD way",
+     "level": "tricky",
+     "problem": "A user reports that `slugify(\"Hello  World\")` (two spaces) produces `hello--world`. Walk through fixing it with TDD, including what you check at each step and one trap.",
+     "solution": "1. **Red**: write `test_multiple_spaces_become_one_hyphen`: `assert slugify(\"Hello  World\") == \"hello-world\"`. Run it: it fails with `'hello--world'`. This proves the test reproduces the report.\n2. **Green**: change the implementation from replacing each space to replacing **runs** of non-alphanumeric characters, for example `re.sub(r\"[^a-z0-9]+\", \"-\", s.lower())`. Run the new test: green. Run the **whole** suite: an older test `slugify(\" Hi \") == \"hi\"` now fails with `'-hi-'`, because leading and trailing runs also become hyphens.\n3. Still green-seeking: add `.strip(\"-\")`. All tests pass.\n4. **Refactor**: tidy names, maybe precompile the pattern; tests stay green. Commit test and fix together.\n\nThe trap: running only the new test. The suite caught a regression introduced by the fix, which is the safety net TDD builds."
+    }
+   ],
+   "exam_angle": "Expect the cycle in order (red, green, refactor) with what happens in each, and why the test must fail first (to prove it can detect the missing behaviour). Questions contrast TDD with test-after (test-first expectations come from the specification and drive testable design) and ask about benefits (fast feedback, high coverage as a side effect, safe refactoring, simpler designs) and limits (unclear requirements, user interfaces, heavy external dependencies, learning curve). Traps: \"TDD means writing all tests before any code\" (no: one test at a time), skipping the refactor step, and equating TDD with testing in general. Know that bug fixes in TDD start with a failing test that reproduces the bug.",
+   "practice": [
+    {
+     "q": "Write the first three red-green steps for a function `is_valid_pin(s)` that accepts exactly 4 digits.",
+     "hint": "One behaviour per cycle; simplest code each time.",
+     "solution": "Cycle 1: test `is_valid_pin(\"1234\") is True`; simplest code `return True`. Cycle 2: test `is_valid_pin(\"123\") is False`; code `return len(s) == 4`. Cycle 3: test `is_valid_pin(\"12a4\") is False`; code `return len(s) == 4 and s.isdigit()`. Later cycles: `\"\"`, `\"12345\"`, and whether non-ASCII digits count (`\"١٢٣٤\".isdigit()` is True, so the specification must decide; `s.isascii()` may be needed)."
+    },
+    {
+     "q": "A developer says: \"I do TDD: I write the whole feature, then write tests until coverage is 90%.\" What is missing?",
+     "hint": "Order and size of steps.",
+     "solution": "That is test-after with a coverage target, not TDD. Missing: writing **each** test **before** its code, watching it fail, writing the simplest code to pass, and refactoring under green, in short cycles. As a result the tests are likely shaped by the implementation (and may encode its bugs), and the design received no feedback from testability."
+    },
+    {
+     "q": "Why does TDD insist on the \"simplest code that passes\", even code that is obviously incomplete like `return \"I\"`?",
+     "hint": "What forces the next test?",
+     "solution": "Small steps keep you in a working state and make each new test meaningful: if the code is already general, the next test passes immediately and you never see it fail, so you cannot be sure it tests anything. The deliberately naive code forces you to add tests that demand the generality (triangulation), so every behaviour of the final code is covered by a test that once failed. It also prevents speculative code written for imagined requirements."
+    },
+    {
+     "q": "Your team must build a feature on top of an unfamiliar third-party API whose behaviour is unclear. How would you combine exploration with TDD?",
+     "hint": "Spike, then test-drive.",
+     "solution": "Start with a time-boxed **spike**: throwaway code that calls the API to learn its behaviour, error cases and data shapes, with no tests. Record what you learned, including sample responses. Then delete the spike and test-drive the real code: put the API behind a small adapter interface, write tests for your logic using stubs built from the recorded responses, and add a few integration tests for the adapter against the real API or sandbox. TDD drives your logic; the spike removed the uncertainty that made TDD awkward."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Walk me through the red-green-refactor cycle.",
+     "a": "**Red**: I write one small test for the next behaviour and run it, watching it fail for the expected reason, which proves the test can detect the missing behaviour. **Green**: I write the simplest code that makes it pass, without generalising ahead of the tests. **Refactor**: with everything green, I clean up names, remove duplication and improve structure, rerunning tests after each change. Then I pick the next behaviour. Cycles take minutes, and I commit at green points. For example, `to_roman(1)` first passes with `return \"I\"`; the test for 3 forces `\"I\" * n`, and so on until a refactor introduces the general table."
+    },
+    {
+     "level": "intermediate",
+     "q": "What are the honest benefits and costs of TDD?",
+     "a": "Benefits: tests come from requirements, so they can disagree with the code; designs become modular because untestable code is painful to write test-first; coverage is high as a by-product; and refactoring is safe because a suite grew alongside the code. Defect-rate improvements are reported in studies, though results vary with context and skill. Costs: it feels slower at first, it needs practice to choose small steps, it is awkward for exploratory work, visual layout and thin integration code, and a badly practised TDD produces brittle tests tied to implementation details. I use it most for dense logic and for every bug fix."
+    },
+    {
+     "level": "senior",
+     "q": "How would you introduce TDD to a team working on a large legacy codebase without tests?",
+     "a": "Not by mandate. I would start where it pays off immediately: every bug fix begins with a failing test that reproduces it, and every new piece of logic is test-driven. For legacy code that must change, I first add **characterisation tests** that pin current behaviour, then break dependencies with small, safe refactorings (extracting functions, injecting collaborators) to create seams where tests can attach. Pairing and short practice sessions on katas spread the skill. I would measure lead time and escaped defects in the areas touched, rather than coverage, and accept that untouched legacy code may remain untested."
+    }
+   ],
+   "remember": [
+    "Red: one small failing test. Green: simplest passing code. Refactor: clean up under green.",
+    "Always watch a new test fail first.",
+    "Expected values come from the specification, never from the code.",
+    "One test at a time, in cycles of minutes; commit at green.",
+    "Fix bugs test-first: the failing test reproduces the report."
+   ]
+  },
+  "code-coverage": {
+   "first_principles": "A test suite can have hundreds of tests and still never run some parts of the code: an error handler, a rarely taken branch, a whole module. Before tooling, nobody could see those blind spots. **Code coverage** tools fill the gap: they watch which lines or branches execute while the tests run and report the share. The map is genuinely useful: 0% on a function means no test would notice if it were deleted or broken. But the number answers only \"did this code run?\", not \"did any test check that it ran correctly?\", so it measures test **reach**, not test **quality**. Organisations that turned coverage into a target learned this the hard way: assertion-free tests push the number up and catch nothing. The cost of coverage is small (some runtime overhead); the cost of misreading it is large.",
+   "intuition": "Coverage is a **highlighter run over the code** while the tests execute: every line that ran gets coloured. Uncoloured lines are certain blind spots. Coloured lines are not certainly checked, though: a student who highlights every line of a textbook has \"read\" it all, but that says nothing about whether they understood it. A line can be executed by a test that asserts nothing, or asserts only for one input while the line is wrong for others.",
+   "steps": [
+    "**How it is measured.** A coverage tool hooks into execution (in Python through the same tracing mechanism debuggers use, in other languages by instrumenting compiled code), records each line or branch that runs during the test suite, and compares that with all executable lines. Line coverage = lines executed / executable lines.",
+    "**Line (statement) coverage.** Was each line executed at least once? It is the weakest common measure: an `if` without an `else` can be fully covered by one test that takes the true branch, leaving the \"condition false\" behaviour untested.",
+    "**Branch (decision) coverage.** Was each possible outcome of every decision taken, both true and false for each `if`, every `case`, each loop entered and skipped? It is stricter than line coverage and finds missing tests for the implicit \"else\". Two `if`s give 4 outcomes to cover.",
+    "**Stronger criteria exist.** **Condition** coverage requires each boolean sub-condition (`a` and `b` in `a and b`) to be both true and false; **path** coverage requires every route through the function, which grows exponentially (two independent `if`s give 4 paths, ten give 1,024). These are used selectively, for example in safety-critical software.",
+    "**What coverage cannot tell you.** It does not know whether results were **checked**; whether the code is right for inputs other than those tested; or whether code is **missing** altogether (a forgotten requirement has no lines to leave uncovered). 100% coverage with a bug is easy to produce.",
+    "**Use it as a map and a floor.** Read the report to find untested risky code, especially uncovered branches in error handling and business rules. Teams often set a sensible floor for new or changed code (for example 70-80% branch coverage) rather than chasing 100% everywhere. To judge test **strength**, use review and mutation testing."
+   ],
+   "examples": [
+    {
+     "title": "Measure line coverage yourself",
+     "level": "basic",
+     "problem": "`shipping(total, express)` has 6 body lines: base cost 5, free from 50, plus 10 for express. Measure which share of the lines runs for the test input (60, True) and for (20, False).",
+     "solution": "A tracing function records the line numbers executed inside `shipping`, exactly as a coverage tool does.\n\n- (60, True): `cost = 5`, the first `if` (true), `cost = 0`, the second `if` (true), `cost += 10`, `return`: all **6/6 = 100%**.\n- (20, False): `cost = 5`, first `if` (false, skips `cost = 0`), second `if` (false, skips `cost += 10`), `return`: **4/6 = 67%**.\n\nThe first test alone reaches 100% line coverage. That sounds complete, yet the next example shows it never checked what happens when either condition is false.",
+     "code": {
+      "lang": "python",
+      "src": "import sys\n\ndef shipping(total, express):\n    cost = 5\n    if total >= 50:\n        cost = 0\n    if express:\n        cost += 10\n    return cost\n\ndef run_with_coverage(calls):\n    code = shipping.__code__\n    body = set(range(code.co_firstlineno + 1, code.co_firstlineno + 7))   # the 6 body lines\n    hit = set()\n    def tracer(frame, event, arg):\n        if frame.f_code is code and event == \"line\":\n            hit.add(frame.f_lineno)\n        return tracer\n    sys.settrace(tracer)\n    for args in calls:\n        shipping(*args)\n    sys.settrace(None)\n    return f\"{len(hit & body)}/{len(body)} lines = {len(hit & body) / len(body):.0%}\"\n\nprint(\"test (60, True): \", run_with_coverage([(60, True)]))\nprint(\"test (20, False):\", run_with_coverage([(20, False)]))\n",
+      "output": "test (60, True):  6/6 lines = 100%\ntest (20, False): 4/6 lines = 67%"
+     }
+    },
+    {
+     "title": "100% lines, 50% branches",
+     "level": "exam",
+     "problem": "For the same function, count the branch outcomes (each `if` true or false) covered by the single test (60, True), then by adding (20, False). How many tests does branch coverage need, and how many for full path coverage?",
+     "solution": "Two decisions, each with a true and a false outcome: **4** branch outcomes.\n\n- Test (60, True): both `if`s true. Outcomes covered: (if at line 2, true), (if at line 4, true): **2/4 = 50%**, although line coverage is 100%.\n- Adding (20, False): both false. Now all **4/4** outcomes are covered.\n\nSo **2 tests** achieve full branch coverage. Full **path** coverage needs every combination of outcomes: true-true, true-false, false-true, false-false, **4** tests. Branch coverage revealed that the \"under 50 and not express\" behaviour was untested; a bug there (say `cost = 4` hidden in an `else`) would have survived the first test.",
+     "code": {
+      "lang": "python",
+      "src": "import sys\n\ndef shipping(total, express):\n    cost = 5\n    if total >= 50:\n        cost = 0\n    if express:\n        cost += 10\n    return cost\n\ndef branches_taken(calls):\n    first = shipping.__code__.co_firstlineno\n    if1, if2 = first + 2, first + 4                  # the two `if` lines\n    seen, prev = set(), None\n    def tracer(frame, event, arg):\n        nonlocal prev\n        if frame.f_code is shipping.__code__ and event == \"line\":\n            if prev in (if1, if2):\n                taken = frame.f_lineno == prev + 1   # next line is the if's body?\n                seen.add((prev - first, taken))\n            prev = frame.f_lineno\n        return tracer\n    for args in calls:\n        prev = None\n        sys.settrace(tracer)\n        shipping(*args)\n        sys.settrace(None)\n    return sorted(seen)\n\none = branches_taken([(60, True)])\ntwo = branches_taken([(60, True), (20, False)])\nprint(\"one test, branch outcomes:\", one, f\"-> {len(one)}/4\")\nprint(\"two tests, branch outcomes:\", two, f\"-> {len(two)}/4\")\n",
+      "output": "one test, branch outcomes: [(2, True), (4, True)] -> 2/4\ntwo tests, branch outcomes: [(2, False), (2, True), (4, False), (4, True)] -> 4/4"
+     }
+    },
+    {
+     "title": "Fully covered and still wrong",
+     "level": "tricky",
+     "problem": "`mean(values)` returns `sum(values) // len(values)`. The only test asserts `mean([2, 4]) == 3` and passes, giving 100% line and branch coverage. What is wrong, and which inputs reveal it?",
+     "solution": "`//` is floor division. For [2, 4], 6 // 2 = 3, which equals the true mean, so the test passes and covers every line.\n\nOther inputs show the bug:\n\n- [1, 2]: 3 // 2 = **1**, but the mean is 1.5.\n- [-1, -2]: -3 // 2 = **-2** (floor rounds towards minus infinity), but the mean is -1.5.\n\nCoverage was complete because the line **ran**; it was wrong because the chosen input happened to be one where floor and true division agree (an even sum). The lesson: coverage measures reach, while correctness depends on choosing inputs that could expose a fault, here an odd sum and negatives. Mutation testing would flag this: changing `//` to `/` does not break the test.",
+     "code": {
+      "lang": "python",
+      "src": "def mean(values):\n    return sum(values) // len(values)        # bug: floor division\n\ndef test_mean():\n    assert mean([2, 4]) == 3                  # covers 100% of mean's lines\n\ntest_mean()\nprint(\"test passed; line coverage of mean: 100%\")\nprint(\"but mean([1, 2]) =\", mean([1, 2]), \"instead of 1.5\")\nprint(\"and mean([-1, -2]) =\", mean([-1, -2]), \"instead of -1.5\")\n",
+      "output": "test passed; line coverage of mean: 100%\nbut mean([1, 2]) = 1 instead of 1.5\nand mean([-1, -2]) = -2 instead of -1.5"
+     }
+    }
+   ],
+   "exam_angle": "Expect calculation items (\"8 of 10 statements executed: line coverage?\"), the minimum number of tests for statement versus branch coverage of a small function, and the ordering of criteria by strength (statement < branch < condition and path). The most common conceptual question: \"does 100% coverage mean the code is bug-free?\" Answer no, with reasons: coverage shows execution, not checking; untested inputs; missing code; assertion-free tests. Traps: an `if` without `else` (line coverage can hit 100% with only the true branch), and counting paths, which multiply (n independent decisions give 2^n paths). Be ready to recommend healthy use: a map of blind spots and a floor, not a target, complemented by mutation testing.",
+   "practice": [
+    {
+     "q": "A function has 40 executable lines; tests execute 34. What is the line coverage? If 6 of 10 branch outcomes are taken, what is branch coverage?",
+     "hint": "Executed over total.",
+     "solution": "Line coverage = 34 / 40 = **85%**. Branch coverage = 6 / 10 = **60%**. The gap suggests several conditions are only tested on one side."
+    },
+    {
+     "q": "Minimum tests for 100% statement coverage and for 100% branch coverage of:\n\n```python\ndef f(x):\n    y = 0\n    if x > 0:\n        y = 1\n    return y\n```",
+     "hint": "The if has no else.",
+     "solution": "Statement coverage: **1** test with x > 0 executes all four lines. Branch coverage: **2** tests, one with x > 0 and one with x <= 0, because the false outcome of the `if` (skipping `y = 1`) must also be taken."
+    },
+    {
+     "q": "A manager wants 100% line coverage across the whole codebase by next quarter. Give two risks and a better proposal.",
+     "hint": "Goodhart: a measure that becomes a target...",
+     "solution": "Risks: (1) people write assertion-free or trivial tests (getters, generated code) to hit the number, which costs time and catches nothing; (2) the last few percent are often defensive error paths that are expensive to reach, so effort goes to low-value areas while risky logic may still be weakly asserted. Proposal: a branch-coverage floor on **new and changed** code (for example 80%), review of uncovered branches in critical modules, regression tests for every bug, and mutation testing on core logic to measure whether tests actually detect faults."
+    },
+    {
+     "q": "How many paths does a function with 5 independent if statements (no else-if chains, no loops) have? How many tests give full branch coverage at minimum?",
+     "hint": "Paths multiply; branches add.",
+     "solution": "Paths: 2^5 = **32**. Branch coverage needs every `if` true at least once and false at least once; two tests (all true, then all false) can do it if the conditions are independent, so the minimum is **2**. The gap between 2 and 32 shows why full path coverage is rarely practical, and why bugs in specific combinations can survive full branch coverage."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What does code coverage measure, and what doesn't it tell you?",
+     "a": "It measures which parts of the code **executed** while the tests ran: lines, branches, functions or conditions, as a percentage. It tells you where there is definitely no test, which is valuable. It does not tell you whether the executed code was **checked**: a test without assertions still produces coverage. It also cannot see inputs you did not try, such as a floor division that only fails for odd sums, or code that is missing altogether. So 100% coverage does not mean bug-free. I use it as a map of blind spots and a floor for new code, not as a goal in itself."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why is branch coverage usually more useful than line coverage?",
+     "a": "Because line coverage can reach 100% while whole behaviours are untested. An `if` without an `else` is fully line-covered by one test where the condition is true; the case where it is false, the implicit else, never runs, and a bug there survives. Branch coverage requires each decision to go both ways, so it exposes exactly those missing tests, which are often the error and edge cases. It costs nothing extra to collect with most tools. It is still not proof: combinations of branches (paths) and wrong results on executed branches remain invisible, so I pair it with good test design and occasional mutation testing."
+    },
+    {
+     "level": "senior",
+     "q": "You inherit a service with 92% coverage but frequent production bugs. How do you find out what is wrong with the tests?",
+     "a": "High coverage with escaped bugs usually means weak **assertions** or tests at the wrong level. I would map recent incidents to code and check whether tests covered those lines; usually they did, which confirms the issue is checking, not reach. I would sample tests for missing or vague assertions and heavy mocking that hides seam bugs, run mutation testing on the modules behind the incidents to quantify surviving mutants, and look for missing integration tests where faults occurred between components. Then I would fix process: regression test per incident, reviews that read assertions, and mutation score tracked for critical code instead of raw coverage."
+    }
+   ],
+   "remember": [
+    "Coverage measures what ran, not what was checked.",
+    "Branch coverage beats line coverage: it tests the implicit else.",
+    "n independent ifs: 2 tests can cover all branches, but there are 2^n paths.",
+    "100% coverage with a bug is easy; missing code is never uncovered.",
+    "Use coverage as a map and a floor, not a target."
+   ]
+  },
+  "black-white-box": {
+   "first_principles": "There are two sources of knowledge for designing tests: what the software is **supposed** to do (requirements, specifications, user expectations) and what the code **actually** contains (its branches, loops and paths). Each source has a blind spot. Looking only at the code, you cannot notice a requirement nobody implemented, because absent code has no branches to cover. Looking only at the requirements, you cannot know whether a hidden branch, a special case or dead code exists inside. **Black-box testing** designs tests from behaviour without looking inside; **white-box testing** designs them from the internal structure. The two names describe where test ideas come from, not different tools, and mature testing uses both because they find different faults. **Grey-box** testing sits in between, using partial knowledge such as the database layout.",
+   "intuition": "Think of inspecting a vending machine. The black-box inspector reads the label (\"exact change, 2 for a drink, refunds on cancel\"), then tries coins, cancels and empty slots from the outside. The white-box inspector opens the panel and makes sure every lever and gear moves at least once. The first will notice that the cancel button does nothing at all, a missing feature no gear reveals. The second will find a hidden gear that dispenses two drinks when a specific coin is used, a path no label mentions.",
+   "steps": [
+    "**Black-box: start from the specification.** Treat the software as a closed box with inputs and outputs. Derive tests from requirements, user stories and documentation, without reading the code. Testers, product owners and users can design such tests, and the tests survive any rewrite of the implementation.",
+    "**Black-box techniques.** Equivalence partitioning and boundary value analysis for inputs; **decision tables** for combinations of conditions (each rule a column); **state transition** testing for behaviour that depends on history, such as an account that locks after three failed logins; **use-case** testing for user journeys.",
+    "**White-box: start from the structure.** Read the code and design tests so that structure is exercised: every statement, every branch outcome, conditions inside compound expressions, loop boundaries (zero, one, many iterations). Developers usually write these tests, and coverage tools measure them.",
+    "**White-box measures.** Statement and branch coverage; condition coverage; path coverage. **Cyclomatic complexity**, the number of decisions plus one for a single function, gives the number of linearly independent paths, a useful count of basis tests and a warning sign when large.",
+    "**Know each one's blind spot.** Black-box cannot see which code ran, so it can miss hidden special cases and dead code. White-box cannot see missing requirements, and may test what the code does rather than what it should do. Their union is stronger than either alone.",
+    "**Grey-box and test levels.** Grey-box uses limited internal knowledge, such as the database schema or the API contract, to design external tests. Unit tests are typically white-box; acceptance, system and E2E tests are typically black-box; integration tests are often grey-box."
+   ],
+   "examples": [
+    {
+     "title": "Each approach catches what the other misses",
+     "level": "basic",
+     "problem": "Specification: VIP codes give 20%, SAVE5 gives 5%, anything else 0%; codes are case-insensitive and surrounding spaces are ignored. The code checks `code.startswith(\"VIP\")` and `code == \"SAVE5\"`. Design white-box tests (one per return path) and black-box tests (from the specification). What does each find?",
+     "solution": "White-box reads the code: three return statements, so three tests: \"VIP7\" (20), \"SAVE5\" (5), \"XYZ\" (0). All **3/3 pass**: every statement and branch is covered.\n\nBlack-box reads the specification and includes its rules on case and spaces: \"vip7\" (expect 20), \" SAVE5 \" (expect 5), \"save5\" (expect 5), \"\" (expect 0). Only the empty code passes: **1/4**. The code has **no** case-folding or trimming at all.\n\nWhite-box testing could never find this, because the missing normalisation has no lines to cover: 100% branch coverage on code that does not implement two requirements. The fix is `code = code.strip().upper()` at the top; the white-box tests still pass afterwards.",
+     "code": {
+      "lang": "python",
+      "src": "def discount(code):\n    if code.startswith(\"VIP\"):\n        return 20\n    if code == \"SAVE5\":\n        return 5\n    return 0\n\n# Specification: VIP codes give 20%, SAVE5 gives 5%, anything else 0%.\n# Codes are case-insensitive; surrounding spaces are ignored.\nwhite_box = {\"VIP7\": 20, \"SAVE5\": 5, \"XYZ\": 0}             # one test per return path\nblack_box = {\"vip7\": 20, \" SAVE5 \": 5, \"save5\": 5, \"\": 0}  # from the specification\nfor name, cases in ((\"white-box\", white_box), (\"black-box\", black_box)):\n    fails = [c for c, want in cases.items() if discount(c) != want]\n    print(f\"{name}: {len(cases) - len(fails)}/{len(cases)} pass, failing inputs: {fails}\")\n",
+      "output": "white-box: 3/3 pass, failing inputs: []\nblack-box: 1/4 pass, failing inputs: ['vip7', ' SAVE5 ', 'save5']"
+     }
+    },
+    {
+     "title": "Branches, paths and cyclomatic complexity",
+     "level": "exam",
+     "problem": "`fee(weight, international)` starts at 4, adds 3 if weight > 2, then doubles if international. Count the paths, list each path's fee, find the minimum tests for branch coverage, and compute the cyclomatic complexity.",
+     "solution": "Two independent decisions give 2 x 2 = **4 paths**:\n\n| Heavy? | International? | Fee |\n|---|---|---|\n| no | no | 4 |\n| no | yes | 4 x 2 = 8 |\n| yes | no | 4 + 3 = 7 |\n| yes | yes | (4 + 3) x 2 = 14 |\n\n**Branch coverage**: each decision true once and false once. Two tests suffice: (5 kg, international) takes both true (fee 14), and (1 kg, domestic) takes both false (fee 4).\n\n**Cyclomatic complexity** = decisions + 1 = 2 + 1 = **3**: three linearly independent paths form a basis, for example false-false, true-false and false-true; the fourth (true-true) is a combination of them. So: branch coverage 2 tests, basis paths 3, all paths 4. With ten such decisions, paths would be 1,024 while complexity is 11.",
+     "code": {
+      "lang": "python",
+      "src": "from itertools import product\n\ndef fee(weight, international):\n    fee = 4\n    if weight > 2:            # decision 1\n        fee += 3\n    if international:         # decision 2\n        fee *= 2\n    return fee\n\npaths = {}\nfor heavy, intl in product((False, True), repeat=2):\n    w = 5 if heavy else 1\n    paths[(heavy, intl)] = fee(w, intl)\nprint(\"all paths (heavy, international) -> fee:\", paths)\nbranch_set = [(5, True), (1, False)]\nprint(\"two tests cover every branch outcome:\", [fee(*t) for t in branch_set])\nprint(\"cyclomatic complexity = decisions + 1 =\", 2 + 1)\n",
+      "output": "all paths (heavy, international) -> fee: {(False, False): 4, (False, True): 8, (True, False): 7, (True, True): 14}\ntwo tests cover every branch outcome: [14, 4]\ncyclomatic complexity = decisions + 1 = 3"
+     }
+    },
+    {
+     "title": "A decision table from a requirement",
+     "level": "tricky",
+     "problem": "Black-box only: \"A loan is approved if the applicant is 18 or older and either has income of at least 30,000 or has a guarantor. Applicants under 18 are always rejected.\" Build a decision table and pick the tests.",
+     "solution": "Conditions: adult (A), income at least 30,000 (I), guarantor (G). 2^3 = 8 combinations:\n\n| Rule | A | I | G | Approve? |\n|---|---|---|---|---|\n| 1 | Y | Y | Y | yes |\n| 2 | Y | Y | N | yes |\n| 3 | Y | N | Y | yes |\n| 4 | Y | N | N | **no** |\n| 5-8 | N | any | any | no |\n\nRules 5 to 8 collapse into one (\"under 18: reject\"), so **5 tests** cover every distinct rule: rules 1, 2, 3, 4 and one under-18 case (choose an under-18 applicant **with** high income and a guarantor, to prove age overrides everything). Add boundary values on the numbers: age 17 and 18, income 29,999 and 30,000. The table also exposes questions for the product owner, such as whether a guarantor needs income checks, before any code exists."
+    }
+   ],
+   "exam_angle": "Expect a comparison table: black-box (based on specification, done by testers or users, techniques such as equivalence partitioning, boundary values, decision tables, state transitions) versus white-box (based on code, done by developers, statement, branch, condition and path coverage). Typical questions: \"which approach finds a missing requirement?\" (black-box) and \"which finds unreachable or untested branches?\" (white-box). Calculations appear: minimum tests for statement or branch coverage, number of paths, cyclomatic complexity (decisions + 1, or E - N + 2 on a control-flow graph). Know the alternative names (glass-box, structural, behavioural) and grey-box. A trap: thinking one approach is simply better; they are complementary.",
+   "practice": [
+    {
+     "q": "Classify each as black-box or white-box: (a) tests designed from a user story's acceptance criteria; (b) tests designed so every `catch` block executes; (c) boundary values on an age field from the form specification; (d) a loop tested with 0, 1 and many iterations after reading the code.",
+     "hint": "Where did the test idea come from?",
+     "solution": "(a) **Black-box** (requirement). (b) **White-box** (structure: exception paths). (c) **Black-box** (specification of inputs). (d) **White-box** (loop structure read from the code), although 0/1/many is a habit black-box testers also use for collections."
+    },
+    {
+     "q": "A function's control-flow graph has 9 edges and 7 nodes. What is its cyclomatic complexity, and what does the number mean for testing?",
+     "hint": "M = E - N + 2 for one connected component.",
+     "solution": "M = 9 - 7 + 2 = **4**. There are 4 linearly independent paths, so a basis-path test set needs 4 tests; it is also an upper bound on the tests needed for branch coverage. Values above about 10 usually suggest splitting the function."
+    },
+    {
+     "q": "An account locks after three consecutive failed logins; a successful login resets the count; an administrator can unlock. Using state-transition testing, list the states and three important transition tests.",
+     "hint": "States: active with a failure count, locked.",
+     "solution": "States: Active(0), Active(1), Active(2), Locked. Tests: (1) three wrong passwords from Active(0) lead to Locked, and a correct password then still fails; (2) two wrong passwords then a correct one returns to Active(0), so two more wrong passwords do **not** lock (the count was reset); (3) from Locked, administrator unlock returns to Active(0) and login works. Also test an invalid transition: a correct password while Locked does not unlock."
+    },
+    {
+     "q": "A team achieves 100% branch coverage on a tax module, yet auditors find that a reduced tax rate for books was never implemented. Which testing approach would have found this, and why couldn't coverage?",
+     "hint": "Absent code has no branches.",
+     "solution": "**Black-box** testing from the tax rules: a test case \"a book is taxed at the reduced rate\" taken from the specification would have failed. Coverage measures execution of existing code; the reduced-rate rule was never written, so there were no lines or branches to leave uncovered. Only tests derived from requirements can detect missing behaviour."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Compare black-box and white-box testing and say when you would use each.",
+     "a": "**Black-box** testing designs tests from the specification and observable behaviour without looking at the code, using techniques like equivalence partitioning, boundary values and decision tables; it finds missing or wrong features and survives rewrites. **White-box** testing designs tests from the code's structure, aiming at statements, branches and paths; it finds untested branches, hidden special cases and dead code. I use both: black-box thinking for acceptance and API tests and for choosing inputs in unit tests, white-box thinking to make sure error paths and tricky branches are exercised. Each catches faults the other is blind to, for example a missing requirement versus an untested else."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is cyclomatic complexity, and how do you use it in testing and code review?",
+     "a": "It is the number of linearly independent paths through a function, computed as decisions plus one, or edges minus nodes plus two on the control-flow graph. In testing it gives the size of a basis-path test set and an upper bound for tests needed for branch coverage. In review I treat high values, say above 10 to 15, as a signal: such functions are hard to test exhaustively and hard to understand, so I look for ways to split them or replace nested conditionals with tables or polymorphism. It is a heuristic: a flat switch with many cases can score high and still be simple to read."
+    },
+    {
+     "level": "senior",
+     "q": "How would you organise testing responsibilities between developers and dedicated testers in terms of black-box and white-box work?",
+     "a": "Developers own white-box and most black-box testing of their units and services: unit tests driven from requirements, branch coverage of risky logic, integration tests at their seams. Testers, or quality-focused engineers, bring an independent black-box view: they turn requirements into acceptance criteria early with the product owner, design decision tables and state models for complex rules, and do exploratory testing that scripted tests miss. They also improve the test system, such as tooling and test data. The key is early collaboration, so specifications are testable before code exists, rather than testers receiving finished code to break."
+    }
+   ],
+   "remember": [
+    "Black-box: tests from the specification. White-box: tests from the code's structure.",
+    "Black-box finds missing features; white-box finds untested branches.",
+    "Cyclomatic complexity = decisions + 1 = basis paths.",
+    "Branch coverage needs fewer tests than path coverage: 2 versus 2^n.",
+    "Decision tables turn combined rules into one test per rule."
+   ]
+  },
+  "regression-testing": {
+   "first_principles": "Software is a web of dependencies. A change to the rounding of one function alters invoices, reports and receipts that call it; upgrading a library alters how dates parse everywhere. The person making the change usually cannot see every dependent. A **regression** is a behaviour that used to work and stops working after a change, and regression bugs are especially costly because users had relied on the old behaviour. **Regression testing** means re-running existing tests after changes to catch such breakage. Before automation it was a manual checklist repeated before releases, which was slow and therefore rare, so regressions accumulated between releases. Automated suites run on every change make regression testing continuous. Its costs are the growing runtime of the suite and the upkeep of tests whose expectations change legitimately.",
+   "intuition": "A regression suite is a **ratchet**. Every bug fixed, with a test added, clicks the ratchet one notch: that behaviour can no longer slip back. Without tests, quality behaves like a spring; you push it up by fixing bugs, and every change lets it slide back a little. The more notches you add, the more confidently people can change code, because whatever they break, the ratchet holds and tells them where.",
+   "steps": [
+    "**Keep every test and run it after every change.** The regression suite is simply all the automated tests you have, run continuously. A continuous integration (CI) server runs it for each commit or pull request, so a regression is detected within minutes and linked to the change that caused it.",
+    "**Turn every bug into a test first.** When a bug is reported, write a test that reproduces it and watch it fail; fix the code; watch it pass; keep it forever. That bug can then never return silently. Name the test after the behaviour, optionally referencing the issue number.",
+    "**Expect regressions from fixes and refactors.** Fixes are a common source of new bugs: the fix changes a shared function and breaks another caller. Refactors and dependency upgrades are the other big sources. The value of the suite shows exactly in these changes.",
+    "**Select tests when the suite is large.** Running everything on every change may take too long. **Test selection** runs first the tests that exercise the changed code (using coverage maps or dependency graphs), then the full suite before merging or nightly. **Prioritisation** orders tests so the most likely to fail run first.",
+    "**Smoke and sanity checks after deployment.** A small, fast set of checks of the main paths (a **smoke test**) runs right after each deployment; a **sanity check** quickly verifies a specific fix in the deployed system. They catch problems that only appear in the real environment.",
+    "**Maintain the suite.** Delete or rewrite tests whose claims are obsolete; fix or quarantine flaky tests, which destroy trust; keep runtime in check. When a requirement changes, update the expectation deliberately and review that change; never \"fix\" a red regression test just by copying the new output into it."
+   ],
+   "examples": [
+    {
+     "title": "A fix that breaks something else",
+     "level": "basic",
+     "problem": "Version 1 rounds line totals with `round(price * qty, 2)`. To \"fix\" a complaint, version 2 truncates: `int(price * qty * 100) / 100`. Run the existing three tests (single line, three coffees, a two-line invoice) against both versions. What does the suite report, and why?",
+     "solution": "v1 passes all three. v2 passes the single-line and coffee tests but **fails** `test_invoice_two_lines`, which expects 19.99 + 3 x 0.35 = 19.99 + 1.05 = **21.04**.\n\nWhy? `19.99 * 100` is `1998.9999999999998` in binary floating point, and `int()` truncates it to 1998, so the line total becomes **19.98** and the invoice 21.03. The \"fix\" introduced a regression in a case its author never looked at.\n\nThe suite caught it at the change, before release, and pointed at the affected behaviour. Proper fix: keep rounding (or use integer cents / `Decimal`), and add a test that captures the original complaint precisely, so both behaviours are protected.",
+     "code": {
+      "lang": "python",
+      "src": "def line_total_v1(price, qty):\n    return round(price * qty, 2)\n\ndef line_total_v2(price, qty):              # \"fix\" for a reported rounding complaint\n    return int(price * qty * 100) / 100     # truncates instead of rounding\n\ndef invoice(lines, line_total):\n    return round(sum(line_total(p, q) for p, q in lines), 2)\n\ntests = {\n    \"test_single_line\":          lambda lt: lt(2.50, 4) == 10.00,\n    \"test_three_coffees\":        lambda lt: lt(1.15, 3) == 3.45,\n    \"test_invoice_two_lines\":    lambda lt: invoice([(19.99, 1), (0.35, 3)], lt) == 21.04,\n}\nfor name, lt in ((\"v1\", line_total_v1), (\"v2\", line_total_v2)):\n    print(name, {t: (\"pass\" if check(lt) else \"FAIL\") for t, check in tests.items()})\nprint(\"v2 line_total(19.99, 1) =\", line_total_v2(19.99, 1), \"because 19.99 * 100 =\", repr(19.99 * 100))\n",
+      "output": "v1 {'test_single_line': 'pass', 'test_three_coffees': 'pass', 'test_invoice_two_lines': 'pass'}\nv2 {'test_single_line': 'pass', 'test_three_coffees': 'pass', 'test_invoice_two_lines': 'FAIL'}\nv2 line_total(19.99, 1) = 19.98 because 19.99 * 100 = 1998.9999999999998"
+     }
+    },
+    {
+     "title": "Selecting tests from a change",
+     "level": "exam",
+     "problem": "A coverage run recorded which modules each of six tests exercises. Which tests should run first for a change to `pricing`, to `email`, and to `payment`?",
+     "solution": "Select every test whose module set intersects the changed modules:\n\n| Change | Tests selected | Count |\n|---|---|---|\n| pricing | cart_total, checkout_flow, receipt_email, vat_rounding | 4/6 |\n| email | password_reset, receipt_email | 2/6 |\n| payment | checkout_flow | 1/6 |\n\nA payment change runs one test instead of six, giving feedback in a fraction of the time. Two cautions: the map must be refreshed as code changes, and dependencies the map cannot see (configuration, data files, dynamic calls) can be missed. So selection gives **fast first feedback**, and the **full** suite still runs before merge or nightly.",
+     "code": {
+      "lang": "python",
+      "src": "# Which tests exercise which modules (recorded from a coverage run).\ncovers = {\n    \"test_cart_total\":       {\"cart\", \"pricing\"},\n    \"test_vat_rounding\":     {\"pricing\"},\n    \"test_login\":            {\"auth\"},\n    \"test_checkout_flow\":    {\"cart\", \"pricing\", \"payment\", \"auth\"},\n    \"test_password_reset\":   {\"auth\", \"email\"},\n    \"test_receipt_email\":    {\"email\", \"pricing\"},\n}\n\ndef select(changed):\n    return sorted(t for t, mods in covers.items() if mods & changed)\n\nfor changed in ({\"pricing\"}, {\"email\"}, {\"payment\"}):\n    picked = select(changed)\n    print(f\"changed {sorted(changed)}: run {len(picked)}/{len(covers)} -> {picked}\")\n",
+      "output": "changed ['pricing']: run 4/6 -> ['test_cart_total', 'test_checkout_flow', 'test_receipt_email', 'test_vat_rounding']\nchanged ['email']: run 2/6 -> ['test_password_reset', 'test_receipt_email']\nchanged ['payment']: run 1/6 -> ['test_checkout_flow']"
+     }
+    },
+    {
+     "title": "The ratchet holds during a refactor",
+     "level": "tricky",
+     "problem": "Three past bugs each left a regression test: lowercase codes rejected (101), trailing space rejected (117), empty code accepted (142). Later someone \"simplifies\" `accepts` to `code.upper() in valid`. Which old bug comes back?",
+     "solution": "The current code normalises with `strip().upper()`; all three regression tests pass.\n\nThe refactor drops `strip()`:\n\n- \"save5\".upper() is \"SAVE5\": bug 101 stays fixed.\n- \"VIP10 \".upper() is \"VIP10 \" with the space, not in `valid`: **bug 117 returns**.\n- \"\" is still rejected: bug 142 stays fixed.\n\nThe regression test for 117 fails immediately and names the old bug, so the reviewer knows exactly why `strip()` was there. Without it, the simplification looks harmless and the bug would reach users a second time. This is the main reason to keep bug tests forever: the knowledge of why the code is shaped as it is lives in the tests, not in anyone's memory.",
+     "code": {
+      "lang": "python",
+      "src": "def normalise_code(code):\n    return code.strip().upper()\n\nvalid = {\"SAVE5\", \"VIP10\"}\n\ndef accepts(code):\n    return normalise_code(code) in valid\n\n# Regression tests: each one is a bug that once reached users.\nregressions = {\n    \"bug-101 lowercase code rejected\":     (\"save5\", True),\n    \"bug-117 trailing space rejected\":     (\"VIP10 \", True),\n    \"bug-142 empty code accepted\":         (\"\", False),\n}\nfor name, (code, want) in regressions.items():\n    print(f\"{'pass' if accepts(code) == want else 'FAIL'}  {name}\")\n\ndef accepts_refactored(code):            # a later \"simplification\"\n    return code.upper() in valid\nprint(\"after refactor:\", [n.split()[0] for n, (c, w) in regressions.items() if accepts_refactored(c) != w], \"fail\")\n",
+      "output": "pass  bug-101 lowercase code rejected\npass  bug-117 trailing space rejected\npass  bug-142 empty code accepted\nafter refactor: ['bug-117'] fail"
+     }
+    }
+   ],
+   "exam_angle": "Expect a definition (re-running tests after changes to ensure existing behaviour still works) and the distinction from **retesting** or confirmation testing (checking that a specific fixed bug is now fixed). Questions ask when regression testing is needed (bug fixes, new features, refactoring, configuration or environment changes, library upgrades), why automation suits it (repetitive, frequent), and how to manage a large suite (selection, prioritisation, minimisation). Know smoke versus sanity testing. Traps: believing a green regression suite proves the absence of bugs; running regression tests only before releases; and fixing bugs without adding tests. Be ready to explain the \"test for every bug\" habit and its value.",
+   "practice": [
+    {
+     "q": "Distinguish retesting from regression testing with an example after a bug fix to the discount calculation.",
+     "hint": "Is the fix working, or did it break anything else?",
+     "solution": "**Retesting** (confirmation testing): re-run the specific failing case, such as `discount(\"save5\")` now returns 5, to confirm the fix. **Regression testing**: re-run the broader suite (invoice totals, receipts, checkout) to confirm the fix did not break behaviour elsewhere that uses the discount function."
+    },
+    {
+     "q": "List four kinds of change that should trigger regression testing even though no application code changed.",
+     "hint": "The environment counts.",
+     "solution": "(1) A library or framework upgrade. (2) A language runtime or operating-system upgrade. (3) A configuration change (feature flags, time zone, database settings). (4) A database schema migration or a change to an external service's API. Any of these can change behaviour without a line of your code changing."
+    },
+    {
+     "q": "A full regression suite takes 3 hours. Propose a layered schedule that still catches regressions quickly.",
+     "hint": "Fast subset on every change, more later.",
+     "solution": "On every commit: unit tests plus tests selected by changed files (minutes). Before merging: the full unit and integration layers, parallelised. Nightly: the full suite including slow E2E and performance checks. After each deployment: a smoke test of critical paths. Meanwhile, profile the suite to cut the 3 hours: parallelise, remove duplicates, move slow E2E checks down to faster layers, and fix flaky tests."
+    },
+    {
+     "q": "A product rule changes: free delivery moves from 50 to 40. Ten regression tests now fail. What is the right way to update them, and what is the wrong way?",
+     "hint": "Expectations come from the new specification.",
+     "solution": "Right: update the tests deliberately from the **new** rule, including new boundary values 39 and 40, review the change in the same pull request as the code, and check each failing test really relates to the rule change (any unrelated failure is a regression). Wrong: blindly overwrite expectations with whatever the new code outputs, which can lock in a new bug and erase the protection the tests provided."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is a regression, and how do you protect against them?",
+     "a": "A regression is behaviour that used to work and breaks after a change, such as a fix, a refactor, a dependency upgrade or a configuration change. I protect against them with an automated test suite run on every change in CI, so breakage is caught within minutes and tied to the change that caused it. The most important habit is turning every bug into a test before fixing it, which ratchets quality: that bug cannot quietly return. After deployment, smoke tests check the main paths. A green suite does not prove there are no bugs, only that the behaviours we check still hold."
+    },
+    {
+     "level": "intermediate",
+     "q": "Your regression suite takes too long to run on every pull request. What are your options?",
+     "a": "First measure where the time goes. Then: **parallelise** across machines; **select** tests affected by the change using coverage or dependency maps, with the full suite run before merge or nightly; **prioritise** tests that failed recently or cover risky areas so failures appear early; move slow E2E checks of logic down to unit or API tests; remove duplicate tests; and fix slow fixtures such as databases recreated per test. I would set a budget, for example ten minutes for pull-request feedback, and treat exceeding it as a defect, because slow suites get skipped."
+    },
+    {
+     "level": "senior",
+     "q": "How do you decide which tests to delete from a large, old regression suite?",
+     "a": "A test is worth keeping if it can fail for a reason someone cares about and is cheap enough relative to that. I look at data: tests that have never failed in years and duplicate coverage of other tests are candidates, especially if slow; tests that fail only flakily are fixed or removed; tests asserting obsolete behaviour or implementation details go. Coverage and mutation data show whether removing a test loses detection power, which is the safe check. Bug regression tests get extra protection, because their value is in rare events. Deletions are reviewed like code changes."
+    }
+   ],
+   "remember": [
+    "A regression is something that used to work and broke after a change.",
+    "Run the suite on every change, not only before releases.",
+    "Every bug becomes a test before it is fixed: the ratchet.",
+    "Large suites: select and prioritise first, run everything before merge or nightly.",
+    "Update expectations from the specification, never from new output."
+   ]
+  },
+  "acceptance-bdd": {
+   "first_principles": "Many failed projects built exactly what developers understood, which was not what customers meant. A requirement such as \"free delivery for big orders\" sounds clear until someone asks whether 50 is big, whether it includes tax, and what happens with a discount. **Acceptance tests** answer \"did we build the right thing?\" by checking the system against the customer's criteria. **Behaviour-driven development** (BDD) goes further and uses concrete examples, written together by the product owner, a tester and a developer before building, as the requirement itself. Written as Given, When, Then, the examples are readable by everyone and can be automated, so the specification and the test are the same text. The costs: meetings to agree examples, glue code connecting text to the system, and scenarios that rot if they become long scripts.",
+   "intuition": "A BDD scenario is a **contract written in examples**. Instead of a rule (\"big orders ship free\"), the parties sign three concrete cases: a cart of 49 pays 5, a cart of 50 pays nothing, a cart of 60 pays nothing. Examples are where hidden disagreements surface, because people who nod at a vague rule disagree about specific numbers. Then the contract is made executable, so every build checks that the system still honours what was signed.",
+   "steps": [
+    "**Acceptance criteria belong to the story.** Each user story (\"as a shopper I want free delivery on big orders so that I buy more\") comes with acceptance criteria: the conditions under which the customer accepts it as done. They describe behaviour from the user's point of view, not implementation.",
+    "**Discover examples together.** In a short conversation often called the **three amigos** (product owner, tester, developer), turn each criterion into concrete examples, including boundaries and exceptions: 49, 50, 60, an empty cart, a discount that drops the total below 50. Questions nobody can answer become decisions before any code is written.",
+    "**Write scenarios as Given, When, Then.** **Given** the context (a cart totalling 60), **When** the event (the customer opens the checkout), **Then** the outcome (delivery costs 0). Use business language, one behaviour per scenario. **Scenario outlines** repeat one scenario over a table of examples.",
+    "**Connect steps to code.** **Step definitions** are functions matched to step text, usually by patterns with parameters: \"a cart totalling (\\d+)\" creates a cart with that total. Tools in many languages read plain-text feature files and run the matching step definitions; the scenario passes if no step fails.",
+    "**Automate at the right level.** A scenario describes behaviour, not the path through the user interface. Most step definitions should call the application's service layer or API, which is fast and stable; only a few scenarios need to drive the browser. Declarative steps (\"the customer pays\") keep scenarios valid when screens change.",
+    "**User acceptance testing is different.** **UAT** is when real users or the customer try the system in a realistic environment before release and formally accept it. Automated acceptance tests reduce surprises in UAT but do not replace the customer's own judgement of fitness for purpose."
+   ],
+   "examples": [
+    {
+     "title": "A tiny step-definition runner",
+     "level": "basic",
+     "problem": "Run the scenario \"Free delivery over the limit\" (Given a cart totalling 60, When the customer opens the checkout, Then delivery costs 0) by matching each line to a step definition with a regular expression. What happens if someone rewords a step?",
+     "solution": "Each step definition registers a pattern. The runner strips the keyword (Given, When, Then), finds the pattern that matches the rest of the line in full, and calls the function with the captured groups and a shared context:\n\n1. \"a cart totalling (\\d+)\" captures \"60\": the context's total is 60.\n2. \"the customer opens the checkout\": calls `delivery_cost(60)`, which is 0 because 60 >= 50.\n3. \"delivery costs (\\d+)\" captures \"0\" and asserts the delivery equals 0. The scenario **passes**.\n\nRewording \"opens the checkout\" to \"goes to checkout\" matches no pattern, so the runner reports an **undefined step** instead of silently skipping it. Real tools behave the same way. This keeps text and automation in sync, but it is also why teams agree on a shared step vocabulary.",
+     "code": {
+      "lang": "python",
+      "src": "import re\n\ndef delivery_cost(cart_total):\n    return 0 if cart_total >= 50 else 5\n\nSTEPS = []\ndef step(pattern):\n    def register(fn):\n        STEPS.append((re.compile(pattern), fn))\n        return fn\n    return register\n\n@step(r\"a cart totalling (\\d+)\")\ndef given_cart(ctx, total):\n    ctx[\"total\"] = int(total)\n\n@step(r\"the customer opens the checkout\")\ndef when_checkout(ctx):\n    ctx[\"delivery\"] = delivery_cost(ctx[\"total\"])\n\n@step(r\"delivery costs (\\d+)\")\ndef then_delivery(ctx, cost):\n    assert ctx[\"delivery\"] == int(cost), f\"delivery was {ctx['delivery']}\"\n\ndef run(scenario):\n    ctx = {}\n    for line in scenario.strip().splitlines()[1:]:\n        keyword, text = line.strip().split(\" \", 1)\n        for pattern, fn in STEPS:\n            m = pattern.fullmatch(text)\n            if m:\n                fn(ctx, *m.groups())\n                break\n        else:\n            return f\"undefined step: {text}\"\n    return \"passed\"\n\nscenario = \"\"\"\nScenario: Free delivery over the limit\n  Given a cart totalling 60\n  When the customer opens the checkout\n  Then delivery costs 0\n\"\"\"\nprint(run(scenario))\nprint(run(scenario.replace(\"opens the checkout\", \"goes to checkout\")))\n",
+      "output": "passed\nundefined step: the customer goes to checkout"
+     }
+    },
+    {
+     "title": "A scenario outline finds a boundary bug",
+     "level": "exam",
+     "problem": "The three amigos agreed on examples for free delivery: 49 pays 5, 50 pays 0, 51 pays 0, an empty cart (0) pays 5. Run them as a scenario outline against code written `cart_total > 50`.",
+     "solution": "A scenario outline is one Given/When/Then template with placeholders (`<total>`, `<cost>`) and a table of examples, each row run as its own scenario.\n\n| total | expected | got | result |\n|---|---|---|---|\n| 49 | 5 | 5 | passed |\n| 50 | 0 | **5** | **FAILED** |\n| 51 | 0 | 0 | passed |\n| 0 | 5 | 5 | passed |\n\nThe developer read \"over 50\" in an old note and wrote `>`; the agreed example says 50 is free. The failing row points at the misunderstanding in business terms (\"a cart of exactly 50\"), which is easier to discuss with the product owner than a line of code. The value came from the conversation that produced row 50 at all: it is the boundary-value technique, applied by the whole team.",
+     "code": {
+      "lang": "python",
+      "src": "def delivery_cost(cart_total):\n    return 0 if cart_total > 50 else 5          # bug: the rule is 50 or more\n\noutline = \"Given a cart totalling <total> / When the customer opens the checkout / Then delivery costs <cost>\"\nprint(\"Scenario Outline:\", outline)\nexamples = [(49, 5), (50, 0), (51, 0), (0, 5)]\nfor total, cost in examples:\n    got = delivery_cost(total)\n    print(f\"total {total:>2}: expected {cost}, got {got} -> {'passed' if got == cost else 'FAILED'}\")\n",
+      "output": "Scenario Outline: Given a cart totalling <total> / When the customer opens the checkout / Then delivery costs <cost>\ntotal 49: expected 5, got 5 -> passed\ntotal 50: expected 0, got 5 -> FAILED\ntotal 51: expected 0, got 0 -> passed\ntotal  0: expected 5, got 5 -> passed"
+     }
+    },
+    {
+     "title": "Imperative versus declarative scenarios",
+     "level": "tricky",
+     "problem": "Rewrite this scenario so it states behaviour, not clicks, and explain why the rewrite is more durable:\n\n```text\nGiven I open \"/login\"\nAnd I type \"ana@example.com\" into \"#email\"\nAnd I type \"secret1\" into \"#pw\"\nAnd I click \"#btn-7\"\nAnd I click the third link in the menu\nThen I see \"Welcome back\" in \".hdr span\"\n```",
+     "solution": "The original is **imperative**: it scripts the user interface. Every redesign (a renamed field, a new menu item, a changed CSS class) breaks it, and a product owner cannot tell what behaviour it protects.\n\nDeclarative version:\n\n```text\nScenario: Returning customer is greeted by name\n  Given Ana has an account\n  When Ana logs in\n  Then she is greeted as a returning customer\n```\n\nWhy it lasts: it names the behaviour in business language; the mechanics (which fields, which button, or calling the login API directly) live in step definitions, written once and changed in one place. The same scenario can run fast against the service layer and occasionally through the browser. It is also shorter and readable in a review with the customer, which is the point of BDD."
+    }
+   ],
+   "exam_angle": "Expect definitions: acceptance testing (does the system meet the customer's needs?), user acceptance testing (UAT, real users sign off), alpha and beta testing, and BDD with its Given, When, Then format. Questions may ask you to write a scenario from a user story, to identify which part of a scenario is context, event and outcome, or to explain step definitions and scenario outlines. The classic contrast: verification (\"built it right\", unit tests) versus validation (\"built the right thing\", acceptance tests). Traps: scenarios written as long click scripts, BDD done by developers alone (missing the shared understanding), and confusing acceptance tests with unit tests. Know that good scenarios use business language and one behaviour each.",
+   "practice": [
+    {
+     "q": "Write a Given/When/Then scenario for: \"A customer who enters a wrong password three times is locked out for 15 minutes.\"",
+     "hint": "Context, event, outcome; business words.",
+     "solution": "```text\nScenario: Account is locked after three failed logins\n  Given Ana has an active account\n  And Ana has entered a wrong password twice\n  When Ana enters a wrong password again\n  Then Ana's account is locked for 15 minutes\n  And Ana is told when she can try again\n```\nA second scenario should cover the boundary: after 15 minutes the correct password works."
+    },
+    {
+     "q": "Turn this rule into a scenario outline with a table of at least five examples: \"Orders under 20 pay 4 delivery; 20 to 49.99 pay 2; 50 or more ship free.\"",
+     "hint": "Boundaries on both borders.",
+     "solution": "```text\nScenario Outline: Delivery charge depends on order total\n  Given a cart totalling <total>\n  When the customer opens the checkout\n  Then delivery costs <cost>\n\n  Examples:\n    | total | cost |\n    | 19.99 | 4    |\n    | 20.00 | 2    |\n    | 49.99 | 2    |\n    | 50.00 | 0    |\n    | 0.00  | 4    |\n```\nThe rows are the boundary values on each border plus an empty cart; ask the product owner whether an empty cart can reach checkout at all."
+    },
+    {
+     "q": "Explain the difference between verification and validation, and say which test types mainly serve each.",
+     "hint": "Built it right versus built the right thing.",
+     "solution": "**Verification** asks \"did we build it right?\": does the software meet its specification and design? Unit, integration and code review mainly serve it. **Validation** asks \"did we build the right thing?\": does it meet the user's real needs? Acceptance tests, UAT, usability testing and beta testing mainly serve it. A product can pass verification perfectly and still fail validation if the specification was wrong."
+    },
+    {
+     "q": "A team has 600 BDD scenarios, all running through the browser, taking 2 hours and failing often. What would you change?",
+     "hint": "Level of automation, scenario style, quantity.",
+     "solution": "(1) Rewrite imperative click-level scenarios into declarative ones. (2) Re-point most step definitions to the service layer or API, keeping a few journeys through the browser. (3) Prune scenarios that repeat the same behaviour with trivial variations; use scenario outlines or move combinations to unit tests. (4) Fix flakiness (waits, test data) and run scenarios in parallel. (5) Keep BDD for behaviour that matters to the business; not every edge case needs a feature file."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What does Given, When, Then mean in a behaviour-driven scenario?",
+     "a": "**Given** sets the context or starting state, such as \"a cart totalling 60\". **When** is the single event or action being specified, such as \"the customer opens the checkout\". **Then** states the expected observable outcome, such as \"delivery costs 0\". It mirrors arrange, act, assert, but in business language, so product owners, testers and developers can all read and agree on it. Each line is linked to code through step definitions, so the scenario is both a specification and an automated acceptance test. Good scenarios describe one behaviour, avoid user-interface mechanics and include boundary examples."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is the real value of BDD, and why do many teams fail to get it?",
+     "a": "The value is mainly the **conversation**: product owner, tester and developer agree on concrete examples before building, which surfaces misunderstandings while they are cheap, and the examples then become living, executable documentation. Teams fail when they keep the tooling and skip the conversation: developers write feature files alone after coding, scenarios become long click scripts, and the suite turns into slow, brittle browser automation that nobody outside engineering reads. Then BDD costs more than plain tests and gives less. Without the collaboration step, I would rather write ordinary well-named tests."
+    },
+    {
+     "level": "senior",
+     "q": "How do acceptance criteria, automated acceptance tests and user acceptance testing fit together in a delivery process?",
+     "a": "Acceptance criteria are written with the story, refined into concrete examples before development starts, and they define \"done\". The examples are automated as acceptance tests, mostly against the service layer, and run in CI on every change, so done stays done. User acceptance testing is the customer's own validation in a realistic environment, often on a staging system with real-like data, checking fitness for purpose, workflows and things nobody thought to specify. Automated tests make UAT shorter and less surprising, but cannot replace it, because the customer's judgement is the point. Findings from UAT feed back as new examples."
+    }
+   ],
+   "remember": [
+    "Acceptance tests ask: did we build the right thing?",
+    "Given context, When event, Then outcome; one behaviour each.",
+    "The three amigos agree concrete examples, including boundaries, before building.",
+    "Step definitions link text to code; prefer the service layer to the browser.",
+    "Write declarative scenarios in business words, not click scripts."
+   ]
+  }
+ }
+}

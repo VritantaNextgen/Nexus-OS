@@ -1,0 +1,935 @@
+{
+ "skill": "auto.office",
+ "topics": {
+  "recording-macros": {
+   "first_principles": "Office work is full of small repeated rituals: every Monday, format the export, bold the header, widen the columns, fix the number format, sort by date. Each one takes minutes, each is easy to get slightly wrong, and nobody enjoys them. People who could not program had no way to hand that ritual to the computer.\n\nThe **macro recorder** closed that gap. It watches what you do in the program and writes it down as code that can be replayed with one click, turning a user into an automator without a programming course. The cost is that a recording is literal: it captures the exact cells, sheets and clicks of one session, so it breaks when the data changes shape. Recorded code is a first draft, valuable mainly because it shows you the code the program understands.",
+   "intuition": "Think of the recorder as a **stenographer sitting behind you**. It writes down every action as a sentence in the program's language: \"select A1 to D1\", \"make the font bold\", \"select column D\", \"set the number format\". It does not understand why you did any of it. Replaying the transcript does exactly the same things to exactly the same places, which is perfect when tomorrow looks like today and wrong the moment the report has more rows. Your job after recording is to turn the transcript into instructions: replace \"these nine rows\" with \"every row that has data\".",
+   "steps": [
+    "**A macro is a stored program attached to a file or the program.** In desktop office suites the language is usually **VBA** (Visual Basic for Applications); cloud spreadsheets use JavaScript-based scripting. A macro is a `Sub` (a named procedure) that can be run from a menu, a button, a keyboard shortcut or another macro.",
+    "**Recording turns actions into code.** Enable the developer tools in the program's options, choose Record Macro, give it a name with no spaces (`FormatReport`), choose where to store it (this workbook, or a personal macro file available to every workbook), perform the steps, then Stop. Each action becomes one or more statements in a new module.",
+    "**Read the recording in the editor.** Open the code editor (Alt+F11 on most desktop installations), find the module, and read it line by line. You will see `Range(\"A1:D1\").Select` followed by `Selection.Font.Bold = True`: two lines where one would do. Reading recordings is the fastest way to learn the object names the program uses.",
+    "**Absolute and relative recording differ.** By default the recorder writes **absolute** addresses: `Range(\"B2\")`. With the relative-references option on, it writes positions relative to the active cell: `ActiveCell.Offset(0, 1)`. Absolute is right for fixed layouts such as a header row; relative is right when the macro should act next to wherever the user is.",
+    "**Refactor the recording.** Delete `Select` and `Selection` pairs and address objects directly, name the sheet instead of relying on the active one, replace fixed ranges with the real extent of the data (the next topics show how), and add a check for the empty-sheet case. The macro should then work on next month's file without re-recording.",
+    "**Save and share correctly.** Files with macros must be saved in a macro-enabled format (such as `.xlsm` or `.docm`); the ordinary format silently drops the code. Give macros descriptive names, add a comment line saying what each does, and keep a plain-text copy of the code under version control.",
+    "**Decide whether to automate.** Estimate time saved per run times runs per period, and compare with time to build and maintain. Also count the error cost: a manual step that occasionally produces a wrong report may justify automation even when the time saving is small. Tiny daily jobs add up surprisingly fast."
+   ],
+   "examples": [
+    {
+     "title": "A recording that stops at row 10",
+     "level": "basic",
+     "problem": "A macro was recorded on a sheet with 9 records (rows 2 to 10) to raise every amount by 20%. Next month the sheet has 15 records. Compare the recorded macro with a refactored one.",
+     "solution": "The recorder wrote statements for rows 2 to 10 only, roughly:\n\n```vb\nRange(\"B2\").Value = Range(\"B2\").Value * 1.2\n' ... one line per row ...\nRange(\"B10\").Value = Range(\"B10\").Value * 1.2\n```\n\nThe refactored version loops to the last row:\n\n```vb\nFor r = 2 To lastRow\n    ws.Cells(r, 2).Value = ws.Cells(r, 2).Value * 1.2\nNext r\n```\n\nThe simulation shows: with 9 records both agree (last amount 90 × 1.2 = 108). With 15 records the recorded macro misses **6** rows (rows 11 to 16), so the last amount stays 150 instead of 180. Nothing warns you; the report is quietly wrong.",
+     "code": {
+      "lang": "python",
+      "src": "# A recorded macro replays fixed addresses; a refactored one finds the data's real end.\ndef make_sheet(n_records):\n    rows = [[\"name\", \"amount\"]]                       # row 1 is the header\n    rows += [[f\"item{i}\", i * 10] for i in range(1, n_records + 1)]\n    return rows\ndef recorded_macro(rows):                             # recorded on a day with 9 records\n    for r in range(2, 11):                            # rows 2..10, fixed forever\n        if r <= len(rows):\n            rows[r - 1][1] = round(rows[r - 1][1] * 1.2, 2)\ndef refactored_macro(rows):\n    last_row = len(rows)                              # the real last row\n    for r in range(2, last_row + 1):\n        rows[r - 1][1] = round(rows[r - 1][1] * 1.2, 2)\nfor n in (9, 15):\n    a, b = make_sheet(n), make_sheet(n)\n    recorded_macro(a); refactored_macro(b)\n    untouched = sum(1 for x, y in zip(a[1:], b[1:]) if x != y)\n    print(f\"{n} records: recorded macro missed {untouched} rows; last amount {a[-1][1]} vs {b[-1][1]}\")\n",
+      "output": "9 records: recorded macro missed 0 rows; last amount 108.0 vs 108.0\n15 records: recorded macro missed 6 rows; last amount 150 vs 180.0"
+     }
+    },
+    {
+     "title": "Is it worth automating?",
+     "level": "exam",
+     "problem": "A task done 2 minutes a day for 250 working days: how much time a year? A macro takes 4 hours to build and saves 5 minutes per run, 3 runs a week: when does it break even? And one that saves 30 seconds once a week?",
+     "solution": "1. 2 minutes × 250 days = 500 minutes ≈ **8.3 hours** a year.\n2. Savings: 5 × 3 = 15 minutes a week. Build time 4 × 60 = 240 minutes. Break-even after 240 / 15 = **16 weeks**, about four months; after that it is pure gain.\n3. Saving 0.5 minutes once a week: 240 / 0.5 = **480 weeks**, over nine years. Not worth it for time alone, unless the manual version causes costly mistakes.\n\nThe general rule: break-even weeks = build minutes ÷ (minutes saved per run × runs per week). Add maintenance time to the build side for long-lived macros.",
+     "code": {
+      "lang": "python",
+      "src": "# When does automating pay off? Minutes saved per run x runs, against build time.\ndef break_even(build_hours, minutes_saved_per_run, runs_per_week):\n    saved_per_week = minutes_saved_per_run * runs_per_week\n    weeks = build_hours * 60 / saved_per_week\n    return saved_per_week, weeks\nprint(\"2 min/day, 250 working days:\", 2 * 250, \"minutes =\", round(2 * 250 / 60, 1), \"hours a year\")\nsaved, weeks = break_even(4, 5, 3)\nprint(f\"build 4 h, save 5 min x 3 runs/week: {saved} min/week, break-even after {weeks:.0f} weeks\")\nsaved, weeks = break_even(4, 0.5, 1)\nprint(f\"build 4 h, save 0.5 min x 1 run/week: {saved} min/week, break-even after {weeks:.0f} weeks\")\n",
+      "output": "2 min/day, 250 working days: 500 minutes = 8.3 hours a year\nbuild 4 h, save 5 min x 3 runs/week: 15 min/week, break-even after 16 weeks\nbuild 4 h, save 0.5 min x 1 run/week: 0.5 min/week, break-even after 480 weeks"
+     }
+    },
+    {
+     "title": "Absolute versus relative recording",
+     "level": "tricky",
+     "problem": "A macro writes \"done\" one column to the right of the active cell. It was recorded once with absolute references and once with relative references. What does each write when run from active cells (2, 1), (5, 1) and (9, 3) (row, column)?",
+     "solution": "1. Absolute recording wrote `Range(\"B2\").Value = \"done\"`. Wherever you start, it writes to B2, which is (2, 2).\n2. Relative recording wrote `ActiveCell.Offset(0, 1).Value = \"done\"`: same row, one column right. From (2, 1) it writes (2, 2); from (5, 1), (5, 2); from (9, 3), (9, 4).\n3. From (2, 1) both look correct, which is exactly why the bug survives testing: the recording session started there. From anywhere else the absolute version overwrites B2 every time.\n4. The professional fix is neither: decide the target in code (a named sheet and a computed row) so the macro does not depend on where the cursor happens to be.",
+     "code": {
+      "lang": "python",
+      "src": "# Absolute versus relative recording, simulated on a grid of (row, column) cells.\ndef run_absolute(grid, start):          # recorded: Range(\"B2\").Value = \"done\"\n    grid[(2, 2)] = \"done\"\ndef run_relative(grid, start):          # recorded with relative references:\n    r, c = start                        # ActiveCell.Offset(0, 1).Value = \"done\"\n    grid[(r, c + 1)] = \"done\"\nfor start in [(2, 1), (5, 1), (9, 3)]:\n    g1, g2 = {}, {}\n    run_absolute(g1, start); run_relative(g2, start)\n    print(f\"active cell {start}: absolute wrote {list(g1)}, relative wrote {list(g2)}\")\n",
+      "output": "active cell (2, 1): absolute wrote [(2, 2)], relative wrote [(2, 2)]\nactive cell (5, 1): absolute wrote [(2, 2)], relative wrote [(5, 2)]\nactive cell (9, 3): absolute wrote [(2, 2)], relative wrote [(9, 4)]"
+     }
+    }
+   ],
+   "exam_angle": "Questions on macros are practical: \"why does the recorded macro only process the first rows?\", \"what file type keeps macros?\", \"what does relative recording change?\", \"what should you do with a recorded macro before relying on it?\". You may be asked to estimate time saved or to read a short recorded macro and say what it does. Traps: thinking the recorder records intent rather than exact addresses, saving in the macro-free format, names with spaces, and assuming recorded `Select` lines are required. Have ready: **record to learn, then refactor: remove Select, name the sheet, loop to the real last row, save as macro-enabled**.",
+   "practice": [
+    {
+     "q": "A recorded macro contains `Range(\"A1:D1\").Select` then `Selection.Font.Bold = True`. Rewrite it as one line.",
+     "hint": "Act on the range directly.",
+     "solution": "`Range(\"A1:D1\").Font.Bold = True`. Better still, name the sheet so it does not depend on which one is active: `ThisWorkbook.Worksheets(\"Report\").Range(\"A1:D1\").Font.Bold = True`."
+    },
+    {
+     "q": "You saved a workbook with a new macro, closed it, and reopened it: the macro is gone. Give the most likely cause and the fix.",
+     "hint": "Check the file format.",
+     "solution": "It was saved in the ordinary macro-free format (such as `.xlsx`), which cannot hold code, so the program discarded the module. Save as a macro-enabled format (`.xlsm`) and keep a text copy of the code."
+    },
+    {
+     "q": "A daily 3-minute task runs on 220 working days a year. A macro would take 6 hours to write and 1 hour a year to maintain, and would cut the task to 30 seconds. Does it pay off within the first year?",
+     "hint": "Compare minutes saved in a year with minutes spent.",
+     "solution": "Saved per run: 3 - 0.5 = 2.5 minutes. Per year: 2.5 × 220 = 550 minutes ≈ 9.2 hours. Cost in year one: 6 + 1 = 7 hours = 420 minutes. Net gain 130 minutes in year one, and about 490 minutes in each later year. Yes, it pays off within the first year."
+    },
+    {
+     "q": "List four changes you would make to a recorded macro before giving it to colleagues.",
+     "hint": "Think robustness, readability and safety.",
+     "solution": "(1) Replace fixed ranges with the real data extent (last row or a table). (2) Remove Select/Activate and address the named sheet directly. (3) Add `Option Explicit`, declared variables, a descriptive name and comments. (4) Add checks and error handling: an empty sheet, a missing sheet, and restoring settings such as screen updating if something fails. Also save as macro-enabled, sign it if your organisation uses signing, and keep the code in version control."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is a macro, and what are the limits of the macro recorder?",
+     "a": "A macro is a stored program, in desktop office suites usually a VBA procedure, that replays a sequence of actions. The recorder writes that program by watching you work, which is a quick way to automate and to learn object names. Its limits: it records literal addresses, so it does not adapt when data grows; it records every selection and scroll, producing slow, noisy code; it cannot record decisions, loops or error handling; and it acts on whatever sheet is active. So I treat a recording as a draft to refactor, not as a finished tool."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do you decide whether a repetitive office task is worth automating?",
+     "a": "I estimate the time per run, how often it runs and how many people do it, then compare yearly savings with build and maintenance time; a two-minute daily task is over eight hours a year per person. I also weigh error cost, since a manual step that sometimes produces a wrong figure can justify automation on its own, and stability: if the source format changes monthly, maintenance eats the gain. Finally, I consider who will maintain it. A small, well-documented macro beats a clever one only its author understands."
+    },
+    {
+     "level": "intermediate",
+     "q": "When would you record with relative references instead of absolute ones?",
+     "a": "Relative references make the macro act at positions relative to the active cell, such as \"one column to the right\", so it suits tools meant to work wherever the user places the cursor, like formatting the current row. Absolute references suit fixed layouts, like a header in row 1. In practice I rarely ship either form unchanged: both depend on recording-time assumptions, and relative macros depend on where the cursor happens to be. I prefer computing the target in code from a named sheet, a table or a found value, so the result does not depend on the user's selection."
+    }
+   ],
+   "remember": [
+    "A macro is stored code; the recorder writes it from your actions.",
+    "Recordings capture exact addresses, so they break when data grows.",
+    "Record to learn, then refactor: no Select, named sheets, real last row.",
+    "Save as a macro-enabled format or the code is lost.",
+    "Break-even = build time ÷ (time saved per run × runs)."
+   ]
+  },
+  "vba-and-object-model": {
+   "first_principles": "To change a spreadsheet from code, the code needs names for everything a user can see and touch: the application, each open file, each sheet, each block of cells, each cell's value, colour and font. Without a shared vocabulary, every automation would need its own trick, such as simulating keystrokes.\n\nThe **object model** provides that vocabulary as a tree of objects, each with **properties** (data you can read or set) and **methods** (actions), and VBA is the language that walks it. The benefit is that anything you can do by hand you can do from code, precisely. The costs are a large vocabulary to learn, an older language with its own syntax quirks (`Set`, `Dim`, `Next`), and implicit defaults, such as \"the active sheet\", that make code fragile when you do not name things explicitly.",
+   "intuition": "Picture a **postal address for every cell**: country, city, street, house. `Application` is the country, a `Workbook` is the city, a `Worksheet` is the street, and a `Range` is a house or a row of houses. A full address, `ThisWorkbook.Worksheets(\"Sales\").Range(\"C2\")`, can only ever reach one place. A short address, `Range(\"C2\")`, means \"on whatever street I happen to be standing on\", which is fine by hand and a source of bugs in code. Properties are facts about a house (its value, its colour); methods are things you do to it (clear it, copy it).",
+   "steps": [
+    "**Procedures hold the code.** `Sub Name() ... End Sub` is a macro you can run. `Function Name(args) As Type ... End Function` returns a value and can be called from other code or from a cell. Code lives in modules opened in the editor; `'` starts a comment.",
+    "**Declare variables with types.** `Dim total As Double`, `Dim r As Long`, `Dim ws As Worksheet`. Put `Option Explicit` at the top of every module so an undeclared or misspelled name is a compile error, not a silent new empty variable. Use `Long` for row numbers: the 16-bit `Integer` stops at 32,767, while sheets have over a million rows.",
+    "**Objects need `Set`.** Values are assigned with `=`: `total = 0`. Object references need `Set`: `Set ws = ThisWorkbook.Worksheets(\"Sales\")`. Forgetting `Set` with an object raises an error or assigns the object's default value instead. `Nothing` is the empty object reference.",
+    "**Walk the tree from the top.** `Application` (the program) contains `Workbooks`; `ThisWorkbook` is the file holding the code, while `ActiveWorkbook` is whatever the user has in front. A workbook contains `Worksheets(\"Name\")`; a sheet contains `Range(\"A1:C10\")` and `Cells(row, column)`. `Cells(2, 3)` is C2: row first, then column.",
+    "**Control flow reads like English.** `If x >= 10 Then ... ElseIf ... Else ... End If`; `For r = 2 To lastRow ... Next r`; `For Each c In rng ... Next c`; `Do While cond ... Loop`; `Select Case value ... End Select`. Blocks end with keywords, not braces.",
+    "**`With` shortens repeated references.** `With ws.Range(\"A1:D1\") .Font.Bold = True: .Interior.Color = vbYellow End With` applies both properties to the same object without repeating its address, and evaluates the address once, which is slightly faster too.",
+    "**Know a few classic traps.** `Dim a, b As Long` declares only b as Long; a becomes a Variant. `Range(\"A1\")` inside code for another sheet still means the active sheet unless qualified. Comparing strings is case-sensitive by default unless `Option Compare Text` is set. Errors stop the macro unless handled with `On Error GoTo Label`."
+   ],
+   "examples": [
+    {
+     "title": "Tracing a For Each loop",
+     "level": "basic",
+     "problem": "On the sheet \"Sales\", C1 is a header and C2:C5 hold 12, 4, 10 and 9. Trace this macro and say which cells turn yellow.\n\n```vb\nOption Explicit\nSub FlagBig()\n    Dim ws As Worksheet, c As Range\n    Set ws = ThisWorkbook.Worksheets(\"Sales\")\n    For Each c In ws.Range(\"C2:C5\")\n        If c.Value >= 10 Then c.Interior.Color = vbYellow\n    Next c\nEnd Sub\n```",
+     "solution": "1. `Set ws` stores a reference to the Sales sheet; `Set` is needed because it is an object.\n2. `For Each c` visits C2, C3, C4, C5 in order; `c` is a one-cell Range each time.\n3. C2 = 12 ≥ 10: yellow. C3 = 4: no. C4 = 10 ≥ 10: yellow (the comparison includes equality). C5 = 9: no.\n4. Result: **C2 and C4** are yellow. The header C1 is untouched because the range starts at row 2.\n\nThe Python mirror prints `{'C2': 'yellow', 'C4': 'yellow'}`, confirming the trace.",
+     "code": {
+      "lang": "python",
+      "src": "# Mirror of a For Each loop over C2:C5 on a \"Sales\" sheet, to trace FlagBig by hand.\nsheet = {\"C1\": \"qty\", \"C2\": 12, \"C3\": 4, \"C4\": 10, \"C5\": 9}\ncolour = {}\nfor addr in [\"C2\", \"C3\", \"C4\", \"C5\"]:          # For Each c In ws.Range(\"C2:C5\")\n    if sheet[addr] >= 10:                      #     If c.Value >= 10 Then\n        colour[addr] = \"yellow\"                #         c.Interior.Color = vbYellow\nprint(colour)\n",
+      "output": "{'C2': 'yellow', 'C4': 'yellow'}"
+     }
+    },
+    {
+     "title": "From Cells(row, column) to A1 addresses",
+     "level": "exam",
+     "problem": "Convert `Cells(2, 3)`, `Cells(1, 26)`, `Cells(1, 27)`, `Cells(5, 28)`, `Cells(10, 52)`, `Cells(1, 703)` and `Cells(1, 16384)` to A1 addresses, and convert AB, ZZ and XFD back to column numbers.",
+     "solution": "Column letters are a base-26 numeral with digits A = 1 to Z = 26 and **no zero**, so subtract 1 before each division.\n\n1. 3 → C, so `Cells(2, 3)` = **C2**. 26 → Z.\n2. 27: (27 - 1) = 26 = 1 × 26 + 0 → last letter A (0), then 1 → A: **AA1**.\n3. 28 → AB; 52: (52 - 1) = 51 = 1 × 26 + 25 → Z, then A: **AZ10**.\n4. 703: 702 = 27 × 26 + 0 → A; then 27 → (26 = 1 × 26 + 0) → A, then A: **AAA1**.\n5. 16,384 → **XFD**, the last column in current large-grid spreadsheets.\n6. Back: AB = 1 × 26 + 2 = 28; ZZ = 26 × 26 + 26 = 702; XFD = 24 × 676 + 6 × 26 + 4 = 16,224 + 156 + 4 = 16,384.",
+     "code": {
+      "lang": "python",
+      "src": "# Cells(row, column) <-> \"A1\" addresses. Columns are base-26 with no zero digit.\ndef col_letters(n):\n    s = \"\"\n    while n > 0:\n        n, r = divmod(n - 1, 26)\n        s = chr(65 + r) + s\n    return s\ndef col_number(letters):\n    n = 0\n    for ch in letters:\n        n = n * 26 + (ord(ch) - 64)\n    return n\nfor row, col in [(2, 3), (1, 26), (1, 27), (5, 28), (10, 52), (1, 703), (1, 16384)]:\n    print(f\"Cells({row}, {col}) = {col_letters(col)}{row}\")\nprint(col_number(\"AB\"), col_number(\"ZZ\"), col_number(\"XFD\"))\n",
+      "output": "Cells(2, 3) = C2\nCells(1, 26) = Z1\nCells(1, 27) = AA1\nCells(5, 28) = AB5\nCells(10, 52) = AZ10\nCells(1, 703) = AAA1\nCells(1, 16384) = XFD1\n28 702 16384"
+     }
+    },
+    {
+     "title": "Three VBA traps in one procedure",
+     "level": "tricky",
+     "problem": "Find the bugs:\n\n```vb\nSub CountRows()\n    Dim i, lastRow As Integer\n    ws = Worksheets(\"Data\")\n    lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row\n    i = lastRow - 1\n    MsgBox i & \" records\"\nEnd Sub\n```",
+     "solution": "1. `Dim i, lastRow As Integer` makes only `lastRow` an Integer; `i` is a Variant. And Integer is 16-bit (maximum 32,767): with 40,000 rows of data, assigning the row number raises an **Overflow** error. Use `Dim i As Long, lastRow As Long`.\n2. `ws = Worksheets(\"Data\")` assigns an object without `Set`. It fails at run time (an object variable is not set; here `ws` is not even declared). Write `Dim ws As Worksheet` and `Set ws = ThisWorkbook.Worksheets(\"Data\")`.\n3. There is no `Option Explicit`, so the undeclared `ws` compiled at all. With it, the editor would have flagged the name before running.\n4. `Worksheets(\"Data\")` without `ThisWorkbook` refers to the **active** workbook, which may be a different file.\n\nFixed version: `Option Explicit`, typed `Long` variables, a declared and `Set` worksheet, qualified with `ThisWorkbook`."
+    }
+   ],
+   "exam_angle": "Questions on VBA and the object model ask you to read a short macro and state its effect, to name the object for \"one sheet\" or \"a block of cells\", to explain `Set` versus `=`, and to convert between `Cells(r, c)` and A1 notation. Traps: `Cells` takes row first; `Dim a, b As Long` types only b; unqualified `Range` refers to the active sheet; `Integer` overflows above 32,767 rows; `For Each ... Next`, not braces. Have ready: **Application → Workbook → Worksheet → Range/Cells; properties are values, methods are actions; `Option Explicit`, `Long` for rows, `Set` for objects**.",
+   "practice": [
+    {
+     "q": "What does `ThisWorkbook.Worksheets(\"Q1\").Cells(4, 2).Value = 100` do? Write the same with `Range`.",
+     "hint": "Row 4, column 2.",
+     "solution": "It writes 100 into cell B4 of the sheet Q1 in the workbook that contains the macro. Same with Range: `ThisWorkbook.Worksheets(\"Q1\").Range(\"B4\").Value = 100`."
+    },
+    {
+     "q": "Write a VBA loop that sums column B from row 2 to the variable `lastRow` on sheet `ws` into a variable `total`.",
+     "hint": "Declare Long and Double; For ... Next.",
+     "solution": "```vb\nDim r As Long, total As Double\ntotal = 0\nFor r = 2 To lastRow\n    total = total + ws.Cells(r, 2).Value\nNext r\n```\n`Long` for the row counter avoids overflow; `Double` holds decimal amounts."
+    },
+    {
+     "q": "Convert column 53 and column 702 to letters, showing the arithmetic.",
+     "hint": "Subtract 1, divide by 26, map remainders 0-25 to A-Z.",
+     "solution": "53: 52 = 2 × 26 + 0 → last letter A; then 2 → B: **BA**. 702: 701 = 26 × 26 + 25 → last letter Z; then 26: 25 = 0 × 26 + 25 → Z: **ZZ**."
+    },
+    {
+     "q": "Explain the difference between `ThisWorkbook` and `ActiveWorkbook`, and when using the wrong one causes damage.",
+     "hint": "Which file holds the code, which file has focus.",
+     "solution": "`ThisWorkbook` is always the file containing the running code. `ActiveWorkbook` is whichever file is in front when that line runs. A macro that opens a data file makes that file active, so later `ActiveWorkbook` (or unqualified `Worksheets`) lines act on the data file instead of the report: writing results or deleting sheets in the wrong file. Qualify references with `ThisWorkbook` or a saved `Workbook` variable."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is an object model in office automation, and what are properties and methods?",
+     "a": "The object model is the hierarchy of things a program exposes to code: the application, its open files, sheets within a file, ranges within a sheet, and their parts such as fonts and borders. Each object has properties, values you read or set like `Range(\"A1\").Value` or `.Font.Bold`, and methods, actions like `.Clear`, `.Copy` or `.Sort`. Code navigates the tree from a known root to the exact object it needs. Learning the model matters more than learning the language syntax, and recording a macro is a quick way to discover the names."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why do experienced developers insist on Option Explicit and fully qualified references in VBA?",
+     "a": "`Option Explicit` forces every variable to be declared, so a typo such as `totla` is a compile error instead of a silent new empty variable producing wrong results. Fully qualified references like `ThisWorkbook.Worksheets(\"Sales\").Range(\"A1\")` make code independent of which workbook or sheet happens to be active; unqualified ones depend on window state, so a macro that works when you test it fails when a user clicks elsewhere or the code opens another file. Both trade a little typing for bugs that would otherwise be intermittent and hard to reproduce."
+    },
+    {
+     "level": "intermediate",
+     "q": "In VBA, what is the difference between Set x = ... and x = ...?",
+     "a": "`Set` assigns an object reference, so the variable points at an object such as a Worksheet or Range. Plain assignment copies a value, a number, string or date. If you omit `Set` when assigning an object, VBA tries to use the object's default property instead, typically `.Value` for a Range, or raises \"object variable not set\". So `Set rng = ws.Range(\"A1\")` gives you the cell to work with, while `v = ws.Range(\"A1\")` gives you its current value. Newer Visual Basic dialects dropped `Set`, which is why people moving between them trip over it."
+    }
+   ],
+   "remember": [
+    "Application → Workbook → Worksheet → Range/Cells: name the full path.",
+    "Properties are values, methods are actions.",
+    "`Set` for objects, `=` for values; `Option Explicit` always.",
+    "`Cells(row, column)`: row first; use `Long` for rows.",
+    "Unqualified references mean the active sheet or workbook."
+   ]
+  },
+  "last-row-and-speed": {
+   "first_principles": "A macro written for \"rows 2 to 10\" is correct for exactly one day. Real data grows, shrinks and arrives with gaps, so a macro must discover where the data ends each time it runs. At the same time, code that drives the program one cell at a time, selecting each cell as a user would, makes the screen flicker and can take minutes on a large sheet.\n\nThree techniques fix both: **finding the last row** reliably, **addressing objects directly** instead of selecting them, and **switching off** screen redraws and recalculation while working, or better, moving data into memory in one block. Each has a trap: each way of finding the end is fooled by a different kind of messy data, and settings switched off must be switched back on, even when the macro fails halfway.",
+   "intuition": "Picture a column of data as a **stack of boxes on a tall shelf** with a few empty slots. `End(xlUp)` starts at the very top of the shelf and drops down until it hits the first box: the true last box, whatever the gaps below it. `CurrentRegion` starts at the bottom box and climbs up box by box, stopping at the first empty slot. `UsedRange` asks the shelf which slots have ever been touched, including slots that were dusted but hold nothing. And selecting each box before moving it is walking to it with a ladder every time, when you could just reach.",
+   "steps": [
+    "**`End(xlUp)` from the bottom finds the last filled cell.** `ws.Cells(ws.Rows.Count, \"A\").End(xlUp).Row` starts in the sheet's last row of column A and jumps up to the first non-empty cell. Blank rows inside the data do not stop it. Choose a column that is always filled, such as an ID; one empty value at the bottom of that column will make it stop early.",
+    "**Other methods and their traps.** `CurrentRegion` returns the block of contiguous data around a cell and stops at the first fully blank row or column. `UsedRange` returns the area the sheet has ever considered used, which can include cells that were formatted or cleared, so it may be too large. `End(xlDown)` from the top stops at the first gap.",
+    "**Tables avoid the question.** Converting data to a structured table (a named list object) makes the program track its size. Code refers to `ws.ListObjects(\"Sales\").DataBodyRange`, which always covers exactly the data rows, and new rows join the table automatically.",
+    "**Address directly; do not Select.** `Worksheets(\"Sales\").Range(\"A1\").Value = 5` acts in one step on a named sheet. The recorded form, `Sheets(\"Sales\").Select`, `Range(\"A1\").Select`, `Selection.Value = 5`, redraws the screen, changes the user's selection, and fails if another sheet or workbook becomes active.",
+    "**Switch off redraws and recalculation during heavy work.** `Application.ScreenUpdating = False` stops the screen repainting after each change; `Application.Calculation = xlCalculationManual` stops formulas recalculating after each write; `Application.EnableEvents = False` stops event macros firing. Restore all of them at the end.",
+    "**Restore settings even on errors.** Put the restore lines under a cleanup label and jump there on any error: `On Error GoTo Cleanup` at the top, `Cleanup:` before the restore lines, and re-raise or report the error after restoring. Otherwise a failure leaves the program with no screen updates or manual calculation, confusing the user long after the macro ended.",
+    "**Move data in blocks.** Each read or write through the object model is a call with fixed overhead. `arr = ws.Range(\"B2:B10001\").Value` reads 10,000 cells into an array in one call; loop over the array in memory; write it back with one assignment. Two calls instead of 20,000 is often the single largest speed-up available."
+   ],
+   "examples": [
+    {
+     "title": "Three answers to \"where does the data end?\"",
+     "level": "basic",
+     "problem": "Column A has a header in row 1, names in rows 2 to 5, a blank row 6, names in rows 7 to 9, and row 14 was formatted once but holds nothing. What last row do `End(xlUp)`, `CurrentRegion` and `UsedRange` report? How many records are there?",
+     "solution": "1. `End(xlUp)` starts at row 1,048,576 and moves up to the first filled cell: row **9**. `lastRow - 1` = 8 would count the blank row 6 as a record.\n2. `CurrentRegion` from A1 climbs through rows 1 to 5 and stops at the blank row 6: last row **5**, missing Ed, Flo and Gus.\n3. `UsedRange` includes the formatted-but-empty row 14: last row **14**.\n4. Actual non-blank records: 7 (Ana, Bo, Cy, Di, Ed, Flo, Gus).\n\nSo `End(xlUp)` gives the right **loop limit** (loop to 9 and skip blanks), but counting records needs a count of non-empty cells, not `lastRow - 1`, whenever gaps are possible.",
+     "code": {
+      "lang": "python",
+      "src": "# Column A of a sheet: header in row 1, a blank row 6 inside the data, data to row 9,\n# and row 14 was once formatted (bold) but holds no value.\nvalues = {1: \"name\", 2: \"Ana\", 3: \"Bo\", 4: \"Cy\", 5: \"Di\", 7: \"Ed\", 8: \"Flo\", 9: \"Gus\"}\nformatted_only = {14}\nMAX_ROWS = 1_048_576\ndef end_xl_up(col_values, from_row=MAX_ROWS):      # like Cells(Rows.Count, \"A\").End(xlUp).Row\n    r = from_row\n    while r > 1 and r not in col_values:\n        r -= 1\n    return r\ndef current_region_last(col_values, start=1):       # stops at the first blank row\n    r = start\n    while r + 1 in col_values:\n        r += 1\n    return r\ndef used_range_last(col_values, formatted):         # counts formatted-but-empty cells too\n    return max(set(col_values) | formatted)\nprint(\"End(xlUp):         last row\", end_xl_up(values), \"-> records\", end_xl_up(values) - 1)\nprint(\"CurrentRegion:     last row\", current_region_last(values))\nprint(\"UsedRange:         last row\", used_range_last(values, formatted_only))\nprint(\"non-blank records:\", sum(1 for r in values if r > 1))\n",
+      "output": "End(xlUp):         last row 9 -> records 8\nCurrentRegion:     last row 5\nUsedRange:         last row 14\nnon-blank records: 7"
+     }
+    },
+    {
+     "title": "Counting calls: cell by cell versus one array",
+     "level": "exam",
+     "problem": "A macro multiplies 10,000 values by 1.1. Count the calls into the object model when it reads and writes each cell separately, and when it reads the block into an array and writes it back once. Estimate the time if each call costs 0.01 ms or 0.1 ms.",
+     "solution": "1. Cell by cell: one read and one write per cell: 2 × 10,000 = **20,000** calls.\n2. Array: one block read, one block write: **2** calls. The arithmetic happens in memory, and the results are identical.\n3. At 0.01 ms per call: 20,000 × 0.01 = 200 ms = 0.2 s versus 0.02 ms. At 0.1 ms: 2 s versus 0.2 ms.\n4. Real per-call costs vary by program, version and whether screen updating and recalculation are on (with them on, each write can cost far more). The ratio, 10,000 to 1 in calls, is what matters: block transfers win by orders of magnitude.\n\nIn VBA: `arr = rng.Value`, loop `For i = 1 To UBound(arr, 1)`, then `rng.Value = arr`.",
+     "code": {
+      "lang": "python",
+      "src": "# Count the calls a macro makes into the object model: cell by cell versus one array.\nclass Sheet:\n    def __init__(self, n):\n        self.data, self.calls = [float(i) for i in range(n)], 0\n    def get_cell(self, i):\n        self.calls += 1; return self.data[i]\n    def set_cell(self, i, v):\n        self.calls += 1; self.data[i] = v\n    def get_block(self):\n        self.calls += 1; return list(self.data)\n    def set_block(self, values):\n        self.calls += 1; self.data = list(values)\nn = 10_000\ns1 = Sheet(n)\nfor i in range(n):\n    s1.set_cell(i, s1.get_cell(i) * 1.1)\ns2 = Sheet(n)\nblock = s2.get_block()\ns2.set_block([v * 1.1 for v in block])\nprint(\"cell by cell:\", s1.calls, \"calls | array:\", s2.calls, \"calls | same result:\", s1.data == s2.data)\nfor ms in (0.01, 0.1):\n    print(f\"if each call costs {ms} ms: {s1.calls * ms / 1000:.1f} s versus {s2.calls * ms / 1000:.4f} s\")\n",
+      "output": "cell by cell: 20000 calls | array: 2 calls | same result: True\nif each call costs 0.01 ms: 0.2 s versus 0.0000 s\nif each call costs 0.1 ms: 2.0 s versus 0.0002 s"
+     }
+    },
+    {
+     "title": "Settings left switched off after an error",
+     "level": "tricky",
+     "problem": "A macro turns off screen updating and automatic calculation, then divides 100 by each value; one value is 0. Show the program's settings after the error without and with a cleanup block.",
+     "solution": "1. Without cleanup, the error stops the macro before the restore lines run: `ScreenUpdating` stays False and calculation stays manual. Users then see a frozen screen and formulas that do not update.\n2. With cleanup, the restore lines run whatever happens (Python's `finally`, VBA's `Cleanup:` label), so both settings are back to normal, and the error is still reported.\n\nThe VBA shape:\n\n```vb\nSub Process()\n    On Error GoTo Cleanup\n    Application.ScreenUpdating = False\n    Application.Calculation = xlCalculationManual\n    ' ... work ...\nCleanup:\n    Application.Calculation = xlCalculationAutomatic\n    Application.ScreenUpdating = True\n    If Err.Number <> 0 Then MsgBox \"Failed: \" & Err.Description\nEnd Sub\n```",
+     "code": {
+      "lang": "python",
+      "src": "# Mirror of \"On Error GoTo Cleanup\": settings must be restored even when the work fails.\napp = {\"ScreenUpdating\": True, \"Calculation\": \"automatic\"}\ndef risky_macro(rows, use_cleanup):\n    def work():\n        app[\"ScreenUpdating\"] = False\n        app[\"Calculation\"] = \"manual\"\n        total = 0\n        for r in rows:\n            total += 100 / r                       # a zero in the data raises an error\n        return total\n    if not use_cleanup:\n        return work()\n    try:\n        return work()\n    finally:                                       # the Cleanup: label\n        app[\"ScreenUpdating\"] = True\n        app[\"Calculation\"] = \"automatic\"\nfor use_cleanup in (False, True):\n    app.update(ScreenUpdating=True, Calculation=\"automatic\")\n    try:\n        risky_macro([5, 2, 0, 4], use_cleanup)\n    except ZeroDivisionError:\n        print(f\"cleanup={use_cleanup!s:5}: error raised; settings now {app}\")\n",
+      "output": "cleanup=False: error raised; settings now {'ScreenUpdating': False, 'Calculation': 'manual'}\ncleanup=True : error raised; settings now {'ScreenUpdating': True, 'Calculation': 'automatic'}"
+     }
+    }
+   ],
+   "exam_angle": "Typical questions: \"write the expression for the last used row in column A\", \"why does the macro miss rows after a blank line?\" (`CurrentRegion` or `End(xlDown)`), \"why is `UsedRange` too big?\", \"why avoid Select?\", \"how do you speed up a slow macro?\". Traps: counting records as `lastRow - 1` when gaps exist, choosing a column with empty cells for `End(xlUp)`, forgetting to restore settings on error, and believing `ScreenUpdating = False` alone fixes a macro that makes thousands of calls. Have ready: **`Cells(Rows.Count, \"A\").End(xlUp).Row`; direct addressing; ScreenUpdating and Calculation off with guaranteed restore; arrays for bulk work**.",
+   "practice": [
+    {
+     "q": "Write the VBA line that stores in `lastRow` the last filled row of column C on sheet `ws`.",
+     "hint": "Start from the bottom of column C.",
+     "solution": "`lastRow = ws.Cells(ws.Rows.Count, \"C\").End(xlUp).Row` (or `ws.Cells(ws.Rows.Count, 3)`). Declare `lastRow As Long`."
+    },
+    {
+     "q": "Data occupies rows 1 to 500, but someone once formatted row 2,000 bold. What do `UsedRange` and `End(xlUp)` report as the last row?",
+     "hint": "One counts touched cells, one counts values.",
+     "solution": "`UsedRange` can extend to row 2,000 because the formatted cell counts as used; `End(xlUp)` reports 500, the last cell with a value. Clearing the formats (and saving) usually shrinks `UsedRange` again."
+    },
+    {
+     "q": "Rewrite without Select: `Sheets(\"Out\").Select`, `Range(\"B2:B9\").Select`, `Selection.ClearContents`.",
+     "hint": "One qualified statement.",
+     "solution": "`ThisWorkbook.Worksheets(\"Out\").Range(\"B2:B9\").ClearContents`. It works whichever sheet is active, does not move the user's selection, and does not redraw the screen twice."
+    },
+    {
+     "q": "A macro reads 50,000 cells one by one, with screen updating on, and takes 4 minutes. List the changes in order of expected impact.",
+     "hint": "Calls first, then redraws and recalculation.",
+     "solution": "(1) Read the range into an array in one call, process in memory, write back in one call: removes about 100,000 calls. (2) Turn off ScreenUpdating, set Calculation to manual and EnableEvents off during the work, restored in a cleanup block. (3) Remove Select/Activate. (4) Avoid recalculating volatile formulas mid-run. Measure after each change; step 1 typically turns minutes into seconds."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How do you reliably find the last row of data in a VBA macro?",
+     "a": "Use `ws.Cells(ws.Rows.Count, \"A\").End(xlUp).Row`: start at the last row of a column that is always filled, such as an ID, and jump up to the first non-empty cell. It ignores blank rows inside the data, unlike `End(xlDown)` or `CurrentRegion`, which stop at the first gap, and it ignores formatted-but-empty cells, unlike `UsedRange`. Caveats: pick the column carefully, qualify the sheet, and remember it returns a row number, not a record count. Even better, store data in a structured table and use its data body range, so the size is tracked for you."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why are Select and Activate considered bad practice in VBA?",
+     "a": "They imitate a user clicking, which code does not need. Each Select changes the user's selection and can trigger redraws and events, so it is slow. Worse, code written as \"select, then act on Selection\" depends on what is active at each moment; if a dialog, another workbook or another sheet takes focus, the macro silently writes to the wrong place. Addressing objects directly through a qualified path, or holding them in variables set once, is shorter, faster and deterministic. The only legitimate use is when you deliberately want to leave the user looking at a particular place."
+    },
+    {
+     "level": "senior",
+     "q": "A finance team's macro takes 20 minutes and sometimes leaves the workbook frozen. How would you approach it?",
+     "a": "First measure where the time goes, with timestamps around sections. Usually it is per-cell object-model calls with screen updating and automatic calculation on, so I would read ranges into arrays, process in memory and write back in blocks, and wrap the work in ScreenUpdating, manual Calculation and EnableEvents off, restored in a cleanup block reached on any error; that also fixes the frozen state. Then remove Select/Activate, replace lookups done by looping with dictionaries, and check volatile formulas. Finally add logging and test on a copy against known output totals before rolling out."
+    }
+   ],
+   "remember": [
+    "Last row: `Cells(Rows.Count, col).End(xlUp).Row` on an always-filled column.",
+    "CurrentRegion stops at gaps; UsedRange counts formatted empties.",
+    "Never Select: address the qualified object directly.",
+    "Turn off ScreenUpdating and Calculation, and restore them in a cleanup block.",
+    "Read and write ranges as arrays: a few calls instead of thousands."
+   ]
+  },
+  "macro-security": {
+   "first_principles": "Macros are full programs. They can read and write files, call other programs, and download more code, all with the permissions of the person who opened the document. In the late 1990s this made documents a favourite way to spread malware: a file arrives by email, the recipient opens it, and code runs. Attackers still send documents that ask the reader to \"enable content\" for the same reason.\n\nOffice programs answered with layers of defence: macro-free file formats, opening downloaded files in a restricted view, blocking macros from the internet, trusted locations, digital signatures and central policy. The cost is friction for legitimate automation: users must understand warnings, administrators must manage trust, and authors must sign and distribute their code properly.",
+   "intuition": "Treat a document with macros as **a parcel that contains a small robot**. The paper inside (the data) is harmless to read; the robot will do whatever it was built to do the moment you switch it on, inside your house, with your keys. The security features are the doorman: parcels from outside are opened in a glass box (protected view), robots from strangers are not allowed to start, robots from a short list of trusted senders or rooms may run, and a tamper-evident seal (signature) shows who built the robot and that nobody rewired it on the way.",
+   "steps": [
+    "**A macro runs with your permissions.** Anything you can do, the macro can do: delete files you can delete, read documents you can read, send data anywhere your network allows, start other programs. There is no separate sandbox in classic desktop macro environments, so enabling an unknown macro is equivalent to running an unknown program.",
+    "**File types signal what may contain code.** In the modern zip-based formats, the macro-free types (such as `.xlsx`, `.docx`) cannot carry macros, while macro-enabled types (`.xlsm`, `.docm`) can. Older binary formats (`.xls`, `.doc`) can carry macros without any special extension, so treat them with the same care as macro-enabled files.",
+    "**Files from outside open restricted.** Files downloaded or received by email carry a marker of their origin. Programs open them in a protected, read-only view, and current desktop office suites block macros in internet-marked files by default, with no one-click enable. Unblocking requires a deliberate change in the file's properties, which should itself prompt a check.",
+    "**Trusted locations and publishers decide what runs silently.** Macros in files stored in a trusted folder run without prompts; keep that list short, never include Downloads, email attachment folders or shared folders others can write to. Macros signed by a trusted publisher can also run; a policy can allow only signed macros.",
+    "**Signatures prove origin and integrity, not safety.** Signing computes a digest of the macro code and encrypts it with the publisher's private key. On opening, the program recomputes the digest and checks the signature with the publisher's certificate: any change to the code after signing breaks it. A valid signature tells you **who** wrote the code and that it is unchanged; whether that publisher is trustworthy is a separate judgement.",
+    "**A routine before enabling anything.** Was the file expected, from a known sender, confirmed through another channel? Does it need macros merely to display data (a classic lure)? Could you get the data in a macro-free format? If it really is needed, have the code reviewed, or open it in an isolated environment. When in doubt, ask the security team; reporting a suspicious file is never wasted effort.",
+    "**For your own macros, be a good publisher.** Keep the code in version control, sign it with a certificate managed by your organisation, distribute from a controlled location, give files clear names, protect the signing key, and document what each macro accesses. Organisation-wide policies (allow only signed macros, block internet macros) are what make individual vigilance optional rather than the only defence."
+   ],
+   "examples": [
+    {
+     "title": "Spotting macros inside a file",
+     "level": "basic",
+     "problem": "Modern office files are zip archives of parts. Write a check that reports whether a file contains a macro project, and flags a file whose extension claims to be macro-free while its content has macros. Test `report.xlsx`, `invoice.xlsm`, a suspicious `prices.xlsx` and a legacy `old.xls`.",
+     "solution": "1. Open the bytes as a zip; list the part names; look for a part ending in `vbaProject.bin`, where desktop suites store macro code.\n2. `report.xlsx`: no macro part. `invoice.xlsm`: macro part, as expected from its extension.\n3. `prices.xlsx`: a macro part inside a file whose extension says macro-free. The program would refuse to open it as `.xlsx`; a mismatch like this is a red flag for tampering or disguise.\n4. `old.xls` is not a zip at all: it is the older binary format, which this check cannot inspect, and which **can** hold macros. Treat it as potentially macro-bearing.\n\nMail gateways and endpoint tools run checks of this kind, far more thoroughly, before a file reaches a user.",
+     "code": {
+      "lang": "python",
+      "src": "import io, zipfile\n# Modern office files are zip archives. Macro code lives in a part named vbaProject.bin.\ndef make_file(with_macros):\n    buf = io.BytesIO()\n    with zipfile.ZipFile(buf, \"w\") as z:\n        z.writestr(\"[Content_Types].xml\", \"<Types/>\")\n        z.writestr(\"xl/workbook.xml\", \"<workbook/>\")\n        if with_macros:\n            z.writestr(\"xl/vbaProject.bin\", b\"\\x00fake macro storage\")\n    return buf.getvalue()\ndef inspect(name, data):\n    if not zipfile.is_zipfile(io.BytesIO(data)):\n        return f\"{name}: not a zip-based office file (older binary format or something else)\"\n    parts = zipfile.ZipFile(io.BytesIO(data)).namelist()\n    macros = any(p.lower().endswith(\"vbaproject.bin\") for p in parts)\n    ext = name.rsplit(\".\", 1)[-1]\n    flag = \"MACROS\" if macros else \"no macros\"\n    warn = \" <- extension says macro-free but content has macros\" if macros and not ext.endswith(\"m\") else \"\"\n    return f\"{name}: {flag}{warn}\"\nfiles = {\"report.xlsx\": make_file(False), \"invoice.xlsm\": make_file(True),\n         \"prices.xlsx\": make_file(True), \"old.xls\": b\"\\xd0\\xcf\\x11\\xe0 legacy binary\"}\nfor name, data in files.items():\n    print(inspect(name, data))\n",
+      "output": "report.xlsx: no macros\ninvoice.xlsm: MACROS\nprices.xlsx: MACROS <- extension says macro-free but content has macros\nold.xls: not a zip-based office file (older binary format or something else)"
+     }
+    },
+    {
+     "title": "Decision table for an incoming file",
+     "level": "exam",
+     "problem": "For each case, decide: open normally, keep macros disabled, or do not open and report. (a) An expected `.xlsx` report from a colleague. (b) An unexpected `.xlsm` \"invoice\" saying \"Enable content to view\". (c) A `.xlsm` from the finance tools team, signed by your organisation's certificate, stored in the official shared tools folder. (d) An expected `.docm` from a supplier, unsigned, needed for its data.",
+     "solution": "| Case | Decision | Reason |\n|---|---|---|\n| (a) | open normally | macro-free format, expected sender |\n| (b) | do not open; report | unexpected, macro-enabled, asks to enable content: a textbook lure |\n| (c) | allow macros | trusted internal publisher, valid signature, controlled location |\n| (d) | keep macros disabled; ask for a macro-free copy | expected but unsigned; the data does not need code |\n\nFor (d), confirm with the supplier by phone or a known address, not by replying to the email. If the macro is genuinely required, have it reviewed first. Disabled macros never stop you reading the cells."
+    },
+    {
+     "title": "Why a signature catches a one-character change",
+     "level": "tricky",
+     "problem": "A publisher signs a macro. An attacker changes one character of the code. Show, with SHA-256 digests, why the signature check fails, and say what a valid signature does and does not prove.",
+     "solution": "1. Signing works on a **digest** of the code: here SHA-256 of the module text. Changing `Report` to `Rep0rt` changes one character, and the digest changes completely (first 16 hex digits `37c2012a7e3d3f19` versus `131c650c44555e0a`).\n2. The signature vouches for the original digest. On opening, the program recomputes the digest of the code it actually has; for the tampered code it no longer matches, so the signature is reported invalid and the macro is treated as unsigned.\n3. A valid signature proves **integrity** (unchanged since signing) and **origin** (whoever holds that private key signed it). It does not prove the code is safe: a malicious or careless publisher can sign harmful code, and a stolen signing key signs anything. That is why keys must be protected and only specific publishers trusted.",
+     "code": {
+      "lang": "python",
+      "src": "import hashlib\n# A signature covers a digest of the code: change one character and the digest changes.\ncode_v1 = 'Sub Tidy()\\n    Range(\"A1\").Value = \"Report\"\\nEnd Sub\\n'\ncode_v2 = code_v1.replace(\"Report\", \"Rep0rt\")\nd1 = hashlib.sha256(code_v1.encode()).hexdigest()\nd2 = hashlib.sha256(code_v2.encode()).hexdigest()\nprint(\"v1 digest:\", d1[:16], \"...\")\nprint(\"v2 digest:\", d2[:16], \"...\")\nprint(\"one character changed; digests equal?\", d1 == d2)\nsigned_digest = d1                       # what the publisher's signature vouches for\nfor name, code in [(\"original\", code_v1), (\"tampered\", code_v2)]:\n    ok = hashlib.sha256(code.encode()).hexdigest() == signed_digest\n    print(f\"{name}: signature {'valid' if ok else 'INVALID: code changed after signing'}\")\n",
+      "output": "v1 digest: 37c2012a7e3d3f19 ...\nv2 digest: 131c650c44555e0a ...\none character changed; digests equal? False\noriginal: signature valid\ntampered: signature INVALID: code changed after signing"
+     }
+    }
+   ],
+   "exam_angle": "Questions on macro security are scenario-based: an email with a macro-enabled attachment asking to enable content, a request to add a folder as trusted, a user asking whether a signed macro is safe. You may be asked which file types can contain macros, what protected view does, and what a digital signature guarantees. Traps: believing a signature means the code is safe, trusting Downloads or shared folders, thinking only macro-enabled extensions are risky (legacy binary formats carry macros too), and verifying a sender by replying to the same email. Have ready: **macros are programs with your permissions; disabled by default for outside files; trust only minimal locations and signed publishers; verify out of band**.",
+   "practice": [
+    {
+     "q": "Which of these can contain macros: `.xlsx`, `.xlsm`, `.docx`, `.docm`, `.xls`?",
+     "hint": "Modern macro-free formats cannot; macro-enabled and legacy binary can.",
+     "solution": "`.xlsm`, `.docm` and the legacy `.xls` can. `.xlsx` and `.docx` cannot hold macro code."
+    },
+    {
+     "q": "A colleague wants to add the Downloads folder as a trusted location \"to stop the annoying warnings\". What do you say?",
+     "hint": "Think about who can put files there.",
+     "solution": "No. Anything saved from a browser or email lands in Downloads, so trusting it would let any downloaded macro run without a prompt, which is exactly what attackers want. If they run an internal tool often, store that tool in a dedicated, write-restricted folder, or better, have it signed so it runs under the trusted-publisher policy."
+    },
+    {
+     "q": "A file shows a valid signature from an unknown individual's personal certificate. Should you enable the macros?",
+     "hint": "A signature identifies; it does not vouch.",
+     "solution": "Not on the signature alone. It proves the code has not changed since that person signed it, but you have no basis to trust that person, and anyone can create a personal certificate. Treat it like unsigned code: confirm the sender and purpose through another channel, prefer a macro-free version, and have the code reviewed if it is truly needed."
+    },
+    {
+     "q": "Design a short organisation policy for macros that lets a finance team keep its automation while blocking email-borne macro attacks.",
+     "hint": "Combine blocking, signing and controlled locations.",
+     "solution": "(1) Block macros in files marked as coming from the internet, with no user override. (2) Allow only macros signed by the organisation's code-signing certificate; keep the private key in controlled storage with a named owner. (3) Distribute approved tools from one read-only shared location. (4) Keep macro source in version control with review before signing. (5) Train users to report unexpected macro-enabled attachments. The finance team's signed tools keep working; random attachments cannot run code."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Is it safe to enable macros in a spreadsheet someone emailed you?",
+     "a": "Not by default. Macros are programs that run with your permissions, and documents asking you to enable content are one of the most common ways malware is delivered. First check that you expected the file and confirm with the sender through a separate channel, not a reply. Ask whether you need the macros at all: the data is readable with them disabled, and a macro-free copy can be requested. If the code is genuinely needed, have it reviewed or signed by a trusted publisher. Current office suites block macros in downloaded files by default, and bypassing that should be rare."
+    },
+    {
+     "level": "intermediate",
+     "q": "What does a digital signature on a macro guarantee?",
+     "a": "Two things: integrity, meaning the code has not been altered since it was signed, because any change alters the digest and breaks the signature; and origin, meaning it was signed by whoever controls the private key of that certificate. It does not guarantee the code is harmless, since a publisher can sign bad code, and a stolen key can sign anything. That is why signatures are useful mainly in combination with a policy that trusts only specific publishers, such as your organisation's own code-signing certificate, whose key is tightly protected."
+    },
+    {
+     "level": "senior",
+     "q": "How would you reduce macro-based malware risk across an organisation without breaking legitimate automation?",
+     "a": "Start with inventory: which teams rely on macros and where those files live. Then layer controls: block macros in internet-marked files with no user override; allow only macros signed by an internal certificate, issued after code review; distribute approved tools from read-only locations and keep trusted locations minimal; inspect macro-enabled attachments at the mail gateway. Over time, move recurring automation to scripts, services or managed workflow tools with access controls and logging. Measure exceptions requested and incidents, and train staff to report suspicious files rather than enable them."
+    }
+   ],
+   "remember": [
+    "A macro is a program running with your permissions.",
+    "Macro-enabled and legacy binary formats can carry code; modern macro-free formats cannot.",
+    "Outside files open with macros blocked; keep trusted locations minimal.",
+    "A signature proves origin and integrity, not safety.",
+    "Never enable content on an unexpected file; verify by another channel."
+   ]
+  },
+  "python-classes": {
+   "first_principles": "Automation scripts start as a few lines and grow: a report needs its title, its rows, a total, a way to export; a connection needs its address, credentials and a retry rule. Passing all of that between functions as loose variables and dictionaries works until two parts of the script disagree about a key's name, or a function forgets one value.\n\nA **class** bundles data and the functions that work on it into one type. Each **object** made from the class carries its own data, and its methods always receive that data. Every library an automation script uses (file handles, spreadsheet workbooks, database connections, HTTP sessions) is built this way, so reading classes is as important as writing them. The cost is a little ceremony, and some traps around shared state.",
+   "intuition": "Think of a class as a **form template** and each object as a **filled-in copy**. The template says which boxes exist (title, rows) and which procedures apply to any copy (add a row, compute the total). Filling in a copy for January does not touch the copy for February. A method is a procedure printed on the back of the template that says \"this copy\" (`self`) wherever it needs the data, so the same instructions work for every copy.",
+   "steps": [
+    "**A class defines a new type.** `class Report:` starts the definition; everything indented below belongs to it. By convention class names use CapitalisedWords. Calling the class, `Report(\"January\")`, creates a new **instance** (object) of that type.",
+    "**`__init__` sets up each new object.** It runs automatically when an object is created and receives the new object as its first parameter, named `self` by convention, plus any arguments given to the class. `self.title = title` creates an **instance attribute** stored on that object alone.",
+    "**Methods are functions that receive the object.** `def add(self, item, amount):` defined inside the class is called as `jan.add(\"Pens\", 25.0)`; Python passes `jan` as `self` automatically. Methods read and change the object's attributes through `self`, which is why one method works for every instance.",
+    "**Each instance has its own state.** `jan = Report(\"January\")` and `feb = Report(\"February\")` have separate `rows` lists; adding to one leaves the other untouched. `jan is feb` is False: two distinct objects. Data that every instance should share deliberately belongs in a **class attribute**, defined in the class body, not on `self`.",
+    "**Beware shared mutable defaults and class attributes.** A default argument such as `rows=[]` is created once, when the function is defined, so every object that uses the default shares the same list. A list defined in the class body is likewise shared by all instances. Use `rows=None` and create a new list inside `__init__`.",
+    "**Dataclasses remove boilerplate.** `@dataclass` generates `__init__`, a readable `__repr__` and `__eq__` from annotated fields. Use `field(default_factory=list)` for mutable defaults. A `@property` turns a method into a computed attribute, so `inv.total` reads like data but is always up to date.",
+    "**Use classes when data and behaviour belong together.** One function doing one job needs no class. A class earns its place when several functions share the same data, when you need many independent instances, or when you are modelling the same shape as the thing you automate (workbook, sheet, row). Validate inputs in methods so invalid objects cannot exist."
+   ],
+   "examples": [
+    {
+     "title": "A Report class with independent instances",
+     "level": "basic",
+     "problem": "Write a `Report` class with a title, a list of rows, `add`, `total` and `summary`. Create January and February reports, add rows, and show that they are independent.",
+     "solution": "1. `__init__` stores `title` and creates a **new** empty list on each object: `self.rows = []`.\n2. `add` appends a tuple to `self.rows`; `total` sums the amounts with a generator; `summary` formats both.\n3. January gets two rows, 25.00 and 32.50: total 57.50. February gets one row, 12.00.\n4. The prints show `January: 2 rows, total 57.50` and `February: 1 rows, total 12.00`. (A polished version would choose \"row\" or \"rows\" by count.)\n5. `type(jan).__name__` is `Report`; `jan is feb` is False; `jan.rows is feb.rows` is False: each object owns its list.",
+     "code": {
+      "lang": "python",
+      "src": "class Report:\n    \"\"\"One monthly report: its title and the rows added to it.\"\"\"\n    def __init__(self, title):\n        self.title = title\n        self.rows = []\n    def add(self, item, amount):\n        self.rows.append((item, amount))\n    def total(self):\n        return sum(amount for _, amount in self.rows)\n    def summary(self):\n        return f\"{self.title}: {len(self.rows)} rows, total {self.total():.2f}\"\njan, feb = Report(\"January\"), Report(\"February\")\njan.add(\"Pens\", 25.0); jan.add(\"Ink\", 32.5)\nfeb.add(\"Paper\", 12.0)\nprint(jan.summary())\nprint(feb.summary())\nprint(type(jan).__name__, jan is feb, jan.rows is feb.rows)\n",
+      "output": "January: 2 rows, total 57.50\nFebruary: 1 rows, total 12.00\nReport False False"
+     }
+    },
+    {
+     "title": "The shared-list traps",
+     "level": "exam",
+     "problem": "Predict the output. A `Sheet` class has a class attribute `shared_log = []` and an `__init__` with a default `rows=[]`. Two sheets are created with the default and `a.add(1)` is called. Then a fixed version uses `rows=None`.",
+     "solution": "1. The default `[]` was created once, when `def __init__` ran at class definition. Both `a` and `b` received that same list, so after `a.add(1)`, `a.rows` is `[1]` and `b.rows` is `[1]` too, and `a.rows is b.rows` is True.\n2. `shared_log` lives on the class, so `self.shared_log.append(...)` appends to the one list shared by every Sheet: `['A+1']`. Sometimes that is intended (a registry); usually it is a bug.\n3. The fixed class uses `rows=None` and builds `[]` inside `__init__`, and keeps its log on `self`. After `c.add(1)`: `c.rows` is `[1]`, `d.rows` is `[]`, not the same list.\n\nRule: never use a mutable object as a default argument or as an unintended class attribute.",
+     "code": {
+      "lang": "python",
+      "src": "class Sheet:\n    shared_log = []                     # class attribute: ONE list for every Sheet\n    def __init__(self, name, rows=[]):  # mutable default: created once, shared too\n        self.name = name\n        self.rows = rows\n    def add(self, value):\n        self.rows.append(value)\n        self.shared_log.append(f\"{self.name}+{value}\")\na, b = Sheet(\"A\"), Sheet(\"B\")\na.add(1)\nprint(a.rows, b.rows, a.rows is b.rows)\nprint(Sheet.shared_log)\nclass FixedSheet:\n    def __init__(self, name, rows=None):\n        self.name = name\n        self.rows = [] if rows is None else list(rows)\n        self.log = []\n    def add(self, value):\n        self.rows.append(value); self.log.append(value)\nc, d = FixedSheet(\"C\"), FixedSheet(\"D\")\nc.add(1)\nprint(c.rows, d.rows, c.rows is d.rows)\n",
+      "output": "[1] [1] True\n['A+1']\n[1] [] False"
+     }
+    },
+    {
+     "title": "A dataclass invoice with a computed total and validation",
+     "level": "tricky",
+     "problem": "Model an invoice with a number, a customer and lines of (quantity, price), using `@dataclass`. Make `total` a property, reject non-positive quantities, and show the generated representation and equality.",
+     "solution": "1. `@dataclass` writes `__init__(number, customer, lines)`, `__repr__` and `__eq__`. `lines` uses `field(default_factory=list)` so each invoice gets a new list, avoiding the shared-default trap.\n2. Adding 3 × 2.50 and 1 × 9.99: total = 7.50 + 9.99 = **17.49**, rounded to cents. As a property it is recomputed every time, so it can never be stale.\n3. The printed representation shows every field: `Invoice(number=101, customer='Ana', lines=[(3, 2.5), (1, 9.99)])`, which makes logs readable.\n4. Equality compares fields, so a separately built invoice with the same values is equal: True.\n5. `add_line(0, 5)` raises `ValueError`: validation in the method keeps invalid data out of the object.",
+     "code": {
+      "lang": "python",
+      "src": "from dataclasses import dataclass, field\n\n@dataclass\nclass Invoice:\n    number: int\n    customer: str\n    lines: list = field(default_factory=list)\n    @property\n    def total(self):                        # computed on demand, read like an attribute\n        return round(sum(q * p for q, p in self.lines), 2)\n    def add_line(self, qty, price):\n        if qty <= 0:\n            raise ValueError(\"quantity must be positive\")\n        self.lines.append((qty, price))\n\ninv = Invoice(101, \"Ana\")\ninv.add_line(3, 2.50); inv.add_line(1, 9.99)\nprint(inv)\nprint(inv.total)\nprint(inv == Invoice(101, \"Ana\", [(3, 2.5), (1, 9.99)]))\ntry:\n    inv.add_line(0, 5)\nexcept ValueError as e:\n    print(\"rejected:\", e)\n",
+      "output": "Invoice(number=101, customer='Ana', lines=[(3, 2.5), (1, 9.99)])\n17.49\nTrue\nrejected: quantity must be positive"
+     }
+    }
+   ],
+   "exam_angle": "Class questions in automation contexts ask you to read a short class and predict output, explain `self` and `__init__`, distinguish class and instance attributes, and spot the mutable-default bug. You may be asked when to use a class versus a function, or what a dataclass generates. Traps: forgetting `self` in a method definition (TypeError about arguments), assigning to a local variable instead of `self.x`, shared mutable defaults, and confusing the class (`Sheet`) with an instance (`Sheet(\"Jan\")`). Have ready: **`__init__` initialises each object; methods receive the object as `self`; mutable state belongs on `self`, created fresh per instance**.",
+   "practice": [
+    {
+     "q": "What is printed? `class C:` with `def __init__(self): self.n = 0` and `def inc(self): self.n += 1`; then `a = C(); b = C(); a.inc(); a.inc(); b.inc(); print(a.n, b.n)`.",
+     "hint": "Each instance has its own n.",
+     "solution": "`2 1`. a's counter was incremented twice, b's once; they do not share `n`."
+    },
+    {
+     "q": "Calling `r.total()` raises `TypeError: total() takes 0 positional arguments but 1 was given`. What is wrong with the definition?",
+     "hint": "Look at the first parameter.",
+     "solution": "The method was defined as `def total():` without `self`. Python passes the instance automatically, so the method must accept it: `def total(self):`."
+    },
+    {
+     "q": "Write a class `Counter` that counts how many times each word is added, with `add(word)` and `most_common()` returning the most frequent word.",
+     "hint": "Store a dict on self.",
+     "solution": "```python\nclass Counter:\n    def __init__(self):\n        self.counts = {}\n    def add(self, word):\n        self.counts[word] = self.counts.get(word, 0) + 1\n    def most_common(self):\n        return max(self.counts, key=self.counts.get) if self.counts else None\n```\nAfter adding `a`, `b`, `a`, `most_common()` returns `a`. Ties go to the word that was first added, because `max` keeps the first maximum in insertion order. (The standard library's `collections.Counter` already does this.)"
+    },
+    {
+     "q": "Explain why `def __init__(self, tags=[])` causes a bug and rewrite it two ways.",
+     "hint": "Default values are evaluated once.",
+     "solution": "The default list is created once when the function is defined and reused by every call that omits `tags`, so all such objects share and mutate the same list. Fix 1: `def __init__(self, tags=None): self.tags = [] if tags is None else list(tags)`. Fix 2, with a dataclass: `tags: list = field(default_factory=list)`, which builds a new list per instance. Copying with `list(tags)` also protects against callers later changing the list they passed in."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is self in a Python method?",
+     "a": "`self` is the instance the method was called on. When you write `report.add(5)`, Python calls `Report.add(report, 5)`, so inside the method `self` refers to `report` and `self.rows` is that object's own data. The name is a convention, not a keyword, but always use it. Forgetting it in a definition causes a TypeError about the number of arguments, and forgetting it when assigning (`rows = []` instead of `self.rows = []`) creates a local variable that vanishes when the method returns."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is the difference between a class attribute and an instance attribute?",
+     "a": "An instance attribute is set on a particular object, usually in `__init__` via `self.name = ...`, and each instance has its own. A class attribute is defined in the class body and shared by all instances; reading `obj.x` finds it if the instance has no attribute of that name. Class attributes suit constants and deliberate shared registries. The trap is a mutable class attribute such as a list: appending through any instance changes it for every instance. Assigning `obj.x = ...` creates an instance attribute that shadows the class one, which adds to the confusion."
+    },
+    {
+     "level": "intermediate",
+     "q": "When would you write a class in an automation script instead of plain functions?",
+     "a": "When several functions operate on the same data and passing it around becomes error-prone, for example a report with rows, totals and export methods, or a client that holds a session, base URL and retry policy. Classes also help when you need many independent instances with the same behaviour, or want to mirror the structure you automate (workbook, sheet, row). For a one-off transformation, a function is clearer. Dataclasses are a good middle ground for record-like data: little code, clear fields, free equality and readable printing."
+    }
+   ],
+   "remember": [
+    "A class is a template; each object has its own instance attributes.",
+    "`__init__` sets up each new object; methods receive it as `self`.",
+    "Never use a mutable default argument; use `None` or `default_factory`.",
+    "Class attributes are shared by every instance.",
+    "Use a class when data and behaviour belong together; otherwise a function."
+   ]
+  },
+  "python-excel-files": {
+   "first_principles": "Monthly reporting often means opening a spreadsheet export, copying columns, totalling them and pasting into another workbook. Doing that from inside the spreadsheet program ties the job to a desktop, a person and a click sequence. Scripts that read and write spreadsheet **files** directly can run on a server at 6 a.m., be tested, and be kept under version control.\n\nTwo facts make this possible. CSV, plain comma-separated text, is readable by every tool. And the modern spreadsheet format is an open standard: a zip archive of XML parts, which libraries such as pandas and openpyxl read and write. The costs are knowing which format loses what (CSV loses types, formats, formulas and multiple sheets), and remembering that a library writing a formula does not calculate it.",
+   "intuition": "Picture a spreadsheet file as a **ring binder in an envelope**. CSV is a single typed page: just the text in each cell, with commas between, and nothing about bold headers, number formats or formulas. The modern workbook format is an envelope (a zip file) holding a binder of pages written in XML: one page per sheet, one for the list of sheets, one for styles, and so on. A library like openpyxl is a clerk who can open the envelope and edit the pages, but who has no calculator: when you ask for a formula, it writes the formula text on the page and leaves the result box empty until a spreadsheet program does the arithmetic.",
+   "steps": [
+    "**Know the formats.** CSV: plain text, one row per line, fields separated by commas, values quoted when they contain commas, quotes or newlines. No types, no formulas, no formatting, one sheet. The zip-based workbook format (`.xlsx`): typed cells, formulas, styles, many sheets, no macros. The macro-enabled variant (`.xlsm`) adds a macro part.",
+    "**Read and write CSV with the standard library.** `csv.reader` and `csv.DictReader` parse quoting correctly; `csv.writer` quotes when needed. Everything comes back as **strings**, so convert explicitly: `int(row[\"qty\"])`, `float(row[\"price\"])`. Open files with `newline=\"\"` and an explicit encoding (often `utf-8` or `utf-8-sig` when the file starts with a byte-order mark).",
+    "**Use pandas for tables.** `pd.read_excel(\"sales.xlsx\", sheet_name=\"Jan\")` loads a sheet into a DataFrame with inferred column types; `groupby`, filters and joins replace pages of loops; `df.to_excel(\"out.xlsx\", index=False)` writes it back (without `index=False` an extra index column appears). Specify `dtype` for codes with leading zeros, such as `dtype={\"zip\": str}`.",
+    "**Use openpyxl for cell-level control.** Load with `load_workbook(path)`, pick `wb[\"Jan\"]`, read or set `ws[\"B2\"].value`, append rows, set fonts, widths and number formats, then `wb.save(path)`. It mirrors the object model a macro uses: workbook, worksheet, cell.",
+    "**Formulas are stored, not calculated.** Writing `ws[\"D2\"] = \"=B2*C2\"` stores the formula text. The cached result appears only after a spreadsheet program opens, recalculates and saves the file. Loading with `data_only=True` returns those cached values, or `None` if none were ever saved; saving a workbook loaded that way replaces formulas with values. If the script needs the number, compute it in Python.",
+    "**A workbook is a zip of XML.** Each sheet is an XML part with `row` and `c` (cell) elements; a cell holds a value `v`, a formula `f`, or inline text. Knowing this explains several behaviours: why macros cannot hide in `.xlsx` (no macro part allowed), why files diff badly in version control (compressed binary), and how tools can inspect files without opening them in the program.",
+    "**Choose the tool by the job.** CSV for exchanging plain tables between systems; pandas for analysis and reshaping; openpyxl when presentation matters (formats, widths, several sheets, formulas left for users); a macro when the user must run it from inside the open file. Scripts win on scheduling, testing and running without the desktop application."
+   ],
+   "examples": [
+    {
+     "title": "Totals by region from a CSV export",
+     "level": "basic",
+     "problem": "A CSV export has region, product, quantity and price. Compute the sales total per region and write a small CSV summary, using only the standard library.",
+     "solution": "1. `csv.DictReader` gives each row as a dictionary keyed by the header.\n2. Values are strings, so convert: `int(row[\"qty\"]) * float(row[\"price\"])`. Without conversion, `\"10\" + \"4\"` is `\"104\"`, not 14: the classic CSV bug.\n3. Accumulate per region: North = 10 × 2.50 + 3 × 8.00 = 25 + 24 = **49.00**; South = 4 × 2.50 + 12 × 1.25 = 10 + 15 = **25.00**.\n4. `csv.writer` with `lineterminator=\"\\n\"` writes the header and one line per region, sorted, formatted to two decimals.",
+     "code": {
+      "lang": "python",
+      "src": "import csv, io\ndata = \"\"\"region,product,qty,price\nNorth,Pen,10,2.50\nSouth,Pen,4,2.50\nNorth,Ink,3,8.00\nSouth,Paper,12,1.25\n\"\"\"\ntotals = {}\nfor row in csv.DictReader(io.StringIO(data)):\n    amount = int(row[\"qty\"]) * float(row[\"price\"])        # CSV gives strings: convert\n    totals[row[\"region\"]] = totals.get(row[\"region\"], 0) + amount\nout = io.StringIO()\nw = csv.writer(out, lineterminator=\"\\n\")\nw.writerow([\"region\", \"total\"])\nfor region in sorted(totals):\n    w.writerow([region, f\"{totals[region]:.2f}\"])\nprint(out.getvalue().strip())\nprint(\"string trap:\", \"10\" + \"4\", \"| converted:\", int(\"10\") + int(\"4\"))\n",
+      "output": "region,total\nNorth,49.00\nSouth,25.00\nstring trap: 104 | converted: 14"
+     }
+    },
+    {
+     "title": "Building a workbook by hand to see what is inside",
+     "level": "exam",
+     "problem": "Create a minimal valid workbook with Python's `zipfile`: a sheet \"Jan\" with a header row and one data row whose last cell is the formula `B2*C2`. Then read the sheet XML back and print each cell. What value does the formula cell hold?",
+     "solution": "1. A workbook needs five parts: a content-types list, a package relationship pointing to the workbook, the workbook (listing the sheet \"Jan\"), the workbook's relationship to the sheet, and the sheet XML itself.\n2. In the sheet XML, text cells use inline strings, numbers use `v` elements, and D2 holds only an `f` element with `B2*C2`.\n3. Reading back with `ElementTree` lists A1 to D1 as text, A2 `Pen`, B2 `10`, C2 `2.5`, and D2 with **no value**, only the formula. Nothing has calculated 10 × 2.5 = 25.\n4. A spreadsheet program opening the file computes 25 and, if saved, stores it in a `v` element. A library such as openpyxl opens this file without complaint and reports `=B2*C2` for D2, or `None` with `data_only=True`.",
+     "code": {
+      "lang": "python",
+      "src": "import io, zipfile\nimport xml.etree.ElementTree as ET\n# Build a minimal workbook by hand: a zip of XML parts.\nNS = \"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"\nR = \"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"\nsheet = f\"\"\"<worksheet xmlns=\"{NS}\"><sheetData>\n<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>product</t></is></c><c r=\"B1\" t=\"inlineStr\"><is><t>qty</t></is></c>\n<c r=\"C1\" t=\"inlineStr\"><is><t>price</t></is></c><c r=\"D1\" t=\"inlineStr\"><is><t>total</t></is></c></row>\n<row r=\"2\"><c r=\"A2\" t=\"inlineStr\"><is><t>Pen</t></is></c><c r=\"B2\"><v>10</v></c><c r=\"C2\"><v>2.5</v></c>\n<c r=\"D2\"><f>B2*C2</f></c></row>\n</sheetData></worksheet>\"\"\"\nparts = {\n    \"[Content_Types].xml\": '<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">'\n        '<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>'\n        '<Default Extension=\"xml\" ContentType=\"application/xml\"/>'\n        '<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>'\n        '<Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/></Types>',\n    \"_rels/.rels\": '<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">'\n        '<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>',\n    \"xl/workbook.xml\": f'<workbook xmlns=\"{NS}\" xmlns:r=\"{R}\"><sheets><sheet name=\"Jan\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>',\n    \"xl/_rels/workbook.xml.rels\": '<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">'\n        '<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/></Relationships>',\n    \"xl/worksheets/sheet1.xml\": sheet,\n}\nbuf = io.BytesIO()\nwith zipfile.ZipFile(buf, \"w\", zipfile.ZIP_DEFLATED) as z:\n    for name, xml in parts.items():\n        z.writestr(name, xml)\nz = zipfile.ZipFile(io.BytesIO(buf.getvalue()))\nprint(sorted(z.namelist()))\nroot = ET.fromstring(z.read(\"xl/worksheets/sheet1.xml\"))\nfor c in root.iter(f\"{{{NS}}}c\"):\n    text = c.find(f\".//{{{NS}}}t\")\n    value = c.find(f\"{{{NS}}}v\")\n    formula = c.find(f\"{{{NS}}}f\")\n    shown = text.text if text is not None else (value.text if value is not None else None)\n    print(c.get(\"r\"), repr(shown), \"formula=\" + formula.text if formula is not None else \"\")\n",
+      "output": "['[Content_Types].xml', '_rels/.rels', 'xl/_rels/workbook.xml.rels', 'xl/workbook.xml', 'xl/worksheets/sheet1.xml']\nA1 'product'\nB1 'qty'\nC1 'price'\nD1 'total'\nA2 'Pen'\nB2 '10'\nC2 '2.5'\nD2 None formula=B2*C2"
+     }
+    },
+    {
+     "title": "What naive CSV handling breaks",
+     "level": "tricky",
+     "problem": "A CSV row contains a quoted name with a comma, a quoted city with a comma, an ID `007` and a postal code `02134`. Compare splitting on commas with the `csv` module, convert the codes to integers, and write a row containing a comma, quotes and a leading zero.",
+     "solution": "1. `line.split(\",\")` breaks `\"Lovelace, Ada\"` into two fields and keeps the quote characters: five wrong fields instead of four.\n2. `csv.reader` respects the quoting: `['007', 'Lovelace, Ada', 'London', '02134']`.\n3. Converting IDs and postal codes to integers destroys meaning: 7 and 2134. Codes are labels, not quantities; keep them as strings (in pandas, `dtype=str` for those columns). Spreadsheet programs do the same damage when they open a CSV and guess types.\n4. `csv.writer` quotes what needs it: `\"Smith, Jo\"`, doubles each embedded quote (`say \"hi\"` is written inside quotes with every inner quote doubled), and leaves `007` as text in the file.",
+     "code": {
+      "lang": "python",
+      "src": "import csv, io\nraw = 'id,name,city,zip\\n007,\"Lovelace, Ada\",London,\"02134\"\\n042,Bo,\"New York, NY\",10001\\n'\nprint(\"naive split:\", raw.splitlines()[1].split(\",\"))\nrows = list(csv.reader(io.StringIO(raw)))\nprint(\"csv module: \", rows[1])\nprint(\"as numbers: \", int(rows[1][0]), int(rows[1][3]), \"<- leading zeros lost\")\nout = io.StringIO()\ncsv.writer(out, lineterminator=\"\\n\").writerow([\"Smith, Jo\", 'say \"hi\"', \"007\"])\nprint(\"written:    \", out.getvalue().strip())\n",
+      "output": "naive split: ['007', '\"Lovelace', ' Ada\"', 'London', '\"02134\"']\ncsv module:  ['007', 'Lovelace, Ada', 'London', '02134']\nas numbers:  7 2134 <- leading zeros lost\nwritten:     \"Smith, Jo\",\"say \"\"hi\"\"\",007"
+     }
+    }
+   ],
+   "exam_angle": "Questions here are practical: \"which library would you use to write a formatted report?\", \"why is the total cell empty when read back?\", \"how do you avoid an extra index column?\", \"what does `data_only=True` do?\", \"what is lost when saving as CSV?\". Expect a short script to read, transform and write a table, with type conversion. Traps: treating CSV values as numbers without converting, expecting a library to calculate formulas, saving after loading with `data_only=True` (formulas lost), losing leading zeros, and expecting `.xlsx` to keep macros. Have ready: **CSV is untyped text; pandas for tables, openpyxl for cells and formatting; formulas are stored, not calculated**.",
+   "practice": [
+    {
+     "q": "Write Python that reads `orders.csv` (columns `qty`, `price`) and prints the grand total with two decimals, using only the standard library.",
+     "hint": "DictReader, convert, sum.",
+     "solution": "```python\nimport csv\nwith open(\"orders.csv\", newline=\"\", encoding=\"utf-8\") as f:\n    total = sum(int(r[\"qty\"]) * float(r[\"price\"]) for r in csv.DictReader(f))\nprint(f\"{total:.2f}\")\n```\n`newline=\"\"` lets the csv module handle line endings inside quoted fields."
+    },
+    {
+     "q": "A script uses openpyxl to write `=SUM(B2:B10)` into B11, saves, then reopens the file with `data_only=True` and reads B11. What does it get, and how do you obtain the number?",
+     "hint": "Who calculates formulas?",
+     "solution": "`None`: openpyxl stored the formula but no program has calculated and cached its value. To get the number, compute it in Python (sum the values you wrote), or have a spreadsheet program recalculate and save the file first."
+    },
+    {
+     "q": "List three things lost when a formatted multi-sheet workbook is saved as CSV.",
+     "hint": "Think beyond the values.",
+     "solution": "All sheets except the current one; formulas (only their last values remain); formatting such as fonts, colours, number formats and column widths. Also cell types (dates and numbers become text that must be re-parsed), comments, data validation, and any macros."
+    },
+    {
+     "q": "A pandas script loads customer codes like `00412` and writes them back as `412`. Explain and fix.",
+     "hint": "Type inference.",
+     "solution": "pandas infers the column as integers, dropping leading zeros. Tell it the column is text when reading: `pd.read_excel(\"customers.xlsx\", dtype={\"code\": str})` (or `pd.read_csv(..., dtype={\"code\": str})`). The value is then written back as the string `00412`. Never store identifiers as numbers."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How would you choose between pandas and openpyxl for spreadsheet work in Python?",
+     "a": "pandas when the job is about **tables**: loading sheets into DataFrames, filtering, joining, grouping and writing results, in a few lines. openpyxl when the job is about the **workbook**: specific cells, formulas, fonts, number formats, column widths, several sheets laid out for people. They combine well: compute with pandas, then format the output with openpyxl. Neither calculates formulas, and neither needs the spreadsheet program installed, which is why such scripts run on servers. For plain data exchange, the standard `csv` module may be all you need."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why might a value written as a formula by a Python library be missing when read back?",
+     "a": "Because libraries that write the zip-based workbook format store the formula text but do not evaluate it. The cell's cached value is written only by a program that calculates, typically the spreadsheet application when it opens and saves the file. Reading with a \"values only\" option returns that cache, which is empty for a file no program has recalculated. Solutions: compute the value in Python and write the number, keep the formula for users but do not rely on reading it back, or run a recalculation step with a calculating tool before reading."
+    },
+    {
+     "level": "senior",
+     "q": "You are replacing a manual monthly spreadsheet report with a script. What would you watch for?",
+     "a": "Inputs: pin the source format, validate headers and types on load, keep identifiers as strings, and handle encodings and dates explicitly. Logic: reproduce the old figures exactly for a few past months before switching, and write tests for the calculations. Output: decide what users need, values or live formulas, keep formatting in a template workbook, and name outputs by period so reruns overwrite rather than duplicate. Operations: schedule it, log row counts and totals, alert on anomalies, and keep the script in version control. Finally, document who owns it."
+    }
+   ],
+   "remember": [
+    "CSV is untyped text: convert values and keep codes as strings.",
+    "pandas for tables, openpyxl for cells, formats and formulas.",
+    "Libraries store formulas but do not calculate them.",
+    "A workbook is a zip of XML parts; `.xlsx` cannot hold macros.",
+    "Use `index=False` in pandas and `newline=\"\"` with the csv module."
+   ]
+  },
+  "sheets-apps-script": {
+   "first_principles": "Spreadsheets moved into the browser, shared by many people at once and stored on a provider's servers. Desktop macros could not follow: there is no local program to run them in. Cloud spreadsheets therefore come with their own scripting environment, JavaScript that runs on the provider's servers and talks to the spreadsheet through a service API.\n\nThe gain is automation that lives with the shared file: custom functions, menus, scheduled jobs and form handlers, with nothing to install. The costs come from running remotely: every read or write is a call across the network, so cell-by-cell code is very slow; each execution has a time limit and daily quotas; and scripts run with the permissions of whoever authorises them, so permission prompts deserve attention.",
+   "intuition": "Picture the spreadsheet as a **warehouse in another city** and your script as a manager on the phone. Asking \"what is in shelf C2?\" is one phone call; asking for 5,000 shelves one at a time is 5,000 calls, each with a delay. The sensible manager asks once, \"send me the whole of C2:C5001 on one list\", works through the list at their own desk, then phones back once with all the changes. `getValues` and `setValues` are those two calls; everything else happens in ordinary JavaScript arrays.",
+   "steps": [
+    "**The script is bound to the file.** You open the script editor from the spreadsheet's menu; code is saved with the file or in a linked project and runs on the provider's servers. The entry point is the spreadsheet service, `SpreadsheetApp`, from which you get the active spreadsheet, a sheet by name, and ranges.",
+    "**The object chain mirrors the desktop one.** `SpreadsheetApp.getActive()` returns the file; `.getSheetByName(\"Sales\")` a tab; `.getRange(\"C2:C5\")` or `.getRange(row, col, numRows, numCols)` a block. Rows and columns are numbered from 1 in the API, while JavaScript arrays are numbered from 0, a frequent off-by-one source.",
+    "**Values are two-dimensional arrays.** `range.getValues()` returns an array of rows, each an array of cell values: C2:C5 gives `[[12], [4], [10], [9]]`, and A1:C1 gives `[[\"item\", \"qty\", \"flag\"]]`. `range.setValues(rows)` requires exactly the same shape as the range: the right number of rows, each with the right number of columns.",
+    "**Batch every read and write.** Read the whole block once, compute in JavaScript, write back once. Avoid calling `getValue` or `setValue` inside loops. Also avoid mixing reads and writes in a loop, because the service may have to flush pending writes before each read.",
+    "**Custom functions and triggers extend the sheet.** A function such as `function DOUBLE(x) { return x * 2; }` can be used in a cell as `=DOUBLE(A1)`. Simple triggers like `onOpen` and `onEdit` run on events; installable triggers run on a schedule or form submission and act with the installing user's authority.",
+    "**Respect limits.** Each execution has a maximum run time, and there are daily quotas on calls such as sending email. Long jobs must be split into chunks that save their progress (for example a cursor in the script's property store) and resume on the next scheduled run.",
+    "**Read permission prompts.** On first run the script asks for scopes: access to this spreadsheet, all your files, email, external URLs. A script you did not write, asking for broad scopes, can read and send your data. Request the narrowest scopes for your own scripts and review others' code before authorising."
+   ],
+   "examples": [
+    {
+     "title": "Flagging big quantities: per cell versus in bulk",
+     "level": "basic",
+     "problem": "Column B of a sheet holds quantities 12, 4, 10 and 9 in rows 2 to 5. Write \"big\" in column C when the quantity is at least 10. Compare the number of service calls for a cell-by-cell loop and a bulk version, using a stand-in sheet that counts calls.",
+     "solution": "1. Per cell: for each of 4 rows, one `getValue` and one `setValue`: **8** calls.\n2. Bulk: `getRange(2, 2, 4, 1).getValues()` returns `[[12], [4], [10], [9]]` in one call; `map` builds `[[\"big\"], [\"\"], [\"big\"], [\"\"]]`; one `setValues` writes it: **2** calls.\n3. Column C ends as `big`, empty, `big`, empty: 12 and 10 qualify (10 ≥ 10), 4 and 9 do not.\n4. For 5,000 rows the per-cell version makes 10,000 remote calls against 2. On a real service each call takes milliseconds or more, so this is the difference between seconds and a timeout.\n\nIn the real environment the same code starts from `SpreadsheetApp.getActive().getSheetByName(\"Sales\")`.",
+     "code": {
+      "lang": "javascript",
+      "src": "// A stand-in for a cloud sheet: every call to the service is counted.\nfunction makeSheet(rows) {\n  const data = rows.map(r => r.slice());\n  let calls = 0;\n  const range = (r, c, nr, nc) => ({\n    getValues() { calls++; return data.slice(r - 1, r - 1 + nr).map(x => x.slice(c - 1, c - 1 + nc)); },\n    setValues(v) { calls++; v.forEach((row, i) => row.forEach((x, j) => { (data[r - 1 + i] ||= [])[c - 1 + j] = x; })); },\n    getValue() { calls++; return data[r - 1][c - 1]; },\n    setValue(x) { calls++; data[r - 1][c - 1] = x; },\n  });\n  return { getRange: range, calls: () => calls, data };\n}\nconst rows = [[\"item\", \"qty\", \"flag\"], [\"Pen\", 12, \"\"], [\"Ink\", 4, \"\"], [\"Pad\", 10, \"\"], [\"Cap\", 9, \"\"]];\n// One cell at a time\nconst s1 = makeSheet(rows);\nfor (let r = 2; r <= 5; r++) {\n  const q = s1.getRange(r, 2, 1, 1).getValue();\n  s1.getRange(r, 3, 1, 1).setValue(q >= 10 ? \"big\" : \"\");\n}\n// In bulk\nconst s2 = makeSheet(rows);\nconst qty = s2.getRange(2, 2, 4, 1).getValues();          // [[12],[4],[10],[9]]\ns2.getRange(2, 3, 4, 1).setValues(qty.map(([q]) => [q >= 10 ? \"big\" : \"\"]));\nconsole.log(\"per cell:\", s1.calls(), \"calls | bulk:\", s2.calls(), \"calls\");\nconsole.log(JSON.stringify(s2.data.slice(1).map(r => r[2])));\nconsole.log(\"for 5000 rows: per cell\", 2 * 5000, \"calls, bulk 2 calls\");\n",
+      "output": "per cell: 8 calls | bulk: 2 calls\n[\"big\",\"\",\"big\",\"\"]\nfor 5000 rows: per cell 10000 calls, bulk 2 calls"
+     }
+    },
+    {
+     "title": "Getting the shape right for setValues",
+     "level": "exam",
+     "problem": "Which of these can be written into the given range with `setValues`: a flat list into a 3-row column; a list of three one-element rows into a 3-row column; one row of three into a 3-row column; one row of three into a 1 × 3 range? Then transpose a column into a row and a 2 × 3 grid into 3 × 2.",
+     "solution": "1. `[\"a\", \"b\", \"c\"]` is not two-dimensional: rejected. This is the most common error message for beginners.\n2. `[[\"a\"], [\"b\"], [\"c\"]]` has 3 rows of 1 column: matches a 3 × 1 range.\n3. `[[\"a\", \"b\", \"c\"]]` is 1 row of 3: it does not match a 3 × 1 range.\n4. The same array matches a 1 × 3 range such as A1:C1.\n5. Transposing a column `[[\"a\"], [\"b\"], [\"c\"]]` into a row gives `[[\"a\", \"b\", \"c\"]]`, which fits 1 × 3.\n6. `[[1, 2, 3], [4, 5, 6]]` transposed is `[[1, 4], [2, 5], [3, 6]]`: element (i, j) moves to (j, i).\n\nChecking the shape before writing gives a clear message instead of a failed run halfway through.",
+     "code": {
+      "lang": "javascript",
+      "src": "// setValues needs a 2D array: one inner array per row, each as wide as the range.\nfunction checkShape(values, numRows, numCols) {\n  if (!Array.isArray(values) || !values.every(Array.isArray)) return \"not a 2D array\";\n  if (values.length !== numRows) return `has ${values.length} rows, range has ${numRows}`;\n  const bad = values.findIndex(r => r.length !== numCols);\n  return bad === -1 ? \"ok\" : `row ${bad} has ${values[bad].length} columns, range has ${numCols}`;\n}\nconsole.log(checkShape([\"a\", \"b\", \"c\"], 3, 1));             // a flat list\nconsole.log(checkShape([[\"a\"], [\"b\"], [\"c\"]], 3, 1));       // a column\nconsole.log(checkShape([[\"a\", \"b\", \"c\"]], 3, 1));           // a row, wrong way round\nconsole.log(checkShape([[\"a\", \"b\", \"c\"]], 1, 3));           // a row into a row range\nconst column = [[\"a\"], [\"b\"], [\"c\"]];\nconst transposed = [column.map(r => r[0])];\nconsole.log(JSON.stringify(transposed), checkShape(transposed, 1, 3));\nconst grid = [[1, 2, 3], [4, 5, 6]];\nconst t = grid[0].map((_, j) => grid.map(row => row[j]));\nconsole.log(JSON.stringify(t));\n",
+      "output": "not a 2D array\nok\nhas 1 rows, range has 3\nok\n[[\"a\",\"b\",\"c\"]] ok\n[[1,4],[2,5],[3,6]]"
+     }
+    },
+    {
+     "title": "Working within the execution time limit",
+     "level": "tricky",
+     "problem": "A job must process 2,500 rows, but one run can safely handle about 1,000. Design it so that scheduled runs resume where the last one stopped, and show three runs.",
+     "solution": "1. Keep a **cursor** in persistent storage (the script environment offers a property store; here a plain object stands in for it).\n2. Each run reads the cursor (0 if absent), processes up to 1,000 rows, and saves the new cursor if work remains.\n3. Run 1: rows 0 to 999, saves 1000. Run 2: rows 1000 to 1999, saves 2000. Run 3: rows 2000 to 2499, finishes and **deletes** the cursor so the next scheduled run starts a fresh cycle.\n4. A time-driven trigger calls the function every few minutes until done. Make each chunk idempotent (writing the same output twice is harmless), so a run that dies mid-chunk can be repeated safely.\n\nRead and write each chunk in bulk as in the first example, or the chunk itself will not fit the limit.",
+     "code": {
+      "lang": "javascript",
+      "src": "// A job too long for one run: process in chunks and save a cursor between runs.\nconst store = {};                                  // stands in for the script's property store\nconst TOTAL = 2500, CHUNK = 1000;\nfunction runOnce(runNo) {\n  let start = Number(store.cursor || 0);\n  const end = Math.min(start + CHUNK, TOTAL);\n  for (let i = start; i < end; i++) { /* process row i */ }\n  if (end < TOTAL) {\n    store.cursor = String(end);                   // resume here next time\n    return `run ${runNo}: rows ${start}-${end - 1}, more to do`;\n  }\n  delete store.cursor;                             // finished: clear the cursor\n  return `run ${runNo}: rows ${start}-${end - 1}, done`;\n}\nlet run = 1, msg;\ndo { msg = runOnce(run++); console.log(msg); } while (!msg.endsWith(\"done\"));\nconsole.log(\"cursor after finishing:\", store.cursor);\n",
+      "output": "run 1: rows 0-999, more to do\nrun 2: rows 1000-1999, more to do\nrun 3: rows 2000-2499, done\ncursor after finishing: undefined"
+     }
+    }
+   ],
+   "exam_angle": "Questions focus on the model and its performance: \"what does `getValues` return?\" (a 2D array of rows), \"why is this loop slow?\", \"how do you run something every morning?\" (a time-driven trigger), \"how is a custom function used?\", and \"what should you check before authorising a script?\". Traps: passing a flat array to `setValues`, mixing 1-based ranges with 0-based arrays, calling the service inside loops, ignoring run-time limits, and authorising broad scopes for unknown code. Have ready: **read once with getValues, compute in arrays, write once with setValues; triggers for schedules and events; least-privilege scopes**.",
+   "practice": [
+    {
+     "q": "What does `sheet.getRange(\"A1:B3\").getValues()` return for a sheet whose A1:B3 holds `x 1 / y 2 / z 3`?",
+     "hint": "An array of rows.",
+     "solution": "`[[\"x\", 1], [\"y\", 2], [\"z\", 3]]`: three rows, each with two values. Numbers come back as numbers, text as strings."
+    },
+    {
+     "q": "A loop runs `sheet.getRange(i, 1).setValue(i * 2)` for i from 1 to 3,000 and times out. Rewrite it.",
+     "hint": "Build the 2D array first.",
+     "solution": "```javascript\nconst values = [];\nfor (let i = 1; i <= 3000; i++) values.push([i * 2]);\nsheet.getRange(1, 1, 3000, 1).setValues(values);\n```\nOne call instead of 3,000; the array has 3,000 rows of one column, matching the range."
+    },
+    {
+     "q": "Write a custom function `TAXED(amount, rate)` usable in a cell as `=TAXED(B2, 0.2)`, returning the amount plus tax rounded to cents.",
+     "hint": "A plain JavaScript function in the script project.",
+     "solution": "```javascript\nfunction TAXED(amount, rate) {\n  return Math.round(amount * (1 + rate) * 100) / 100;\n}\n```\n`=TAXED(100, 0.2)` gives 120. Custom functions should be pure: compute from their arguments, without editing other cells or requiring extra permissions."
+    },
+    {
+     "q": "An inherited script asks for permission to \"see, edit and delete all your files\" and \"send email as you\". It only needs to fill one sheet. What do you do?",
+     "hint": "Least privilege.",
+     "solution": "Do not authorise it as is. Read the code to see why it requests those scopes; remove unused services; restrict it to the current spreadsheet where the platform allows (a narrower scope for files the script is bound to). If email is not needed, remove that code. Then authorise the reduced version, and record who owns the script."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Why should spreadsheet scripts read and write ranges in bulk?",
+     "a": "Because every call from the script to the spreadsheet service is a round trip with fixed overhead, while JavaScript work on an array is fast. Reading 5,000 cells one at a time means 5,000 calls; reading them with one `getValues` call and writing results with one `setValues` call means two. That often turns a run that hits the time limit into one that finishes in seconds. Also avoid alternating reads and writes inside loops, since pending writes may be flushed before each read. Collect, compute, then write once."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do you schedule a cloud spreadsheet script and handle a job longer than one execution allows?",
+     "a": "Use an installable time-driven trigger to run a function on a schedule, such as daily at 06:00 or every 10 minutes. For long jobs, process in chunks: store a cursor or a list of remaining items in the script's property store, handle a chunk that comfortably fits within the run-time limit, save progress, and let the next trigger continue; clear the cursor when finished. Make chunks idempotent so a failed run can be repeated, bulk-read and bulk-write within each chunk, and log progress so stuck jobs are visible."
+    },
+    {
+     "level": "intermediate",
+     "q": "What security considerations apply when using or sharing cloud spreadsheet scripts?",
+     "a": "Scripts run with the authority of the person who authorises them and can request broad scopes: reading all their files, sending email, calling external services. So: read the code and the requested scopes before authorising; request the narrowest scopes in your own scripts; be wary of copies of templates with embedded scripts; remember installable triggers keep acting as their creator even after that person stops watching; and review who can edit a script, since editors can change what it does. Give each script an owner and remove triggers when people leave."
+    }
+   ],
+   "remember": [
+    "`getValues` returns an array of rows; `setValues` needs exactly that shape.",
+    "Read once, compute in arrays, write once.",
+    "Ranges are 1-based, arrays 0-based.",
+    "Triggers run code on schedules and events; jobs have time limits, so chunk with a cursor.",
+    "Review permission scopes before authorising any script."
+   ]
+  },
+  "low-code-and-rpa": {
+   "first_principles": "Many automation needs are simple chains across services: when a form is submitted, add a row and send a confirmation; when an invoice arrives, save the attachment and notify finance. Writing and hosting code for each chain is expensive, and most people who need these chains are not developers. Meanwhile, some business systems offer no API or export at all, only a screen designed for humans.\n\n**Low-code** workflow tools answer the first problem with visual flows built from triggers, actions and ready-made connectors. **Robotic process automation** (RPA) answers the second by driving a program's user interface as a person would. Both widen who can automate. Their costs: flows sprawl without owners, connectors carry broad permissions, and screen-driving bots break whenever a layout changes, so they need monitoring like any production software.",
+   "intuition": "Think of low-code flows as **plumbing with standard fittings**: a trigger is a tap that opens when something happens, actions are pipes and valves, connectors are adapters for each building's plumbing. RPA is different: it is a **robot hand at a keyboard** for a building with no pipes at all, reading the screen and pressing buttons. Pipes are fast and reliable once fitted; the robot hand works anywhere a person can, but if someone moves the furniture (the screen layout), it reaches for the wrong thing. Prefer pipes; use the hand only where there is no other way in.",
+   "steps": [
+    "**A flow is trigger, then actions.** The trigger is the event that starts it: a new row, a new file, an incoming message, a schedule, a webhook call. Actions run in order: create a record, send a message, copy a file, call a service. Conditions, loops over items and parallel branches are also blocks in the designer.",
+    "**Connectors are prebuilt integrations.** A connector wraps a service's API and its authentication, so the flow designer offers \"add a row\" or \"post a message\" without code. Each connection is made with someone's credentials or a service account, which decides what the flow can reach. Use dedicated service accounts with only the access the flow needs.",
+    "**Scripts fill the gaps.** Workflow tools typically allow small script steps, and cloud spreadsheets offer script environments a flow can call, for transformations the blocks cannot express. Keep these scripts short, versioned and tested, because they are code whatever the tool calls them.",
+    "**Design flows for failure and repetition.** Configure error handling: retries for transient failures, a notification to the owner on persistent ones, and a run history to inspect. Triggers can fire twice for the same event, so make actions **idempotent**: record a unique key (an invoice number) and skip work already done.",
+    "**RPA bots operate user interfaces.** A bot clicks, types, reads text from screens and copies between applications. It suits legacy systems with no API or export, and short-lived bridges during migrations. It is slower than an API, depends on screen layout and timing, and usually runs under a user-like account, which needs careful credential handling.",
+    "**Make bots robust.** Locate elements by stable identifiers or labels (accessibility names, field IDs), not screen positions; wait for elements rather than fixed sleeps; verify each step's result; stop and alert when something unexpected appears, never guess. Keep bots on controlled machines with logging, and plan to replace them when an API appears.",
+    "**Choose the lightest reliable tool and govern it.** Prefer an API or file exchange through a script or flow; use a flow for simple event chains; use RPA only when a screen is the only interface. For every flow or bot: a named owner, a descriptive name, documentation of what data it touches, least-privilege connections, error alerts, and a review when people or systems change."
+   ],
+   "examples": [
+    {
+     "title": "A flow with a condition and an error path",
+     "level": "basic",
+     "problem": "Trigger: a new order row. If the amount is over 1,000, send an approval email; otherwise add a summary line. If anything fails, alert the flow owner. Run it on orders of 250, 4,200 and one with no amount.",
+     "solution": "1. Order 1, amount 250: the condition is false, so a summary line is added.\n2. Order 2, amount 4,200: over 1,000, so an approval email goes out.\n3. Order 3 has no amount: the condition skips approval, and the summary step raises an error (\"order 3 has no amount\").\n4. The error path catches it and alerts the owner instead of failing silently; orders 1 and 2 are unaffected.\n\nIn a visual tool these are a trigger block, a condition block with two branches, and a \"configure run after: has failed\" path or scope with a notification action. The logic is the same as the code.",
+     "code": {
+      "lang": "python",
+      "src": "# A tiny trigger -> condition -> actions flow, with an error path that notifies the owner.\nlog = []\ndef send_approval(order): log.append(f\"approval email for order {order['id']}\")\ndef add_summary(order):\n    if order[\"amount\"] is None:\n        raise ValueError(f\"order {order['id']} has no amount\")\n    log.append(f\"summary line for order {order['id']}\")\ndef notify_owner(err): log.append(f\"ALERT to flow owner: {err}\")\n\ndef on_new_row(order):                         # trigger: a new row in the Orders sheet\n    try:\n        if order[\"amount\"] is not None and order[\"amount\"] > 1000:\n            send_approval(order)\n        else:\n            add_summary(order)\n    except Exception as e:                     # on error: notify, do not fail silently\n        notify_owner(e)\n\nfor order in [{\"id\": 1, \"amount\": 250}, {\"id\": 2, \"amount\": 4200}, {\"id\": 3, \"amount\": None}]:\n    on_new_row(order)\nprint(\"\\n\".join(log))\n",
+      "output": "summary line for order 1\napproval email for order 2\nALERT to flow owner: order 3 has no amount"
+     }
+    },
+    {
+     "title": "Retries cause duplicates unless actions are idempotent",
+     "level": "exam",
+     "problem": "A flow sends one email per invoice event. Because of retries, the trigger delivers `inv-101, inv-102, inv-101, inv-103, inv-102`. How many emails go out naively, and with an idempotency key?",
+     "solution": "1. Naive: one email per trigger firing: **5** emails, two customers receive duplicates.\n2. Keyed: before acting, check whether the invoice number has already been handled; if so, skip. Only **3** emails, one per distinct invoice.\n3. In practice the \"done\" set lives in durable storage (a table, a list, a status column on the source row), not in memory, so it survives between runs.\n4. The principle, an idempotent action keyed by a unique business ID, also applies to file copies, record creation and payments, where duplicates are worse than delays.",
+     "code": {
+      "lang": "python",
+      "src": "# Triggers can fire more than once for the same event (retries, replays). Make actions idempotent.\nevents = [\"inv-101\", \"inv-102\", \"inv-101\", \"inv-103\", \"inv-102\"]   # duplicates from retries\nnaive_sent, keyed_sent, done = [], [], set()\nfor key in events:\n    naive_sent.append(key)                     # sends every time it fires\n    if key not in done:                        # idempotent: remember what was handled\n        keyed_sent.append(key)\n        done.add(key)\nprint(\"naive:\", len(naive_sent), \"emails\", naive_sent)\nprint(\"keyed:\", len(keyed_sent), \"emails\", keyed_sent)\n",
+      "output": "naive: 5 emails ['inv-101', 'inv-102', 'inv-101', 'inv-103', 'inv-102']\nkeyed: 3 emails ['inv-101', 'inv-102', 'inv-103']"
+     }
+    },
+    {
+     "title": "Why position-based bots break",
+     "level": "tricky",
+     "problem": "An RPA bot must click Submit on a legacy screen. Version 2 of the screen adds a Help button at the front. Compare a bot that clicks \"the second button\" with one that finds the element whose ID is `btnSubmit`, and show what the ID-based bot does when the button disappears in version 3.",
+     "solution": "1. Version 1: the second button is Submit; both bots click Submit.\n2. Version 2: Help is inserted first, so the second button is now **Save**. The position-based bot clicks Save without any error: a silent wrong action.\n3. The ID-based bot still finds `btnSubmit` and clicks Submit.\n4. Version 3 renames the button `btnSend`: the ID-based bot cannot find `btnSubmit` and **stops with an alert** rather than guessing. That is the right failure: loud, early, and before any wrong data is entered.\n5. Lessons: anchor on stable identifiers, verify each step's outcome, and treat a missing element as an error to escalate.",
+     "code": {
+      "lang": "python",
+      "src": "# An RPA bot clicking a legacy screen. Version 2 of the screen adds a button at the front.\nscreen_v1 = [{\"label\": \"Save\", \"id\": \"btnSave\"}, {\"label\": \"Submit\", \"id\": \"btnSubmit\"}]\nscreen_v2 = [{\"label\": \"Help\", \"id\": \"btnHelp\"}] + screen_v1\ndef click_by_position(screen, index):  return screen[index][\"label\"]\ndef click_by_id(screen, element_id):\n    for b in screen:\n        if b[\"id\"] == element_id:\n            return b[\"label\"]\n    raise LookupError(f\"{element_id} not found: stop and alert, do not guess\")\nfor name, screen in [(\"v1\", screen_v1), (\"v2\", screen_v2)]:\n    print(f\"{name}: position 1 clicks {click_by_position(screen, 1)!r}; id btnSubmit clicks {click_by_id(screen, 'btnSubmit')!r}\")\ntry:\n    click_by_id([{\"label\": \"Send\", \"id\": \"btnSend\"}], \"btnSubmit\")\nexcept LookupError as e:\n    print(\"v3:\", e)\n",
+      "output": "v1: position 1 clicks 'Submit'; id btnSubmit clicks 'Submit'\nv2: position 1 clicks 'Save'; id btnSubmit clicks 'Submit'\nv3: btnSubmit not found: stop and alert, do not guess"
+     }
+    }
+   ],
+   "exam_angle": "Questions here are about choosing and governing tools: \"a legacy system has no API; how do you automate data entry?\" (RPA), \"when should you not use RPA?\" (an API or export exists), \"what starts a flow?\" (a trigger), \"how do you avoid duplicate actions?\" (idempotency keys), and \"what governance does a flow need?\" (owner, least privilege, error alerts, documentation). Traps: choosing RPA when an API exists, flows running under a departed employee's account, broad connector permissions, and no error notifications. Have ready: **trigger → actions; prefer API or flow; RPA as last resort; owner, alerts, least privilege, idempotency**.",
+   "practice": [
+    {
+     "q": "For each case choose script/flow, low-code flow, or RPA: (a) copy new form responses into a sheet and notify a team chat; (b) enter 200 records a day into a legacy desktop app with no API or import; (c) nightly sync between two systems that both have documented APIs, with data transformation.",
+     "hint": "Use RPA only when there is no interface for programs.",
+     "solution": "(a) A low-code flow: standard connectors, simple trigger and actions. (b) RPA: a screen is the only interface; add robust element selection and verification, and look for an import option first. (c) A script or flow calling both APIs; given the transformation logic, a versioned script with tests is usually clearer than a large visual flow."
+    },
+    {
+     "q": "A flow that posts approvals stopped working when its creator left the company. What went wrong, and what should the setup have been?",
+     "hint": "Whose credentials did the connections use?",
+     "solution": "Its connections used the creator's personal account, which was disabled, and nobody else owned the flow. It should run under a dedicated service account with the minimum permissions, have a named owner and a backup owner, send failure alerts to a shared channel, and be documented so it can be handed over."
+    },
+    {
+     "q": "Write the steps a robust RPA bot should take to submit one record into a form.",
+     "hint": "Locate, wait, act, verify, escalate.",
+     "solution": "(1) Open the screen and wait until a known element (the form title) appears, with a timeout. (2) Locate each field by its stable identifier or label, not by coordinates. (3) Type the value and read it back to confirm. (4) Click Submit located by identifier. (5) Wait for and read the confirmation (a record number); log it with the source record's ID. (6) On any missing element, timeout or unexpected message, stop, screenshot, and alert the owner rather than retrying blindly. (7) Mark the source record as done, keyed by its ID, so reruns skip it."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is robotic process automation, and when is it the right choice?",
+     "a": "RPA uses software bots that operate applications through their user interfaces, clicking, typing and reading screens as a person would. It is the right choice when a system offers no API, import or export, such as a legacy desktop application, or as a temporary bridge during a migration. It is the wrong choice when a programmatic interface exists, because bots are slower, break when layouts change, and need careful credential handling. When RPA is used, bots should locate elements by stable identifiers, verify each step, alert on surprises, and have an owner."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do you keep low-code automations from becoming an unmanageable sprawl?",
+     "a": "Treat them as software. Every flow gets a named owner and a backup, a descriptive name, and a short description of its trigger, data touched and recipients. Connections use service accounts with least privilege, not personal accounts. Failures alert a monitored channel. Changes are recorded, and important flows are exported into version control where the platform allows. An inventory is reviewed periodically to retire unused flows, and environments separate experiments from production. Data-loss-prevention policies limit which connectors may be combined."
+    },
+    {
+     "level": "senior",
+     "q": "A flow occasionally sends customers duplicate confirmation emails. How would you diagnose and fix it?",
+     "a": "First confirm the cause from the run history: usually the trigger fires twice for one event (retries after a timeout, an edit that re-triggers, or at-least-once delivery), or the flow retries a step that had actually succeeded. The robust fix is idempotency: derive a unique key from the business event, such as an order ID, record it durably when the email is sent, and skip the action when the key is already recorded. Also tighten the trigger conditions, set sensible retry policies, and alert on duplicate keys so you learn when the upstream behaviour changes."
+    }
+   ],
+   "remember": [
+    "Flows are a trigger followed by actions, joined by connectors.",
+    "Prefer an API or file exchange; use RPA only when a screen is the only way in.",
+    "Make actions idempotent with a unique business key.",
+    "Bots should find elements by stable IDs, verify, and stop loudly on surprises.",
+    "Every flow and bot needs an owner, least privilege and error alerts."
+   ]
+  },
+  "mail-merge": {
+   "first_principles": "Personalised documents at volume were once a typing pool's job: the same letter typed again and again with a different name, address and amount, each copy a new chance for a typo or a swapped name. Copying and pasting from a spreadsheet into a document is the modern version of the same risk.\n\n**Mail merge** separates the two things that vary independently: the fixed wording, kept once in a **template** with named placeholders, and the per-recipient values, kept in a table. A merge fills the template once per row. It powers letters, invoices, certificates and bulk email. The cost moves to the data: blanks, bad formats or the wrong row produce wrong documents at scale, and personal data must reach only the right person, so validation and previewing matter more than in manual work.",
+   "intuition": "Picture a **stencil and a stack of index cards**. The stencil (template) has the fixed words cut out, with labelled holes: name, invoice number, amount. Each index card (row) has a value for each label. The merge lays the stencil over a fresh sheet, fills each hole from the next card, and repeats until the cards run out. If a card is missing a value, the hole stays empty or shows its label, exactly the mistakes that reach customers. So before printing, you check every card against the stencil's labels.",
+   "steps": [
+    "**Three parts: template, data, merge.** The template is a document or text with placeholders named after the data's columns. The data source is a table (spreadsheet, CSV, database query) with one row per output document. The merge produces one document, email or file per row, or one combined document with a page per row.",
+    "**In office programs, insert merge fields and connect the data.** Write the main document, insert merge fields from the connected table's columns, preview several records, then finish the merge to a new document, a printer, email or PDF. Field formatting (dates, currency, decimals) often needs explicit format switches or pre-formatted columns.",
+    "**In a script, a merge is a loop.** Read rows (`csv.DictReader`), validate them, fill a template (`string.Template`, f-strings, or a template engine), and write one output per row. `Template.substitute` raises `KeyError` on a missing field, which is what you want; `safe_substitute` silently leaves `$name` in the text.",
+    "**Validate everything before producing anything.** Check required fields exist and are not blank, formats are sensible (amounts numeric, emails plausible, dates valid), lengths fit the layout, and there are no duplicate keys. Collect all problems and stop the run if any exist, so a merge is all-or-nothing rather than half sent.",
+    "**Format values for people.** Convert amounts to two decimals, dates to the audience's format, and names to the stored spelling. In `string.Template`, `$$` writes a literal dollar sign and `${amount}` delimits a placeholder that touches other text. For HTML output, escape values with `html.escape`, or a name containing `<` breaks the page or injects markup.",
+    "**Make reruns safe.** Name each output by a unique key (`invoice_101.pdf`), so rerunning overwrites rather than duplicates; for email, record which keys were sent and skip them. Keep the template and data versioned, and log what was produced for whom.",
+    "**Protect the recipients.** Each person receives only their own document; never attach the whole table, and use individual messages rather than a visible list of addresses. Choose PDF for documents that should not be edited, editable formats when the recipient must fill them in, and delete working copies of personal data when done."
+   ],
+   "examples": [
+    {
+     "title": "Merging invoices from CSV, safe to rerun",
+     "level": "basic",
+     "problem": "A CSV has id, name, amount and due date. Produce one text letter per row named after the invoice id, with the amount shown with two decimals and a dollar sign. Run the merge twice and count the files.",
+     "solution": "1. `Template(\"Dear $name,\\nInvoice $id for $$${amount} is due on $due.\\n\")`: `$$` produces a literal `$`, and `${amount}` marks where the placeholder ends.\n2. Each row's amount is formatted first: `120.5` becomes `120.50`, `80` becomes `80.00`.\n3. Each letter is stored under `invoice_<id>.txt`. Running the merge twice writes the same two names, so there are still **2** files, not 4. A counter-based name (`letter_1`, `letter_2`, ...) would have produced duplicates.\n4. Bo's letter reads: \"Dear Bo, Invoice 102 for $80.00 is due on 2027-01-20.\"",
+     "code": {
+      "lang": "python",
+      "src": "import csv, io\nfrom string import Template\ndata = \"id,name,amount,due\\n101,Ana,120.5,2027-01-15\\n102,Bo,80,2027-01-20\\n\"\nletter = Template(\"Dear $name,\\nInvoice $id for $$${amount} is due on $due.\\n\")\noutbox = {}                                       # file name -> content\ndef merge():\n    for row in csv.DictReader(io.StringIO(data)):\n        row[\"amount\"] = f\"{float(row['amount']):.2f}\"\n        outbox[f\"invoice_{row['id']}.txt\"] = letter.substitute(row)\nmerge(); merge()                                  # a rerun overwrites, it does not duplicate\nprint(sorted(outbox), len(outbox))\nprint(outbox[\"invoice_102.txt\"], end=\"\")\n",
+      "output": "['invoice_101.txt', 'invoice_102.txt'] 2\nDear Bo,\nInvoice 102 for $80.00 is due on 2027-01-20."
+     }
+    },
+    {
+     "title": "Validate first, then send everything or nothing",
+     "level": "exam",
+     "problem": "Four rows go to the template \"Dear $name, invoice $id is due.\": a good row, a blank name, a missing name, and a 60-character name. Show what `safe_substitute` does with the missing name, then validate all rows and decide whether to send.",
+     "solution": "1. `safe_substitute` on the row without a name returns \"Dear $name, invoice 103 is due.\", which would be sent to a customer with the placeholder visible. `substitute` would have raised `KeyError: 'name'` instead.\n2. Validation collects problems per row: 102 blank name, 103 missing name, 104 name longer than 40 characters (it would overflow the address window).\n3. Only row 101 is clean. Because three rows have problems, the run sends **nothing** and reports the three, so the data can be fixed and the whole batch sent consistently.\n4. All-or-nothing is the safe default for customer-facing batches; for very large runs, quarantining bad rows with a report is an acceptable alternative, as long as it is a deliberate choice.",
+     "code": {
+      "lang": "python",
+      "src": "from string import Template\nt = Template(\"Dear $name, invoice $id is due.\")\nrows = [{\"name\": \"Ana\", \"id\": \"101\"}, {\"name\": \"\", \"id\": \"102\"},\n        {\"id\": \"103\"}, {\"name\": \"A\" * 60, \"id\": \"104\"}]\nprint(t.safe_substitute(rows[2]))                  # silently leaves $name in the text\ndef problems(row):\n    found = [f\"missing {k}\" for k in (\"name\", \"id\") if k not in row]\n    found += [f\"blank {k}\" for k in (\"name\", \"id\") if k in row and not row[k].strip()]\n    if len(row.get(\"name\", \"\")) > 40:\n        found.append(\"name longer than 40 characters\")\n    return found\nreport = {r.get(\"id\"): problems(r) for r in rows}\nbad = {k: v for k, v in report.items() if v}\nprint(bad)\nprint(\"send nothing\" if bad else \"send all\", \"| ok rows:\", [k for k, v in report.items() if not v])\n",
+      "output": "Dear $name, invoice 103 is due.\n{'102': ['blank name'], '103': ['missing name'], '104': ['name longer than 40 characters']}\nsend nothing | ok rows: ['101']"
+     }
+    },
+    {
+     "title": "Placeholders next to text, dollar signs and HTML",
+     "level": "tricky",
+     "problem": "With row values name `Bo <script>`, amount 80 and unit `USD`, fill `Total: ${amount}${unit}`, `Price: $$$amount`, and an HTML paragraph `Dear $name` inside paragraph tags, with and without escaping.",
+     "solution": "1. `${amount}${unit}`: braces delimit names touching other text, giving `Total: 80USD`. Writing `$amountUSD` would look for a field called `amountUSD`.\n2. `$$$amount`: `$$` is a literal dollar sign, then `$amount`: `Price: $80`.\n3. Unescaped, the name is inserted raw, so the output contains a real `<script>` tag inside the paragraph. In an email or web page, that is markup injection.\n4. Escaping each value with `html.escape` turns `<` and `>` into `&lt;` and `&gt;`, so the reader sees the literal text and nothing executes. Escape for the output format: HTML entities for HTML, proper quoting for CSV, nothing extra for plain text.",
+     "code": {
+      "lang": "python",
+      "src": "import html\nfrom string import Template\nrow = {\"name\": \"Bo <script>\", \"amount\": 80, \"unit\": \"USD\"}\nprint(Template(\"Total: ${amount}${unit}\").substitute(row))\nprint(Template(\"Price: $$$amount\").substitute(row))\npage = Template(\"<p>Dear $name</p>\")\nprint(page.substitute(row))\nprint(page.substitute({k: html.escape(str(v)) for k, v in row.items()}))\n",
+      "output": "Total: 80USD\nPrice: $80\n<p>Dear Bo <script></p>\n<p>Dear Bo &lt;script&gt;</p>"
+     }
+    }
+   ],
+   "exam_angle": "Mail-merge questions ask you to name the parts (template, placeholders or merge fields, data source), describe the office-program steps (insert fields, connect data, preview, finish), or write a short script that fills a template per row. Expect questions on validation (\"what should happen if a field is missing?\"), naming outputs by unique key, and data protection. Traps: no preview, silent blanks (\"Dear ,\"), `safe_substitute` hiding missing fields, counter-based file names creating duplicates on rerun, unformatted amounts and dates, and sending the whole list to everyone. Have ready: **validate all rows first; fail loudly on missing fields; one output per unique key; each person gets only their own document**.",
+   "practice": [
+    {
+     "q": "What does `Template(\"Hi $name, you owe $$$amount\").substitute(name=\"Cy\", amount=\"9.50\")` return?",
+     "hint": "$$ is a literal dollar sign.",
+     "solution": "`Hi Cy, you owe $9.50`."
+    },
+    {
+     "q": "A merge produced 1,000 letters, 12 of which begin \"Dear ,\". Describe the fix in the data pipeline, not just in the template.",
+     "hint": "Validate before merging.",
+     "solution": "Add a validation step before the merge that checks required fields (name, address, amount) are present and non-blank after trimming spaces, and stops the run listing the bad rows. Fix those 12 records at the source. Optionally add a template fallback (\"Dear customer\") only if the business agrees that is acceptable, but never rely on it silently."
+    },
+    {
+     "q": "Why should output files be named after a unique key such as the invoice number rather than a running counter?",
+     "hint": "Think about reruns and finding a document later.",
+     "solution": "A rerun with the same key overwrites the earlier file instead of creating a duplicate, and if rows are reordered, `letter_7` would point at a different customer, while `invoice_101` always means invoice 101. Keys also make it easy to find, resend or audit a specific document and to record which ones were sent."
+    },
+    {
+     "q": "Write the core of a script that reads `rows.csv` (columns id, name, email, amount), validates that name and email are present and amount is a number, and writes `out/invoice_<id>.txt` for every row only if all rows are valid.",
+     "hint": "Two passes: validate, then write.",
+     "solution": "```python\nimport csv, os\nfrom string import Template\nt = Template(\"Dear $name,\\nYour invoice $id is for $$$amount.\\n\")\nwith open(\"rows.csv\", newline=\"\", encoding=\"utf-8\") as f:\n    rows = list(csv.DictReader(f))\nerrors = []\nfor r in rows:\n    if not r.get(\"name\", \"\").strip() or \"@\" not in r.get(\"email\", \"\"):\n        errors.append(f\"{r.get('id')}: name or email\")\n    try:\n        r[\"amount\"] = f\"{float(r['amount']):.2f}\"\n    except (KeyError, ValueError):\n        errors.append(f\"{r.get('id')}: amount\")\nif errors:\n    raise SystemExit(\"not sent: \" + \"; \".join(errors))\nos.makedirs(\"out\", exist_ok=True)\nfor r in rows:\n    with open(f\"out/invoice_{r['id']}.txt\", \"w\", encoding=\"utf-8\") as out:\n        out.write(t.substitute(r))\n```\nThe first loop collects every problem; nothing is written unless the list is empty."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is a mail merge and what are its parts?",
+     "a": "A mail merge generates many personalised documents from one template and one data table. The template holds fixed text with placeholders, called merge fields in office programs, named after the table's columns; the data source has one row per recipient; the merge fills the placeholders from each row and outputs one document, email or page per row. It replaces error-prone copying and pasting for letters, invoices and certificates. The practical work is in the data: validating fields, formatting numbers and dates, previewing, and making sure each person receives only their own document."
+    },
+    {
+     "level": "intermediate",
+     "q": "How would you make a scripted document-generation job safe to rerun?",
+     "a": "Make it idempotent. Name each output by a unique business key, such as `invoice_101.pdf`, so a rerun overwrites rather than duplicates; for emails, record each sent key in durable storage and skip keys already recorded. Validate all input before producing anything, so a failure does not leave half a batch. Write outputs to a temporary location and move them into place when complete, and log what was generated. Then a rerun after a crash, or after fixing one row, produces exactly the intended set of documents."
+    },
+    {
+     "level": "intermediate",
+     "q": "What can go wrong when generating HTML emails from a template, and how do you prevent it?",
+     "a": "Values are inserted into markup, so a name or comment containing `<`, `>` or `&` can break the layout or inject tags or links, a form of HTML injection. Missing values can leave placeholders or empty greetings visible. Prevention: use a template engine with automatic HTML escaping, or escape every value (`html.escape`) unless it is deliberately trusted markup; validate required fields and fail loudly; test with awkward data such as long names, accents, ampersands and empty fields; preview the rendered output in several clients. Also send individually, never with all recipients visible."
+    }
+   ],
+   "remember": [
+    "Template plus data table: one document per row.",
+    "Validate every row before producing anything; fail loudly on missing fields.",
+    "`substitute` raises on missing keys; `safe_substitute` hides them.",
+    "Name outputs by a unique key so reruns overwrite instead of duplicate.",
+    "Escape values for the output format; each person gets only their own document."
+   ]
+  },
+  "protect-and-share": {
+   "first_principles": "A shared report workbook breaks in predictable ways: someone types over a formula, a sheet gets renamed and lookups fail, two people email each other \"final_v3\" and \"final_v3_FINAL\", and nobody can say what changed last Tuesday. As spreadsheets became team tools, programs added ways to restrict editing and to manage shared versions.\n\n**Protection** stops accidental changes to cells, sheets and structure; **encryption** stops unauthorised reading; **sharing** with permission levels and **version history** manage who edits and how to recover. The costs: protection is often mistaken for security, which it is not; locked-down sheets frustrate users if inputs are not unlocked; and spreadsheet files do not fit ordinary version-control tools, so history needs other habits.",
+   "intuition": "Picture a **museum gallery**. Every exhibit starts behind a rope by default (cells start locked), but the ropes are only enforced while the guard is on duty (protection switched on). You deliberately remove the rope from the interactive exhibits (unlock the input cells) before calling the guard. The guard stops honest visitors from touching the paintings, but is not a vault: anyone who takes the building's plans home (the file) can read everything. A vault, which needs a key to enter at all, is encryption.",
+   "steps": [
+    "**Locking is a cell property; protection activates it.** Every cell starts with its \"locked\" flag on. That flag does nothing until the sheet is protected. So the procedure is: unlock the cells users should edit, then protect the sheet. Forgetting the first step locks everyone out of the inputs.",
+    "**Protection options choose what users may still do.** When protecting a sheet you can allow selecting locked or unlocked cells, formatting, inserting rows, sorting, filtering and so on. Workbook (structure) protection separately prevents adding, deleting, renaming, hiding or moving sheets. Allow the minimum a user needs.",
+    "**Protection is not security.** A sheet-protection password guards against accidents. The protected cells' values are stored in the file in readable form, and the protection itself is a setting enforced by the program that opens the file; other tools can read the values or remove the setting. Never use sheet protection to hide salaries or personal data.",
+    "**Encrypt to keep content confidential.** Encrypting the file with a password (\"password to open\") scrambles the contents so they cannot be read without the password. Use a strong password, share it through a separate channel, and store it safely: there is usually no recovery. Better still, control access with the storage system's permissions.",
+    "**Combine protection with validation.** For an input sheet: unlock input cells, add data validation (lists, number ranges, dates), protect the sheet allowing only unlocked-cell selection, protect workbook structure, and keep an unprotected master copy. Users can fill the form but cannot break formulas.",
+    "**Share one copy with the least access needed.** Real-time co-editing of one cloud copy replaces emailed versions. Give view, comment or edit access by role; prefer groups over individuals; review access when people move; disable link-sharing to \"anyone with the link\" for internal data.",
+    "**Version control spreadsheets with the right habits.** Workbook files are compressed archives, so text diff tools show nothing useful. Use the platform's version history to see and restore earlier states, name important versions, keep a change-log sheet (date, author, reason), keep macros and scripts as plain text in a version-control system, and export key tables as CSV when you need line-by-line diffs."
+   ],
+   "examples": [
+    {
+     "title": "Lock, unlock, protect",
+     "level": "basic",
+     "problem": "A sheet has a header A1, a label B1, inputs B2 and B3, a formula B4 and a note C4. Which cells are editable when unprotected, when protected without unlocking anything, and when protected after unlocking the inputs?",
+     "solution": "1. Unprotected: the locked flags have no effect, so **all six** cells are editable.\n2. Protected with nothing unlocked: every cell is locked by default, so **none** is editable, including the inputs users must fill. This is the classic \"I protected it and now nobody can type\" mistake.\n3. Unlocking B2 and B3 and then protecting: only **B2 and B3** are editable; the formula in B4 and the labels are safe.\n\nThe order matters: unlock first, then protect. In the program: select inputs, format cells, protection tab, clear \"Locked\"; then protect the sheet and allow only \"select unlocked cells\" so the cursor jumps between inputs.",
+     "code": {
+      "lang": "python",
+      "src": "# Every cell starts locked; locking only matters once the sheet is protected.\ncells = {addr: {\"locked\": True} for addr in [\"A1\", \"B1\", \"B2\", \"B3\", \"B4\", \"C4\"]}\ndef editable(cells, protected):\n    return sorted(a for a, c in cells.items() if not (protected and c[\"locked\"]))\nprint(\"unprotected:              \", editable(cells, False))\nprint(\"protected, nothing unlocked:\", editable(cells, True))\nfor a in [\"B2\", \"B3\"]:                       # the input cells\n    cells[a][\"locked\"] = False\nprint(\"protected, inputs unlocked: \", editable(cells, True))\n",
+      "output": "unprotected:               ['A1', 'B1', 'B2', 'B3', 'B4', 'C4']\nprotected, nothing unlocked: []\nprotected, inputs unlocked:  ['B2', 'B3']"
+     }
+    },
+    {
+     "title": "Why spreadsheet files and diff tools do not mix",
+     "level": "exam",
+     "problem": "Two versions of a small price table differ in one quantity. Show the line-by-line diff of the CSV export, then compare two zip-compressed workbook-style files with the same change. What does this mean for tracking spreadsheet changes?",
+     "solution": "1. As CSV, a unified diff shows exactly one changed line: `-Ink,4,8.00` / `+Ink,5,8.00`. Reviewers see what changed in a second.\n2. As compressed workbook archives, the two files are 212 bytes each and differ as binary data; the bytes do not line up with rows, so a text diff is meaningless. Ordinary version control still stores every version, but cannot show what changed inside.\n3. Practical consequences: use the platform's version history (which understands cells), export important tables to CSV when line-level review matters, keep scripts and macros as text files under version control, and maintain a change-log sheet recording who changed what and why.",
+     "code": {
+      "lang": "python",
+      "src": "import difflib, io, zipfile\nv1 = \"item,qty,price\\nPen,10,2.50\\nInk,4,8.00\\nPad,7,1.20\\n\"\nv2 = v1.replace(\"Ink,4,8.00\", \"Ink,5,8.00\")\ndiff = [l for l in difflib.unified_diff(v1.splitlines(), v2.splitlines(), \"v1.csv\", \"v2.csv\", lineterm=\"\", n=0)]\nprint(\"\\n\".join(diff))\ndef zipped(text):\n    buf = io.BytesIO()\n    with zipfile.ZipFile(buf, \"w\", zipfile.ZIP_DEFLATED) as z:\n        z.writestr(\"xl/worksheets/sheet1.xml\", \"<sheetData>\" + text.replace(\"\\n\", \"|\") + \"</sheetData>\")\n    return buf.getvalue()\nb1, b2 = zipped(v1), zipped(v2)\nprint(f\"zipped: {len(b1)} and {len(b2)} bytes; text diff of the raw bytes is meaningless \"\n      f\"(binary data, compressed); the archives are identical: {b1 == b2}\")\n",
+      "output": "--- v1.csv\n+++ v2.csv\n@@ -3 +3 @@\n-Ink,4,8.00\n+Ink,5,8.00\nzipped: 212 and 212 bytes; text diff of the raw bytes is meaningless (binary data, compressed); the archives are identical: False"
+     }
+    },
+    {
+     "title": "Protection is a setting, not a lock on the data",
+     "level": "tricky",
+     "problem": "A sheet's XML contains a protection element with a strong salted hash of the password, and a cell holding 42. Can someone without the password read 42? What happens if they delete the protection element?",
+     "solution": "1. The protection element records that the sheet is protected and stores a salted, iterated hash of the password, so the password itself is not revealed.\n2. But the cell value 42 sits in the same XML as plain data: anyone who opens the archive can read it, with no password.\n3. Removing the one protection element produces a sheet with no protection at all. Protection is enforced only by programs that choose to honour that element.\n4. So protection stops accidental edits by honest users; it does not provide confidentiality or tamper-proofing. For confidentiality, encrypt the file or restrict access to it; for detecting tampering, rely on version history, checksums or signatures.",
+     "code": {
+      "lang": "python",
+      "src": "import re\n# Sheet protection is a setting stored in the sheet's XML, enforced by the program that opens it.\nsheet_xml = ('<worksheet><sheetProtection sheet=\"1\" algorithmName=\"SHA-512\" hashValue=\"...\" '\n             'saltValue=\"...\" spinCount=\"100000\"/><sheetData><row r=\"1\"><c r=\"A1\"><v>42</v></c></row>'\n             '</sheetData></worksheet>')\nprint(\"protected:\", \"<sheetProtection\" in sheet_xml)\nprint(\"value readable without any password:\", re.search(r\"<v>(.*?)</v>\", sheet_xml).group(1))\nstripped = re.sub(r\"<sheetProtection[^>]*/>\", \"\", sheet_xml)\nprint(\"after removing one element, protected:\", \"<sheetProtection\" in stripped)\n",
+      "output": "protected: True\nvalue readable without any password: 42\nafter removing one element, protected: False"
+     }
+    }
+   ],
+   "exam_angle": "Questions are scenario-based: \"users cannot type in the input cells after protection; why?\", \"how do you stop people renaming sheets?\" (workbook structure protection), \"is a sheet password enough to protect salary data?\" (no: encrypt or restrict access), \"how do you avoid conflicting copies?\" (one shared copy, least access), \"how do you see who changed what?\" (version history, change log). Traps: thinking cells are unlocked by default, confusing sheet protection with file encryption, giving everyone edit rights, and emailing copies. Have ready: **unlock inputs, then protect; protection prevents accidents, encryption protects secrets; one shared copy, least access, version history**.",
+   "practice": [
+    {
+     "q": "You want users to change only cells C5:C20, and to be unable to add or rename sheets. List the steps.",
+     "hint": "Unlock, protect the sheet, protect the structure.",
+     "solution": "(1) Select C5:C20, open the cell format's protection settings and clear Locked. (2) Optionally add data validation to C5:C20. (3) Protect the sheet, allowing only selection of unlocked cells. (4) Protect the workbook structure so sheets cannot be added, deleted, renamed or moved. (5) Keep an unprotected master copy and record the passwords safely."
+    },
+    {
+     "q": "A manager wants to share a workbook containing salaries with one colleague and asks you to \"password-protect the sheet\". What do you advise?",
+     "hint": "Protection versus encryption versus access control.",
+     "solution": "Sheet protection would not hide the salaries; anyone with the file could read the values. Store the file where only the manager and that colleague have access, share it with their named accounts only, and, if it must travel as a file, encrypt it with a strong password sent through a separate channel. Avoid emailing it around."
+    },
+    {
+     "q": "Assign access levels for a quarterly budget workbook used by 2 owners, 6 contributors who enter their department's numbers, and 30 staff who only read the totals.",
+     "hint": "Least privilege; consider separating input from report.",
+     "solution": "Owners: edit, including protection settings. Contributors: edit, but in a protected input sheet where only their department's cells are unlocked, or better, each submits through a form or their own input sheet that feeds the report. Staff: view only, ideally of a separate summary file or published view, so they cannot see unfinished inputs. Use groups rather than 38 individual grants, and review membership each quarter."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Why can't users type into cells after you protect a sheet, and how do you fix it?",
+     "a": "Because every cell is locked by default, and protecting the sheet makes the locked flag take effect. The fix is to unprotect, select the cells users should edit, clear their Locked property in the cell format settings, and protect again, typically allowing only selection of unlocked cells. Adding data validation to those input cells keeps entries sensible. Keep an unprotected master copy and record the password, because forgotten protection passwords on important templates are a common support problem."
+    },
+    {
+     "level": "intermediate",
+     "q": "Is sheet protection a security control?",
+     "a": "Not for confidentiality. It prevents accidental or casual edits in programs that honour it, which is valuable for protecting formulas and layout. But the cell values are stored readably in the file, and the protection is a setting that other tools can ignore or remove, so it neither hides data nor prevents a determined person from changing it. For sensitive content, control access to the file through storage permissions, encrypt it with a strong password when it must travel, and use version history or signatures to detect changes."
+    },
+    {
+     "level": "senior",
+     "q": "How would you bring version control and change accountability to a business-critical spreadsheet?",
+     "a": "Start by reducing what must be tracked: separate inputs, calculations and outputs, and move data inputs to forms or a database. Keep one shared copy with role-based access instead of emailed versions. Use the platform's version history and name versions at each release; add a change-log sheet for date, author and reason. Put any macros or scripts, plus exported CSV snapshots of key tables, into a real version-control system so changes can be diffed and reviewed. Protect structure and formulas, and add reconciliation checks so unexpected changes show up as failed totals."
+    }
+   ],
+   "remember": [
+    "Cells are locked by default; locking only works once the sheet is protected.",
+    "Unlock inputs first, then protect; protect structure separately.",
+    "Protection prevents accidents; encryption or access control protects secrets.",
+    "Share one copy with the least access needed, by group.",
+    "Workbook files do not diff: use version history, a change log, and text exports."
+   ]
+  }
+ }
+}

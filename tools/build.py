@@ -15,6 +15,7 @@ import shutil
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 ap = argparse.ArgumentParser()
 ap.add_argument("--target", choices=["site", "artifact"], default="site")
+ap.add_argument("--out", help="build into this directory instead of dist/ or dist-artifact/ (a private copy for testing)")
 a = ap.parse_args()
 
 cfg = json.load(open(os.path.join(ROOT, "site.config.json"), encoding="utf-8"))
@@ -23,7 +24,7 @@ for k, env in (("site_url", "SITE_URL"), ("base_path", "BASE_PATH"), ("tutor_end
         cfg[k] = os.environ[env]
 SITE = cfg.get("site_url", "").rstrip("/")
 BASE = "/" + cfg.get("base_path", "/").strip("/") + "/" if cfg.get("base_path", "/").strip("/") else "/"
-OUT = os.path.join(ROOT, "dist" if a.target == "site" else "dist-artifact")
+OUT = os.path.abspath(a.out) if a.out else os.path.join(ROOT, "dist" if a.target == "site" else "dist-artifact")
 shutil.rmtree(OUT, ignore_errors=True)
 os.makedirs(os.path.join(OUT, "data"))
 os.makedirs(os.path.join(OUT, "lessons"))
@@ -64,6 +65,40 @@ if os.path.isdir(gdir):
                 for t in sk.get("topics", []):
                     guide_index.append([sid, t["id"], t["title"]])
             guide_by_dom[f[:-5]] = g
+# ---------- Guru's path (site/app/42-guide.js, 46-interview.js): data/guru/<skill>.json, the deeper layer of each chapter
+# topic, bundled into ONE minified file per island (data/guru/<d>.json: {skill: {topic: {...}}}), plus one small file of
+# every topic's interview questions for the mock interview (data/guru/interview.json). Files that do not parse yet
+# (authors write in parallel) are skipped with a warning; islands without any guru file get no file (the app shows nothing).
+GURU_SK, _guru_iv, GURU_FILES = {}, {}, 0
+_udir = os.path.join(ROOT, "data", "guru")
+for _f in (sorted(os.listdir(_udir)) if os.path.isdir(_udir) else []):
+    _sid = _f[:-5]
+    if not _f.endswith(".json") or _sid not in NODE:
+        continue
+    try:
+        _gj = json.load(open(os.path.join(_udir, _f), encoding="utf-8"))
+    except ValueError as e:
+        print(f"warning: data/guru/{_f} does not parse ({e}); its Guru's path is left out of this build")
+        continue
+    _tp = _gj.get("topics") if isinstance(_gj, dict) else None
+    _tp = {k: v for k, v in (_tp.items() if isinstance(_tp, dict) else []) if isinstance(v, dict)}
+    if not _tp:
+        continue
+    GURU_SK[_sid] = _tp
+    for _tid, _t in _tp.items():
+        _qs = [[q.get("level") or "basic", q["q"], q["a"]] for q in (_t.get("interview") if isinstance(_t.get("interview"), list) else [])
+               if isinstance(q, dict) and isinstance(q.get("q"), str) and isinstance(q.get("a"), str)]
+        if _qs:
+            _guru_iv.setdefault(_sid, {})[_tid] = _qs
+if GURU_SK:
+    os.makedirs(os.path.join(OUT, "data", "guru"), exist_ok=True)
+    _gdoms = sorted({NODE[s_]["d"] for s_ in GURU_SK})
+    for _d in _gdoms:
+        with open(os.path.join(OUT, "data", "guru", _d + ".json"), "w", encoding="utf-8") as fh:
+            json.dump({s_: t_ for s_, t_ in GURU_SK.items() if NODE[s_]["d"] == _d}, fh, ensure_ascii=False, separators=(",", ":"))
+    with open(os.path.join(OUT, "data", "guru", "interview.json"), "w", encoding="utf-8") as fh:
+        json.dump({"skills": _guru_iv}, fh, ensure_ascii=False, separators=(",", ":"))
+    GURU_FILES = len(_gdoms) + 1
 # ---------- study path, revision sheets, interview shelf and projects (site/app/48-path.js) ----------
 # One deterministic order of all skills: longest-prerequisite-chain depth first (foundations first), then island
 # order, then the skill's place on its island. Every prerequisite comes earlier. The page gets it inside CURR.
@@ -118,6 +153,35 @@ for k in ("interview", "projects"):
     except ValueError as e:
         print(f"warning: data/{k}.json does not parse ({e}); the {k} view will say it is missing")
         _shelf[k] = None
+# ---------- tests hub (site/app/49-tests.js, tools/make_tests.py): the papers with the held-out qbank2 questions in
+# data/tests.json; every aptitude item (with its section; passages once each) and every coding problem (without its
+# hidden tests) in the shelf, so the interview shelf shows all of them; the hidden tests in data/coding.json, fetched
+# only to judge. Two files in all, whatever the number of source files.
+import sys as _sys
+_sys.path.insert(0, os.path.join(ROOT, "tools"))
+import make_tests as _MT
+_tsrc = _MT.load_sources(ROOT)
+for _w in _tsrc["warn"]:
+    print("warning (tests):", _w)
+_tpath = os.path.join(ROOT, "data", "tests.json")
+_tests = json.load(open(_tpath, encoding="utf-8")) if os.path.exists(_tpath) else None
+_tapp, _apt, _pass, _coding, _hidden, _heavy = _MT.bundles(_tests or {}, _tsrc)
+if _shelf.get("interview") is None and (_apt or _coding):
+    _shelf["interview"] = {"coding": [], "concept": [], "aptitude": [], "behavioural": []}
+if isinstance(_shelf.get("interview"), dict):
+    _shelf["interview"].update({"aptitude": _apt, "coding": _coding, "passages": _pass})
+if _tests is not None:
+    with open(os.path.join(OUT, "data", "tests.json"), "w", encoding="utf-8") as fh:
+        json.dump(_tapp, fh, ensure_ascii=False, separators=(",", ":"))
+with open(os.path.join(OUT, "data", "coding.json"), "w", encoding="utf-8") as fh:
+    json.dump(_hidden, fh, ensure_ascii=False, separators=(",", ":"))
+# worst-case tests (tens of MB in all): one file per problem on the website, fetched on Submit and never precached;
+# the artifact bundle (512 files at most) leaves them out and its judge says the large tests run on the website
+if a.target == "site" and _heavy:
+    os.makedirs(os.path.join(OUT, "data", "judge"), exist_ok=True)
+    for _pid, _t in _heavy.items():
+        with open(os.path.join(OUT, "data", "judge", _pid + ".json"), "w", encoding="utf-8") as fh:
+            json.dump(_t, fh, ensure_ascii=False, separators=(",", ":"))
 with open(os.path.join(OUT, "data", "shelf.json"), "w", encoding="utf-8") as fh:
     json.dump(_shelf, fh, ensure_ascii=False, separators=(",", ":"))
 # ---------- sketchbook: hand-drawn notes per island and flowcharts per island (site/app/43-notes.js), minified ----------
@@ -216,7 +280,7 @@ if os.path.isdir(art_src):
         # budget is used: the app's own art, game backdrops, badges and cast, storybooks, sketchbook scenes,
         # the System Design Studio, then topic illustrations. Lab family covers and the welcome page's art
         # (the welcome page is site-only) are left out. Every place without a picture draws its fallback.
-        ART_CAP = 392
+        ART_CAP = 392 - GURU_FILES  # the Guru's path files (one per island plus the interview index) take their place
         rank = [("bg-", "banner-", "icon-", "boss-", "sim-", "concept-"), ("env-", "achv-", "char-"), ("story-",),
                 ("scene-",), ("dz-hero", "dz-map", "dz-mod-", "dzg-", "dzc-"), ("dz-",), ("topic-",)]
         def tier(f):
@@ -279,6 +343,7 @@ footer{max-width:860px;margin:30px auto 40px;padding:0 16px;color:var(--mute);fo
 section{border-top:1.5px dashed var(--line);margin-top:22px;padding-top:6px}h3{font-size:20px;margin:16px 0 8px}h4{margin:14px 0 6px}code{font-size:.92em}
 .tw{overflow-x:auto}table{border-collapse:collapse;margin:8px 0}th,td{border:1px solid var(--line);padding:5px 9px;text-align:left;vertical-align:top}
 .pic{background:var(--tint);padding:10px 12px;border-radius:6px}.sum{border-left:4px solid var(--dc);padding-left:10px}.toc{columns:2 240px}dt{font-weight:800}dd{margin:0 0 6px 14px}"""
+CSS += ".guru{margin-top:16px;padding:4px 14px 10px;border:2px dashed var(--line);border-radius:8px}.guru .gh{font-size:18px}.guru h5{font-size:14px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);margin:16px 0 4px}.gx{border-left:4px solid var(--dc);padding-left:10px;margin:10px 0}"  # Guru's path (static skill pages)
 FONTS = '<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Fredoka:wght@600&family=Nunito:wght@400;700;800&display=swap" rel="stylesheet">'
 
 
@@ -357,6 +422,46 @@ for _d in [x["id"] for x in curr["domains"]]:
         GUIDE_DATA.update(json.load(open(_p, encoding="utf-8")))
 
 
+GURU_LV = {"basic": "Basic", "exam": "Exam style", "tricky": "Tricky", "intermediate": "Intermediate", "senior": "Senior"}
+
+
+def guru_html(nid, tid):
+    """The topic's Guru's path (data/guru/<skill>.json) for the static page: every part shown, reveals as <details>."""
+    t = GURU_SK.get(nid, {}).get(tid)
+    if not t:
+        return ""
+    L = lambda k: t.get(k) if isinstance(t.get(k), list) else []
+    h = '<div class="guru"><h4 class="gh">Guru\'s path</h4>'
+    if t.get("first_principles"):
+        h += "<h5>First principles</h5>" + md_block(t["first_principles"])
+    if t.get("intuition"):
+        h += "<h5>The picture</h5>" + md_block(t["intuition"])
+    if L("steps"):
+        h += "<h5>Step by step</h5><ol>" + "".join(f"<li>{md_block(x)}</li>" for x in L("steps") if isinstance(x, str)) + "</ol>"
+    ex = [e for e in L("examples") if isinstance(e, dict)]
+    if ex:
+        h += "<h5>Worked examples</h5>"
+        for e in ex:
+            c = e.get("code") if isinstance(e.get("code"), dict) else None
+            h += (f'<div class="gx"><p><b>{E(e.get("title", ""))}</b> <small>({E(GURU_LV.get(e.get("level"), e.get("level", "")))})</small></p>'
+                  + md_block(e.get("problem", "")) + md_block(e.get("solution", ""))
+                  + (f"<pre><code>{E(c.get('src', ''))}</code></pre>" + (f"<p><small>Output</small></p><pre><code>{E(c['output'])}</code></pre>" if c.get("output") else "") if c else "")
+                  + "</div>")
+    if t.get("exam_angle"):
+        h += "<h5>How it is examined</h5>" + md_block(t["exam_angle"])
+    pr = [x for x in L("practice") if isinstance(x, dict)]
+    if pr:
+        h += "<h5>Practise</h5><ol>" + "".join(f'<li>{md_block(x.get("q", ""))}<details><summary>Hint</summary><p>{md_inline(x.get("hint", ""))}</p></details>'
+                                               f'<details><summary>Solution</summary>{md_block(x.get("solution", ""))}</details></li>' for x in pr) + "</ol>"
+    iv = [x for x in L("interview") if isinstance(x, dict)]
+    if iv:
+        h += "<h5>Interview questions</h5><ol>" + "".join(f'<li><p><b>{md_inline(x.get("q", ""))}</b> <small>({E(GURU_LV.get(x.get("level"), x.get("level", "")))})</small></p>'
+                                                         f'<details><summary>Model answer</summary>{md_block(x.get("a", ""))}</details></li>' for x in iv) + "</ol>"
+    if L("remember"):
+        h += '<div class="sum"><b>Remember</b><ul>' + "".join(f"<li>{md_inline(x)}</li>" for x in L("remember") if isinstance(x, str)) + "</ul></div>"
+    return h + "</div>"
+
+
 def guide_html(nid):
     g = GUIDE_DATA.get(nid)
     if not g:
@@ -380,6 +485,7 @@ def guide_html(nid):
                   f'<details><summary>Show the answer</summary><p><b>{"ABCD"[ck["answer"]]}.</b> {md_inline(ck["why"])}</p></details>')
         if t.get("summary"):
             h += f'<p class="sum"><b>In short:</b> {md_inline(t["summary"])}</p>'
+        h += guru_html(nid, t["id"])
         h += "</section>"
     return h
 
@@ -547,6 +653,7 @@ if a.target == "site":
     pre = ["./"] + sorted(os.path.relpath(os.path.join(dp, f), OUT).replace(os.sep, "/") for dp, _, fs in os.walk(OUT) for f in fs
                           if not dp.startswith(os.path.join(OUT, "skills")) and not dp.startswith(os.path.join(OUT, "domains"))
                           and not dp.startswith(os.path.join(OUT, "assets", "art"))
+                          and not dp.startswith(os.path.join(OUT, "data", "judge"))
                           and f not in ("index.html", "robots.txt", "sitemap.xml", "og.png"))
     import hashlib
     ver = hashlib.sha1(b"".join(open(os.path.join(OUT, p), "rb").read() for p in pre[1:] + ["index.html"])).hexdigest()[:10]

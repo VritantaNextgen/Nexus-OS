@@ -1074,7 +1074,9 @@ with sync_playwright() as p:
         pg.wait_for_selector("#ivPanel .ivc, #ivPanel .empty", timeout=5000)
         coding = [q for q in IVD.get("coding", []) if q.get("id") and q.get("title") and q.get("prompt")]
         if coding:
-            check(f"{tag} interview: every coding problem is listed, solutions hidden", pg.locator("#ivPanel .ivc").count() == len(coding) and pg.locator("#ivPanel .ivsol:not([hidden])").count() == 0)
+            # (tests) the shelf pages its problems 30 at a time, with a "Show more" button
+            check(f"{tag} interview: every coding problem is listed, solutions hidden", pg.locator("#ivPanel .ivc").count() == min(30, len(coding)) and pg.locator("#ivPanel .ivsol:not([hidden])").count() == 0
+                  and (len(coding) <= 30 or "of %d solved" % len(coding) in pg.locator("#ivPanel .ivcount").inner_text() and pg.locator("#ivPanel [data-ivmore]").count() == 1))
             c0 = pg.locator("#ivPanel .ivc").first
             qid = c0.get_attribute("data-ivid")
             c0.locator("[data-ivshow]").click()
@@ -1097,6 +1099,13 @@ with sync_playwright() as p:
             route(pg, "#interview")
             pg.click(f"[data-ivtab={k}]")
             n = len(IVD.get(k) or [])
+            if k == "aptitude":  # (tests) items held in placement papers not yet sat are hidden; 40 a page, passages kept whole
+                _held = set((json.load(open(os.path.join(DIST, "data", "tests.json"), encoding="utf-8")) if os.path.exists(os.path.join(DIST, "data", "tests.json")) else {}).get("held", []))
+                n = len([a for a in IVD.get(k) or [] if a.get("id") not in _held])
+                pg.wait_for_selector("#ivPanel .ivapt, #ivPanel .empty", timeout=5000)
+                if n > 40:
+                    check(f"{tag} interview: aptitude shows its first page of {n} practice items", 40 <= pg.locator("#ivPanel .ivapt").count() < 60 and f"{n} questions" in pg.locator("#ivPanel .ivcount").inner_text())
+                    continue
             sel = {"concept": ".ivq", "aptitude": ".ivapt", "behavioural": ".ivq"}[k]
             check(f"{tag} interview: {k} tab renders {n} items or says it is empty", pg.locator(f"#ivPanel {sel}").count() == n if n else pg.locator("#ivPanel .empty").count() == 1)
         PJ = [p for p in ((SHELFD.get("projects") or {}).get("projects") or []) if p.get("id") and p.get("title")]
@@ -1129,6 +1138,155 @@ with sync_playwright() as p:
         check(f"{tag} palette opens the study path", pg.evaluate("location.hash") == "#path")
         route(pg, "#atlas")
         # ---- end STUDY PATH ----
+
+        # ---- GURU & MOCK INTERVIEW (42-guide.js guru block, 46-interview.js, build.py data/guru bundling). Owned by the guru UI work. ----
+        GDIR = os.path.join(DIST, "data", "guru")
+        GFILES = sorted(f[:-5] for f in os.listdir(GDIR) if f.endswith(".json") and f != "interview.json") if os.path.isdir(GDIR) else []
+        GPLAY = {"python", "javascript", "sql"}
+        def gu_pick(bundle):  # a topic with every part, preferring one whose example runs in the playground
+            best = None
+            for sid_, tps in bundle.items():
+                if sid_ not in NIX:
+                    continue
+                for tid_, t_ in tps.items():
+                    ok = all(t_.get(k) for k in ("first_principles", "intuition", "steps", "examples", "exam_angle", "practice", "interview", "remember")) and len(t_["steps"]) >= 2
+                    if ok and (best is None or (any((e.get("code") or {}).get("lang") in GPLAY for e in t_["examples"]) and not best[2])):
+                        best = (sid_, tid_, any((e.get("code") or {}).get("lang") in GPLAY for e in t_["examples"]), t_)
+            return best
+        gpick, gfix = None, False
+        for d_ in GFILES:
+            gpick = gu_pick(json.load(open(os.path.join(GDIR, d_ + ".json"), encoding="utf-8")))
+            if gpick:
+                break
+        if not gpick:  # no guru data in this bundle yet: serve a small fixture through route interception
+            gfix = True
+            _gt = json.load(open(os.path.join(ROOT, "data", "guides", "dsa.json"), encoding="utf-8"))["dsa.complexity"]["topics"][0]["id"]
+            _w = lambda n: " ".join(["word"] * n)
+            _fx = {"first_principles": "Why **this** exists. " + _w(90), "intuition": "Picture it. " + _w(70), "steps": ["Step one. " + _w(40), "Step two. " + _w(40), "Step three. " + _w(40)],
+                   "examples": [{"title": "Basic", "level": "basic", "problem": "Add.", "solution": "It is 3.", "code": {"lang": "python", "src": "print(1+2)\n", "output": "3"}},
+                                {"title": "Trap", "level": "tricky", "problem": "Nest.", "solution": "n squared."}],
+                   "exam_angle": "Asked as " + _w(70), "practice": [{"q": "P%d" % k, "hint": "h", "solution": "s"} for k in range(3)],
+                   "interview": [{"level": lv, "q": "Fixture question %d?" % k, "a": "Answer. " + _w(60)} for k, lv in enumerate(("basic", "intermediate", "senior"))],
+                   "remember": ["One.", "Two.", "Three."]}
+            gpick = ("dsa.complexity", _gt, True, _fx)
+            pg.route("**/data/guru/dsa.json", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"dsa.complexity": {_gt: _fx}})))
+            pg.route("**/data/guru/interview.json", lambda r: r.fulfill(status=200, content_type="application/json",
+                     body=json.dumps({"skills": {"dsa.complexity": {_gt: [[q["level"], q["q"], q["a"]] for q in _fx["interview"]]}}})))
+            pg.reload(wait_until="networkidle")
+            pg.wait_for_timeout(400)
+        gsid, gtid, gplay, gt = gpick
+        gkey = f"{gsid}/{gtid}"
+        check(f"{tag} guru: one bundled file per island with data, plus the interview index", gfix or (os.path.exists(os.path.join(GDIR, "interview.json")) and all(d_ in DOMS for d_ in GFILES)), "fixture" if gfix else ",".join(GFILES))
+        pg.evaluate("()=>{localStorage.removeItem('nexus-guru-open');localStorage.removeItem('nexus-guru-steps')}")
+        route(pg, "#skill-" + slug(gsid))
+        pg.wait_for_selector("#guideBox .gtopic", timeout=5000)
+        pg.evaluate("t=>{const d=document.getElementById('gt-'+t);d.open=true}", gtid)
+        pg.wait_for_selector(f"#gt-{gtid} .guru", timeout=5000)
+        gsel = f"#gt-{gtid} .guru"
+        check(f"{tag} guru: the topic carries a closed Guru's path section after its chapter content", pg.locator(gsel).count() == 1 and not pg.evaluate(f"document.querySelector('{gsel}').open")
+              and pg.evaluate(f"(()=>{{const g=document.querySelector('{gsel}'),s=g.closest('.gbody').querySelector('.gsum');return !s||!!(s.compareDocumentPosition(g)&Node.DOCUMENT_POSITION_FOLLOWING)}})()"))
+        pg.click(f"{gsel}>summary")
+        pg.wait_for_selector(f"{gsel} .gu-fp", timeout=3000)
+        heads = pg.eval_on_selector_all(f"{gsel} .gusec h5", "els=>els.map(e=>e.textContent.trim())")
+        check(f"{tag} guru: parts in the guru's order, then a Remember card", heads == ["First principles", "The picture", "Step by step", "Worked examples", "How it is examined", "Practise", "Interview questions"]
+              and pg.locator(f"{gsel} .gurem li").count() == len(gt["remember"]), str(heads))
+        check(f"{tag} guru: the open section is remembered", pg.evaluate("localStorage.getItem('nexus-guru-open')") == "1")
+        vis = lambda: pg.evaluate(f"[...document.querySelectorAll('{gsel} .gusteps>li')].filter(l=>!l.hidden).length")
+        ns = len(gt["steps"])
+        check(f"{tag} guru: steps start one at a time", vis() == 1 and pg.locator(f"{gsel} [data-gunext]").is_visible())
+        pg.click(f"{gsel} [data-gunext]")
+        check(f"{tag} guru: Next step reveals the next one and moves focus to it", vis() == 2 and pg.evaluate(f"document.activeElement===document.querySelectorAll('{gsel} .gusteps>li')[1]"))
+        pg.click(f"{gsel} [data-guall]")
+        check(f"{tag} guru: All steps at once shows every step and is remembered", vis() == ns and pg.get_attribute(f"{gsel} [data-guall]", "aria-pressed") == "true" and pg.evaluate("localStorage.getItem('nexus-guru-steps')") == "1")
+        pg.click(f"{gsel} [data-guall]")
+        check(f"{tag} guru: worked examples render with their code and output", pg.locator(f"{gsel} .guex").count() == len(gt["examples"])
+              and pg.locator(f"{gsel} .guex .gout").count() == sum(1 for e in gt["examples"] if (e.get("code") or {}).get("output")))
+        npr = len(gt["practice"])
+        check(f"{tag} guru: every practice problem has its hint and solution hidden behind a reveal", pg.locator(f"{gsel} .guprac>li").count() == npr and pg.locator(f"{gsel} .guprac .gurev:not([open])").count() == sum(bool(p.get("hint")) + bool(p.get("solution")) for p in gt["practice"]))
+        pg.click(f"{gsel} [data-gudone='0']")
+        pg.wait_for_timeout(100)
+        check(f"{tag} guru: Mark done is saved", (state(pg).get("guru") or {}).get("p", {}).get(gkey + "/0") == 1 and pg.get_attribute(f"{gsel} [data-gudone='0']", "aria-pressed") == "true")
+        check(f"{tag} guru: interview answers start hidden", pg.locator(f"{gsel} .guans:not([hidden])").count() == 0 and pg.locator(f"{gsel} .guiv").count() == len(gt["interview"]))
+        pg.click(f"{gsel} [data-gureveal='0']")
+        pg.click(f"{gsel} [data-gurate='0'][data-v='0']")
+        pg.wait_for_timeout(100)
+        gs = state(pg).get("guru") or {}
+        check(f"{tag} guru: reveal then rate yourself; Missed joins the interview review list", pg.locator(f"{gsel} .guans:not([hidden])").count() == 1 and pg.get_attribute(f"{gsel} [data-gureveal='0']", "aria-expanded") == "true"
+              and gs.get("r", {}).get(gkey + "/0") == 0 and ("g:" + gkey + "/0") in gs.get("mr", []))
+        check(f"{tag} guru: no sideways scroll in the skill room", pg.evaluate("document.documentElement.scrollWidth<=innerWidth && document.querySelector('#v-skill').scrollWidth<=document.querySelector('#v-skill').clientWidth+1"))
+        pg.evaluate("window.print=()=>{}")
+        pg.click(f"{gsel} [data-guprint]")
+        check(f"{tag} guru: Print lays out the whole path with every step and answer shown", pg.evaluate("document.body.classList.contains('gprint')") and pg.locator("#guruPrint .gusteps>li:not([hidden])").count() == ns
+              and pg.locator("#guruPrint .guans[hidden]").count() == 0 and pg.locator("#guruPrint button").count() == 0)
+        pg.evaluate("dispatchEvent(new Event('afterprint'))")
+        check(f"{tag} guru: after printing the page is back", not pg.evaluate("document.body.classList.contains('gprint')"))
+        if gplay:
+            pg.click(f"{gsel} [data-gutry]")
+            pg.wait_for_timeout(300)
+            check(f"{tag} guru: Try it opens the example in the playground", pg.get_attribute("#tab-practice", "aria-selected") == "true" and pg.locator("#playHost").count() == 1)
+            pg.click("#detail [data-tab=learn]")
+        if not phone and not gfix and os.path.isdir(os.path.join(DIST, "skills")):
+            sp_ = open(os.path.join(DIST, "skills", slug(gsid), "index.html"), encoding="utf-8").read()
+            check(f"{tag} guru: the static skill page carries the Guru's path", "Guru&#x27;s path" in sp_ or "Guru's path" in sp_)
+        # the mock interview
+        route(pg, "#interview")
+        check(f"{tag} mock interview: the interview shelf links to it", pg.locator("#ivBody a[href='#mock-interview']").count() == 1)
+        route(pg, "#skill-" + slug(gsid))
+        pg.wait_for_selector("#pathRoom", timeout=5000)
+        check(f"{tag} mock interview: the skill room's Study further row links to it", pg.locator(f"#pathRoom a[href='#mock-interview-{slug(gsid)}']").count() == 1)
+        route(pg, "#mock-interview-" + slug(gsid))
+        pg.wait_for_selector("#miBody [data-mi=start]", timeout=8000)
+        check(f"{tag} mock interview: the view opens on the skill's track with roles, islands and a skill list", view_open(pg, "v-mockiv") and pg.locator("#miBody [data-mitr^='role:']").count() == 5
+              and pg.locator("#miBody [data-mitr^='isl:']").count() == 8 and pg.input_value("#miBody [data-misk]") == gsid)
+        pg.click("#miBody [data-milen='5']")
+        pg.click("#miBody [data-mi=start]")
+        pg.wait_for_selector("#miA", timeout=3000)
+        t0 = pg.inner_text("#miBody .mitimer")
+        check(f"{tag} mock interview: one question at a time with a visible timer and a text box", "Question 1 of 5" in pg.inner_text("#miBody .mipos") and re.fullmatch(r"\d:\d\d", t0) is not None and pg.evaluate("document.activeElement.id") == "miQ")
+        pg.fill("#miA", "My answer about the topic")
+        pg.wait_for_timeout(1300)
+        check(f"{tag} mock interview: the timer counts down", pg.inner_text("#miBody .mitimer") != t0)
+        pg.focus("#miA")
+        pg.keyboard.press("Control+Enter")
+        pg.wait_for_selector("#miBody .micmp", timeout=3000)
+        check(f"{tag} mock interview: Ctrl+Enter shows the student's answer beside the model answer", "My answer about the topic" in pg.inner_text("#miBody .miyours") and len(pg.inner_text("#miBody .mimodel")) > 40
+              and pg.is_disabled("#miBody [data-mi=next]"))
+        pg.click("#miBody [data-mirate='2']")
+        check(f"{tag} mock interview: rating enables Next", not pg.is_disabled("#miBody [data-mi=next]") and pg.get_attribute("#miBody [data-mirate='2']", "aria-pressed") == "true")
+        pg.click("#miBody [data-mi=next]")
+        pg.wait_for_selector("#miA", timeout=3000)
+        pg.click("#miBody [data-mi=skip]")
+        pg.wait_for_selector("#miA", timeout=3000)
+        route(pg, "#atlas")
+        route(pg, "#mock-interview")
+        check(f"{tag} mock interview: leaving and coming back resumes the interview", pg.locator("#miA").count() == 1 and "Question 3 of 5" in pg.inner_text("#miBody .mipos"))
+        pg.click("#miBody [data-mi=end]")
+        pg.wait_for_selector("#miBody .midone", timeout=3000)
+        gs = state(pg).get("guru") or {}
+        check(f"{tag} mock interview: the summary has a score, time, per-skill results and Revise links", "You scored" in pg.inner_text("#miBody .midone h2") and pg.locator("#miBody .milist>li").count() == 2
+              and pg.locator("#miBody .miskills li").count() >= 1 and pg.locator("#miBody .milist a.mirev[href^='#skill-']").count() == 2 and re.search(r"\d:\d\d in all", pg.inner_text("#miBody .mistat")) is not None)
+        check(f"{tag} mock interview: the skipped question joins the interview review list and the result is kept", len(gs.get("mr", [])) >= 1 and len(gs.get("mh", [])) >= 1 and "Interview review list" in pg.inner_text("#miBody .midone"))
+        check(f"{tag} mock interview: no sideways scroll", pg.evaluate("document.documentElement.scrollWidth<=innerWidth && document.querySelector('#v-mockiv').scrollWidth<=document.querySelector('#v-mockiv').clientWidth+1"))
+        route(pg, "#mock-interview-review")
+        pg.wait_for_selector("#miA", timeout=5000)
+        check(f"{tag} mock interview: the review list replays", "Interview review" in pg.inner_text("#miBody .mitrl"))
+        pg.click("#miBody [data-mi=end]")
+        route(pg, "#atlas")
+        if phone:
+            pg.click("#hud [data-h=search]")
+        else:
+            pg.keyboard.press("Control+k")
+        pg.wait_for_selector("#palette:not([hidden])")
+        pg.fill("#palQ", "mock interview")
+        pg.wait_for_timeout(150)
+        pg.keyboard.press("Enter")
+        pg.wait_for_timeout(300)
+        check(f"{tag} palette opens the mock interview", pg.evaluate("location.hash") == "#mock-interview" and view_open(pg, "v-mockiv"))
+        if gfix:
+            pg.unroute("**/data/guru/dsa.json")
+            pg.unroute("**/data/guru/interview.json")
+        route(pg, "#atlas")
+        # ---- end GURU & MOCK INTERVIEW ----
 
         # ---- reload keeps everything ----
         pg.reload(wait_until="networkidle")
@@ -1227,6 +1385,295 @@ with sync_playwright() as p:
         check(f"{stag} no sideways page scroll", sp.evaluate("document.documentElement.scrollWidth<=innerWidth"))
         sctx.close()
     # ======== end SHELL ========
+    # ---- TESTS (site/app/49-tests.js, 49-judge.js, test papers in 60-journal.js's exam engine, shelf coding/aptitude in 48-path.js) ----
+    # A small fixture is added to whatever data/tests.json, shelf.json and coding.json hold (the content is still being
+    # written): one placement paper (every section, a reading passage, one coding problem), one sectional paper and one
+    # coding round of three tiny problems. Python (Pyodide) cannot be fetched here, so the judge is checked through its
+    # JavaScript runner and its "Python could not load" message; tools/test_judge.py checks the Python harness itself.
+    TB = json.load(open(os.path.join(DIST, "data", "qbank.json"), encoding="utf-8"))
+    _os = [q for q in TB if q["domain"] == "os"][:5]
+    FQ2 = [dict(q, id=f"os-s-e2e{k}", stem="(e2e) " + q["stem"]) for k, q in enumerate(_os)]
+    def _apt(i, sec, a, b, pid=None):
+        x = {"id": f"e2e-apt-{i}", "section": sec, "topic": "e2e", "difficulty": "easy", "q": f"(e2e {sec} {i}) What is {a} + {b}?",
+             "options": [str(a + b), str(a + b + 1), str(a + b - 1), str(a + b + 10)], "answer": 0, "why": f"{a} + {b} = {a + b}."}
+        if pid:
+            x["passage_id"] = pid
+        return x
+    FAPT = [_apt(1, "quant", 2, 3), _apt(2, "quant", 4, 4), _apt(3, "logical", 5, 1), _apt(4, "verbal", 6, 2, "e2e-p1"), _apt(5, "verbal", 7, 3, "e2e-p1")]
+    def _prob(pid, title, diff, params, prompt, tests, compare="exact"):
+        return ({"id": pid, "title": title, "skill": "dsa.linear", "difficulty": diff, "pattern": "e2e", "prompt": prompt,
+                 "examples": [{"in": ", ".join(f"{p} = {json.dumps(a)}" for p, a in zip(params, t["args"])), "out": json.dumps(t["expected"])} for t in tests[:2]],
+                 "hints": ["(e2e)"], "approach": "(e2e reference approach) Use the obvious loop.", "code": {"lang": "python", "src": "def solve(*a):\n    pass\n"},
+                 "signature": {"name": "solve", "params": params}, "compare": compare, "ntests": len(tests)},
+                {"tests": tests, "compare": compare, "signature": {"name": "solve", "params": params}})
+    FCODE = dict([(p[0]["id"], p) for p in (
+        _prob("e2e-add", "(e2e) Add two numbers", "easy", ["a", "b"], "Return `a + b`.", [{"args": [a, a + 2], "expected": 2 * a + 2} for a in range(4)]),
+        _prob("e2e-max", "(e2e) Largest number", "medium", ["nums"], "Return the largest number.", [{"args": [[3, 9, 2]], "expected": 9}, {"args": [[-1]], "expected": -1}, {"args": [[5, 5]], "expected": 5}]),
+        _prob("e2e-evens", "(e2e) Even numbers", "hard", ["nums"], "Return the even numbers, any order.", [{"args": [[1, 2, 3, 4]], "expected": [4, 2]}, {"args": [[]], "expected": []}], "unordered"))])
+    FPAPERS = {"placement": [{"id": "pl-e2e", "n": 99, "minutes": 9, "sections": [
+        {"key": "quant", "name": "Quantitative aptitude", "minutes": 2, "items": ["e2e-apt-1", "e2e-apt-2"]},
+        {"key": "logical", "name": "Logical reasoning", "minutes": 2, "items": ["e2e-apt-3"]},
+        {"key": "verbal", "name": "Verbal ability", "minutes": 2, "items": ["e2e-apt-4", "e2e-apt-5"]},
+        {"key": "cs", "name": "CS fundamentals", "minutes": 2, "items": ["os-s-e2e3", "os-s-e2e4"]},
+        {"key": "coding", "name": "Coding", "minutes": 1, "items": ["e2e-add"]}]}],
+        "sectional": [{"id": "sec-e2e", "domain": "os", "n": 9, "minutes": 40, "items": ["os-s-e2e0", "os-s-e2e1", "os-s-e2e2"]}],
+        "coding": [{"id": "cr-e2e", "n": 99, "minutes": 90, "items": ["e2e-add", "e2e-max", "e2e-evens"]}]}
+    def _patch(route, kind):
+        try:
+            r = route.fetch()
+            j = r.json() if r.ok else None
+        except Exception:
+            j = None
+        if kind == "tests":
+            j = j if isinstance(j, dict) else {"version": 1, "placement": [], "sectional": [], "skill": [], "coding": [], "q2": [], "held": []}
+            for k, v in FPAPERS.items():
+                j[k] = [p for p in j.get(k, []) if p["id"] not in {x["id"] for x in v}] + v
+            j["q2"] = j.get("q2", []) + FQ2
+            j["held"] = j.get("held", []) + [a["id"] for a in FAPT]
+        elif kind == "shelf":
+            j = j if isinstance(j, dict) else {}
+            iv = j.get("interview") or {"coding": [], "concept": [], "aptitude": [], "behavioural": []}
+            iv["aptitude"] = [a for a in iv.get("aptitude", []) if not a["id"].startswith("e2e-")] + FAPT
+            iv["coding"] = [c for c in iv.get("coding", []) if not c["id"].startswith("e2e-")] + [p for p, _ in FCODE.values()]
+            iv["passages"] = {**(iv.get("passages") or {}), "e2e-p1": "(e2e passage) Paper boats float because they push aside their weight in water."}
+            j["interview"] = iv
+        else:
+            j = j if isinstance(j, dict) else {}
+            j.update({k: h for k, (_, h) in FCODE.items()})
+            # e2e-max's last test is a "large" one, fetched from data/judge/<id>.json on Submit (tools/build.py)
+            j["e2e-max"] = {**j["e2e-max"], "tests": j["e2e-max"]["tests"][:2] + [None], "big": [2]}
+        route.fulfill(json=j)
+    TBANK = {q["stem"]: q for q in TB}
+    for tw, th in ((390, 844), (1280, 820)):
+        tphone = tw < 600
+        ttag = f"[tests {tw}]"
+        tctx = b.new_context(viewport={"width": tw, "height": th}, reduced_motion="reduce", has_touch=tphone, is_mobile=tphone)
+        for k in ("tests", "shelf", "coding"):
+            tctx.route(f"**/data/{k}.json", (lambda kind: (lambda r: _patch(r, kind)))(k))
+        tctx.route("**/cdn.jsdelivr.net/**", lambda r: r.abort())
+        tctx.route("**/data/judge/e2e-max.json", lambda r: r.fulfill(json={"2": FCODE["e2e-max"][1]["tests"][2]}))
+        tp = tctx.new_page()
+        tp.on("pageerror", lambda e, t=ttag: errs.append(f"{t} pageerror {e}"))
+        tp.on("console", lambda m, t=ttag: errs.append(f"{t} {m.text}") if m.type == "error" and "Failed to load resource" not in m.text and "fonts.g" not in m.text and "cdn.jsdelivr.net" not in m.text else None)
+        tp.goto(f"http://127.0.0.1:{port}/index.html", wait_until="networkidle")
+        tp.wait_for_timeout(500)
+        tstate = lambda: tp.evaluate(f"JSON.parse(localStorage.getItem('{KEY}'))")
+        if not tphone:
+            # the hub at laptop size, the intro, a paper's two clocks, and the menu entry; the full loop runs on the phone
+            route(tp, "#tests")
+            tp.wait_for_selector("#tsBody .tcard")
+            check(f"{ttag} hub: five kinds of test, each with its heading", all(tp.locator(f"#ts-{k}").count() == 1 for k in ("placement", "sectional", "skill", "coding", "interview")))
+            tp.click("#tsBody [data-topen='pl-e2e']")
+            tp.wait_for_selector("#exam .tintro")
+            check(f"{ttag} the intro lists every section with its time", tp.locator("#exam .tintro tbody tr").count() == 5 and "2 min" in tp.locator("#exam .tintro").inner_text())
+            tp.click("#exam [data-ti=go]")
+            tp.wait_for_selector("#exam .exq")
+            check(f"{ttag} a placement paper shows the section clock and the paper clock", tp.locator("#exam #exTimer").count() == 1 and tp.locator("#exam #exTimerAll").count() == 1)
+            check(f"{ttag} the paper has no sideways scroll", tp.evaluate("(()=>{const e=document.querySelector('#exam');return e.scrollWidth<=e.clientWidth+1})()"))
+            tp.click("#exam [data-e=quit]")
+            tp.wait_for_timeout(200)
+            tp.click("[data-h=menu]")
+            check(f"{ttag} the menu has Tests", tp.locator("#menu a[data-m=tests][href='#tests']").count() == 1)
+            tp.keyboard.press("Escape")
+            tctx.close()
+            continue
+        # ---- hub ----
+        tp.click("[data-h=menu]")
+        tp.click("#menu a[data-m=tests]")
+        tp.wait_for_selector("#tsBody .tcard")
+        check(f"{ttag} the menu opens the Tests hub", view_open(tp, "v-tests"))
+        check(f"{ttag} hub: placement, sectional, skill, coding and interview sections", all(tp.locator(f"#ts-{k}").count() == 1 for k in ("placement", "sectional", "skill", "coding", "interview")))
+        check(f"{ttag} hub: a skill test for every skill", tp.locator("#tsBody .tisle .tpill").count() == len(CURR["nodes"]))
+        check(f"{ttag} hub: the mock interview card links to #mock-interview", tp.locator("#tsBody a.tivc[href='#mock-interview']").count() == 1)
+        check(f"{ttag} hub: no sideways scroll", tp.evaluate("(()=>{const v=document.querySelector('#v-tests');return v.scrollWidth<=v.clientWidth+1&&document.documentElement.scrollWidth<=innerWidth})()"))
+        # aptitude held in an unsat placement paper is not on the shelf
+        route(tp, "#interview")
+        tp.click("#ivt-aptitude")
+        tp.wait_for_selector("#ivPanel .ivf")
+        tp.click("#ivPanel [data-ivsec=verbal]")
+        check(f"{ttag} shelf: aptitude has a Verbal section; items in an unsat placement paper are held out",
+              "(e2e verbal" not in tp.locator("#ivPanel").inner_text() and tp.locator("#ivPanel [data-ivsec=verbal]").count() == 1)
+        # ---- the judge, through its public API ----
+        jr = tp.evaluate("""async()=>{const J=window.NXJudge,t=[{args:[1,2],expected:3},{args:[5,5],expected:10}];
+          const a=await J.run({lang:'js',src:'function solve(a,b){return a+b}',sig:{name:'solve'},tests:t,compare:'exact'});
+          const b=await J.run({lang:'js',src:'function solve(a,b){return a-b}',sig:{name:'solve'},tests:t,compare:'exact'});
+          const c=await J.run({lang:'js',src:'function solve(a,b){if(a===5)for(;;){}return a+b}',sig:{name:'solve'},tests:t,compare:'exact',limit:700});
+          const d=await J.run({lang:'js',src:'function solve(a,b){return [b,a]}',sig:{name:'solve'},tests:[{args:[1,2],expected:[1,2]}],compare:'unordered'});
+          const e=await J.run({lang:'js',src:'function solve( {',sig:{name:'solve'},tests:t,compare:'exact'});
+          const p=await J.run({lang:'py',src:'def solve(a, b):\\n    return a + b\\n',sig:{name:'solve'},tests:t,compare:'exact'});
+          return [a.results.map(r=>r.s),b.results.map(r=>r.s),c.results.map(r=>r.s),d.results.map(r=>r.s),e.stage,p.stage,b.results[0].got]}""")
+        check(f"{ttag} judge: a correct solution passes every test", jr[0] == ["pass", "pass"], str(jr[0]))
+        check(f"{ttag} judge: a wrong solution fails, reporting what it returned", jr[1] == ["fail", "fail"] and jr[6] == -1, str(jr[1]))
+        check(f"{ttag} judge: a runaway test times out and the next test still runs", jr[2] == ["pass", "timeout"], str(jr[2]))
+        check(f"{ttag} judge: the unordered rule ignores order", jr[3] == ["pass"], str(jr[3]))
+        check(f"{ttag} judge: a syntax error stops before the tests; Python offline says it could not load", jr[4] == "compile" and jr[5] == "load", f"{jr[4]} {jr[5]}")
+        # ---- a placement paper: start, sections, passage, coding, leave, reload, resume, finish with confirm ----
+        route(tp, "#tests")
+        tp.wait_for_selector("#tsBody [data-topen='pl-e2e']")
+        tp.click("#tsBody [data-topen='pl-e2e']")
+        tp.wait_for_selector("#exam .tintro")
+        tp.click("#exam [data-ti=go]")
+        tp.wait_for_selector("#exam .exq")
+        check(f"{ttag} placement: five sections, section clock and paper clock", tp.locator("#exam .secs [data-sec]").count() == 5 and tp.locator("#exTimer").count() == 1 and tp.locator("#exTimerAll").count() == 1)
+        tp.click("#exam [data-pick='0']")
+        tp.click("#exam [data-e=flag]")
+        tp.locator("#exam .secs [data-sec]").nth(2).click()
+        check(f"{ttag} placement: a verbal item shows its reading passage", tp.locator("#exam .tpass").count() == 1 and "(e2e passage)" in tp.locator("#exam .tpass").inner_text())
+        tp.click("#exam [data-pick='1']")
+        tp.locator("#exam .secs [data-sec]").nth(4).click()
+        tp.wait_for_selector("#exam .tj textarea")
+        tp.click("#exam [data-tj=ex]")
+        tp.wait_for_selector("#exam .tjmsg.bad", timeout=20000)
+        check(f"{ttag} placement coding: Python offline gives a plain message, code kept", "Python could not load" in tp.locator("#exam .tjmsg").inner_text())
+        tp.click("#exam .tj [data-l=js]")
+        tp.fill("#exam .tj textarea", "function solve(a, b) {\n  return a + b;\n}\n")
+        tp.wait_for_timeout(600)
+        tp.click("#exam [data-tj=sub]")
+        tp.wait_for_function("document.querySelector('#exam .tjmsg') && /hidden tests passed/.test(document.querySelector('#exam .tjmsg').textContent)", timeout=20000)
+        check(f"{ttag} placement coding: Submit runs the hidden tests", "4 of 4 hidden tests passed" in tp.locator("#exam .tjmsg").inner_text())
+        check(f"{ttag} placement coding: a submitted problem counts as answered", "3 of 8 answered" in tp.locator("#exam .exprog").inner_text(), tp.locator("#exam .exprog").inner_text())
+        tp.click("#exam [data-e=quit]")
+        tp.wait_for_timeout(200)
+        tp.reload(wait_until="networkidle")
+        tp.wait_for_selector("#tsBody .tlive [data-topen='pl-e2e']")
+        tp.click("#tsBody .tlive [data-topen='pl-e2e']")
+        tp.wait_for_selector("#exam .tj textarea")
+        check(f"{ttag} placement: resume after a reload keeps answers, flag, code and the section", "3 of 8 answered, 1 flagged" in tp.locator("#exam .exprog").inner_text()
+              and "return a + b" in tp.locator("#exam .tj textarea").input_value() and "4 of 4" in tp.locator("#exam .tjres").inner_text())
+        tp.click("#exam .exend [data-e=finish]")
+        cf = tp.locator("#exam .exconfirm").inner_text()
+        check(f"{ttag} placement: finishing asks first, with unanswered and flagged counts", "5 unanswered" in cf and "1 flagged" in cf, cf[:100])
+        tp.click("#exam [data-e=back]")
+        check(f"{ttag} placement: Keep going returns to the paper", tp.locator("#exam .exconfirm").count() == 0 and tp.locator("#exam .exq").count() == 1)
+        tp.click("#exam .exend [data-e=finish]")
+        tp.click("#exam [data-e=finishgo]")
+        tp.wait_for_selector("#exam .tscore")
+        sc = tp.locator("#exam .tscore").inner_text()
+        check(f"{ttag} placement result: marks, right/wrong/not attempted, accuracy and time", "11 of 17 marks" in sc and "2 right" in sc and "1 wrong" in sc and "5 not attempted" in sc and "Accuracy" in sc and "Time taken" in sc, sc[:160])
+        check(f"{ttag} placement result: a row per section with time", tp.locator("#exam .tscore .ttab tbody tr").count() == 5 and tp.locator("#exam .tscore .ttab thead th").count() == 5)
+        check(f"{ttag} placement result: next steps name the aptitude topic missed", "Aptitude topics to practise" in tp.locator("#exam .exres").inner_text())
+        tp.click("#exRev [data-rf=all]")
+        check(f"{ttag} placement review: every item, the coding one with the reference approach", tp.locator("#exRev .rvi").count() == 8 and tp.locator("#exRev .tjref").count() == 1 and "(e2e reference approach)" in tp.locator("#exRev .tjref").inner_text())
+        tp.click("#exam .exhead [data-e=close]")
+        tp.wait_for_timeout(300)
+        pc = tp.locator("#tsBody .tcard:has([data-topen='pl-e2e'])").inner_text()
+        check(f"{ttag} hub: the paper shows its best score and Review last", "Best: 11 of 17" in pc and tp.locator("#tsBody [data-trev='pl-e2e']").count() == 1, pc[:120])
+        route(tp, "#interview")
+        tp.click("#ivt-aptitude")
+        tp.click("#ivPanel [data-ivsec=verbal]")
+        tp.wait_for_timeout(150)
+        check(f"{ttag} shelf: once the paper is sat its aptitude items open for practice, passage first", "(e2e verbal" in tp.locator("#ivPanel").inner_text() and tp.locator("#ivPanel .ivpass").count() >= 1)
+        # a section whose time ran out while away locks, and the paper moves on
+        route(tp, "#tests")
+        tp.click("#tsBody [data-topen='pl-e2e']")
+        tp.wait_for_selector("#exam .tintro")
+        tp.click("#exam [data-ti=go]")
+        tp.wait_for_selector("#exam .exq")
+        tp.click("#exam [data-e=quit]")
+        tp.evaluate(f"""(()=>{{const s=JSON.parse(localStorage.getItem('{KEY}'));s.tlive.st.at=Date.now()-150000;localStorage.setItem('{KEY}',JSON.stringify(s))}})()""")
+        tp.reload(wait_until="networkidle")
+        tp.wait_for_selector("#tsBody .tlive [data-topen='pl-e2e']")
+        tp.click("#tsBody .tlive [data-topen='pl-e2e']")
+        tp.wait_for_selector("#exam .exq")
+        tp.wait_for_timeout(1300)
+        check(f"{ttag} placement: a section out of time locks and the next one opens", tp.locator("#exam .secs [data-sec='0']").is_disabled()
+              and tp.locator("#exam .secs [data-sec].on").get_attribute("data-sec") == "1" and "Time is up" in tp.locator("#exam").inner_text())
+        tp.click("#exam [data-e=quit]")
+        tp.wait_for_timeout(200)
+        tp.click("#tsBody .tlive [data-tdrop]")
+        tp.click("#tsBody .tlive [data-tdrop]")
+        check(f"{ttag} a paper in progress can be discarded", tstate().get("tlive") is None)
+        # ---- sectional mock ----
+        tp.click("#tsBody [data-topen='sec-e2e']")
+        tp.wait_for_selector("#exam .tintro")
+        tp.click("#exam [data-ti=go]")
+        tp.wait_for_selector("#exam .exq")
+        check(f"{ttag} sectional: one clock and the skills as sections", tp.locator("#exTimerAll").count() == 0 and tp.locator("#exam .secs [data-sec]").count() >= 1)
+        q = TBANK.get(tp.locator("#exam .exq .stem").inner_text().strip().replace("(e2e) ", "", 1))
+        tp.click(f"#exam .exq [data-pick='{(q['correct_index'] + 1) % 4 if q else 0}']")
+        tp.click("#exam .exend [data-e=finish]")
+        tp.click("#exam [data-e=finishgo]")
+        tp.wait_for_selector("#exam .tscore")
+        check(f"{ttag} sectional: results name the skill to revise and its skill test", "Skills to revise" in tp.locator("#exam .exres").inner_text() and tp.locator("#exam .tnext a[href^='#tests-sk-']").count() >= 1)
+        tp.click("#exam .exhead [data-e=close]")
+        # ---- coding round: one solved, one wrong, one not submitted; the reference approach after ----
+        tp.click("#tsBody [data-topen='cr-e2e']")
+        tp.wait_for_selector("#exam .tintro")
+        tp.click("#exam [data-ti=go]")
+        tp.wait_for_selector("#exam .tj textarea")
+        for code in ("function solve(a, b) { return a + b }", "function solve(nums) { return nums[0] }"):
+            tp.click("#exam .tj [data-l=js]")
+            tp.fill("#exam .tj textarea", code)
+            tp.wait_for_timeout(600)
+            tp.click("#exam [data-tj=sub]")
+            tp.wait_for_function("document.querySelector('#exam .tjmsg') && /hidden tests passed/.test(document.querySelector('#exam .tjmsg').textContent)", timeout=20000)
+            tp.click("#exam .tcq [data-e=next]")
+            tp.wait_for_selector("#exam .tj textarea")
+        tp.click("#exam .exend [data-e=finish]")
+        tp.click("#exam [data-e=finishgo]")
+        tp.wait_for_selector("#exam .tscore")
+        sc = tp.locator("#exam .tscore").inner_text()
+        check(f"{ttag} coding round: marks by share of tests passed (10 + 7 of 30)", "17 of 30 marks" in sc, sc[:80])
+        check(f"{ttag} coding round: the review shows each problem's reference approach", tp.locator("#exRev .tjref").count() >= 1)
+        tp.click("#exam .exhead [data-e=close]")
+        check(f"{ttag} solving a problem in a test marks it solved on the shelf", tstate()["path"]["solved"].get("e2e-add") == 1)
+        # ---- skill test from the skill room, untimed; a wrong answer lands in the review queue ----
+        route(tp, "#skill-dsa-complexity")
+        tp.wait_for_selector("#lesson .nx-head h3")
+        tp.click("#detail [data-tab=practice]")
+        tp.wait_for_selector("#detail [data-tskill]")
+        tp.click("#detail [data-tskill]")
+        tp.wait_for_selector("#exam .tintro")
+        tp.click("#exam [data-ti=untimed]")
+        tp.click("#exam [data-ti=go]")
+        tp.wait_for_selector("#exam .exq")
+        check(f"{ttag} skill test: untimed, 15 questions", "untimed" in tp.locator("#exam .exhead").inner_text() and "of 15 answered" in tp.locator("#exam .exprog").inner_text())
+        q = TBANK.get(tp.locator("#exam .exq .stem").inner_text().strip())
+        tp.click(f"#exam .exq [data-pick='{(q['correct_index'] + 1) % 4}']")
+        tp.click("#exam .exend [data-e=finish]")
+        tp.click("#exam [data-e=finishgo]")
+        tp.wait_for_selector("#exam .tscore")
+        st = tstate()
+        check(f"{ttag} skill test: a wrong bank answer lands in the review queue", q["id"] in st["due"] and st["tests"]["sk-dsa-complexity"]["total"] == 15)
+        tp.click("#exam .exhead [data-e=close]")
+        tp.wait_for_timeout(200)
+        check(f"{ttag} skill test: the Practise tab shows the best score", "Best 0 of 15" in tp.locator("#detail .tsklink").inner_text())
+        # ---- the shelf's coding tab: every problem, filters, Solve here ----
+        route(tp, "#interview")
+        tp.click("#ivt-coding")
+        tp.wait_for_selector("#ivPanel .ivc")
+        check(f"{ttag} shelf coding: pattern and difficulty filters", tp.locator("#ivPanel [data-ivpat]").count() == 1 and tp.locator("#ivPanel [data-ivdiff]").count() == 4)
+        tp.select_option("#ivPanel [data-ivpat]", "e2e")
+        tp.wait_for_timeout(150)
+        check(f"{ttag} shelf coding: the pattern filter narrows the list", tp.locator("#ivPanel .ivc").count() == 3)
+        card = tp.locator("#ivc-e2e-max")
+        card.locator("[data-ivsolve]").click()
+        tp.wait_for_selector("#ivc-e2e-max .tj textarea")
+        card.locator(".tj [data-l=js]").click()
+        card.locator(".tj textarea").fill("function solve(nums) { return Math.max(...nums) }")
+        tp.wait_for_timeout(600)
+        card.locator("[data-tj=sub]").click()
+        tp.wait_for_function("document.querySelector('#ivc-e2e-max .tjmsg') && /hidden tests passed/.test(document.querySelector('#ivc-e2e-max .tjmsg').textContent)", timeout=20000)
+        check(f"{ttag} shelf coding: Solve here passes (a large test fetched on Submit) and marks the problem solved", "3 of 3 hidden tests passed" in tp.locator("#ivc-e2e-max .tjmsg").inner_text()
+              and tstate()["path"]["solved"].get("e2e-max") == 1 and tp.locator("#ivc-e2e-max .donepill").count() == 1)
+        # ---- saves: results survive a reload; broken or old test saves are repaired ----
+        tp.reload(wait_until="networkidle")
+        st = tstate()
+        check(f"{ttag} test results survive a reload", st["tests"].get("pl-e2e", {}).get("score") == 11 and st["tests"].get("cr-e2e", {}).get("score") == 17 and st["code"].get("cp:e2e-max"))
+        tp.evaluate(f"""(()=>{{const s=JSON.parse(localStorage.getItem('{KEY}'));s.tests={{'pl-e2e':{{score:3,total:9}},'bad':{{score:'x'}},'sec-e2e':{{score:1,total:3,last:{{ids:'no'}}}}}};s.tlive={{id:5,ids:[]}};localStorage.setItem('{KEY}',JSON.stringify(s))}})()""")
+        tp.reload(wait_until="networkidle")
+        route(tp, "#tests")
+        tp.wait_for_selector("#tsBody .tcard")
+        st = tstate()
+        check(f"{ttag} broken test saves are repaired; an old best score still shows", st.get("tlive") is None and "bad" not in st["tests"] and "last" not in st["tests"]["sec-e2e"]
+              and "Best: 3 of 9" in tp.locator("#tsBody .tcard:has([data-topen='pl-e2e'])").inner_text())
+        tp.keyboard.press("Control+k")
+        tp.keyboard.type("placement mock")
+        tp.wait_for_timeout(200)
+        check(f"{ttag} palette finds the tests", "Test" in tp.locator("#palList").inner_text() or "Tests" in tp.locator("#palList").inner_text())
+        tp.keyboard.press("Escape")
+        tctx.close()
+    # ---- end TESTS ----
     b.close()
 srv.shutdown()
 for e in errs:

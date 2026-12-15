@@ -1,0 +1,1096 @@
+{
+ "skill": "net.routing",
+ "topics": {
+  "network-types": {
+   "first_principles": "Connecting two computers in one room is easy: run a cable, pick a fast technology, and you own every metre. Connecting two cities is a different problem. You cannot dig your own trench across the country, so you rent capacity from a carrier. Signals take milliseconds instead of microseconds to arrive, every bit of capacity costs money each month, and the path crosses equipment owned by others.\n\nNetwork types (**PAN**, **LAN**, **MAN**, **WAN**) exist because distance changes the economics and the engineering. Short reach means private, cheap, fast links joined by **switches**. Long reach means shared, rented, slower-per-unit-of-money links joined by **routers** that choose paths. The names are not exact boundaries; they are a quick way to say who owns the links, what they cost, how fast they are and how far signals must travel.",
+   "intuition": "Picture concentric circles centred on you. The innermost (a few metres) holds your **personal** devices: watch, earbuds, phone. The next ring is your **building**: everything on the office switch and Wi-Fi, owned by one organisation. Then the **city**: fibre rings linking sites across town. The outermost ring is **wide**: links between cities and continents, leased from carriers.\n\nAs you move outward, three dials turn together: distance up, delay up, and cost per bit up. That is why designers keep as much traffic as possible inside the inner rings, and why the outer rings are joined by routers, which decide which expensive link each packet takes.",
+   "steps": [
+    "**A PAN connects one person's devices.** A personal area network reaches a few metres, typically with Bluetooth or a USB cable: a phone with earbuds, a laptop with a mouse. It is low-power and low-speed, and devices pair directly.",
+    "**A LAN covers a room, home or building under one owner.** A local area network uses Ethernet and Wi-Fi (a **WLAN** is a wireless LAN), runs at 1 to 100 Gb/s and costs little per metre. Its hosts share one address range (a subnet) and are joined by switches, which forward frames by hardware address.",
+    "**A MAN covers a city.** A metropolitan area network links sites across a town, often with fibre rings owned by a city or a provider. It is a regional WAN: larger reach than a LAN, shorter than a national network.",
+    "**A WAN spans regions and continents.** A wide area network crosses public ground, so its links are usually rented from carriers: leased circuits, provider VPNs or encrypted tunnels over the internet. It joins LANs together with routers. The internet is the largest WAN: a network of networks.",
+    "**Distance adds delay you cannot buy away.** Signals in fibre or copper travel at about 200,000 km/s, roughly two thirds of the speed of light in vacuum. Crossing 5,000 km takes about 25 ms one way, whatever the bandwidth. Bandwidth (bits per second) and latency (time for a bit to arrive) are independent: a WAN can be fast and still far away.",
+    "**The boundary between LAN and WAN is the router.** Inside a LAN, devices reach each other directly through switches. To leave it, a device sends traffic to its **default gateway**, the router on its LAN. That router faces the WAN or the provider's network. Most designs come down to: fast, owned LANs at each site, linked by rented WAN capacity."
+   ],
+   "examples": [
+    {
+     "title": "How long does a bit take to arrive?",
+     "level": "basic",
+     "problem": "Signals travel through cable at about 2 x 10^8 m/s. Compute the one-way propagation delay for typical reaches: PAN 10 m, LAN 500 m, MAN 50 km and WAN 5,000 km.",
+     "solution": "Delay = distance / speed.\n\n| Type | Distance | Delay |\n|---|---|---|\n| PAN | 10 m | 10 / 2e8 = 5e-8 s = **0.05 µs** |\n| LAN | 500 m | 2.5e-6 s = **2.5 µs** |\n| MAN | 50 km | 2.5e-4 s = **250 µs** |\n| WAN | 5,000 km | 0.025 s = **25 ms** |\n\nEach step outward multiplies the delay by 50 to 100. At LAN scale the delay is negligible next to processing; at WAN scale it dominates the response time of chatty applications, because every request and reply pays it in each direction (a round trip of 50 ms here).",
+     "code": {
+      "lang": "python",
+      "src": "speed = 2e8                                    # metres per second in cable or fibre\nfor name, metres in ((\"PAN\", 10), (\"LAN\", 500), (\"MAN\", 50_000), (\"WAN\", 5_000_000)):\n    delay = metres / speed\n    if delay < 1e-3:\n        print(f\"{name}: {metres} m -> {delay * 1e6:g} microseconds\")\n    else:\n        print(f\"{name}: {metres} m -> {delay * 1e3:g} ms\")\n",
+      "output": "PAN: 10 m -> 0.05 microseconds\nLAN: 500 m -> 2.5 microseconds\nMAN: 50000 m -> 250 microseconds\nWAN: 5000000 m -> 25 ms"
+     }
+    },
+    {
+     "title": "Name the network",
+     "level": "exam",
+     "problem": "Classify each: (a) a smartwatch syncing to a phone; (b) forty desktops and two printers on one office floor's switch; (c) a university's six buildings across a town linked by its own fibre ring; (d) a retailer's 300 stores linked to head office over carrier circuits; (e) a home's Wi-Fi.",
+     "solution": "| Case | Type | Reason |\n|---|---|---|\n| (a) | PAN | a few metres, one person's devices, Bluetooth |\n| (b) | LAN | one floor, one owner, switched Ethernet |\n| (c) | MAN | city-scale reach between sites |\n| (d) | WAN | national reach over rented carrier links |\n| (e) | LAN (a WLAN) | Wi-Fi is a LAN technology; the wireless part does not make it a WAN |\n\nThe usual trap is (e): \"wireless\" says nothing about reach. Another is (c): if the question stresses that the town-wide fibre is privately owned, some sources call it a campus network, but by reach it is metropolitan."
+    },
+    {
+     "title": "The far link that is fast but slow",
+     "level": "tricky",
+     "problem": "Two data centres 5,000 km apart are linked at 1 Gb/s, with a round-trip time (RTT) of 50 ms. A transfer protocol keeps at most 64 KiB unacknowledged. What throughput does it achieve, and how much data must be in flight to fill the link?",
+     "solution": "1. The sender may send 64 KiB = 65,536 bytes, then must wait one RTT for acknowledgements.\n2. Throughput = 65,536 x 8 bits / 0.05 s = **10.49 Mb/s**, about 1% of the link.\n3. To fill the link, the data in flight must equal the **bandwidth-delay product**: 10^9 b/s x 0.05 s = 5 x 10^7 bits = **6.25 MB**.\n4. So the window must be about 95 times larger. Modern transports scale their windows for this reason.\n\nThe lesson: on a WAN, distance limits throughput as much as bandwidth does. Buying a faster link without fixing the window changes nothing.",
+     "code": {
+      "lang": "python",
+      "src": "link_bps, rtt = 1e9, 0.050\nwindow = 64 * 1024\nthroughput = window * 8 / rtt\nbdp_bytes = link_bps * rtt / 8\nprint(f\"throughput with 64 KiB window: {throughput / 1e6:.2f} Mb/s\")\nprint(f\"bandwidth-delay product: {bdp_bytes / 1e6:.2f} MB\")\nprint(f\"window needs to be {bdp_bytes / window:.0f}x larger\")\n",
+      "output": "throughput with 64 KiB window: 10.49 Mb/s\nbandwidth-delay product: 6.25 MB\nwindow needs to be 95x larger"
+     }
+    }
+   ],
+   "exam_angle": "Questions here are mostly classification (\"a bank links branches across the country: which type?\") and comparison tables (reach, ownership, speed, joining device). Expect \"which device joins LANs into a WAN?\" (a router) and \"is the internet a LAN?\" (no, a network of networks). Numerical questions combine distance with signal speed to compute propagation delay, or ask why a far link underperforms (bandwidth-delay product). Traps: calling any Wi-Fi network a WAN, believing bigger bandwidth reduces delay, and treating the size names as strict numeric limits. Have ready: **PAN metres, LAN building, MAN city, WAN country and beyond; switches inside LANs, routers between them; delay grows with distance at about 5 µs per km.**",
+   "practice": [
+    {
+     "q": "What is the one-way propagation delay over 1,200 km of fibre at 2 x 10^8 m/s, and the round-trip time from propagation alone?",
+     "hint": "Delay = distance / speed; double it for a round trip.",
+     "solution": "1,200,000 m / 2 x 10^8 m/s = 0.006 s = **6 ms** one way, so **12 ms** round trip before any queuing or processing delay. Rule of thumb: about 5 µs per km, 1 ms per 200 km."
+    },
+    {
+     "q": "A company has a LAN in each of three cities. Which device connects each LAN to the WAN, and what address do the hosts use to reach the other cities?",
+     "hint": "Hosts send off-LAN traffic to one place.",
+     "solution": "A **router** at each site connects its LAN to the WAN links. Hosts reach other cities by sending off-LAN packets to their **default gateway**, the router's address on their own LAN; the router chooses the WAN link toward the destination site."
+    },
+    {
+     "q": "Upgrading a 100 Mb/s WAN link to 1 Gb/s did not speed up a database application that makes 200 sequential small queries per page over a 40 ms RTT. Why, and what would help?",
+     "hint": "Count the round trips.",
+     "solution": "Each query waits for its reply before the next is sent, so a page costs at least 200 x 40 ms = **8 seconds** of round trips, whatever the bandwidth: the queries are tiny, so the transfer time is negligible either way. Bandwidth does not reduce propagation delay. Helping: batch the queries into one request, run them in parallel, move the application server next to the database, or cache results at the branch."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What distinguishes a LAN from a WAN?",
+     "a": "Reach and ownership mainly. A LAN covers a room, building or campus, is owned and run by one organisation, uses switched Ethernet and Wi-Fi at high speed and low cost per bit, and has tiny delays. A WAN covers cities and countries, usually over links rented from carriers, costs much more per bit and adds milliseconds of propagation delay. LANs are joined to WANs by routers, and hosts reach the WAN through their default gateway. The internet is the largest WAN, a network of independently owned networks."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why can a 10 Gb/s link between continents still give a single transfer poor throughput?",
+     "a": "Because throughput for a window-based protocol is limited to window size divided by round-trip time. A transatlantic RTT of about 80 ms means a single connection needs roughly 100 MB in flight to fill 10 Gb/s, the bandwidth-delay product. If the receive window, socket buffers or congestion control cannot grow that large, or loss keeps shrinking the window, the transfer runs at a fraction of the link. Fixes are window scaling with large buffers, congestion control suited to long fat paths, parallel streams, or moving data closer to users."
+    },
+    {
+     "level": "senior",
+     "q": "When designing a multi-site network, how do distance and link cost influence where you put services?",
+     "a": "Every request that crosses a WAN pays round-trip propagation delay and uses the most expensive capacity, so you place chatty and latency-sensitive services close to their users: local authentication caches, file caches, and print and DHCP services at each site. You centralise what benefits from consolidation and tolerates delay, such as bulk storage and batch processing, in data centres or cloud regions. You also design for WAN failure: sites should degrade gracefully, not stop. The trade-off is operational cost of distributed infrastructure versus latency and bandwidth spend."
+    }
+   ],
+   "remember": [
+    "PAN metres, LAN building, MAN city, WAN countries and continents.",
+    "Switches join devices inside a LAN; routers join networks.",
+    "Propagation delay is about 5 µs per km and no bandwidth upgrade removes it.",
+    "Wi-Fi is a LAN technology; the internet is a network of networks."
+   ]
+  },
+  "internet-structure": {
+   "first_principles": "No single organisation could build a network reaching every home, phone and server on Earth. What happened instead is that tens of thousands of independent networks, each run for its own reasons, agreed to carry each other's traffic. Each is an **autonomous system (AS)**: a network under one administration with one routing policy, identified by a number.\n\nBut why would network A carry traffic for network B's customers? Only if it pays. Two kinds of business deal make the internet work: **transit** (a customer pays a provider to reach the whole internet) and **peering** (two networks exchange traffic between their own customers, usually without payment, because both benefit). Where many networks meet to peer, they gather at **internet exchange points (IXPs)**. The structure that results is a loose hierarchy shaped by money, not by any central plan.",
+   "intuition": "Think of it as a road system built by thousands of private companies. Your street (the access network) joins a local toll road (your ISP). Local toll roads pay bigger highways (transit providers) to reach everywhere. The biggest highway companies (tier 1) reach every destination by swapping traffic with each other for free. Neighbouring companies also build free connectors between themselves (peering) at shared interchanges (IXPs) so local trips avoid the highway tolls. Large content companies build private roads straight into local networks, so popular destinations are often just one hop away.",
+   "steps": [
+    "**The access network is the first mile.** It joins a home, phone or business to a provider: DSL over phone lines, cable, fibre to the home, or mobile radio. Access is often the slowest and most shared segment, which is why it gets so much attention.",
+    "**An ISP is an autonomous system that sells connectivity.** Each AS has a number and announces the address blocks (prefixes) it can deliver to. Inside it, the operator chooses its own routing; between ASes, routes are exchanged with BGP according to business policy.",
+    "**Transit means paying to reach everywhere.** A smaller network buys transit from a larger one, which then carries its traffic to and from the whole internet. Transit is usually billed on the **95th percentile** of traffic rate: samples every five minutes, the top 5% discarded, so short bursts are not billed.",
+    "**Peering means swapping customer traffic.** Two networks of similar size exchange traffic destined for each other's customers, typically without payment, because both save transit costs and gain shorter paths. A peer does not give you access to the rest of its own providers' internet.",
+    "**Tiers describe who pays whom.** **Tier 1** networks reach the whole internet only through peering, buying transit from nobody. **Tier 2** networks peer with some and buy transit for the rest. **Tier 3** networks only buy transit. Real relationships are messier than the labels.",
+    "**IXPs and content networks flatten the hierarchy.** An IXP is a facility with a shared switching fabric where dozens or hundreds of networks connect once and peer with many. Large content providers peer widely and place cache servers inside ISPs, so much traffic never touches a tier 1 network. Today's internet is far flatter than the classic tier picture suggests."
+   ],
+   "examples": [
+    {
+     "title": "Who carries a packet, and who pays?",
+     "level": "basic",
+     "problem": "A home user on ISP-A streams video from a server hosted on ISP-B. ISP-A and ISP-B peer at an IXP. Both buy transit from tier 1 network T. Trace the path when the peering link is up, and when it is down. Who pays for the traffic in each case?",
+     "solution": "**Peering up.**\n1. Home to ISP-A over the access link.\n2. ISP-A to the IXP, across the shared fabric to ISP-B: a **peering** exchange, settlement-free.\n3. ISP-B to the server.\nPath: home, ISP-A, IXP, ISP-B, server: 4 hops between networks. Neither ISP pays the other for this traffic.\n\n**Peering down.**\n1. ISP-A sends via its transit provider T: ISP-A pays T.\n2. T delivers to ISP-B, which also buys transit from T: ISP-B pays T too.\nPath: home, ISP-A, T, ISP-B, server.\n\nSame number of steps, but now both ISPs pay for every bit. This is why ISPs peer: peering removes transit cost for traffic between the two networks."
+    },
+    {
+     "title": "95th percentile billing",
+     "level": "exam",
+     "problem": "A transit provider bills on the 95th percentile of 5-minute samples. Over a short window, twenty samples (Mb/s) are: 120, 135, 150, 110, 140, 900, 160, 155, 145, 130, 125, 170, 165, 150, 140, 135, 180, 175, 160, 150. What rate is billed, and how does it compare with the peak and the mean?",
+     "solution": "1. Sort the samples: 110, 120, 125, 130, 135, 135, 140, 140, 145, 150, 150, 150, 155, 160, 160, 165, 170, 175, 180, 900.\n2. Discard the top 5%: 5% of 20 = 1 sample, the 900 burst.\n3. The highest remaining is the 19th value: **180 Mb/s** is billed.\n4. Peak = 900 Mb/s; mean = 3,695 / 20 = **184.75 Mb/s**.\n\nThe burst does not affect the bill at all, but it pushes the mean above the billed rate. Real bills use a month of samples (8,640 at 5 minutes in 30 days), so the top 432 samples, about 36 hours of bursting, are free. A customer who bursts for longer than that pays for the burst rate.",
+     "code": {
+      "lang": "python",
+      "src": "import math\nsamples = [120, 135, 150, 110, 140, 900, 160, 155, 145, 130,\n           125, 170, 165, 150, 140, 135, 180, 175, 160, 150]\nordered = sorted(samples)\nk = math.ceil(0.95 * len(samples))          # 19th of 20\nprint(\"billed (95th percentile):\", ordered[k - 1], \"Mb/s\")\nprint(\"peak:\", max(samples), \"mean:\", sum(samples) / len(samples))\nmonth = 30 * 24 * 12\nprint(\"free samples per 30-day month:\", month - math.ceil(0.95 * month))\n",
+      "output": "billed (95th percentile): 180 Mb/s\npeak: 900 mean: 184.75\nfree samples per 30-day month: 432"
+     }
+    },
+    {
+     "title": "Which paths make business sense?",
+     "level": "tricky",
+     "problem": "Relationships: A and B are customers of P1, and A is also a customer of P3; C is a customer of P2; P1 and P2 are peers; P1 and P2 are both customers of T. A network carries traffic only if someone pays it or its customers benefit (the **valley-free** rule: a path goes up through providers, crosses at most one peering link, then goes down through customers). Which paths are valid: (1) A, P1, P2, C; (2) A, P1, T, P2, C; (3) P2, P1, T; (4) A, P1, B; (5) P1, A, P3?",
+     "solution": "Label each step: up (customer to provider), peer, or down (provider to customer). Valid means: any number of ups, then at most one peer, then only downs.\n\n1. A to P1 up, P1 to P2 peer, P2 to C down: **valid**.\n2. up, up, down, down: **valid** (used if the peering link fails).\n3. P2 to P1 peer, then P1 to T up: **invalid**. P1 would carry its peer's traffic to its own paid provider: P1 pays T for traffic that earns it nothing.\n4. up, down: **valid**; P1 is paid by both A and B.\n5. P1 to A down, then A to P3 up: **invalid** (a valley): A would pay both providers to carry traffic between them.\n\nThe script checks each label sequence with the rule.",
+     "code": {
+      "lang": "python",
+      "src": "rel = {(\"A\", \"P1\"): \"up\", (\"A\", \"P3\"): \"up\", (\"B\", \"P1\"): \"up\", (\"C\", \"P2\"): \"up\",\n       (\"P1\", \"T\"): \"up\", (\"P2\", \"T\"): \"up\", (\"P1\", \"P2\"): \"peer\"}\n\ndef step(a, b):\n    if (a, b) in rel:\n        return rel[(a, b)]\n    r = rel.get((b, a))\n    return {\"up\": \"down\", \"peer\": \"peer\"}[r]\n\ndef valley_free(path):\n    phase = 0                       # 0: going up, 1: after peer or down\n    for a, b in zip(path, path[1:]):\n        s = step(a, b)\n        if s == \"up\" and phase:\n            return False\n        if s == \"peer\":\n            if phase:\n                return False\n            phase = 1\n        if s == \"down\":\n            phase = 1\n    return True\n\nfor path in ([\"A\", \"P1\", \"P2\", \"C\"], [\"A\", \"P1\", \"T\", \"P2\", \"C\"],\n             [\"P2\", \"P1\", \"T\"], [\"A\", \"P1\", \"B\"], [\"P1\", \"A\", \"P3\"]):\n    print(\" -> \".join(path), \":\", \"valid\" if valley_free(path) else \"invalid\")\n",
+      "output": "A -> P1 -> P2 -> C : valid\nA -> P1 -> T -> P2 -> C : valid\nP2 -> P1 -> T : invalid\nA -> P1 -> B : valid\nP1 -> A -> P3 : invalid"
+     }
+    }
+   ],
+   "exam_angle": "Expect definitions (autonomous system, ISP, IXP, transit, peering, tier 1) and scenario questions: \"why would two ISPs connect at an exchange point?\" (shorter paths and saved transit fees), \"does a tier 1 network buy transit?\" (no, by definition). Some questions ask you to trace traffic from a home to a server through access network, ISPs and exchange points. Traps: thinking the internet has a central owner or hub; confusing transit (paid, reach everywhere) with peering (usually free, only each other's customers); thinking an IXP routes or assigns addresses (it provides a shared switch where networks meet). Have ready: **the internet is a network of autonomous systems joined by paid transit and free peering, with IXPs and content networks keeping traffic local.**",
+   "practice": [
+    {
+     "q": "ISP-X peers with ISP-Y. Can ISP-X's customers reach ISP-Y's transit provider's other customers through that peering link?",
+     "hint": "What does a peer advertise to you?",
+     "solution": "No. A peer advertises only its own and its customers' prefixes, not routes learned from its providers or other peers. Traffic from ISP-X to the rest of the internet must go through ISP-X's own transit (or other peers). Carrying ISP-X's traffic to its own provider would cost ISP-Y money for no return."
+    },
+    {
+     "q": "A month has 8,640 five-minute samples. Under 95th percentile billing, how many hours of bursting at any rate are free?",
+     "hint": "5% of the samples are discarded.",
+     "solution": "5% of 8,640 = **432** samples. 432 x 5 minutes = 2,160 minutes = **36 hours**. A customer can burst for up to 36 hours in total during the month without the bursts setting the billed rate."
+    },
+    {
+     "q": "Why do large video services place cache servers inside ISPs, and who benefits?",
+     "hint": "Follow the bytes and the bills.",
+     "solution": "Popular content is served from inside the ISP, so the video travels only over the ISP's access network instead of across transit or peering links. The viewer gets lower delay and more reliable throughput; the ISP saves transit costs and interconnect capacity; the content service saves its own bandwidth and gets better quality. The cost is rack space and power inside the ISP, which the parties negotiate."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is an autonomous system, and how does traffic get from one to another?",
+     "a": "An autonomous system is a network, or group of networks, under one administration with a single routing policy, identified by an AS number: an ISP, a large enterprise or a content provider. Inside it, the operator runs its own interior routing. Between ASes, border routers exchange reachability with BGP: each announces which prefixes it can deliver, and neighbours choose routes based on policy and path. Traffic crosses from one AS to another over transit links, paid by the customer, or peering links, usually settlement-free, often at internet exchange points or private interconnects."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why would two networks choose to peer rather than both buy transit?",
+     "a": "Because traffic between them otherwise flows through their transit providers, and both pay per bit for it. Peering lets them exchange traffic for each other's customers directly: lower cost, shorter paths with less latency, and more control over quality. It makes sense when traffic between the two is substantial and roughly balanced, or both value it. The costs are ports, cross-connects or exchange fees, and operational work. Large networks often have peering policies with traffic ratio or presence requirements, and may sell paid peering when traffic is very one-sided."
+    },
+    {
+     "level": "senior",
+     "q": "How has the structure of the internet changed from the classic tier hierarchy?",
+     "a": "It has flattened. Large content and cloud providers built global backbones and peer directly with thousands of access networks, often at exchange points or with caches inside ISPs, so most user traffic crosses only two or three networks and rarely touches a tier 1. Exchange points have multiplied, and regional networks peer heavily. Tier 1 transit matters less for bulk traffic but still provides global reachability. Consequences: performance depends on peering and cache placement, routing disputes have bigger local effects, and concentration of traffic in a few large networks raises resilience and policy concerns."
+    }
+   ],
+   "remember": [
+    "The internet is tens of thousands of autonomous systems that agree to exchange traffic.",
+    "Transit is paid and reaches everywhere; peering is usually free and reaches only each other's customers.",
+    "Tier 1 networks buy no transit.",
+    "IXPs let many networks peer through one connection.",
+    "Content caches inside ISPs keep most traffic local."
+   ]
+  },
+  "routing-table": {
+   "first_principles": "A router may know hundreds of thousands of destinations, and the full internet table holds roughly a million IPv4 routes. Listing every individual host address would need billions of rows. Routes are therefore stored as **prefixes**: blocks of addresses that share their leading bits, such as `10.1.0.0/16` for 65,536 addresses.\n\nBlocks bring a new problem: they overlap. A company might route all of `10.0.0.0/8` toward its core but one `/24` toward a branch, and also have a **default route** for everything else. Which row wins when several contain the destination? The rule chosen is **longest-prefix match**: the most specific block wins. It lets general routes and exceptions coexist, so tables stay small and summaries can be overridden. The cost is that lookup is no longer a simple equality test, so routers use special structures (tries and hardware lookup memories) to do it at line rate.",
+   "intuition": "Think of postal sorting by postcode. A sorting office has rules: everything for region `SW` goes to the southwest van; everything for `SW1A` goes to the special courier; anything else goes to the national hub. A letter for `SW1A 2AA` matches both the `SW` rule and the `SW1A` rule; the clerk uses the **longest** matching postcode prefix, because it is the most specific instruction.\n\nA routing table is the same: each row is a postcode prefix in binary, and the default route is the \"anything else\" rule with a prefix of length zero.",
+   "steps": [
+    "**A route is a prefix, a next hop and an interface.** Each row says: for destinations inside this block, send the packet out of this interface to this next hop (the next router), or deliver it directly if the block is on a connected network. Rows come from connected interfaces, static configuration and routing protocols.",
+    "**A prefix fixes its leading bits.** `10.1.2.0/24` means the first 24 bits must equal those of `10.1.2.0`; the last 8 bits are free, giving 256 addresses. An address is inside the prefix if `address AND mask == network`, where the mask has 24 one bits then zeros (`255.255.255.0`). A longer prefix length means a smaller, more specific block.",
+    "**Longest-prefix match chooses among overlaps.** For each packet, the router considers every route whose prefix contains the destination and picks the one with the most fixed bits. A `/32` host route beats a `/24`, which beats a `/16`, which beats the default. Order in the table does not matter, unlike firewall rules.",
+    "**The default route catches everything else.** `0.0.0.0/0` has no fixed bits, so it contains every address and is chosen only when nothing more specific matches. Hosts and branch routers usually have little more than connected routes plus a default pointing at their gateway. Without a default and without a match, the router drops the packet and may send back an ICMP \"destination unreachable\".",
+    "**Among equal prefixes, the source of the route decides.** If two sources offer the **same** prefix (say a static route and a learned one for `10.5.0.0/16`), routers prefer the more trusted source (an **administrative distance** or route preference), then the better metric within a protocol. Longest match is always applied first, so a less trusted `/24` still beats a more trusted `/16`.",
+    "**Lookups use tries and special hardware.** Software routers store prefixes in a binary **trie** (a tree where each level tests one address bit) and walk it, remembering the last prefix passed. Hardware routers use compressed tries or ternary content-addressable memory (TCAM), which compares the address against all prefixes at once. The routing table (control plane) is compiled into a forwarding table (data plane) optimised for this."
+   ],
+   "examples": [
+    {
+     "title": "Look up four destinations",
+     "level": "basic",
+     "problem": "A router has the routes `192.168.0.0/16` via R1, `192.168.10.0/24` via R2, `192.168.10.128/25` via R3, `192.168.10.200/32` via R4 and `0.0.0.0/0` via ISP. Where do packets for `192.168.10.200`, `192.168.10.150`, `192.168.10.20`, `192.168.99.1` and `172.16.0.1` go?",
+     "solution": "For each destination, list the matching prefixes and take the longest.\n\n| Destination | Matching prefixes | Winner |\n|---|---|---|\n| `192.168.10.200` | /16, /24, /25, /32, /0 | **/32 via R4** |\n| `192.168.10.150` | /16, /24, /25 (128-255), /0 | **/25 via R3** |\n| `192.168.10.20` | /16, /24, /0 (20 is below 128) | **/24 via R2** |\n| `192.168.99.1` | /16, /0 | **/16 via R1** |\n| `172.16.0.1` | /0 only | **default via ISP** |\n\nThe `/25` covers `192.168.10.128` to `.255` because the 25th bit (the top bit of the last byte) is fixed to 1. The code checks containment with real address arithmetic.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\n\ntable = [(\"192.168.0.0/16\", \"R1\"), (\"192.168.10.0/24\", \"R2\"),\n         (\"192.168.10.128/25\", \"R3\"), (\"192.168.10.200/32\", \"R4\"),\n         (\"0.0.0.0/0\", \"ISP\")]\nroutes = [(ipaddress.ip_network(p), hop) for p, hop in table]\n\ndef lookup(dst):\n    ip = ipaddress.ip_address(dst)\n    hits = [(net, hop) for net, hop in routes if ip in net]\n    return max(hits, key=lambda h: h[0].prefixlen)\n\nfor dst in (\"192.168.10.200\", \"192.168.10.150\", \"192.168.10.20\",\n            \"192.168.99.1\", \"172.16.0.1\"):\n    net, hop = lookup(dst)\n    print(f\"{dst:15} -> {str(net):18} via {hop}\")\n",
+      "output": "192.168.10.200  -> 192.168.10.200/32  via R4\n192.168.10.150  -> 192.168.10.128/25  via R3\n192.168.10.20   -> 192.168.10.0/24    via R2\n192.168.99.1    -> 192.168.0.0/16     via R1\n172.16.0.1      -> 0.0.0.0/0          via ISP"
+     }
+    },
+    {
+     "title": "Longest match bit by bit with a trie",
+     "level": "exam",
+     "problem": "Build a binary trie from the routes `10.0.0.0/8` (A), `10.64.0.0/10` (B), `10.96.0.0/11` (C) and `0.0.0.0/0` (D), and look up `10.100.1.1`, `10.70.0.1` and `10.130.0.1`. Show which bits decide.",
+     "solution": "The second byte decides among the three 10-prefixes. In binary: `64` = `01000000`, `96` = `01100000`, `100` = `01100100`, `70` = `01000110`, `130` = `10000010`.\n\n- `/10` fixes the first 2 bits of the second byte as `01`; `/11` fixes the first 3 as `011`.\n- **10.100.1.1**: second byte `011...` matches A (/8), B (`01`) and C (`011`). Longest: **C**.\n- **10.70.0.1**: second byte `010...` matches A and B, not C (third bit 0). Answer: **B**.\n- **10.130.0.1**: second byte `10...` matches only A among the 10-prefixes: **A**.\n\nThe trie walk follows the destination's bits from the root and remembers the last node that carried a route; it stops when there is no child to follow. Its cost is at most 32 steps for IPv4, regardless of table size.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\n\ndef bits(addr, n):\n    v = int(ipaddress.ip_address(addr))\n    return [(v >> (31 - i)) & 1 for i in range(n)]\n\nroot = {}\nfor prefix, hop in ((\"10.0.0.0/8\", \"A\"), (\"10.64.0.0/10\", \"B\"),\n                    (\"10.96.0.0/11\", \"C\"), (\"0.0.0.0/0\", \"D\")):\n    net = ipaddress.ip_network(prefix)\n    node = root\n    for b in bits(str(net.network_address), net.prefixlen):\n        node = node.setdefault(b, {})\n    node[\"hop\"] = (prefix, hop)\n\ndef lookup(dst):\n    node, best, depth = root, root.get(\"hop\"), 0\n    for b in bits(dst, 32):\n        if b not in node:\n            break\n        node, depth = node[b], depth + 1\n        best = node.get(\"hop\", best)\n    return best, depth\n\nfor dst in (\"10.100.1.1\", \"10.70.0.1\", \"10.130.0.1\"):\n    (prefix, hop), depth = lookup(dst)\n    print(f\"{dst:11} -> {prefix:13} via {hop} (walked {depth} bits)\")\n",
+      "output": "10.100.1.1  -> 10.96.0.0/11  via C (walked 11 bits)\n10.70.0.1   -> 10.64.0.0/10  via B (walked 10 bits)\n10.130.0.1  -> 10.0.0.0/8    via A (walked 8 bits)"
+     }
+    },
+    {
+     "title": "A more specific route disappears",
+     "level": "tricky",
+     "problem": "A router has `10.20.0.0/16` via core router C, `10.20.30.0/24` via branch router B, and a default via ISP. The branch link fails and the `/24` is withdrawn. Where do packets for `10.20.30.5` go now, and why might that be bad? What is the usual fix?",
+     "solution": "1. Before the failure, `10.20.30.5` matches the /24, /16 and /0, and the **/24 via B** wins.\n2. After the /24 is withdrawn, the longest remaining match is **/16 via C**.\n3. Core router C may have its own route to `10.20.30.0/24` pointing back toward this router or toward B, so packets can loop until their TTL expires, or reach C and be dropped. Either way the traffic silently takes the summary's path.\n4. If the /16 did not exist either, the packets would follow the **default** to the ISP: private addresses leaking toward the internet.\n\nUsual fix: install a **discard (null) route** for the summary at the router that owns it, such as `10.20.0.0/16` to null on C, so unknown parts of the block are dropped locally instead of looping, and filter private ranges at the internet edge.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\n\ndef lookup(table, dst):\n    ip = ipaddress.ip_address(dst)\n    hits = [(ipaddress.ip_network(p), h) for p, h in table if ip in ipaddress.ip_network(p)]\n    return max(hits, key=lambda x: x[0].prefixlen) if hits else (None, \"drop\")\n\ntable = [(\"10.20.0.0/16\", \"C\"), (\"10.20.30.0/24\", \"B\"), (\"0.0.0.0/0\", \"ISP\")]\nfor label, t in ((\"all routes\", table),\n                 (\"/24 withdrawn\", table[:1] + table[2:]),\n                 (\"/24 and /16 gone\", table[2:])):\n    net, hop = lookup(t, \"10.20.30.5\")\n    print(f\"{label:17}: 10.20.30.5 -> {net} via {hop}\")\n",
+      "output": "all routes       : 10.20.30.5 -> 10.20.30.0/24 via B\n/24 withdrawn    : 10.20.30.5 -> 10.20.0.0/16 via C\n/24 and /16 gone : 10.20.30.5 -> 0.0.0.0/0 via ISP"
+     }
+    }
+   ],
+   "exam_angle": "The standard question gives a routing table and several destination addresses and asks for the next hop of each. Work it as: convert where needed, list every matching prefix, pick the longest. Boundary addresses are the trap: is `10.1.3.255` inside `10.1.0.0/22`? (Yes: a /22 spans `10.1.0.0` to `10.1.3.255`.) Other traps: picking the first matching row (that is the firewall rule, not routing), picking the largest block, and forgetting the default route. Expect also \"what does 0.0.0.0/0 mean?\" and \"what happens if nothing matches?\" (drop, with an ICMP unreachable). Have ready: **for each packet, the longest matching prefix wins; the default /0 matches everything and wins only when nothing else does; same-length ties are broken by route source, then metric.**",
+   "practice": [
+    {
+     "q": "Routes: `172.16.0.0/12` via X, `172.16.4.0/22` via Y, `172.16.6.0/23` via Z. Where do `172.16.5.9`, `172.16.7.1` and `172.20.1.1` go?",
+     "hint": "Find each block's range first.",
+     "solution": "Ranges: /22 `172.16.4.0` to `172.16.7.255`; /23 `172.16.6.0` to `172.16.7.255`; /12 `172.16.0.0` to `172.31.255.255`.\n- `172.16.5.9`: /12 and /22 (not the /23, which starts at .6): **Y**.\n- `172.16.7.1`: /12, /22 and /23: **Z**.\n- `172.20.1.1`: only the /12: **X**."
+    },
+    {
+     "q": "Is `10.1.3.255` inside `10.1.0.0/22`? Is `10.1.4.0`?",
+     "hint": "A /22 holds 4 consecutive /24 blocks.",
+     "solution": "A /22 fixes 22 bits, leaving 10 bits: 2^10 = 1,024 addresses, which is four /24 blocks: `10.1.0.0` to `10.1.3.255`. So `10.1.3.255` **is** inside (it is the block's broadcast address), and `10.1.4.0` is **not**: it starts the next /22."
+    },
+    {
+     "q": "A router has a static route `10.5.0.0/16` (administrative preference 1) and learns `10.5.8.0/24` from a routing protocol (preference 110). Which route carries traffic to `10.5.8.7`, and why?",
+     "hint": "Prefix length is compared before route source.",
+     "solution": "The learned **/24** wins. Longest-prefix match is applied first, across all sources: the /24 is more specific than the /16, so it is chosen even though the static route is more trusted. Route preference only breaks ties between routes for the **same** prefix."
+    },
+    {
+     "q": "A host has the address `192.168.1.20/24` and default gateway `192.168.1.1`. Write its effective routing table and say how it forwards to `192.168.1.77` and `8.8.4.4`.",
+     "hint": "A host routes too.",
+     "solution": "| Prefix | Next hop |\n|---|---|\n| `192.168.1.0/24` | directly connected (deliver on the LAN) |\n| `0.0.0.0/0` | `192.168.1.1` |\n\n`192.168.1.77` matches the /24: it is on the same LAN, so the host resolves its hardware address and sends directly. `8.8.4.4` matches only the default: the host sends the frame to the gateway's hardware address, with the IP destination still `8.8.4.4`."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How does a router decide where to send a packet when several routes match?",
+     "a": "It uses longest-prefix match: among all routes whose prefix contains the destination address, the one with the longest prefix length, the most specific block, wins. For example, with `10.0.0.0/8`, `10.1.0.0/16` and a default, a packet for `10.1.2.3` follows the /16. The default `0.0.0.0/0` matches everything and is used only if nothing else matches. If two routes have exactly the same prefix from different sources, the router prefers the more trusted source, then the lower metric. If nothing matches and there is no default, the packet is dropped."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why does longest-prefix match allow route summarisation to work safely?",
+     "a": "Because a summary and its exceptions can coexist. A core router can carry one `10.20.0.0/16` route toward a region, and a more specific `/24` for a site that is reached differently; longest match sends that site's traffic correctly while everything else follows the summary. That keeps tables small and limits how far changes propagate. The caveat is failure behaviour: when a specific route disappears, traffic silently falls back to the summary, which may black-hole or loop it. Operators add discard routes for summaries at their origin and monitor withdrawn specifics."
+    },
+    {
+     "level": "senior",
+     "q": "How do high-speed routers perform longest-prefix match at hundreds of millions of lookups per second?",
+     "a": "They separate the routing table, the control plane's full view, from a forwarding table compiled for fast lookup. In hardware, ternary content-addressable memory compares the destination against every stored prefix in parallel, with entries ordered so the longest match wins, at the cost of power, board space and limited capacity. Other designs use compressed multibit tries or hash tables per prefix length held in fast memory, needing a few memory accesses per lookup. Pressure comes from table growth, now around a million IPv4 routes, so operators watch capacity and may filter or summarise."
+    }
+   ],
+   "remember": [
+    "A route is a prefix, a next hop and an outgoing interface.",
+    "Longest prefix match: the most specific matching block wins.",
+    "0.0.0.0/0 is the default route: it matches everything, last.",
+    "Prefix length first, then route source, then metric.",
+    "Losing a specific route silently sends its traffic to the summary."
+   ]
+  },
+  "forwarding-ttl": {
+   "first_principles": "The telephone network of the 1960s set up a fixed circuit for each call: every switch on the path was told in advance where the call's traffic would go. That failed badly when a switch died mid-call. The designers of packet networks chose the opposite: no circuit, no stored path. Each packet carries its destination address, and every router decides **independently**, using only its own table, which neighbour gets it next: **hop-by-hop forwarding**, which routes around failures with no central coordinator.\n\nThe price of independence is that routers can disagree. If R1 believes the way to X is through R2 and R2 believes it is through R1, a packet bounces between them forever, burning capacity. So every IP packet carries a **TTL (time to live)**, a hop budget that each router decrements; at zero the packet is discarded. TTL does not prevent loops; it limits the damage each looping packet can do.",
+   "intuition": "Picture a parcel passed between depots, where each depot reads only the address label and its own signpost list, then hands the parcel to the next depot. No depot knows the whole journey. Every depot also punches one hole in a card attached to the parcel; a card with no holes left means the parcel is destroyed and a note goes back to the sender.\n\nIf two depots' signposts point at each other, the parcel ping-pongs until the card runs out. The card is not navigation; it is a fuse that guarantees nothing circulates for ever.",
+   "steps": [
+    "**Forwarding is a local decision per packet.** A router receives a packet, takes its destination address, performs a longest-prefix match in its forwarding table, and sends the packet out of the chosen interface toward the next hop. It does not consult other routers or remember earlier packets. Two packets of one conversation may even take different paths if tables change between them.",
+    "**Hosts forward too, starting with the default gateway.** A host checks whether the destination is on its own subnet. If so, it delivers directly; if not, it sends the packet to its **default gateway**, the first router. The last router finds the destination on a directly connected network and delivers it there.",
+    "**At each hop the link-layer frame is rebuilt.** The router strips the incoming frame, keeps the IP packet, and wraps it in a new frame for the outgoing link: the source and destination hardware (MAC) addresses change at every hop, while the source and destination IP addresses stay the same end to end (unless address translation is in use).",
+    "**Every router decrements TTL and recomputes the header checksum.** The sender sets the initial TTL, commonly 64 or 128 (maximum 255). A router that receives a packet with TTL 1 (or 0) must not forward it: it discards it and normally sends an ICMP **time exceeded** message to the source. Otherwise it subtracts one, updates the header checksum and forwards. IPv6 calls the same field **hop limit**.",
+    "**Loops come from inconsistent tables.** Misconfigured static routes, two routers each defaulting to the other, or a routing protocol still **converging** after a failure (routers temporarily disagreeing) can create loops. While a loop lasts, every packet caught in it crosses the looping links up to TTL times, multiplying load and often congesting the links, which delays the very routing updates that would fix the loop.",
+    "**TTL is also a measuring tool and a guard.** Traceroute sends probes with TTL 1, 2, 3, ... to make each router on the path reveal itself through its time-exceeded reply. Some protocols send with TTL 255 and accept only packets that still have 255, proving the sender is on the directly attached link, since any router in between would have decremented it."
+   ],
+   "examples": [
+    {
+     "title": "A packet crosses three routers",
+     "level": "basic",
+     "problem": "A host `10.1.1.5/24` (gateway R1) sends to `10.3.3.9` with TTL 64. R1 has `10.3.0.0/16` via R2; R2 has `10.3.3.0/24` via R3; R3 has `10.3.3.0/24` directly connected. Trace each hop's lookup and the TTL leaving it.",
+     "solution": "1. The host sees `10.3.3.9` is not in `10.1.1.0/24`, so it sends to its gateway R1. TTL 64 leaves the host.\n2. **R1** looks up `10.3.3.9`: matches `10.3.0.0/16` via R2. Decrements TTL to **63** and forwards.\n3. **R2**: matches `10.3.3.0/24` via R3. TTL **62**.\n4. **R3**: `10.3.3.0/24` is directly connected, so it delivers to the host on that LAN. TTL **61** on arrival.\n5. The receiver sees TTL 61, so it can infer the packet crossed 3 routers (if it assumes a start of 64).\n\nEach router consulted only its own table: R1 never knew about R3.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\n\ntables = {\n    \"R1\": [(\"10.3.0.0/16\", \"R2\"), (\"0.0.0.0/0\", \"ISP\")],\n    \"R2\": [(\"10.3.3.0/24\", \"R3\"), (\"10.1.1.0/24\", \"R1\")],\n    \"R3\": [(\"10.3.3.0/24\", \"deliver\")],\n}\n\ndef lookup(router, dst):\n    ip = ipaddress.ip_address(dst)\n    hits = [(ipaddress.ip_network(p), nh) for p, nh in tables[router] if ip in ipaddress.ip_network(p)]\n    return max(hits, key=lambda h: h[0].prefixlen)\n\ndst, ttl, at = \"10.3.3.9\", 64, \"R1\"\nwhile True:\n    net, nxt = lookup(at, dst)\n    ttl -= 1\n    print(f\"{at}: match {net} -> {nxt}, TTL now {ttl}\")\n    if nxt == \"deliver\":\n        break\n    at = nxt\nprint(\"arrived with TTL\", ttl)\n",
+      "output": "R1: match 10.3.0.0/16 -> R2, TTL now 63\nR2: match 10.3.3.0/24 -> R3, TTL now 62\nR3: match 10.3.3.0/24 -> deliver, TTL now 61\narrived with TTL 61"
+     }
+    },
+    {
+     "title": "Two routers pointing at each other",
+     "level": "exam",
+     "problem": "R1's only route for `10.9.0.0/16` points to R2, and R2's points back to R1 (a misconfiguration). A packet for `10.9.1.1` reaches R1 with TTL 64. How many times does each router forward it, where is it discarded, and how many times does it cross the R1-R2 link?",
+     "solution": "A router receiving TTL 1 discards it; otherwise it decrements and forwards.\n\n1. Arrival TTLs alternate: R1 gets 64, R2 gets 63, R1 gets 62, ... The k-th arrival (counting from 0) has TTL 64 - k.\n2. TTL 1 arrives at k = 63. Even k is R1 and odd k is R2, so it arrives at **R2**, which discards it and sends a time-exceeded message to the source.\n3. Forwards: R1 forwards at k = 0, 2, ..., 62: **32** times. R2 forwards at k = 1, 3, ..., 61: **31** times.\n4. Each forward is one crossing of the R1-R2 link: **63 crossings** for one packet.\n\nSo a 1 Mb/s flow into this loop puts about 63 Mb/s onto the link, which is how loops cause congestion far beyond the traffic that triggered them.",
+     "code": {
+      "lang": "python",
+      "src": "next_hop = {\"R1\": \"R2\", \"R2\": \"R1\"}\nforwards = {\"R1\": 0, \"R2\": 0}\nat, ttl = \"R1\", 64\nwhile True:\n    if ttl <= 1:\n        print(f\"discarded at {at} (arrived with TTL {ttl}); time exceeded sent\")\n        break\n    ttl -= 1\n    forwards[at] += 1\n    at = next_hop[at]\nprint(\"forwards:\", forwards, \"link crossings:\", sum(forwards.values()))\n",
+      "output": "discarded at R2 (arrived with TTL 1); time exceeded sent\nforwards: {'R1': 32, 'R2': 31} link crossings: 63"
+     }
+    },
+    {
+     "title": "What changes at each hop?",
+     "level": "tricky",
+     "problem": "A packet travels host H (MAC `aa`) to R1 (MACs `r1a` toward H, `r1b` toward R2) to R2 (MACs `r2a`, `r2b`) to server S (MAC `ss`), starting with TTL 64. For each link, give the frame's source and destination MAC, the IP source and destination, and the TTL.",
+     "solution": "On every link the frame is addressed from the sending interface to the receiving interface; the IP packet inside keeps its addresses, and TTL drops at each router.\n\n| Link | Frame source | Frame destination | IP source to destination | TTL |\n|---|---|---|---|---|\n| H to R1 | `aa` | `r1a` | H to S | 64 |\n| R1 to R2 | `r1b` | `r2a` | H to S | 63 |\n| R2 to S | `r2b` | `ss` | H to S | 62 |\n\nThe trap: H addresses its first frame to **R1's** MAC, not the server's. H never learns S's MAC, because S is not on its LAN; it uses ARP only to find its gateway's MAC. Because TTL changes, every router must also recompute the IP header checksum.",
+     "code": {
+      "lang": "python",
+      "src": "hops = [(\"H\", \"aa\", \"R1\", \"r1a\"), (\"R1\", \"r1b\", \"R2\", \"r2a\"), (\"R2\", \"r2b\", \"S\", \"ss\")]\nttl = 64\nfor sender, smac, receiver, rmac in hops:\n    print(f\"{sender}->{receiver}: frame {smac}->{rmac}, IP H->S, TTL {ttl}\")\n    ttl -= 1                           # the receiving router decrements before forwarding\n",
+      "output": "H->R1: frame aa->r1a, IP H->S, TTL 64\nR1->R2: frame r1b->r2a, IP H->S, TTL 63\nR2->S: frame r2b->ss, IP H->S, TTL 62"
+     }
+    }
+   ],
+   "exam_angle": "Questions trace a packet across several routers: the next hop at each router (from tables you are given), the TTL on arrival, and which addresses change at each hop (MAC addresses change, IP addresses do not, TTL decreases by one per router). Expect \"a packet arrives with TTL 1: what happens?\" (discarded, ICMP time exceeded) and loop questions: \"how many times is the packet forwarded before it dies?\" The trap is off-by-one counting: decide whether the question gives the TTL at the sender or on arrival, and remember the host does not decrement it. Another trap is reading TTL as seconds. Have ready: **each router decides alone by longest match; TTL drops by one per router and a packet that would reach zero is discarded; TTL limits loops but does not prevent them.**",
+   "practice": [
+    {
+     "q": "A packet leaves a host with TTL 128 and arrives at the destination with TTL 116. How many routers did it cross?",
+     "hint": "Each router subtracts one; hosts do not.",
+     "solution": "128 - 116 = **12** routers. The sending host sets 128 and the destination does not decrement; each of the 12 routers in between subtracted one."
+    },
+    {
+     "q": "Two routers form a loop. A packet enters it at R1 with TTL 10, and the rule is: a router that receives TTL 1 discards it. Which router discards it, and how many times was it forwarded?",
+     "hint": "Arrival TTLs go 10, 9, 8, ...",
+     "solution": "Arrival TTLs: R1 10, R2 9, R1 8, R2 7, R1 6, R2 5, R1 4, R2 3, R1 2, R2 1. **R2** receives TTL 1 and discards it. It was forwarded 9 times (every arrival except the last)."
+    },
+    {
+     "q": "Why does a host on `192.168.1.0/24` send a packet for `8.8.8.8` to its gateway's MAC address rather than looking up `8.8.8.8`'s MAC address?",
+     "hint": "ARP works only on the local link.",
+     "solution": "`8.8.8.8` is not on the host's subnet, so it is not reachable on the local link and has no MAC address the host could reach. ARP only resolves addresses on the same LAN. The host therefore uses its routing table (default route), ARPs for the **gateway's** IP address and sends the frame to the gateway's MAC, keeping `8.8.8.8` as the IP destination. Each router repeats this on its outgoing link."
+    },
+    {
+     "q": "During a routing change, a transient loop between R1 and R2 lasts 2 seconds. 500 packets per second, each starting with TTL 64, enter it. Estimate how many link crossings the loop produces, and why the loop can slow its own repair.",
+     "hint": "Each looping packet crosses the link up to about 63 times.",
+     "solution": "500 x 2 = 1,000 packets enter. Each is forwarded about 63 times before its TTL runs out (as in the TTL 64 analysis), so roughly **63,000** crossings of the R1-R2 link instead of 1,000: 63 times the normal load. The extra load can fill the link's queues, causing loss and delay for routing protocol messages between R1 and R2, which slows the very convergence that would remove the loop. Routers often give routing traffic queue priority for this reason."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What does a router do with a packet, step by step?",
+     "a": "It receives the frame on an interface, checks it, and removes the link-layer header. It validates the IP header, including checksum and TTL. If TTL would reach zero, it discards the packet and sends ICMP time exceeded. Otherwise it decrements TTL, updates the checksum and does a longest-prefix match on the destination to choose the outgoing interface and next hop. It resolves the next hop's link-layer address, through ARP or neighbour discovery and a cache, builds a new frame and queues it on the output interface. Filters, address translation or fragmentation can be applied along the way."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why does IP use a TTL field, and what would happen without it?",
+     "a": "Because tables can be inconsistent, through misconfiguration or temporarily during convergence, and then packets loop. Without a hop limit, a looping packet would circulate indefinitely, and every new packet entering the loop would add to it, so the looping links would saturate and stay saturated until the loop was fixed, starving the routing traffic needed to fix it. TTL bounds each packet's lifetime to at most 255 hops, so the damage is proportional to the traffic entering the loop. It also gives traceroute its mechanism and enables the TTL-255 check that a neighbour is directly connected."
+    },
+    {
+     "level": "senior",
+     "q": "How do routing protocols and network design reduce transient forwarding loops during convergence?",
+     "a": "Link-state protocols flood changes quickly and every router recomputes from the same database, which shortens the inconsistency window. Distance-vector designs use split horizon, poison reverse, hold-down timers or, as in EIGRP, feasibility conditions that only accept provably loop-free alternatives. Precomputed loop-free alternates and fast reroute switch traffic to a backup next hop in milliseconds. Operators also tune timers, use bidirectional forwarding detection for fast failure detection, and protect routing traffic with queue priority. Loops cannot be eliminated completely, but TTL plus fast convergence keeps them brief."
+    }
+   ],
+   "remember": [
+    "Every router decides alone, by longest match on the destination.",
+    "MAC addresses change at every hop; IP addresses do not.",
+    "TTL counts hops, not seconds; a router that would make it zero discards the packet.",
+    "TTL limits the damage of loops; it does not prevent them."
+   ]
+  },
+  "ipv4-header": {
+   "first_principles": "A router must decide what to do with a packet in nanoseconds, knowing nothing about it except what it carries. So every IPv4 packet begins with a **header**: a fixed layout of fields that tells any router or host the destination, the source, how long the packet is, what protocol is inside, how many more hops it may take, and how to put it back together if it had to be split.\n\nThe header's design reflects the 1970s and 1980s. Links had wildly different maximum packet sizes, so routers were allowed to **fragment** packets. Hardware could corrupt bits, so a **checksum** protects the header. Memory was scarce, so fields are packed into bits, not bytes. Some choices have aged badly: router fragmentation is now avoided and was dropped from IPv6. Knowing the fields explains much of how forwarding, diagnostics and failures behave.",
+   "intuition": "Think of the header as the label on a parcel, in boxes of fixed size and position so a machine can read it without searching: who it is for, who sent it, the weight, what kind of contents, how many depots it may still pass, and, if it had to be split into several boxes, \"box 2 of a set, starting at item 185, more boxes follow\". A small check digit lets each depot see whether the label was smudged. The depot never opens the parcel; everything it needs is on the label.",
+   "steps": [
+    "**The header is at least 20 bytes in five 32-bit rows.** Row 1: version (4 bits), header length IHL (4 bits, in 32-bit words, so 5 means 20 bytes), type of service/DSCP (8 bits), total length (16 bits, header plus data, so at most 65,535). Row 2: identification (16), flags (3), fragment offset (13). Row 3: TTL (8), protocol (8), header checksum (16). Rows 4 and 5: source and destination addresses. Options, if any, follow and are rare.",
+    "**Protocol tells the receiver what is inside.** Common values: 1 ICMP, 6 TCP, 17 UDP, 50 ESP (IPsec). The destination host uses it to hand the payload to the right protocol handler, like a port number one layer down.",
+    "**The header checksum covers the header only.** Add the header as 16-bit words using ones' complement arithmetic (carries wrap around into the low bits), with the checksum field set to zero, and take the complement. A receiver adds all words including the checksum; a correct header gives `0xFFFF` before the final complement. Because TTL changes at every hop, every router updates the checksum. The data is not covered; transport protocols check their own.",
+    "**MTU limits packet size per link.** The **maximum transmission unit** is the largest IP packet a link can carry: 1,500 bytes on standard Ethernet, less over some tunnels. A packet larger than the next link's MTU must be fragmented or dropped.",
+    "**Fragmentation splits the data into pieces that share the identification.** Each fragment gets a copy of the header, its own total length, and a **fragment offset** in units of 8 bytes, giving where its data belongs in the original. Every fragment's data except the last must be a multiple of 8 bytes. The **MF (more fragments)** flag is 1 on all but the last. Only the destination reassembles; routers in between forward fragments independently.",
+    "**DF forbids fragmentation and enables path MTU discovery.** With the **DF (don't fragment)** flag set, a router that cannot forward a packet because of MTU drops it and returns ICMP \"fragmentation needed\", including the next link's MTU. The sender then lowers its packet size. Modern TCP stacks set DF and size segments to avoid fragmentation, because losing any fragment loses the whole packet and fragments complicate firewalls. Filtering those ICMP messages breaks discovery and causes connections that stall on large packets."
+   ],
+   "examples": [
+    {
+     "title": "Read a header and verify its checksum",
+     "level": "basic",
+     "problem": "Given the 20-byte header `45 00 00 3c 1c 46 40 00 40 06 00 00 c0 a8 00 0a 0a 00 00 07` (checksum field zero), decode the fields and compute the checksum.",
+     "solution": "**Fields.** `45`: version 4, IHL 5, so 20 bytes. `003c`: total length 60. `1c46`: identification 7238. `4000`: flags 010, so DF set, offset 0. `40`: TTL 64. `06`: protocol 6, TCP. Addresses `c0a8000a` = 192.168.0.10 and `0a000007` = 10.0.0.7.\n\n**Checksum.** Add the ten 16-bit words: `4500 + 003c + 1c46 + 4000 + 4006 + 0000 + c0a8 + 000a + 0a00 + 0007` = `0x1ac41`. Fold the carry: `0xac41 + 0x1` = `0xac42`. Complement: `0xffff - 0xac42` = **`0x53bd`**.\n\n**Verify.** Put `53bd` in the checksum field and add all words again: the folded sum is `0xffff`, whose complement is 0, so the header is intact.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress, struct\n\nhdr = bytes.fromhex(\"4500003c1c4640004006\" \"0000\" \"c0a8000a0a000007\")\n\ndef ones_sum(data):\n    s = sum(struct.unpack(f\"!{len(data) // 2}H\", data))\n    print(f\"  raw sum 0x{s:x}\", end=\"\")\n    while s >> 16:\n        s = (s & 0xFFFF) + (s >> 16)\n    print(f\", folded 0x{s:x}\")\n    return s\n\nv_ihl, tos, total, ident, ff, ttl, proto = struct.unpack(\"!BBHHHBB\", hdr[:10])\nprint(\"version\", v_ihl >> 4, \"header\", (v_ihl & 15) * 4, \"bytes, total\", total)\nprint(\"id\", ident, \"DF\", bool(ff & 0x4000), \"offset\", ff & 0x1FFF, \"TTL\", ttl, \"protocol\", proto)\nprint(ipaddress.ip_address(hdr[12:16]), \"->\", ipaddress.ip_address(hdr[16:20]))\nchecksum = ~ones_sum(hdr) & 0xFFFF\nprint(f\"checksum 0x{checksum:04x}\")\nfull = hdr[:10] + struct.pack(\"!H\", checksum) + hdr[12:]\nprint(\"verify: complement of sum =\", ~ones_sum(full) & 0xFFFF)\n",
+      "output": "version 4 header 20 bytes, total 60\nid 7238 DF True offset 0 TTL 64 protocol 6\n192.168.0.10 -> 10.0.0.7\n  raw sum 0x1ac41, folded 0xac42\nchecksum 0x53bd\n  raw sum 0x1fffe, folded 0xffff\nverify: complement of sum = 0"
+     }
+    },
+    {
+     "title": "Fragmenting a 4,000-byte packet",
+     "level": "exam",
+     "problem": "A 4,000-byte IPv4 packet (20-byte header, no options, DF clear) must cross a link with MTU 1,500. List each fragment's total length, data length, fragment offset and MF flag.",
+     "solution": "1. Data in the original: 4,000 - 20 = **3,980** bytes.\n2. Room per fragment: 1,500 - 20 = 1,480 bytes of data; 1,480 is a multiple of 8 (185 x 8), so each full fragment carries 1,480.\n3. Fragments:\n\n| # | Data | Total length | Offset (x 8 bytes) | MF |\n|---|---|---|---|---|\n| 1 | 1,480 | 1,500 | 0 | 1 |\n| 2 | 1,480 | 1,500 | 185 | 1 |\n| 3 | 1,020 | 1,040 | 370 | 0 |\n\n4. Check: 1,480 + 1,480 + 1,020 = 3,980 bytes of data. Offset 370 x 8 = 2,960, where the third piece starts.\n5. All three share the original identification. The destination reassembles when it has every byte from 0 to the end of the fragment with MF = 0.\n\nThree headers now cross the link instead of one, so 40 extra bytes are sent, and losing any one fragment wastes the other two.",
+     "code": {
+      "lang": "python",
+      "src": "def fragment(total, mtu, header=20, offset0=0, last_mf=0):\n    data = total - header\n    room = (mtu - header) // 8 * 8\n    out, sent = [], 0\n    while sent < data:\n        size = min(room, data - sent)\n        more = 1 if sent + size < data else last_mf\n        out.append((size + header, size, (offset0 + sent) // 8, more))\n        sent += size\n    return out\n\nfor i, (tl, size, off, mf) in enumerate(fragment(4000, 1500), 1):\n    print(f\"fragment {i}: total {tl}, data {size}, offset {off}, MF {mf}\")\n",
+      "output": "fragment 1: total 1500, data 1480, offset 0, MF 1\nfragment 2: total 1500, data 1480, offset 185, MF 1\nfragment 3: total 1040, data 1020, offset 370, MF 0"
+     }
+    },
+    {
+     "title": "A fragment fragmented again",
+     "level": "tricky",
+     "problem": "Fragment 1 from the previous example (total 1,500, offset 0, MF 1) next meets a link with MTU 576. How is it split, and what are the offsets and MF flags? Why does the last new piece keep MF = 1?",
+     "solution": "1. Its data: 1,480 bytes, starting at offset 0 of the original.\n2. Room per piece: 576 - 20 = 556, rounded **down** to a multiple of 8: **552** (69 x 8).\n3. Pieces: 552, 552, and 1,480 - 1,104 = 376 bytes.\n4. Offsets are relative to the **original** packet: 0, 552 / 8 = 69, 1,104 / 8 = 138.\n5. MF: the first two have MF = 1 because more data follows. The third piece ends at byte 1,480 of the original, but the original continues (fragments 2 and 3 carry the rest), so it must keep **MF = 1**, copied from the fragment being split.\n\nThe destination now receives five pieces (three from fragment 1, plus fragments 2 and 3) and reassembles them with offsets alone; it never learns that fragmentation happened twice.",
+     "code": {
+      "lang": "python",
+      "src": "def fragment(total, mtu, header=20, offset0=0, last_mf=0):\n    data = total - header\n    room = (mtu - header) // 8 * 8\n    out, sent = [], 0\n    while sent < data:\n        size = min(room, data - sent)\n        more = 1 if sent + size < data else last_mf\n        out.append((size + header, size, (offset0 + sent) // 8, more))\n        sent += size\n    return out\n\nfor i, (tl, size, off, mf) in enumerate(fragment(1500, 576, offset0=0, last_mf=1), 1):\n    print(f\"piece {i}: total {tl}, data {size}, offset {off}, MF {mf}\")\n",
+      "output": "piece 1: total 572, data 552, offset 0, MF 1\npiece 2: total 572, data 552, offset 69, MF 1\npiece 3: total 396, data 376, offset 138, MF 1"
+     }
+    }
+   ],
+   "exam_angle": "Expect field questions (which field prevents endless looping, which tells the receiver it is TCP, how long is the minimum header), fragmentation calculations (offsets in 8-byte units, MF flags, total lengths), and conceptual questions (who reassembles, what DF does, why fragmentation is avoided, what IPv6 changed). Calculation traps: forgetting to subtract the 20-byte header from the MTU, forgetting the 8-byte rounding, giving offsets in bytes instead of 8-byte units, and setting MF = 0 on the last piece of an already fragmented fragment. Concept traps: thinking routers reassemble, or that the header checksum covers the data. Have ready: **20-byte minimum header; TTL, protocol and addresses are what routers use; fragments share an identification, offsets count 8-byte units, and only the destination reassembles.**",
+   "practice": [
+    {
+     "q": "An IPv4 header's first byte is `0x46`. What does it tell you, and how long is the header?",
+     "hint": "High 4 bits and low 4 bits.",
+     "solution": "High nibble 4: IPv4. Low nibble 6: IHL = 6 words of 32 bits = **24 bytes**, so the header carries 4 bytes of options after the standard 20."
+    },
+    {
+     "q": "A 2,400-byte packet (20-byte header) crosses a link with MTU 1,000. Give each fragment's data length, offset and MF.",
+     "hint": "Room is (1000 - 20) rounded down to a multiple of 8.",
+     "solution": "Data = 2,380 bytes. Room = 980, rounded down to a multiple of 8: **976** (122 x 8).\n- Fragment 1: 976 bytes, offset 0, MF 1 (total 996).\n- Fragment 2: 976 bytes, offset 122, MF 1 (total 996).\n- Fragment 3: 2,380 - 1,952 = 428 bytes, offset 244, MF 0 (total 448).\nCheck: 244 x 8 = 1,952."
+    },
+    {
+     "q": "Why must every router recompute the IPv4 header checksum, and why did IPv6 remove the checksum?",
+     "hint": "Which field changes at every hop?",
+     "solution": "The TTL field changes at every hop, and the checksum covers the whole header, so each router must update it (usually incrementally, not from scratch). IPv6 removed the header checksum because link layers already detect errors with strong checks, transport protocols (TCP, UDP) check their own data plus addresses, and removing per-hop recomputation simplifies forwarding at high speed."
+    },
+    {
+     "q": "Users can open a website but large pages hang forever, while small pages work. A firewall on the path drops all ICMP. Explain the failure.",
+     "hint": "Path MTU discovery depends on an ICMP message.",
+     "solution": "The hosts set DF and send full-size packets. Somewhere on the path a link has a smaller MTU (for example a tunnel), so the router there drops the large packets and sends ICMP \"fragmentation needed\". The firewall drops that ICMP, so the sender never learns to send smaller packets and keeps retransmitting the same oversized ones: a **path MTU black hole**. Small pages fit in small packets and work. Fixes: allow ICMP \"fragmentation needed\" (and the IPv6 \"packet too big\"), clamp TCP's maximum segment size on the tunnel router, or lower the MTU on the hosts."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Name the most important fields of the IPv4 header and what each is for.",
+     "a": "Version, 4 for IPv4, and header length, usually 20 bytes. Total length gives the size of the whole packet. Identification, flags and fragment offset let the destination reassemble fragments, and the DF flag forbids fragmentation. TTL limits the number of hops and stops looping packets. Protocol says what is inside, such as 6 for TCP, 17 for UDP and 1 for ICMP. The header checksum detects corruption of the header. Source and destination addresses identify the endpoints. The DSCP bits mark the packet's priority class for quality of service."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why do modern networks avoid IP fragmentation?",
+     "a": "Because it hurts reliability, performance and security. If any fragment is lost, the whole original packet is lost and must be resent, so loss is amplified. Reassembly costs buffer memory at the receiver and can be abused for denial of service with incomplete fragment sets. Only the first fragment carries the transport header, so firewalls and load balancers cannot classify the rest without state. Overlapping fragments have been used to evade inspection. So hosts set DF and use path MTU discovery, TCP sizes segments to fit, and IPv6 lets only the source fragment."
+    },
+    {
+     "level": "senior",
+     "q": "How would you diagnose an MTU problem on a path that includes a VPN tunnel?",
+     "a": "Symptoms are connections that start but stall when large packets flow, such as a hanging TLS handshake with big certificates or file transfers that freeze. Test with pings of increasing size with DF set to find the largest that passes, and compare with the expected MTU after tunnel overhead, for example 1,500 minus the encapsulation headers. Capture traffic to see whether ICMP fragmentation-needed or packet-too-big messages are generated and whether they reach the sender. Fixes include allowing those ICMP types, clamping TCP MSS on the tunnel endpoints, lowering the tunnel interface MTU, or enabling packetization-layer path MTU discovery."
+    }
+   ],
+   "remember": [
+    "The IPv4 header is at least 20 bytes; routers mainly use TTL, protocol and addresses.",
+    "The header checksum covers only the header and changes at every hop.",
+    "Fragment offsets count 8-byte units; every fragment but the last carries a multiple of 8.",
+    "Only the destination reassembles; DF plus ICMP enables path MTU discovery."
+   ]
+  },
+  "icmp-tools": {
+   "first_principles": "IP is deliberately simple: it forwards packets and promises nothing. But when a packet cannot be delivered, because there is no route, the TTL expired, the port is closed or the packet is too big, someone should be told, or failures would be silent and impossible to debug. IP also needed a way to ask \"are you there?\" without running a full application.\n\n**ICMP (Internet Control Message Protocol)** fills that gap. It is a small companion protocol carried inside IP (protocol number 1) that routers and hosts use to report errors and answer probes. On top of it, and of DNS and the operating system's connection tables, grew the everyday toolkit: `ping`, `traceroute`, `netstat`/`ss` and `nslookup`/`dig`. The cost is that ICMP itself can be abused (floods, reconnaissance), so many networks filter or rate-limit it, which makes the tools' silence ambiguous.",
+   "intuition": "Think of ICMP as the network's postal notices. Most of the time post just arrives. Occasionally a card comes back: \"address unknown\" (destination unreachable), \"parcel exceeded its permitted stops\" (time exceeded), \"parcel too big for this route\" (fragmentation needed). And there is a special registered letter, the echo request, which the recipient answers with a receipt, so you can time the round trip.\n\nTraceroute is a trick built from those cards: send parcels allowed 1 stop, then 2, then 3, and collect the \"exceeded\" cards: each one reveals who stood at that stop.",
+   "steps": [
+    "**ICMP messages have a type and a code.** After the IP header comes an 8-byte ICMP header: type (8 bits), code (8 bits), checksum (16 bits) and 4 bytes that depend on the type. Echo request is type 8, echo reply type 0, destination unreachable type 3 (code 3 means port unreachable, code 4 fragmentation needed), time exceeded type 11. Error messages quote the IP header and the first 8 bytes of the packet that caused them, so the sender can match the error to a connection.",
+    "**`ping` measures reachability, round-trip time and loss.** It sends echo requests, usually one per second, with an identifier and a sequence number, and times each echo reply. Its summary gives packets sent and received, loss percentage, and minimum, average, maximum and deviation of the round-trip time (RTT). Rising RTT under load points to queuing; loss points to congestion, faults or filtering.",
+    "**`traceroute` maps the path with TTL.** It sends probes with TTL 1, then 2, then 3, usually three probes per TTL. The router where TTL runs out returns time exceeded, revealing its address and an RTT. When a probe reaches the destination, the reply changes: echo reply for ICMP probes, or port unreachable for the high UDP ports some implementations use. A `*` means no reply arrived in time.",
+    "**Read traceroute with care.** Routers often rate-limit or deprioritise generating ICMP, so a `*` or a high RTT at an intermediate hop, followed by normal later hops, usually is not a problem. What counts is loss or latency that starts at a hop **and persists** to the destination. The return path can differ from the forward path, and load balancing can make each probe take a different route.",
+    "**`netstat`/`ss` show this machine's sockets.** They list connections with local and remote addresses and states (`LISTEN`, `ESTABLISHED`, `TIME_WAIT`) and, with options, the owning process. Use them to check that a service is listening on the expected port and interface, or to spot piles of half-open connections.",
+    "**`nslookup`/`dig` test name resolution.** They query DNS for a name's records (A, AAAA, MX, CNAME) and show which server answered. A systematic check of a failing site therefore runs: resolve the name, ping or connect to the address, traceroute to find where the path fails, and check the server's listening sockets."
+   ],
+   "examples": [
+    {
+     "title": "Build an echo request by hand",
+     "level": "basic",
+     "problem": "Construct an ICMP echo request with identifier 1, sequence 1 and payload `ping`, compute its checksum, then build the matching echo reply and show what changes.",
+     "solution": "1. Header with a zero checksum: type 8, code 0, checksum 0, identifier `0x0001`, sequence `0x0001`, then the 4 payload bytes.\n2. The checksum is the ones' complement sum over the whole ICMP message (header and data), the same algorithm as the IPv4 header checksum.\n3. The reply copies identifier, sequence and data, sets type **0**, and recomputes the checksum. Because only the type byte changed from 8 to 0, the checksum rises by exactly `0x0800` (8 in the high byte of the first word).\n4. The program verifies both: summing a message including its checksum gives zero after complementing.\n\n`ping` matches replies to requests through the identifier and sequence number, which is how it reports per-packet times and loss.",
+     "code": {
+      "lang": "python",
+      "src": "import struct\n\ndef checksum(data):\n    if len(data) % 2:\n        data += b\"\\0\"\n    s = sum(struct.unpack(f\"!{len(data) // 2}H\", data))\n    while s >> 16:\n        s = (s & 0xFFFF) + (s >> 16)\n    return ~s & 0xFFFF\n\ndef icmp(type_, ident, seq, payload):\n    head = struct.pack(\"!BBHHH\", type_, 0, 0, ident, seq)\n    c = checksum(head + payload)\n    return struct.pack(\"!BBHHH\", type_, 0, c, ident, seq) + payload\n\nreq = icmp(8, 1, 1, b\"ping\")\nrep = icmp(0, 1, 1, b\"ping\")\nfor name, msg in ((\"request\", req), (\"reply\", rep)):\n    t, code, c, ident, seq = struct.unpack(\"!BBHHH\", msg[:8])\n    print(f\"{name}: type {t} code {code} checksum 0x{c:04x} id {ident} seq {seq} verify {checksum(msg)}\")\nprint(f\"difference: 0x{struct.unpack('!H', rep[2:4])[0] - struct.unpack('!H', req[2:4])[0]:04x}\")\n",
+      "output": "request: type 8 code 0 checksum 0x192d id 1 seq 1 verify 0\nreply: type 0 code 0 checksum 0x212d id 1 seq 1 verify 0\ndifference: 0x0800"
+     }
+    },
+    {
+     "title": "Reading a traceroute",
+     "level": "exam",
+     "problem": "A traceroute gives, per hop, three RTTs in ms (`None` = no reply): hop 1 `[1.1, 0.9, 1.0]`, hop 2 `[8.2, 8.0, 8.5]`, hop 3 `[None, None, None]`, hop 4 `[9.1, 9.4, 9.0]`, hop 5 `[85.3, 86.0, 85.1]`, hop 6 `[86.2, None, 85.9]`, hop 7 `[86.5, 86.1, 86.8]`. Interpret it: where is the big latency step, and are hops 3 and 6 a problem?",
+     "solution": "Compute the average of answered probes and the loss per hop:\n\n| Hop | Average RTT | Lost |\n|---|---|---|\n| 1 | 1.0 | 0/3 |\n| 2 | 8.2 | 0/3 |\n| 3 | none | 3/3 |\n| 4 | 9.2 | 0/3 |\n| 5 | 85.5 | 0/3 |\n| 6 | 86.1 | 1/3 |\n| 7 | 86.5 | 0/3 |\n\n- **Hop 3** answers nothing, yet hop 4 replies normally: packets pass through hop 3 fine; it simply does not send time-exceeded (filtered or rate-limited). Not a fault.\n- The jump from 9.2 to 85.5 ms between hops 4 and 5 (about 76 ms) persists to the end: a **long link**, such as a transoceanic cable (about 7,600 km of fibre for 76 ms round trip). It is distance, not congestion.\n- **Hop 6** loses one probe, but hop 7 (the destination) loses none: rate limiting at hop 6, not real loss.",
+     "code": {
+      "lang": "python",
+      "src": "hops = [[1.1, 0.9, 1.0], [8.2, 8.0, 8.5], [None, None, None], [9.1, 9.4, 9.0],\n        [85.3, 86.0, 85.1], [86.2, None, 85.9], [86.5, 86.1, 86.8]]\nprev = None\nfor n, rtts in enumerate(hops, 1):\n    got = [r for r in rtts if r is not None]\n    lost = len(rtts) - len(got)\n    if not got:\n        print(f\"hop {n}: * * * (no replies)\")\n        continue\n    avg = sum(got) / len(got)\n    jump = f\", +{avg - prev:.1f} ms\" if prev is not None and avg - prev > 20 else \"\"\n    print(f\"hop {n}: avg {avg:.1f} ms, lost {lost}/3{jump}\")\n    prev = avg\n",
+      "output": "hop 1: avg 1.0 ms, lost 0/3\nhop 2: avg 8.2 ms, lost 0/3\nhop 3: * * * (no replies)\nhop 4: avg 9.2 ms, lost 0/3\nhop 5: avg 85.5 ms, lost 0/3, +76.3 ms\nhop 6: avg 86.1 ms, lost 1/3\nhop 7: avg 86.5 ms, lost 0/3"
+     }
+    },
+    {
+     "title": "Ping statistics, computed exactly",
+     "level": "tricky",
+     "problem": "Ten echo requests got these RTTs in ms (`None` = lost): 20.1, 19.8, None, 21.0, 45.7, 20.3, None, 19.9, 20.5, 20.2. Compute the loss and min/avg/max/deviation as ping reports them (deviation: square root of mean of squares minus square of mean). What does the 45.7 suggest?",
+     "solution": "1. Received 8 of 10: **20% loss**.\n2. Min **19.8**, max **45.7**.\n3. Sum = 187.5, so average = 187.5 / 8 = **23.44** ms (23.4375).\n4. Sum of squares = 4,961.93, so mean of squares = 620.24; square of the mean = 549.32; difference 70.92, so deviation = sqrt(70.92) = **8.42** ms.\n5. Without the 45.7 sample, the other seven average 20.26 ms with a deviation of 0.37 ms: the network is stable except for **one delayed reply**, likely a burst of queueing (or the target briefly busy). The average alone (23.44) hides this; always look at min, max and deviation together.\n\n20% loss is serious if real, but before concluding, check whether the target or a firewall rate-limits ICMP, by testing with the application's own protocol.",
+     "code": {
+      "lang": "python",
+      "src": "import math\nrtts = [20.1, 19.8, None, 21.0, 45.7, 20.3, None, 19.9, 20.5, 20.2]\ngot = [r for r in rtts if r is not None]\nloss = 100 * (len(rtts) - len(got)) / len(rtts)\navg = sum(got) / len(got)\nmdev = math.sqrt(sum(r * r for r in got) / len(got) - avg * avg)\nprint(f\"{len(rtts)} sent, {len(got)} received, {loss:.0f}% loss\")\nprint(f\"min/avg/max/mdev = {min(got):.1f}/{avg:.2f}/{max(got):.1f}/{mdev:.2f} ms\")\nrest = [r for r in got if r != 45.7]\nra = sum(rest) / len(rest)\nprint(f\"without 45.7: avg {ra:.2f}, mdev {math.sqrt(sum(r*r for r in rest)/len(rest) - ra*ra):.2f}\")\n",
+      "output": "10 sent, 8 received, 20% loss\nmin/avg/max/mdev = 19.8/23.44/45.7/8.42 ms\nwithout 45.7: avg 20.26, mdev 0.37"
+     }
+    }
+   ],
+   "exam_angle": "Expect \"which tool would you use?\" (name resolution: `nslookup`/`dig`; reachability and RTT: `ping`; path and where it breaks: `traceroute`; local listening ports and connections: `netstat`/`ss`), \"how does traceroute work?\" (increasing TTL, time-exceeded replies) and ICMP message types (echo 8/0, unreachable 3, time exceeded 11). Interpretation questions show traceroute output with stars and latency jumps. Traps: concluding a host is down because ping fails (ICMP may be filtered), treating a `*` at a middle hop as the fault when later hops answer, and confusing `nslookup` (DNS) with `ping` (reachability). Have ready: **ICMP reports errors and answers echo; traceroute uses TTL expiry; only problems that persist to the final hop are real.**",
+   "practice": [
+    {
+     "q": "A user cannot open `intranet.example`. `nslookup` returns no address, but `ping 10.0.5.20` (its known address) works. Where is the problem?",
+     "hint": "Separate naming from reachability.",
+     "solution": "Name resolution. The host is reachable (ping by address works), but DNS cannot resolve the name: a missing or wrong DNS record, a wrong DNS server configured on the client, or a split-DNS issue. Check with `dig intranet.example` against the expected server, and inspect the client's resolver settings."
+    },
+    {
+     "q": "Traceroute shows hops 1-6 normally, then `* * *` for hops 7 to 30. The website does not load. What are two possible explanations, and how do you tell them apart?",
+     "hint": "Does anything after hop 6 ever answer?",
+     "solution": "Either (1) the path is genuinely broken after hop 6 (a routing black hole or a down link), or (2) hop 7 onwards is reachable but a firewall drops the probes or the time-exceeded replies, and the site fails for another reason. Tell them apart by testing the application directly (`curl` or a TCP connection to port 443), using a TCP-based traceroute to the service port, and checking from another network. If a TCP connection succeeds, the stars are only filtering."
+    },
+    {
+     "q": "A server should be listening on TCP port 8443 for all interfaces, but clients get \"connection refused\". What would you look for in `ss -ltn` output, and what does \"connection refused\" itself tell you?",
+     "hint": "Check the listen address and port.",
+     "solution": "Look for a line in `LISTEN` state on port 8443. If it shows `127.0.0.1:8443`, the service listens only on loopback, so remote clients are refused; it should be `0.0.0.0:8443` or `*:8443` (or the right interface address). If no line exists, the service is not running or uses another port. \"Connection refused\" means the TCP SYN reached the host and it answered with a reset because nothing listens there, so routing and firewalls in between are not dropping traffic (a filtering firewall would usually cause a timeout instead)."
+    },
+    {
+     "q": "Explain why a probe with TTL 3 makes the third router reveal itself, and what the destination sends instead when a probe finally reaches it.",
+     "hint": "Follow the TTL value hop by hop.",
+     "solution": "The first router decrements TTL 3 to 2, the second to 1. The third router receives TTL 1 and cannot forward it, so it discards it and sends ICMP time exceeded (type 11) from its own address: the source of that error is the third hop. When a probe's TTL is large enough to reach the destination, the destination answers differently: an echo reply (type 0) for ICMP probes, or ICMP port unreachable (type 3, code 3) for UDP probes to an unused port. That different reply tells traceroute it has arrived."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How does traceroute work?",
+     "a": "It exploits TTL. It sends probes toward the destination with TTL 1, so the first router decrements it to zero, discards the probe and returns ICMP time exceeded from its own address, which reveals hop 1 and its round-trip time. It then repeats with TTL 2, 3 and so on, usually three probes per hop, until the destination answers with an echo reply or a port-unreachable message, depending on the probe type. Caveats: routers may rate-limit or block these replies, showing stars, load balancing can mix paths, and the reported times include each router's slow-path processing of the ICMP response."
+    },
+    {
+     "level": "intermediate",
+     "q": "Is it safe to block all ICMP at a firewall?",
+     "a": "No. Blocking echo requests from the internet is a common, mostly harmless choice, but blanket blocking breaks things. Path MTU discovery needs fragmentation-needed in IPv4 and packet-too-big in IPv6; without them, large packets silently disappear and connections stall. IPv6 also relies on ICMPv6 for neighbour discovery and router advertisements. Time exceeded and unreachable messages make failures fast and diagnosable instead of slow timeouts. A sensible policy rate-limits ICMP, allows the essential error types and the related replies of a stateful firewall, and decides deliberately about echo."
+    },
+    {
+     "level": "senior",
+     "q": "A user reports the application is slow. Walk me through narrowing it down with basic network tools.",
+     "a": "Separate the layers. Check name resolution time with `dig`. Check reachability and baseline latency with `ping`, noting loss and RTT variance, and compare with an expected figure for the distance. Run a traceroute, ideally a continuous one that reports loss and latency per hop, to find where latency or loss begins and persists to the destination. Test the application port directly and time connection setup versus response. On the server, check listening sockets, connection states and queues with `ss`. If the network looks clean, the bottleneck is likely the server or application, and you show evidence for that."
+    }
+   ],
+   "remember": [
+    "ICMP carries error reports and echo, inside IP as protocol 1.",
+    "Echo request 8, echo reply 0, unreachable 3, time exceeded 11.",
+    "Traceroute raises TTL one hop at a time and collects time-exceeded replies.",
+    "Only loss or delay that persists to the last hop is real; middle-hop stars are often rate limiting.",
+    "A failed ping does not prove a host is down."
+   ]
+  },
+  "static-dynamic": {
+   "first_principles": "A router only knows the networks attached to its own interfaces. Every other destination must be taught to it. The first way is the obvious one: an administrator types the route. That is **static routing**, and for a small network or a branch with one exit it is perfect: predictable, zero overhead, nothing for an attacker to inject.\n\nBut typing does not scale and does not react. With hundreds of routers, every new subnet means edits on many devices, and when a link fails, static routes keep pointing into the dead link until a person notices. **Dynamic routing** lets routers tell each other what they can reach using a **routing protocol**, choose the best path by a **metric**, and recompute when the topology changes. Its costs are CPU, memory, protocol traffic, the time to **converge** after a change, and a new attack surface that must be secured.",
+   "intuition": "Static routing is a laminated map pinned to the wall: accurate when printed, cheap, and silent when a bridge collapses. Dynamic routing is a team of scouts who keep shouting to each other which roads are open; the map redraws itself after a closure, but the scouts consume effort, can be misled by a bad scout, and need a moment to agree.\n\nReal networks pin a few laminated maps where the answer never changes (a branch's single exit, the default toward an internet provider) and let scouts handle the rest.",
+   "steps": [
+    "**Connected routes come for free.** When an interface is configured with an address and is up, the router installs a route to that interface's subnet. Every other route must be configured or learned. If the interface goes down, its connected route disappears.",
+    "**A static route is a manual prefix-to-next-hop rule.** For example `10.5.0.0/16 via 192.168.1.2`. It stays in the table as long as the next hop is reachable (in practice, as long as the outgoing interface is up), whether or not the path beyond that neighbour works. A **default static route** `0.0.0.0/0` is the most common static route of all.",
+    "**Dynamic routing protocols exchange reachability.** Routers discover neighbours, advertise the prefixes they know, and compute best paths. Interior protocols (RIP, OSPF, IS-IS, EIGRP) run inside one organisation; BGP runs between organisations. Each protocol ranks routes with its own **metric**: hop count, a cost derived from bandwidth, or a composite.",
+    "**Route sources are ranked when they offer the same prefix.** If a static route and a protocol offer the same prefix, the router uses a per-source preference called **administrative distance**: lower is more trusted. Typical defaults on many routers: connected 0, static 1, external BGP 20, OSPF 110, IS-IS 115, RIP 120, internal BGP 200. Values vary by implementation. Longest-prefix match still comes first.",
+    "**Floating static routes give cheap backup.** A static route configured with a worse administrative distance than the dynamic or primary route stays hidden while the primary exists, and is installed only when the primary disappears. Branches often use it: the primary link learns routes dynamically, and a floating static default via a backup link takes over on failure.",
+    "**Choose by size, change rate and redundancy.** Static suits stub networks with one exit, small labs and a few fixed routes. Dynamic suits anything with multiple paths, frequent change or more than a handful of routers. Most real networks mix both and **redistribute** carefully between them, with filters to avoid leaking or looping routes."
+   ],
+   "examples": [
+    {
+     "title": "A floating static route takes over",
+     "level": "basic",
+     "problem": "A branch router has a primary static default `0.0.0.0/0` via ISP1 (distance 1) and a floating static default via ISP2 with distance 250. Show the installed route normally, when the ISP1 interface goes down, and when it comes back.",
+     "solution": "1. Both routes are for the same prefix `0.0.0.0/0`, so prefix length cannot separate them; the router installs the one with the lower administrative distance: **ISP1 (1)**. The ISP2 route stays configured but is not used: it \"floats\".\n2. ISP1's interface goes down. A static route whose outgoing interface is down is withdrawn, so the only candidate left is ISP2 (250): it is installed and traffic flows out of the backup link.\n3. ISP1 comes back: its route returns, 1 beats 250, and traffic moves back.\n\nThe floating route costs nothing while hidden. Its weakness, shown in the tricky example, is that it reacts only to the local interface going down.",
+     "code": {
+      "lang": "python",
+      "src": "routes = [\n    {\"prefix\": \"0.0.0.0/0\", \"via\": \"ISP1\", \"distance\": 1, \"iface\": \"wan1\"},\n    {\"prefix\": \"0.0.0.0/0\", \"via\": \"ISP2\", \"distance\": 250, \"iface\": \"wan2\"},\n]\nup = {\"wan1\": True, \"wan2\": True}\n\ndef installed():\n    usable = [r for r in routes if up[r[\"iface\"]]]\n    best = min(usable, key=lambda r: r[\"distance\"])\n    return f'{best[\"prefix\"]} via {best[\"via\"]} (distance {best[\"distance\"]})'\n\nprint(\"normal:        \", installed())\nup[\"wan1\"] = False\nprint(\"wan1 down:     \", installed())\nup[\"wan1\"] = True\nprint(\"wan1 restored: \", installed())\n",
+      "output": "normal:         0.0.0.0/0 via ISP1 (distance 1)\nwan1 down:      0.0.0.0/0 via ISP2 (distance 250)\nwan1 restored:  0.0.0.0/0 via ISP1 (distance 1)"
+     }
+    },
+    {
+     "title": "Same prefix from four sources",
+     "level": "exam",
+     "problem": "A router hears `10.8.0.0/16` from OSPF (metric 20), RIP (metric 3), external BGP and a static route, and also `10.8.4.0/24` from RIP. Using typical administrative distances (static 1, external BGP 20, OSPF 110, RIP 120), which route serves `10.8.1.1` and which serves `10.8.4.1`? What if the static route is removed?",
+     "solution": "1. For `10.8.1.1`, only the /16 routes match. Four sources offer the same /16, so administrative distance decides: **static (1)** wins. Metrics are not compared across protocols (OSPF 20 and RIP 3 are in different units).\n2. For `10.8.4.1`, the RIP **/24** matches and is longer than every /16, so it wins despite RIP's worse distance (120): prefix length is compared first.\n3. Static removed: among the /16s, **external BGP (20)** is next; `10.8.4.1` still uses the RIP /24.\n\nThe order to apply: longest prefix, then administrative distance between sources, then metric within one protocol.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\n\nrib = [(\"10.8.0.0/16\", \"ospf\", 110, 20), (\"10.8.0.0/16\", \"rip\", 120, 3),\n       (\"10.8.0.0/16\", \"ebgp\", 20, 0), (\"10.8.0.0/16\", \"static\", 1, 0),\n       (\"10.8.4.0/24\", \"rip\", 120, 3)]\n\ndef choose(table, dst):\n    ip = ipaddress.ip_address(dst)\n    hits = [r for r in table if ip in ipaddress.ip_network(r[0])]\n    return min(hits, key=lambda r: (-ipaddress.ip_network(r[0]).prefixlen, r[2], r[3]))\n\nfor label, table in ((\"all sources\", rib), (\"static removed\", [r for r in rib if r[1] != \"static\"])):\n    for dst in (\"10.8.1.1\", \"10.8.4.1\"):\n        p, src, ad, metric = choose(table, dst)\n        print(f\"{label:14} {dst}: {p} from {src} (distance {ad})\")\n",
+      "output": "all sources    10.8.1.1: 10.8.0.0/16 from static (distance 1)\nall sources    10.8.4.1: 10.8.4.0/24 from rip (distance 120)\nstatic removed 10.8.1.1: 10.8.0.0/16 from ebgp (distance 20)\nstatic removed 10.8.4.1: 10.8.4.0/24 from rip (distance 120)"
+     }
+    },
+    {
+     "title": "The static route that points into a black hole",
+     "level": "tricky",
+     "problem": "R1 has a static route `10.9.0.0/16 via R2`, and R2 reaches that network through R3. The R2-R3 link fails; the R1-R2 link stays up. A backup path R1-R4-R3 exists. What happens to traffic from R1, and how is this fixed?",
+     "solution": "1. R1's static route depends only on reaching R2, and the R1-R2 interface is still up, so the route **stays installed**.\n2. R1 keeps sending `10.9.x.x` traffic to R2. R2 has lost its path to R3 and drops it (or sends it back toward R1, creating a loop until TTL expires).\n3. The working path via R4 is never used: a **black hole**, which lasts until someone changes the configuration.\n4. A dynamic protocol would hear R2 withdraw the route and switch to R4 automatically.\n\nFixes if static routes must stay: make the route conditional on reachability of the far end (object tracking with probes, or fast failure detection on the path), or run a dynamic protocol for any destination that has more than one path. The model shows the static and dynamic choices after the failure.",
+     "code": {
+      "lang": "python",
+      "src": "links = {(\"R1\", \"R2\"), (\"R2\", \"R3\"), (\"R1\", \"R4\"), (\"R4\", \"R3\")}\n\ndef path_ok(path):\n    return all((a, b) in links or (b, a) in links for a, b in zip(path, path[1:]))\n\nstatic_path = [\"R1\", \"R2\", \"R3\"]\ncandidates = [[\"R1\", \"R2\", \"R3\"], [\"R1\", \"R4\", \"R3\"]]\nlinks.discard((\"R2\", \"R3\"))                       # far-side failure\nprint(\"static next hop still installed:\", (\"R1\", \"R2\") in links)\nprint(\"static path delivers:\", path_ok(static_path))\ndynamic = next(p for p in candidates if path_ok(p))\nprint(\"dynamic routing switches to:\", \" -> \".join(dynamic))\n",
+      "output": "static next hop still installed: True\nstatic path delivers: False\ndynamic routing switches to: R1 -> R4 -> R3"
+     }
+    }
+   ],
+   "exam_angle": "Questions ask when to use static versus dynamic routing (stub network with one exit: a static default; many paths or frequent change: dynamic), what administrative distance is and which route wins when sources disagree, and what a floating static route does. Expect a table of routes from several sources and a destination: apply longest prefix first, then administrative distance, then metric. Traps: comparing metrics across protocols, letting administrative distance override a longer prefix, and believing a static route detects failures beyond its next hop. Have ready: **static is simple and silent but blind to remote failures; dynamic adapts at the cost of overhead and convergence time; prefix length, then source preference, then metric.**",
+   "practice": [
+    {
+     "q": "A branch has exactly one link to head office. Write the one route it needs and explain why a dynamic protocol adds little.",
+     "hint": "With one exit, every non-local destination goes the same way.",
+     "solution": "`0.0.0.0/0 via <head-office router address>` (a static default route). With only one exit, every destination not on the branch's own subnets must leave through that link, so there is no path choice for a protocol to make. A dynamic protocol would add configuration, CPU and traffic for no benefit. (Head office still needs a route back to the branch's subnets, static or learned.)"
+    },
+    {
+     "q": "A router learns `172.20.0.0/16` from OSPF (distance 110) and from RIP (distance 120), and has a static `172.20.0.0/16` with distance 200. Which is installed?",
+     "hint": "Same prefix: lowest administrative distance wins.",
+     "solution": "All three are the same /16, so administrative distance decides: **OSPF (110)** is installed. The static route with distance 200 is a floating static: it is used only if both OSPF and RIP lose the route."
+    },
+    {
+     "q": "A network team says: \"Dynamic routing is always better because it adapts.\" Give two situations where static routing is the better engineering choice and one risk of dynamic routing.",
+     "hint": "Think about stub sites and trust boundaries.",
+     "solution": "Static is better (1) at a stub site with a single exit, where there is nothing to adapt to, and (2) at a trust boundary, such as a link to a partner or provider, where you do not want to accept routes the other side announces, so you configure exactly the prefixes allowed. Risk of dynamic routing: a misconfigured or malicious router can inject wrong routes that propagate everywhere (unless filtered and authenticated), and the protocol adds convergence delays and failure modes of its own."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between static and dynamic routing, and when would you use each?",
+     "a": "Static routes are configured by hand and never change on their own: predictable, no protocol overhead, nothing to spoof, but they do not react to failures beyond the local interface and do not scale. Dynamic routing uses a protocol so routers learn prefixes from neighbours, choose best paths by metric and recompute when links fail, at the cost of CPU, protocol traffic, convergence time and security work. Use static for stub sites with one exit, a default route toward a provider, and tightly controlled boundaries; use dynamic wherever there are multiple paths or many routers."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is administrative distance, and how does it interact with longest-prefix match?",
+     "a": "It is a per-source trust ranking a router uses when the same prefix is offered by different sources, such as static, OSPF or RIP; lower wins. Metrics cannot be compared across protocols because their units differ, so administrative distance settles it. It is applied only among routes with the identical prefix and length: longest-prefix match comes first. So a RIP /24 beats a static /16 for addresses inside the /24. Typical defaults are connected 0, static 1, external BGP 20, OSPF 110 and RIP 120, but they vary by implementation and can be tuned, which is how floating static routes work."
+    },
+    {
+     "level": "senior",
+     "q": "You run static routes to a backup data centre. How do you make sure failover actually works?",
+     "a": "Static routes only notice local interface failures, so I would make them conditional on end-to-end reachability: tie each to a probe or fast failure detection session, so the route is withdrawn when the far side or the path fails, letting a floating backup or dynamic route take over. Better still, run a dynamic protocol over both paths with sensible metrics. Then I would test it: scheduled failover drills that break the primary path at different points, such as a far-side link or device, and measure time to recover and correct return-path behaviour. Untested failover usually fails."
+    }
+   ],
+   "remember": [
+    "Connected routes are automatic; every other route is static or learned.",
+    "Static routes are predictable but blind to failures beyond the next hop.",
+    "Longest prefix first, then administrative distance, then metric.",
+    "A floating static route hides behind a worse distance until the primary disappears.",
+    "Use static at stubs and boundaries; dynamic wherever there is a choice of path."
+   ]
+  },
+  "distance-vector": {
+   "first_principles": "In the early ARPANET there was no way for every router to know the whole network map: memory was tiny and links were slow. What each router could know was its distance to each neighbour, and what each neighbour claimed about its own distances. The **Bellman-Ford** equation turns those claims into routes: my best distance to a destination is the minimum, over my neighbours, of the cost to reach that neighbour plus the neighbour's advertised distance.\n\n**Distance-vector** routing repeats that computation: every router periodically sends its whole table (a vector of distances) to its neighbours, and each recomputes. RIP is the textbook example. It needs very little memory or CPU and almost no configuration. The cost is that routers act on second-hand information. Good news spreads quickly; bad news spreads slowly, and during that time routers can loop packets and **count to infinity**.",
+   "intuition": "Imagine asking for directions in a town where nobody has a map. Each shop owner knows how far it is to each neighbouring shop and what those neighbours said yesterday: \"the station is 3 blocks from me\". You pick the neighbour whose distance plus the walk to them is smallest. Everyone does the same each day, so after a few days every shop knows the shortest way.\n\nThe flaw: if the station closes, the shop next to it says \"gone\", but its neighbour still remembers \"3 blocks from the shop next to the station\", and each keeps quoting the other's stale figure plus one.",
+   "steps": [
+    "**Each router keeps a distance vector.** For every destination it stores the best known distance (metric) and the next hop. At start-up it knows only its connected networks at distance 0 (or 1 in hop-count terms) and nothing else.",
+    "**Neighbours exchange vectors.** Periodically (RIP: every 30 seconds) and when something changes, each router sends its whole vector to each neighbour. It does not send the network map, only its own conclusions.",
+    "**Bellman-Ford update.** On receiving a neighbour N's vector, a router computes for each destination X: `cost(me, N) + D_N(X)`. If that is less than its current distance, or if N is already its next hop for X (so N's news must be believed even if it got worse), it updates the entry. Repeating this converges to shortest paths when nothing changes, with good news travelling one hop per exchange round.",
+    "**RIP uses hop count with infinity at 16.** Every link costs 1, a path may use at most 15 hops, and 16 means unreachable. That small infinity bounds the counting but limits network diameter, and hop count ignores bandwidth: two 10 Gb/s hops lose to one slow hop.",
+    "**Bad news causes count to infinity.** When a destination becomes unreachable, a neighbour that previously learned the route **through** this router may still advertise it. The router believes it and adds its own cost; the neighbour then hears the larger value and adds its own, and the two bounce the metric upward round after round until it reaches infinity. Meanwhile packets loop between them.",
+    "**Split horizon and poison reverse cut two-node loops.** **Split horizon**: never advertise a route back out of the interface it was learned on. **Poison reverse**: advertise it back with metric infinity, which actively tells the neighbour not to use you. **Triggered updates** send changes at once, and **hold-down timers** ignore suspicious improvements for a while. Loops among three or more routers can still count to infinity in some timings, which is why designs moved to link-state or to loop-free algorithms such as EIGRP's DUAL."
+   ],
+   "examples": [
+    {
+     "title": "Distance vectors converge round by round",
+     "level": "basic",
+     "problem": "Links: A-B 1, B-C 2, A-D 5, C-D 1, C-E 3, D-E 1. Only E's own network is known at start (E: 0). In synchronous rounds, every router recomputes from its neighbours' vectors of the previous round. Show each router's distance and next hop toward E until nothing changes.",
+     "solution": "- **Round 1**: only E's neighbours learn: C = 3 via E, D = 1 via E. A and B still have nothing (16).\n- **Round 2**: C hears D's 1: 1 + 1 = 2 via D (better than 3). B hears C's previous 3: 2 + 3 = **5** via C. A hears D's 1: 5 + 1 = **6** via D.\n- **Round 3**: B hears C's new 2: 2 + 2 = **4** via C. A hears B's previous 5: 1 + 5 = 6, which only ties its current 6 via D, so it keeps D.\n- **Round 4**: A hears B's 4: 1 + 4 = **5** via B, better than 6.\n- **Round 5**: no change: converged.\n\nFinal: A 5 via B, B 4 via C, C 2 via D, D 1 via E. Good news travelled outward one hop per round, and A's best path (A-B-C-D-E, cost 1 + 2 + 1 + 1 = 5) appeared last because it is the longest in hops.",
+     "code": {
+      "lang": "python",
+      "src": "INF = 16\nlinks = {(\"A\", \"B\"): 1, (\"B\", \"C\"): 2, (\"A\", \"D\"): 5, (\"C\", \"D\"): 1, (\"C\", \"E\"): 3, (\"D\", \"E\"): 1}\nnodes = \"ABCDE\"\nnbr = {n: {} for n in nodes}\nfor (a, b), c in links.items():\n    nbr[a][b] = c\n    nbr[b][a] = c\n\ndist = {n: (0 if n == \"E\" else INF) for n in nodes}\nhop = {n: None for n in nodes}\nfor rnd in range(1, 10):\n    new_d, new_h = {}, {}\n    for x in nodes:\n        if x == \"E\":\n            new_d[x], new_h[x] = 0, None\n            continue\n        best, via = INF, None\n        for n, c in nbr[x].items():\n            if c + dist[n] < best:\n                best, via = c + dist[n], n\n        if hop[x] is not None and best == dist[x]:\n            via = hop[x]                       # keep the current next hop on a tie\n        new_d[x], new_h[x] = min(best, INF), via\n    if new_d == dist and new_h == hop:\n        print(f\"round {rnd}: no change, converged\")\n        break\n    dist, hop = new_d, new_h\n    print(f\"round {rnd}: \" + \" \".join(f\"{x}={dist[x]}\" + (f\"/{hop[x]}\" if hop[x] else \"\") for x in \"ABCD\"))\n",
+      "output": "round 1: A=16 B=16 C=3/E D=1/E\nround 2: A=6/D B=5/C C=2/D D=1/E\nround 3: A=6/D B=4/C C=2/D D=1/E\nround 4: A=5/B B=4/C C=2/D D=1/E\nround 5: no change, converged"
+     }
+    },
+    {
+     "title": "Count to infinity, and what split horizon changes",
+     "level": "exam",
+     "problem": "A line A-B-C, each link cost 1, RIP metrics with infinity 16; C owns the destination network N (C: 0, B: 1 via C, A: 2 via B). The B-C link fails. Simulate synchronous rounds without split horizon and with it. How many rounds until both A and B mark N unreachable?",
+     "solution": "**Without split horizon.**\n1. B loses its route via C. A still advertises N at 2 (learned via B), so B computes 1 + 2 = **3 via A**. A, hearing B's old 1, stays at 2 via B.\n2. A hears B's 3: 1 + 3 = 4 via B (its next hop, so it must accept worse news). B hears A's old 2: stays 3.\n3. The pair alternately add 1: rounds show A=4/B=5, A=6/B=5, ... Each round only one of them moves up.\n4. A reaches 16 in round 14 and B in round 15: **15 rounds**. With RIP's 30-second updates that is several minutes of looping traffic between A and B.\n\n**With split horizon.** A learned N from B, so A never advertises N to B. After the failure B hears nothing about N: **16** in round 1. A hears B's 16 in round 2: unreachable. **2 rounds.**",
+     "code": {
+      "lang": "python",
+      "src": "INF = 16\n\ndef run(split):\n    dist = {\"A\": 2, \"B\": 1}\n    hop = {\"A\": \"B\", \"B\": \"C\"}\n    nbr = {\"A\": [\"B\"], \"B\": [\"A\"]}              # the B-C link is gone\n    for rnd in range(1, 40):\n        new_d, new_h = {}, {}\n        for x in \"AB\":\n            best, via = INF, None\n            for n in nbr[x]:\n                adv = INF if (split and hop[n] == x) else dist[n]\n                if 1 + adv < best:\n                    best, via = 1 + adv, n\n            new_d[x], new_h[x] = min(best, INF), via if best < INF else None\n        if new_d == dist and new_h == hop:\n            return rnd - 1\n        dist, hop = new_d, new_h\n        if not split and rnd <= 3:\n            print(f\"  round {rnd}: A={dist['A']} B={dist['B']}\")\n    return None\n\nprint(\"without split horizon:\")\nprint(\"  rounds until A and B reach 16:\", run(False))\nprint(\"with split horizon:\")\nprint(\"  rounds until A and B reach 16:\", run(True))\n",
+      "output": "without split horizon:\n  round 1: A=2 B=3\n  round 2: A=4 B=3\n  round 3: A=4 B=5\n  rounds until A and B reach 16: 15\nwith split horizon:\n  rounds until A and B reach 16: 2"
+     }
+    },
+    {
+     "title": "Good news fast, bad news slow",
+     "level": "tricky",
+     "problem": "Three routers: X-Y cost 4, Y-Z cost 1, X-Z cost 50. Destination X. Converged state: Y = 4 via X, Z = 5 via Y. Then (a) the X-Y cost drops to 1, (b) instead, it rises to 60. Count update rounds until stable, without and with poison reverse.",
+     "solution": "**(a) Good news.** Round 1: Y sees the direct cost 1 and sets 1 via X. Round 2: Z hears Y's 1: 1 + 1 = 2 via Y. Round 3: stable. **2 rounds**, with or without poison reverse.\n\n**(b) Bad news, no poison reverse.** Y's direct path now costs 60, but Z still advertises 5 (learned via Y), so Y switches to 1 + 5 = **6 via Z**: a loop Y to Z to Y. Z, whose next hop is Y, must accept Y's 6: 7. They climb by about 1 per round each, until Z's value passes its direct alternative of 50, at which point Z switches to X directly (50) and Y to Z (51). The model counts **47 rounds** of updates, all spent looping.\n\n**(b) with poison reverse.** Z routes via Y, so it advertises infinity to Y. Y sees only its direct 60: 60 via X. Z hears 60: 61 via Y is worse than direct 50, so Z = 50 via X; then Y = 51 via Z. **3 rounds.**\n\nLesson: in distance-vector, improvements spread in one round per hop, but worsening news waits for stale claims to be counted out unless the protocol suppresses them.",
+     "code": {
+      "lang": "python",
+      "src": "BIG = 10**9\n\ndef converge(xy, poison):\n    links = {(\"X\", \"Y\"): xy, (\"Y\", \"Z\"): 1, (\"X\", \"Z\"): 50}\n    nbr = {\"X\": {}, \"Y\": {}, \"Z\": {}}\n    for (a, b), c in links.items():\n        nbr[a][b] = c\n        nbr[b][a] = c\n    dist = {\"X\": 0, \"Y\": 4, \"Z\": 5}\n    hop = {\"X\": None, \"Y\": \"X\", \"Z\": \"Y\"}\n    for rnd in range(1, 500):\n        new_d, new_h = {\"X\": 0}, {\"X\": None}\n        for x in \"YZ\":\n            best, via = BIG, None\n            for n, c in nbr[x].items():\n                adv = BIG if (poison and hop[n] == x) else dist[n]\n                if c + adv < best:\n                    best, via = c + adv, n\n            new_d[x], new_h[x] = best, via\n        if new_d == dist and new_h == hop:\n            return rnd - 1, dist, hop\n        dist, hop = new_d, new_h\n\nfor xy in (1, 60):\n    for poison in (False, True):\n        rounds, d, h = converge(xy, poison)\n        print(f\"X-Y cost {xy:2}, poison reverse {poison!s:5}: {rounds:2} rounds -> \"\n              f\"Y={d['Y']} via {h['Y']}, Z={d['Z']} via {h['Z']}\")\n",
+      "output": "X-Y cost  1, poison reverse False:  2 rounds -> Y=1 via X, Z=2 via Y\nX-Y cost  1, poison reverse True :  2 rounds -> Y=1 via X, Z=2 via Y\nX-Y cost 60, poison reverse False: 47 rounds -> Y=51 via Z, Z=50 via X\nX-Y cost 60, poison reverse True :  3 rounds -> Y=51 via Z, Z=50 via X"
+     }
+    }
+   ],
+   "exam_angle": "Expect table updates: you are given a router's vector and its neighbours' vectors with link costs, and must compute the new vector with Bellman-Ford (for each destination, the minimum of link cost plus the neighbour's distance). Expect RIP facts (hop count, 15 maximum, 16 is infinity, 30-second updates) and the count-to-infinity scenario with its remedies: maximum metric, split horizon, poison reverse, triggered updates, hold-down. Traps: forgetting that a router must accept worse news from its current next hop; claiming split horizon prevents every loop (not for three or more routers in some timings); and treating hop count as a good metric. Have ready: **D_x(y) = min over neighbours v of c(x,v) + D_v(y); good news travels one hop per round; bad news counts to infinity unless suppressed.**",
+   "practice": [
+    {
+     "q": "Router A has links to B (cost 2) and C (cost 7). B advertises distances {D: 3, E: 8} and C advertises {D: 1, E: 2}. Compute A's distance and next hop to D and E.",
+     "hint": "For each destination, minimise link cost plus advertised distance.",
+     "solution": "- To D: via B 2 + 3 = 5; via C 7 + 1 = 8. **5 via B**.\n- To E: via B 2 + 8 = 10; via C 7 + 2 = 9. **9 via C**.\nDifferent destinations can use different neighbours."
+    },
+    {
+     "q": "Why does RIP use 16 as infinity, and what does that imply for network size?",
+     "hint": "Counting to infinity must end quickly.",
+     "solution": "A small infinity bounds count-to-infinity: the bouncing metric reaches 16 after a limited number of updates instead of counting for ever. The price is that any path of more than 15 hops is considered unreachable, so RIP suits only small networks (diameter at most 15 routers), and it cannot express link speed either."
+    },
+    {
+     "q": "In the A-B-C line (each link 1, C owns N), the C-N network fails but C stays up and has poison reverse turned on. Trace what C, B and A advertise in the first three triggered updates.",
+     "hint": "Poison reverse advertises infinity back toward the next hop.",
+     "solution": "1. C loses N and immediately advertises N = 16 to B (triggered update).\n2. B's next hop for N was C, so it must accept: B sets N = 16 and advertises 16 to A. (Before the failure B already advertised N = 16 back to C because of poison reverse, so C was never tempted to route via B.)\n3. A's next hop was B: A sets N = 16 and advertises 16.\nAll three mark N unreachable within three triggered updates, with no counting."
+    },
+    {
+     "q": "Explain how a three-router loop can still count to infinity despite split horizon, using routers A, B, C all connected to each other and C connected to the destination network.",
+     "hint": "Split horizon only stops advertising back to the router you learned from.",
+     "solution": "A and B both route to the destination via C. When C loses it, C advertises infinity to A and B. Suppose the update to A arrives, but the one to B is delayed. A has no route, but then hears B's periodic advertisement of the old route (B learned it from C, so split horizon lets B advertise it to A). A installs it via B with a higher metric and advertises it to C, which now believes it can reach the destination via A, and tells B. The route circulates around the triangle, increasing each lap until it reaches 16. Split horizon checks only the immediate neighbour, not longer cycles."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How does distance-vector routing work?",
+     "a": "Each router keeps, for every destination, its best known distance and next hop, and periodically sends that vector to its directly connected neighbours. On receiving a neighbour's vector, it applies the Bellman-Ford update: for each destination, the cost of the link to that neighbour plus the neighbour's advertised distance, keeping the minimum, and always accepting updates from its current next hop. Repeated exchanges converge to shortest paths. It is simple and light on memory, but routers act on neighbours' claims without seeing the topology, so convergence after failures is slow and can loop. RIP is the classic example."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is count to infinity, and how do split horizon and poison reverse address it?",
+     "a": "After a destination becomes unreachable, a neighbour that learned the route from the failing router may still advertise it. The router believes it, adds its link cost and advertises the higher value back; the neighbour, whose next hop is this router, must accept it and adds its own cost. They bounce the metric up until it reaches the protocol's infinity, looping traffic meanwhile. Split horizon stops a router advertising a route back to the neighbour it learned it from; poison reverse advertises it back as unreachable. Both remove two-router loops, but larger loops can still occur in some timings."
+    },
+    {
+     "level": "senior",
+     "q": "Why did large networks move away from classic distance-vector protocols, and is the approach obsolete?",
+     "a": "Classic distance-vector protocols converge slowly after failures, count to infinity, send full tables periodically and, in RIP's case, use hop count with a 15-hop limit, all poor fits for large or fast-changing networks. Link-state protocols gave fast, loop-free convergence from a shared topology. The approach is not obsolete: EIGRP's DUAL algorithm adds feasibility conditions that guarantee loop-free backups and converges quickly, and BGP is a path-vector protocol, a distance-vector relative that carries the full AS path to detect loops. Distance-vector ideas remain attractive where simplicity and low state matter."
+    }
+   ],
+   "remember": [
+    "Bellman-Ford: my distance = min over neighbours of link cost + neighbour's distance.",
+    "Routers share their distance vectors only with direct neighbours.",
+    "RIP: hop count, 15 maximum, 16 = unreachable, updates every 30 s.",
+    "Good news spreads one hop per round; bad news counts to infinity.",
+    "Split horizon and poison reverse stop two-router loops, not all loops."
+   ]
+  },
+  "link-state": {
+   "first_principles": "Distance-vector routers act on rumours: each believes its neighbours' conclusions without seeing why, which is why bad news travels slowly and loops form. By the late 1970s routers had enough memory and CPU for a different idea: let every router hold the **whole map**. Each router describes only what it knows for certain, its own links and their costs, and floods that description to every router in the area. With identical maps, every router computes shortest paths itself with **Dijkstra's algorithm**.\n\nThat is **link-state** routing, used by OSPF and IS-IS. Because everyone sees the same facts, a failure reported by one router reaches all of them within milliseconds, and each recomputes a consistent loop-free tree. The costs: memory for the database, CPU for running Dijkstra on every change, careful flooding machinery, and, in large networks, splitting into **areas** to keep floods and maps manageable.",
+   "intuition": "Picture a group of explorers each surveying only the roads leaving their own camp, then copying their survey sheet to everyone. Soon every camp has the same full atlas. Each camp then plans its own routes from that atlas, as a tree of cheapest paths rooted at itself.\n\nWhen a road is washed out, the two camps at its ends issue new survey sheets. Everyone updates the atlas and replans independently, and because the atlas is the same everywhere, the plans fit together: nobody sends travellers in circles.",
+   "steps": [
+    "**Meet the neighbours.** Each router sends **hello** packets on its interfaces to discover neighbours and to agree on parameters. If hellos stop arriving within a **dead interval**, the neighbour is declared down. Fast failure detection makes link-state convergence fast.",
+    "**Describe your own links.** Each router builds a **link-state advertisement (LSA)**: its identity, each neighbour or attached network, and the cost of each link, plus a **sequence number** that increases with each new version and an age so stale entries expire.",
+    "**Flood reliably.** A router sends its LSA to all neighbours; each router that receives a newer version (higher sequence number) stores it and forwards it out of every other interface, and acknowledges it. Older or duplicate copies are dropped. Soon every router in the area holds the same **link-state database (LSDB)**.",
+    "**Run Dijkstra from yourself.** Treat the LSDB as a weighted graph. Start with distance 0 to yourself and infinity to all others. Repeatedly take the unvisited router with the smallest tentative distance, mark it final, and **relax** its links: if going through it is cheaper for a neighbour, update that neighbour's distance and predecessor. With n routers and a priority queue, this costs O((n + links) log n).",
+    "**Turn the tree into a forwarding table.** The result is a **shortest-path tree** rooted at the router. For each destination, the forwarding table needs only the **first hop** on its tree path. When two paths tie, OSPF can install both (**equal-cost multipath**) and spread traffic across them.",
+    "**OSPF costs come from bandwidth.** By default OSPF cost = reference bandwidth / interface bandwidth, rounded down with a minimum of 1. With the classic 100 Mb/s reference, every link of 100 Mb/s or faster costs 1, so 1 Gb/s and 100 Gb/s look identical; modern networks raise the reference or set costs by hand.",
+    "**Areas keep it scalable.** A large OSPF network is split into areas around a backbone (area 0). Routers hold full detail only for their own area; **area border routers** summarise other areas' prefixes. This limits flooding scope, database size and how often Dijkstra must run. IS-IS uses levels for the same purpose."
+   ],
+   "examples": [
+    {
+     "title": "Dijkstra step by step",
+     "level": "basic",
+     "problem": "Links: A-B 2, A-C 5, B-C 1, B-D 4, C-D 2, C-E 6, D-E 1, D-F 5, E-F 2. Run Dijkstra from A, showing which router becomes final at each step and the tentative distances after relaxing its links.",
+     "solution": "| Step | Final | Tentative after relaxing |\n|---|---|---|\n| 1 | A (0) | B 2, C 5 |\n| 2 | B (2) | C 3 (2 + 1 beats 5), D 6 |\n| 3 | C (3) | D 5 (3 + 2 beats 6), E 9 |\n| 4 | D (5) | E 6 (5 + 1 beats 9), F 10 |\n| 5 | E (6) | F 8 (6 + 2 beats 10) |\n| 6 | F (8) | none |\n\nFinal distances: B 2, C 3, D 5, E 6, F 8. The tree is the chain A-B-C-D-E-F: each improvement replaced a direct but expensive link (A-C 5, B-D 4, C-E 6, D-F 5) with a path through the router just finalised. Each router became final exactly when it was the closest unvisited one; with non-negative costs it can never get cheaper later, which is why Dijkstra is correct.",
+     "code": {
+      "lang": "python",
+      "src": "import heapq\n\nedges = [(\"A\", \"B\", 2), (\"A\", \"C\", 5), (\"B\", \"C\", 1), (\"B\", \"D\", 4), (\"C\", \"D\", 2),\n         (\"C\", \"E\", 6), (\"D\", \"E\", 1), (\"D\", \"F\", 5), (\"E\", \"F\", 2)]\ngraph = {}\nfor a, b, w in edges:\n    graph.setdefault(a, {})[b] = w\n    graph.setdefault(b, {})[a] = w\n\ndist = {n: float(\"inf\") for n in graph}\ndist[\"A\"] = 0\ndone, heap, step = set(), [(0, \"A\")], 0\nwhile heap:\n    d, u = heapq.heappop(heap)\n    if u in done:\n        continue\n    done.add(u)\n    for v, w in graph[u].items():\n        if v not in done and d + w < dist[v]:\n            dist[v] = d + w\n            heapq.heappush(heap, (dist[v], v))\n    step += 1\n    tentative = \", \".join(f\"{n} {dist[n]}\" for n in sorted(graph) if n not in done and dist[n] < float(\"inf\"))\n    print(f\"step {step}: final {u} ({d}); tentative: {tentative or 'none'}\")\n",
+      "output": "step 1: final A (0); tentative: B 2, C 5\nstep 2: final B (2); tentative: C 3, D 6\nstep 3: final C (3); tentative: D 5, E 9\nstep 4: final D (5); tentative: E 6, F 10\nstep 5: final E (6); tentative: F 8\nstep 6: final F (8); tentative: none"
+     }
+    },
+    {
+     "title": "From shortest-path tree to forwarding table",
+     "level": "exam",
+     "problem": "Area links (OSPF costs): R1-R2 2, R1-R3 1, R2-R4 3, R3-R4 5, R3-R5 2, R5-R4 1, R2-R6 1, R4-R6 2. Compute R1's shortest-path tree and its forwarding table (destination, cost, next hop).",
+     "solution": "Dijkstra from R1:\n1. R1 final (0): tentative R3 1, R2 2.\n2. R3 final (1): R5 3, R4 6 (1 + 5).\n3. R2 final (2): R4 5 (2 + 3, better than 6), R6 3.\n4. R5 final (3): R4 4 (3 + 1, better than 5). R6 final (3): R4 via R6 would be 5, no change.\n5. R4 final (4).\n\n| Destination | Cost | Path | Next hop |\n|---|---|---|---|\n| R2 | 2 | R1-R2 | R2 |\n| R3 | 1 | R1-R3 | R3 |\n| R4 | 4 | R1-R3-R5-R4 | R3 |\n| R5 | 3 | R1-R3-R5 | R3 |\n| R6 | 3 | R1-R2-R6 | R2 |\n\nThe forwarding table keeps only the next hop. R4's best path uses three links even though R2-R4 is one link away from R2: total cost, not hop count, decides. The program derives the next hop by walking predecessors back toward R1.",
+     "code": {
+      "lang": "python",
+      "src": "import heapq\n\nedges = [(\"R1\", \"R2\", 2), (\"R1\", \"R3\", 1), (\"R2\", \"R4\", 3), (\"R3\", \"R4\", 5),\n         (\"R3\", \"R5\", 2), (\"R5\", \"R4\", 1), (\"R2\", \"R6\", 1), (\"R4\", \"R6\", 2)]\ngraph = {}\nfor a, b, w in edges:\n    graph.setdefault(a, {})[b] = w\n    graph.setdefault(b, {})[a] = w\n\ndef spf(src):\n    dist = {n: float(\"inf\") for n in graph}\n    prev = {n: None for n in graph}\n    dist[src], heap = 0, [(0, src)]\n    while heap:\n        d, u = heapq.heappop(heap)\n        if d > dist[u]:\n            continue\n        for v, w in graph[u].items():\n            if d + w < dist[v]:\n                dist[v], prev[v] = d + w, u\n                heapq.heappush(heap, (dist[v], v))\n    return dist, prev\n\ndist, prev = spf(\"R1\")\nfor dst in sorted(graph):\n    if dst == \"R1\":\n        continue\n    path, n = [dst], dst\n    while prev[n] != \"R1\":\n        n = prev[n]\n        path.append(n)\n    print(f\"{dst}: cost {dist[dst]}, next hop {path[-1]}, path R1-{'-'.join(reversed(path))}\")\n",
+      "output": "R2: cost 2, next hop R2, path R1-R2\nR3: cost 1, next hop R3, path R1-R3\nR4: cost 4, next hop R3, path R1-R3-R5-R4\nR5: cost 3, next hop R3, path R1-R3-R5\nR6: cost 3, next hop R2, path R1-R2-R6"
+     }
+    },
+    {
+     "title": "The reference bandwidth trap",
+     "level": "tricky",
+     "problem": "R1 reaches R4 three ways: directly over a 100 Mb/s link; via R2 over two 10 Gb/s links; via R3 over two 1 Gb/s links. With OSPF cost = reference / bandwidth (minimum 1), which path is chosen with the classic 100 Mb/s reference, and with a 100 Gb/s reference?",
+     "solution": "**Reference 100 Mb/s.** Every link of 100 Mb/s or faster costs 1:\n- direct: 1\n- via R2: 1 + 1 = 2\n- via R3: 1 + 1 = 2\nThe **100 Mb/s direct link wins**, so the slowest link carries all traffic, and the 10 Gb/s path sits idle. A disaster that looks fine in configuration review.\n\n**Reference 100 Gb/s.** Costs: 100 Mb/s = 1,000; 1 Gb/s = 100; 10 Gb/s = 10.\n- direct: 1,000\n- via R2: 10 + 10 = **20**\n- via R3: 100 + 100 = 200\nThe 10 Gb/s path wins, as intended.\n\nThe reference must be at least as large as the fastest link and identical on every router in the area, otherwise routers compute costs differently. Many operators instead set interface costs explicitly.",
+     "code": {
+      "lang": "python",
+      "src": "import heapq\n\nlinks = [(\"R1\", \"R4\", 100e6), (\"R1\", \"R2\", 10e9), (\"R2\", \"R4\", 10e9),\n         (\"R1\", \"R3\", 1e9), (\"R3\", \"R4\", 1e9)]\n\ndef best_path(reference):\n    graph = {}\n    for a, b, bw in links:\n        cost = max(1, int(reference // bw))\n        graph.setdefault(a, {})[b] = cost\n        graph.setdefault(b, {})[a] = cost\n    heap, seen = [(0, [\"R1\"])], set()\n    while heap:\n        d, path = heapq.heappop(heap)\n        u = path[-1]\n        if u == \"R4\":\n            return d, path\n        if u in seen:\n            continue\n        seen.add(u)\n        for v, w in graph[u].items():\n            heapq.heappush(heap, (d + w, path + [v]))\n\nfor ref in (100e6, 100e9):\n    cost, path = best_path(ref)\n    print(f\"reference {ref / 1e9:g} Gb/s: best {'-'.join(path)} with cost {cost}\")\n",
+      "output": "reference 0.1 Gb/s: best R1-R4 with cost 1\nreference 100 Gb/s: best R1-R2-R4 with cost 20"
+     }
+    }
+   ],
+   "exam_angle": "The core question is a Dijkstra trace: a weighted graph, a source router, and a table of tentative distances per step, ending with the shortest-path tree and the forwarding table (next hop per destination). Work methodically: finalise the smallest tentative distance, relax its links, record predecessors, and break ties consistently. Concept questions compare link-state with distance-vector (whole map versus neighbours' claims; fast loop-free convergence versus count to infinity; more memory and CPU). OSPF specifics: hellos, LSAs, flooding, LSDB, areas with backbone area 0, cost from reference bandwidth. Traps: treating OSPF cost as hop count, saying link-state routers send their routing tables, and forgetting that only the first hop goes in the forwarding table. Have ready: **flood your own links, build the same map, run Dijkstra from yourself, install first hops.**",
+   "practice": [
+    {
+     "q": "Run Dijkstra from S on: S-A 4, S-B 1, B-A 2, A-T 1, B-T 6. Give the order routers become final and the cost to T.",
+     "hint": "Always finalise the smallest tentative distance.",
+     "solution": "1. S final (0): A 4, B 1.\n2. B final (1): A 3 (1 + 2), T 7 (1 + 6).\n3. A final (3): T 4 (3 + 1).\n4. T final (4).\nOrder: S, B, A, T. Cost to T = **4** via S-B-A-T; next hop from S is B."
+    },
+    {
+     "q": "What is the OSPF cost of a 1 Gb/s interface with reference bandwidth 10 Gb/s, and of a 40 Gb/s interface?",
+     "hint": "Cost = reference / bandwidth, rounded down, minimum 1.",
+     "solution": "1 Gb/s: 10 / 1 = **10**. 40 Gb/s: 10 / 40 = 0.25, rounded down to 0, but the minimum is 1, so **1**. Note that 10 Gb/s also gets 1, so the reference should be raised (for example to 100 Gb/s) to tell 10 Gb/s and 40 Gb/s apart."
+    },
+    {
+     "q": "Why does a link-state network not count to infinity when a link fails?",
+     "hint": "Compare first-hand facts with second-hand claims.",
+     "solution": "Routers never advertise conclusions about distant destinations; each floods only facts about its own links. When a link fails, the routers at both ends flood new LSAs without it, every router updates the same database and recomputes from scratch. No router can keep believing a stale path learned from a neighbour, because paths are not learned from neighbours at all. Transient micro-loops can occur for milliseconds while routers update at slightly different times, but there is no counting."
+    },
+    {
+     "q": "An OSPF area has 400 routers and the network team sees CPU spikes on every link flap. What does OSPF do on each flap, and how do areas help?",
+     "hint": "What runs on every topology change, and over what?",
+     "solution": "Each flap generates new LSAs that flood to all 400 routers, and every router reruns its shortest-path computation over the whole area database. Frequent flaps mean repeated floods and computations on every router. Splitting the network into several areas around a backbone limits flooding to the affected area and lets area border routers advertise summaries to the rest, so a flap in one area triggers full recomputation only there. Also: dampen flapping links, use SPF throttling timers, and fix the unstable link."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How does link-state routing such as OSPF build its routing table?",
+     "a": "Routers first discover neighbours with hello packets. Each router then describes its own links and their costs in a link-state advertisement and floods it reliably through the area, so every router ends up with an identical link-state database, a complete map. Each router independently runs Dijkstra's shortest-path algorithm with itself as the root, producing a shortest-path tree, and installs the first hop toward each destination in its forwarding table. When a link changes, only new advertisements are flooded and every router recomputes. OSPF derives costs from bandwidth and splits large networks into areas."
+    },
+    {
+     "level": "intermediate",
+     "q": "Compare distance-vector and link-state routing.",
+     "a": "Distance-vector routers share their computed distances only with neighbours and trust their claims; link-state routers flood first-hand facts about their own links to everyone and compute paths themselves from a full map. As a result link-state converges faster and without count to infinity, and every router can reason about the whole topology, which supports features like traffic engineering. The costs are more memory for the database, CPU for shortest-path runs and more complex flooding and area design. Distance-vector is simpler and lighter. In practice, OSPF and IS-IS dominate interior routing, and BGP extends distance-vector ideas between organisations."
+    },
+    {
+     "level": "senior",
+     "q": "How do you make an OSPF or IS-IS network converge in well under a second after a link failure?",
+     "a": "Detection is usually the slowest part, so use fast failure detection such as bidirectional forwarding detection or carrier-loss signalling instead of waiting for hello dead timers. Then tune throttling: originate and flood LSAs immediately for the first event, run SPF after a short initial delay with exponential back-off for storms. Use incremental SPF where supported, and precompute loop-free alternates or remote alternates so the data plane switches to a backup next hop in tens of milliseconds while the control plane recomputes. Keep areas sensibly sized, and test with failure injection."
+    }
+   ],
+   "remember": [
+    "Link-state: flood facts about your own links; everyone builds the same map.",
+    "Each router runs Dijkstra from itself and installs only the first hop.",
+    "Dijkstra: finalise the closest unvisited node, relax its links, repeat.",
+    "OSPF cost = reference bandwidth / link bandwidth; raise the reference for fast links.",
+    "Areas limit flooding and computation in large networks."
+   ]
+  },
+  "bgp": {
+   "first_principles": "Interior protocols like OSPF assume one owner who wants the shortest path and trusts every router. Between organisations neither holds. Network A will not reveal its internal map to competitor B, and it does not want the shortest path: it wants the path that its contracts make cheapest, that keeps customers' traffic off paid links, and that obeys agreements about what it will carry for whom. And it cannot trust what others announce.\n\n**BGP (Border Gateway Protocol)** is the answer: the routing protocol between **autonomous systems**. Instead of costs, a BGP route carries the full list of ASes it has crossed (the **AS path**) plus attributes that operators use to express policy. Routers choose by policy first and path length later, and reject any route that already contains their own AS. The costs: slow convergence by design, complex configuration, and a trust model so weak that a single mistaken announcement can misdirect traffic worldwide.",
+   "intuition": "Think of BGP as a diplomatic message chain. Each country passes on statements like: \"Prefix `203.0.113.0/24` can be reached through us; the message has passed through countries 64500 and 64501.\" Every country decides by its own policy whether to accept the route, how much to like it, and whether to pass it on to which neighbours. A country that sees its own name already in the chain discards the message, which prevents loops.\n\nNobody computes a global optimum; each AS makes the choice that suits it, and the internet's paths are the sum of those choices.",
+   "steps": [
+    "**Sessions run over TCP between configured peers.** BGP speakers open a TCP session on port 179 with each **neighbour** (peer) they are configured for: nothing is discovered automatically. A session between different ASes is **eBGP**; between routers of the same AS it is **iBGP**, which distributes externally learned routes inside the AS.",
+    "**Updates announce and withdraw prefixes with attributes.** An UPDATE message announces prefixes with path attributes (AS_PATH, NEXT_HOP, LOCAL_PREF, MED, communities) or withdraws prefixes that are no longer reachable. After the initial exchange, only changes are sent, plus periodic keepalives.",
+    "**The AS path prevents loops and gives a rough distance.** Each AS prepends its own number when it announces a route to an eBGP peer. A router discards any route whose AS_PATH already contains its own AS. Path length (number of ASes) is used as a tie-breaker, not as a real measure of delay or bandwidth.",
+    "**Best-path selection follows policy first.** Simplified order: highest **LOCAL_PREF** (set by the receiving AS to express business preference, such as customer over peer over provider); shortest AS_PATH; lowest origin type; lowest **MED** (a hint from a neighbouring AS about which entry point it prefers, compared between routes from the same AS); eBGP over iBGP; lowest internal cost to the next hop; then tie-breakers such as lowest router ID.",
+    "**Policy is applied with filters.** Inbound filters decide which routes to accept and set LOCAL_PREF. Outbound filters decide what to announce to whom: customers' routes to everyone, peers' and providers' routes only to customers. Operators influence how others reach them with **AS-path prepending** (repeating their own AS to make a path look longer), MED and communities agreed with neighbours.",
+    "**BGP trusts announcements unless told otherwise.** Without filtering, any AS can announce any prefix. Longest-prefix match then makes a more specific bogus announcement attract traffic everywhere it propagates: a **hijack** or a **route leak**. Defences: prefix filters built from registry data, maximum-prefix limits, and **RPKI route origin validation**, where cryptographically signed records state which AS may originate a prefix and up to what length."
+   ],
+   "examples": [
+    {
+     "title": "Running the best-path decision",
+     "level": "basic",
+     "problem": "A router in AS 64999 has four routes to `198.51.100.0/24`: R1 path 64500 64510, LOCAL_PREF 100, eBGP; R2 path 64501, LOCAL_PREF 100, eBGP; R3 path 64502 64520 64530, LOCAL_PREF 200, iBGP; R4 path 64999 64503 (contains our own AS). Which route is chosen, and what if R3 disappears?",
+     "solution": "1. **R4 is discarded**: its AS_PATH contains our own AS 64999, so accepting it would create a loop.\n2. Highest LOCAL_PREF: R3 has 200, the others 100. **R3 wins**, despite having the longest AS path and being learned over iBGP. Policy (for example, R3 comes through a paying customer) beats distance.\n3. If R3 disappears: R1 and R2 tie on LOCAL_PREF 100. Shortest AS_PATH: R2 has 1 AS, R1 has 2. **R2 wins**.\n\nThe decision is a sequence of tie-breakers: a later step is looked at only if every earlier step tied.",
+     "code": {
+      "lang": "python",
+      "src": "ME = 64999\nroutes = [\n    {\"name\": \"R1\", \"path\": [64500, 64510], \"pref\": 100, \"ebgp\": True},\n    {\"name\": \"R2\", \"path\": [64501], \"pref\": 100, \"ebgp\": True},\n    {\"name\": \"R3\", \"path\": [64502, 64520, 64530], \"pref\": 200, \"ebgp\": False},\n    {\"name\": \"R4\", \"path\": [ME, 64503], \"pref\": 100, \"ebgp\": True},\n]\n\ndef best(candidates):\n    usable = [r for r in candidates if ME not in r[\"path\"]]\n    return min(usable, key=lambda r: (-r[\"pref\"], len(r[\"path\"]), not r[\"ebgp\"]))\n\nprint(\"rejected (loop):\", [r[\"name\"] for r in routes if ME in r[\"path\"]])\nprint(\"best:\", best(routes)[\"name\"])\nprint(\"best without R3:\", best([r for r in routes if r[\"name\"] != \"R3\"])[\"name\"])\n",
+      "output": "rejected (loop): ['R4']\nbest: R3\nbest without R3: R2"
+     }
+    },
+    {
+     "title": "Steering inbound traffic with prepending",
+     "level": "exam",
+     "problem": "AS 65010 has two providers: primary P1 (AS 64601) and backup P2 (AS 64602). Both connect to a large network T (AS 64700). AS 65010 announces `192.0.2.0/24` to both, prepending its own AS three extra times toward P2. Which AS_PATH does T receive from each provider, and which does it prefer? What happens if P1's link fails?",
+     "solution": "1. Toward P1, AS 65010 sends path `65010`. P1 prepends itself when announcing to T: **`64601 65010`** (length 2).\n2. Toward P2, AS 65010 sends `65010 65010 65010 65010` (its own AS plus three extra copies). P2 announces to T: **`64602 65010 65010 65010 65010`** (length 5).\n3. Assuming equal LOCAL_PREF at T, the shorter path wins: T sends traffic for `192.0.2.0/24` via **P1**.\n4. If the P1 link fails, P1 withdraws the route and T falls back to the longer path via **P2**: the backup still works.\n\nCaveat: prepending only influences ASes that tie on LOCAL_PREF. If P2 is T's paying customer and P1 only a peer, T's higher LOCAL_PREF for customer routes will pick P2 regardless of length. Communities agreed with providers give stronger control.",
+     "code": {
+      "lang": "python",
+      "src": "origin = 65010\nseen_by_T = {\n    \"via P1\": [64601] + [origin],\n    \"via P2\": [64602] + [origin] * 4,          # 1 + 3 prepends\n}\nfor name, path in seen_by_T.items():\n    print(f\"{name}: AS_PATH {' '.join(map(str, path))} (length {len(path)})\")\nprint(\"T prefers:\", min(seen_by_T, key=lambda k: len(seen_by_T[k])))\ndel seen_by_T[\"via P1\"]                          # primary link fails, route withdrawn\nprint(\"after P1 withdraws:\", min(seen_by_T, key=lambda k: len(seen_by_T[k])))\n",
+      "output": "via P1: AS_PATH 64601 65010 (length 2)\nvia P2: AS_PATH 64602 65010 65010 65010 65010 (length 5)\nT prefers: via P1\nafter P1 withdraws: via P2"
+     }
+    },
+    {
+     "title": "A more-specific hijack and origin validation",
+     "level": "tricky",
+     "problem": "AS 64510 legitimately originates `203.0.112.0/22`, with a signed origin record allowing AS 64510 up to /22. AS 64666 announces `203.0.113.0/24`. Where does traffic for `203.0.113.10` go at a router without origin validation, and at one that drops invalid routes? What about `203.0.114.1`?",
+     "solution": "**Without validation.**\n1. Both routes are in the table; `203.0.113.10` lies inside both the /22 (`203.0.112.0` to `203.0.115.255`) and the /24.\n2. Longest-prefix match picks the **/24, toward AS 64666**: AS paths are not even compared, because the prefixes differ. A quarter of the victim's block is hijacked wherever the /24 propagates.\n3. `203.0.114.1` is outside the /24 and still goes to AS 64510.\n\n**With origin validation (drop invalid).**\n1. The /24 is covered by the signed record for `203.0.112.0/22`, but its origin AS (64666) is not authorised and /24 exceeds the maximum length /22: **invalid**, dropped.\n2. Only the /22 remains: `203.0.113.10` goes to **AS 64510**.\n\nLimit: validation checks only the origin AS. An attacker who forges a path ending in 64510 passes origin validation; path validation needs further mechanisms.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\n\nroa = {\"prefix\": ipaddress.ip_network(\"203.0.112.0/22\"), \"asn\": 64510, \"maxlen\": 22}\nrib = [(\"203.0.112.0/22\", 64510), (\"203.0.113.0/24\", 64666)]\n\ndef valid(prefix, origin):\n    net = ipaddress.ip_network(prefix)\n    if not net.subnet_of(roa[\"prefix\"]):\n        return True                               # not covered: unknown, kept\n    return origin == roa[\"asn\"] and net.prefixlen <= roa[\"maxlen\"]\n\ndef lookup(table, dst):\n    ip = ipaddress.ip_address(dst)\n    hits = [(ipaddress.ip_network(p), o) for p, o in table if ip in ipaddress.ip_network(p)]\n    net, origin = max(hits, key=lambda h: h[0].prefixlen)\n    return f\"{net} origin AS{origin}\"\n\nchecked = [(p, o) for p, o in rib if valid(p, o)]\nfor dst in (\"203.0.113.10\", \"203.0.114.1\"):\n    print(f\"{dst}: no validation -> {lookup(rib, dst)}; with validation -> {lookup(checked, dst)}\")\n",
+      "output": "203.0.113.10: no validation -> 203.0.113.0/24 origin AS64666; with validation -> 203.0.112.0/22 origin AS64510\n203.0.114.1: no validation -> 203.0.112.0/22 origin AS64510; with validation -> 203.0.112.0/22 origin AS64510"
+     }
+    }
+   ],
+   "exam_angle": "Expect best-path questions: several routes with LOCAL_PREF, AS_PATH and MED, and you pick the winner by walking the decision order (local preference before path length is the classic trap). Expect loop prevention (reject paths containing your own AS), eBGP versus iBGP, TCP port 179, and policy concepts: why BGP is a policy protocol rather than a shortest-path protocol, prepending to influence inbound traffic, and why a more specific announcement wins. Security questions cover hijacks and route leaks and how filtering and RPKI help. Traps: \"BGP chooses the fastest path\", \"BGP discovers neighbours automatically\", and \"a shorter AS path always wins\". Have ready: **BGP links autonomous systems with policy; the AS path stops loops; local preference first, then AS-path length; longest prefix still rules forwarding.**",
+   "practice": [
+    {
+     "q": "Two routes for the same prefix: route A has LOCAL_PREF 150 and AS_PATH length 4; route B has LOCAL_PREF 150 and AS_PATH length 2; route C has LOCAL_PREF 90 and length 1. Which is chosen?",
+     "hint": "Local preference first, then path length.",
+     "solution": "Highest LOCAL_PREF is 150, shared by A and B, so C is eliminated despite its shortest path. Between A and B, the shorter AS_PATH wins: **B**."
+    },
+    {
+     "q": "A router in AS 64512 receives a route with AS_PATH `64600 64512 64700`. What does it do and why?",
+     "hint": "Look for your own AS number.",
+     "solution": "It **rejects** the route: its own AS 64512 appears in the path, meaning the announcement has already passed through AS 64512. Accepting it would create a routing loop. This check is BGP's main loop-prevention mechanism for eBGP."
+    },
+    {
+     "q": "A small company with one provider wonders whether it needs BGP. When does it, and when is a static default enough?",
+     "hint": "Think about multiple providers and owned address space.",
+     "solution": "With a single provider and provider-assigned addresses, a static default route toward the provider is enough; the provider announces the company's addresses as part of its own block. BGP becomes useful when the company connects to **two or more providers** and wants automatic failover and control over inbound and outbound paths, usually with its own provider-independent prefix and AS number. Then it announces its prefix to both providers and receives defaults or full routes from them."
+    },
+    {
+     "q": "A customer AS accidentally re-announces all routes it learned from provider P1 to provider P2, and P2 accepts them. Explain what happens to traffic and which safeguards would have stopped it.",
+     "hint": "This is a route leak, a policy violation, not a hijack.",
+     "solution": "P2 now sees routes to much of the internet with the customer in the path. Because providers usually give customer routes the highest LOCAL_PREF, P2 prefers them and sends traffic for those destinations through the small customer, which forwards it via P1. The customer's links congest, traffic suffers loss and delay, and P2's other customers may follow the same path. Safeguards: P2 filtering the customer to only the customer's own registered prefixes, maximum-prefix limits on the session that shut it down when far too many routes arrive, the customer's own outbound filters (announce only its own prefixes to providers), and newer role-based leak prevention."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is BGP, and why is it different from interior protocols like OSPF?",
+     "a": "BGP is the protocol that exchanges reachability between autonomous systems, the independently run networks that make up the internet. Interior protocols find the lowest-cost path inside one trusted administration. BGP instead carries the full AS path for loop prevention and lets each AS apply its own policy through attributes like local preference and through filters, because business relationships matter more than shortest paths. Peers are configured explicitly over TCP port 179, updates are incremental, and it scales to around a million prefixes. It converges more slowly and relies heavily on operator filtering for safety."
+    },
+    {
+     "level": "intermediate",
+     "q": "How can an organisation influence which of its two providers the rest of the internet uses to reach it?",
+     "a": "Inbound traffic is controlled by what you announce, and you only influence others' choices. Options: AS-path prepending toward the backup provider, which works on networks that tie on local preference; announcing more-specific prefixes through the preferred provider, which works widely because of longest-prefix match but adds routes to the global table and can be filtered; MED toward a single provider with several links; and provider-supported communities that make the provider lower its local preference for your route. Outbound traffic is easier: set local preference on routes learned from each provider. Results should be verified from external looking glasses."
+    },
+    {
+     "level": "senior",
+     "q": "What are BGP hijacks and route leaks, and how would you protect your network and your announcements?",
+     "a": "A hijack is an announcement of someone else's prefix, often more specific, attracting their traffic; a route leak is the propagation of routes beyond their intended scope, such as a customer re-announcing one provider's routes to another. Protection: create signed origin records for your prefixes with accurate maximum lengths, and enable route origin validation that drops invalid routes. Filter customers and peers to registered prefixes, apply maximum-prefix limits, use role or community-based leak prevention, and filter your own outbound announcements. Monitor public route collectors for unexpected origins of your prefixes and keep contacts ready, because response speed matters."
+    }
+   ],
+   "remember": [
+    "BGP connects autonomous systems and chooses by policy, not by speed.",
+    "Peers are configured explicitly over TCP 179; eBGP between ASes, iBGP inside.",
+    "An AS rejects any route whose AS_PATH contains its own number.",
+    "Best path: highest local preference, then shortest AS path, then the rest.",
+    "A more specific announcement wins everywhere it spreads: filter and validate origins."
+   ]
+  },
+  "eigrp-isis": {
+   "first_principles": "By the late 1980s network operators were stuck between two choices. RIP was simple but slow, loop-prone and blind to bandwidth. Link-state protocols were fast but heavier and harder to design well. Two different answers appeared.\n\n**EIGRP** kept the distance-vector model of telling neighbours your distances, but replaced periodic full updates and count to infinity with **DUAL**, an algorithm that only accepts backup routes it can prove are loop-free, and a metric built from bandwidth and delay. **IS-IS**, designed for a different network stack and later extended to carry IP, is a link-state protocol like OSPF, but it runs directly on the link layer and has a simple, extensible format, which made it the favourite of large providers and data centres. The cost of EIGRP is a protocol long tied to one vendor's equipment; the cost of IS-IS is less familiarity in enterprise networks.",
+   "intuition": "EIGRP is a cautious traveller who keeps, for every destination, not just the best route but a list of backup routes, and only trusts a backup if that neighbour is **already closer** to the destination than the traveller's own best distance. Someone closer than you cannot be routing back through you, so switching to them cannot create a loop.\n\nIS-IS is a link-state surveyor that speaks a language older than IP. It floods its link facts and runs Dijkstra like OSPF, but because it does not ride inside IP, it keeps working even while IP addressing is being changed underneath it.",
+   "steps": [
+    "**EIGRP is an advanced distance-vector protocol.** Neighbours form adjacencies with hellos, exchange full tables once, then send only **bounded, partial updates** when something changes. Each router stores, in a **topology table**, every neighbour's advertised distance to each destination, not only the best one.",
+    "**The EIGRP metric combines bandwidth and delay.** With default weights, metric = 256 x (10,000,000 / lowest bandwidth on the path in kb/s + total delay in tens of microseconds). The bandwidth term is set by the slowest link; the delay term adds up along the path. Lower is better. Load and reliability can be included but rarely are.",
+    "**Successor, feasible distance and reported distance.** A neighbour's **reported distance (RD)** is its own metric to the destination. The router's total through that neighbour is link metric plus RD. The best total is the **feasible distance (FD)**, and the neighbour giving it is the **successor**, installed in the routing table.",
+    "**The feasibility condition guarantees loop-free backups.** A neighbour is a **feasible successor** if its RD is strictly less than the router's FD: it is closer to the destination than we are, so its path cannot pass through us. When the successor fails, a feasible successor is installed immediately, without asking anyone. If none exists, the route goes **active**: the router queries its neighbours and waits for replies, which is slower.",
+    "**IS-IS is link-state over the link layer.** Routers (intermediate systems) exchange hellos and flood **link-state PDUs** describing their adjacencies and prefixes, build a database and run Dijkstra, like OSPF. IS-IS packets are carried directly in link-layer frames, not in IP, so a misconfigured IP address cannot break the routing protocol itself, and new address families (IPv6) were added through extensible TLV fields.",
+    "**IS-IS scales with levels.** **Level 1** routers know the topology of their own area; **Level 2** routers form the backbone between areas; routers can be both (L1/L2). Large providers often run a single flat Level 2 domain, relying on efficient flooding. A common pairing in big networks is IS-IS for the internal topology plus BGP for customer and internet routes."
+   ],
+   "examples": [
+    {
+     "title": "Comparing paths with the EIGRP metric",
+     "level": "basic",
+     "problem": "Compute the classic EIGRP metric for three paths to the same network: (A) three 1 Gb/s links, each with 10 µs delay; (B) one 100 Mb/s link with 100 µs delay; (C) two 10 Gb/s links, each 10 µs delay. Which is preferred?",
+     "solution": "Metric = 256 x (10,000,000 / min bandwidth in kb/s + total delay in µs / 10).\n\n| Path | Bandwidth term | Delay term | Metric |\n|---|---|---|---|\n| A | 10^7 / 1,000,000 = 10 | 30 / 10 = 3 | 256 x 13 = **3,328** |\n| B | 10^7 / 100,000 = 100 | 100 / 10 = 10 | 256 x 110 = **28,160** |\n| C | 10^7 / 10,000,000 = 1 | 20 / 10 = 2 | 256 x 3 = **768** |\n\nC is preferred, then A, then B. Unlike RIP, the one-hop path B loses because its slowest link dominates the bandwidth term. Note that above 10 Gb/s the classic bandwidth term cannot fall below 1, so newer \"wide\" metrics use a larger scale for fast links.",
+     "code": {
+      "lang": "python",
+      "src": "def eigrp(min_bw_kbps, delays_us):\n    return 256 * (10_000_000 // min_bw_kbps + sum(delays_us) // 10)\n\npaths = {\"A (3 x 1 Gb/s)\": (1_000_000, [10, 10, 10]),\n         \"B (1 x 100 Mb/s)\": (100_000, [100]),\n         \"C (2 x 10 Gb/s)\": (10_000_000, [10, 10])}\nmetrics = {name: eigrp(*p) for name, p in paths.items()}\nfor name, m in metrics.items():\n    print(f\"{name}: metric {m}\")\nprint(\"preferred:\", min(metrics, key=metrics.get))\n",
+      "output": "A (3 x 1 Gb/s): metric 3328\nB (1 x 100 Mb/s): metric 28160\nC (2 x 10 Gb/s): metric 768\npreferred: C (2 x 10 Gb/s)"
+     }
+    },
+    {
+     "title": "Successor and feasible successors",
+     "level": "exam",
+     "problem": "Router R has four neighbours toward network N (link metric to neighbour, neighbour's reported distance): B (10, 20), C (5, 35), D (25, 15), E (2, 45). Find the feasible distance, the successor, and the feasible successors. What happens when B fails?",
+     "solution": "Totals (link + RD): B 30, C 40, D 40, E 47.\n\n1. **FD = 30**, successor **B** (lowest total).\n2. Feasibility condition RD < FD (30):\n   - C: 35 < 30? No.\n   - D: 15 < 30? **Yes**: feasible successor.\n   - E: 45 < 30? No.\n3. When B fails, D is installed at once with total 40, no queries needed: convergence in milliseconds.\n\nNote that C has the same total (40) as D but is **not** a feasible successor: its RD 35 is larger than R's FD, so R cannot prove C's path does not run back through R. The condition looks at the neighbour's distance, not the total.",
+     "code": {
+      "lang": "python",
+      "src": "neighbours = {\"B\": (10, 20), \"C\": (5, 35), \"D\": (25, 15), \"E\": (2, 45)}\ntotal = {n: link + rd for n, (link, rd) in neighbours.items()}\nsuccessor = min(total, key=total.get)\nfd = total[successor]\nfeasible = [n for n, (link, rd) in neighbours.items() if n != successor and rd < fd]\nprint(\"totals:\", total)\nprint(\"feasible distance:\", fd, \"successor:\", successor)\nprint(\"feasible successors:\", feasible)\nbackup = min(feasible, key=total.get)\nprint(f\"B fails -> install {backup} at once (total {total[backup]})\")\n",
+      "output": "totals: {'B': 30, 'C': 40, 'D': 40, 'E': 47}\nfeasible distance: 30 successor: B\nfeasible successors: ['D']\nB fails -> install D at once (total 40)"
+     }
+    },
+    {
+     "title": "When no backup qualifies",
+     "level": "tricky",
+     "problem": "Continue: after B fails, D also fails. Only C (5, 35) and E (2, 45) remain. Neither satisfied the feasibility condition. What does R do, what is the new route, and why is the condition deliberately conservative?",
+     "solution": "1. No feasible successor remains, so R cannot switch locally. The route goes **active**: R sends queries to its neighbours asking for their current distance, and waits for all replies.\n2. C and E reply with their distances (35 and 45, if their paths do not depend on R). R recomputes: totals C 40, E 47. New successor **C**, new FD **40**.\n3. Now E's RD 45 is not less than 40, so E is still not a feasible successor; R has a route but no instant backup.\n\nWhy conservative: C's path might well have been loop-free all along, but R had no proof. A neighbour with RD at least as large as R's own FD could be routing through R, so switching to it could create a loop. DUAL accepts slower convergence in this case in exchange for **never** forming a loop. Large query scopes caused trouble in big networks (\"stuck in active\"), which designers limit with summarisation and stub routers.",
+     "code": {
+      "lang": "python",
+      "src": "neighbours = {\"C\": (5, 35), \"E\": (2, 45)}          # B and D have failed\nold_fd = 30\nfeasible = [n for n, (link, rd) in neighbours.items() if rd < old_fd]\nprint(\"feasible successors under old FD 30:\", feasible or \"none -> route goes active, send queries\")\nreplies = neighbours                               # neighbours answer with their distances\ntotal = {n: link + rd for n, (link, rd) in replies.items()}\nsucc = min(total, key=total.get)\nfd = total[succ]\nbackups = [n for n, (link, rd) in replies.items() if n != succ and rd < fd]\nprint(f\"after replies: successor {succ}, new FD {fd}, feasible successors {backups or 'none'}\")\n",
+      "output": "feasible successors under old FD 30: none -> route goes active, send queries\nafter replies: successor C, new FD 40, feasible successors none"
+     }
+    }
+   ],
+   "exam_angle": "Expect classification (\"EIGRP is distance-vector, advanced or hybrid; IS-IS is link-state\"), comparisons of RIP, OSPF, EIGRP and IS-IS (metric, algorithm, convergence, typical use), and EIGRP calculations: the composite metric from bandwidth and delay, and the successor/feasible successor table from reported and feasible distances. Traps: calling EIGRP link-state; applying the feasibility condition to totals instead of reported distances; using `<=` instead of strict `<`; forgetting that the slowest link sets the bandwidth term while delays add up; and saying IS-IS runs over IP. Have ready: **EIGRP: bandwidth plus delay metric, DUAL, feasible successor if RD < FD gives instant loop-free failover; IS-IS: link-state over the link layer with levels, popular in large provider and data-centre networks.**",
+   "practice": [
+    {
+     "q": "Compute the classic EIGRP metric of a path whose slowest link is 10 Mb/s and whose delays total 1,100 µs.",
+     "hint": "256 x (10^7 / bw_kbps + delay_us / 10).",
+     "solution": "Bandwidth term: 10,000,000 / 10,000 = 1,000. Delay term: 1,100 / 10 = 110. Metric = 256 x (1,000 + 110) = 256 x 1,110 = **284,160**."
+    },
+    {
+     "q": "FD to a destination is 50. Neighbour X reports 50, neighbour Y reports 49, neighbour Z reports 12. Which are feasible successors?",
+     "hint": "Strictly less than FD.",
+     "solution": "The condition is RD < FD, strictly. X: 50 < 50 is false: not feasible. Y: 49 < 50: **feasible**. Z: 12 < 50: **feasible**. (Which of Y and Z becomes the new successor on failure depends on their totals: link metric plus RD.)"
+    },
+    {
+     "q": "Give two reasons a large service provider might choose IS-IS over OSPF for its core.",
+     "hint": "Think about transport and extensibility.",
+     "solution": "(1) IS-IS runs directly over the link layer, not over IP, so the routing protocol itself is independent of IP addressing problems and both IPv4 and IPv6 are carried in one instance. (2) Its TLV-based format extends easily (traffic engineering, segment routing, new address families), and it supports large flat Level 2 domains with efficient flooding. Operational familiarity and existing tooling also matter: many provider teams standardised on it."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What makes EIGRP different from RIP?",
+     "a": "Both are distance-vector in spirit, since routers learn from neighbours' distances, but EIGRP fixes RIP's weaknesses. Its metric combines the slowest link's bandwidth with the total delay instead of hop count. It sends updates only when something changes, to the neighbours that need them. Its DUAL algorithm keeps a topology table of all neighbours' reported distances and precomputes feasible successors, backups proven loop-free, so failover is often immediate and count to infinity does not occur. The trade-offs: more state per router, and query storms in large designs without summarisation."
+    },
+    {
+     "level": "intermediate",
+     "q": "Explain EIGRP's feasibility condition and why it prevents loops.",
+     "a": "A neighbour qualifies as a feasible successor only if its reported distance, its own metric to the destination, is strictly less than our feasible distance, our best metric. If the neighbour is closer to the destination than we are, its path cannot go through us, because any path through us would cost at least our distance plus a link. So switching to it cannot create a loop. The condition is sufficient but not necessary: some loop-free neighbours fail it, and then the router must query neighbours before choosing, which is slower but still safe."
+    },
+    {
+     "level": "senior",
+     "q": "IS-IS and OSPF are both link-state. How would you choose between them for a new network?",
+     "a": "Functionally they are close: both flood link state, run shortest-path-first, support areas or levels, fast convergence, traffic engineering and segment routing. I would weigh operational factors: team skills and tooling, vendor support for needed features, and the existing estate. IS-IS runs over the link layer, carries IPv4 and IPv6 in one instance and extends cleanly, which suits large provider and data-centre fabrics. OSPF is ubiquitous in enterprises and well understood, but needs a separate version for IPv6. For a large flat backbone I would lean IS-IS; for an enterprise with OSPF expertise, OSPF."
+    }
+   ],
+   "remember": [
+    "EIGRP is advanced distance-vector; IS-IS is link-state.",
+    "EIGRP metric: slowest bandwidth plus total delay; lower wins.",
+    "Feasible successor: reported distance strictly less than our feasible distance.",
+    "With a feasible successor failover is instant; without one the route goes active and queries.",
+    "IS-IS runs over the link layer, uses levels, and is common in large provider cores."
+   ]
+  },
+  "mpls": {
+   "first_principles": "In the 1990s, a full IP lookup (longest-prefix match over a large table) was slow and expensive in hardware, while provider networks were filling with traffic that needed more than \"shortest path\": paths chosen to avoid congestion, customers whose private addresses overlapped, and guaranteed classes of service. Plain IP forwarding, looking only at the destination address at every hop, could not express \"send this customer's traffic along that engineered path\".\n\n**MPLS (Multiprotocol Label Switching)** adds a short **label** in front of the packet at the edge of the provider's network. Inside, routers forward by an exact match on that label, swapping it hop by hop along a pre-established **label switched path (LSP)**. Lookup speed is no longer the main reason, as hardware IP lookups are fast today; MPLS survives because labels can encode **which path** and **which customer**, enabling traffic engineering, VPNs and fast reroute. The costs are extra signalling protocols, more state, and 4 bytes per label.",
+   "intuition": "Think of a large sorting centre that gives each parcel a coloured sticker at the entrance. Inside the building, workers never read addresses; they read the sticker, swap it for the colour the next conveyor uses, and push the parcel along. The entrance clerk did the hard thinking once (where is this going, which service class, which customer) and encoded the answer in the sticker. Near the exit the sticker is peeled off, and the parcel continues with its original address.\n\nStack two stickers and you can encode both the route through the building and which customer's mailbox to drop it in.",
+   "steps": [
+    "**A label is a 32-bit shim between the link-layer and IP headers.** It contains a 20-bit label value, 3 bits of traffic class (priority), 1 **bottom-of-stack** bit (S) marking the last label, and an 8-bit TTL. Several labels can be stacked; only the top one is used for forwarding.",
+    "**The ingress router classifies once and pushes a label.** The **label edge router** at the entry looks up the packet (destination, and perhaps customer or class), selects the LSP, and **pushes** the label for it. The packets that are treated the same way form a **forwarding equivalence class (FEC)**.",
+    "**Core routers swap labels by exact match.** Each **label switching router (LSR)** holds a label forwarding table: incoming label to (outgoing label, outgoing interface). It replaces the top label and forwards. Labels have only local meaning on each link, so the same value can be reused elsewhere. The MPLS TTL is decremented per hop like IP's.",
+    "**The egress side pops the label.** The last router removes the label and forwards the plain IP packet. Usually the router **before** the egress pops it (**penultimate hop popping**), so the egress router does a single IP lookup instead of a label lookup followed by an IP lookup.",
+    "**Signalling protocols distribute labels.** LDP assigns labels along the routes the interior protocol already chose. RSVP-TE sets up explicitly engineered paths with reserved bandwidth. Segment routing encodes the path as a stack of labels pushed at the ingress, using the interior protocol (IS-IS or OSPF) to advertise them, and removes most per-path state from the core.",
+    "**Label stacks build services.** In an MPLS **layer-3 VPN**, the ingress provider edge pushes two labels: an inner **VPN label** that identifies the customer's routing table (VRF) at the egress, and an outer **transport label** that carries the packet across the core. Core routers see only the outer label, so customers with overlapping private addresses stay separate. Separation is not encryption: traffic is private by isolation only."
+   ],
+   "examples": [
+    {
+     "title": "Tracing a label switched path",
+     "level": "basic",
+     "problem": "A packet for `10.9.1.7` enters at PE1, crosses P1 and P2, and leaves at PE2. PE1 pushes label 100. P1 swaps 100 to 205. P2 has the entry \"205: pop, send to PE2\" (penultimate hop popping). PE2 forwards by IP. Trace the label stack and the lookup type at each router.",
+     "solution": "1. **PE1 (ingress)**: IP lookup for `10.9.1.7` selects the LSP to PE2; push **100**. Stack: [100].\n2. **P1**: exact-match lookup on 100: swap to **205**, out toward P2. Stack: [205].\n3. **P2 (penultimate)**: lookup on 205: **pop**, send to PE2. Stack: empty.\n4. **PE2 (egress)**: receives a plain IP packet and does one IP lookup to deliver it.\n\nOnly PE1 and PE2 looked at the IP address. P1 and P2 did a single exact-match lookup each, and never needed a route for `10.9.0.0`: the core can stay free of customer routes.",
+     "code": {
+      "lang": "python",
+      "src": "lfib = {\n    \"P1\": {100: (\"swap\", 205, \"P2\")},\n    \"P2\": {205: (\"pop\", None, \"PE2\")},\n}\nstack, at = [], \"PE1\"\nstack.append(100)\nprint(f\"PE1: IP lookup 10.9.1.7 -> push 100, stack {stack}, to P1\")\nat = \"P1\"\nwhile stack:\n    op, new, nxt = lfib[at][stack[-1]]\n    old = stack.pop()\n    if op == \"swap\":\n        stack.append(new)\n    print(f\"{at}: label {old} -> {op}{' ' + str(new) if new else ''}, stack {stack}, to {nxt}\")\n    at = nxt\nprint(f\"{at}: IP lookup 10.9.1.7 -> deliver\")\n",
+      "output": "PE1: IP lookup 10.9.1.7 -> push 100, stack [100], to P1\nP1: label 100 -> swap 205, stack [205], to P2\nP2: label 205 -> pop, stack [], to PE2\nPE2: IP lookup 10.9.1.7 -> deliver"
+     }
+    },
+    {
+     "title": "Two customers, one address range",
+     "level": "exam",
+     "problem": "Customers Red and Blue both use `10.0.0.0/24` at their sites. Both sites attach to the same egress router PE2, which has VPN labels 3001 (Red) and 3002 (Blue). Packets for `10.0.0.5` arrive at PE2 from the core with label stacks [3001] and [3002] (the transport label was popped at the penultimate hop). How does PE2 deliver each, and what do core routers know about the customers?",
+     "solution": "1. At the ingress, each packet got two labels: outer transport label toward PE2, inner VPN label (3001 for Red, 3002 for Blue).\n2. Core routers switch on the outer label only; they have no routes for `10.0.0.0/24` and cannot tell the customers apart.\n3. At PE2, the remaining (inner) label selects the customer's **VRF**, a separate routing table: 3001 to Red's VRF, 3002 to Blue's.\n4. Each VRF has its own `10.0.0.0/24` route, pointing at that customer's site interface: identical addresses, different destinations.\n\nThe bottom-of-stack bit marks the VPN label as the last one. Because both customers' traffic shares links unencrypted, the separation relies on correct provider configuration; customers who need confidentiality add encryption themselves.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\n\nvpn_label_to_vrf = {3001: \"Red\", 3002: \"Blue\"}\nvrfs = {\n    \"Red\": [(\"10.0.0.0/24\", \"port to Red site 2\")],\n    \"Blue\": [(\"10.0.0.0/24\", \"port to Blue site 7\")],\n}\nfor stack in ([3001], [3002]):\n    vrf = vpn_label_to_vrf[stack.pop()]\n    dst = ipaddress.ip_address(\"10.0.0.5\")\n    out = next(o for p, o in vrfs[vrf] if dst in ipaddress.ip_network(p))\n    print(f\"VPN label -> VRF {vrf}: 10.0.0.5 -> {out}\")\n",
+      "output": "VPN label -> VRF Red: 10.0.0.5 -> port to Red site 2\nVPN label -> VRF Blue: 10.0.0.5 -> port to Blue site 7"
+     }
+    },
+    {
+     "title": "Encoding a label stack and the MTU cost",
+     "level": "tricky",
+     "problem": "Encode a two-label stack (transport label 16010, traffic class 5, TTL 64; VPN label 3001, traffic class 5, TTL 64) as 32-bit words, check the bottom-of-stack bits, and compute the size of a 1,500-byte IP packet once labelled. What must the core links' MTU be?",
+     "solution": "Each entry: label << 12 | TC << 9 | S << 8 | TTL.\n\n1. Transport (top): S = 0 because another label follows: 16010 x 4096 + 5 x 512 + 0 + 64 = 65,576,960 + 2,560 + 64 = **65,579,584** = `0x03e8aa40`.\n2. VPN (bottom): S = **1**: 3001 x 4096 + 2,560 + 256 + 64 = 12,292,096 + 2,880 = **12,294,976** = `0x00bb9b40`.\n3. Decoding the words gives the labels back, with S = 0 then 1.\n4. Size: 1,500 + 2 x 4 = **1,508** bytes of link-layer payload.\n\nSo the core links need an MTU of at least 1,508 (more with extra labels for fast reroute or segment routing), or customer packets of 1,500 bytes will be dropped or fragmented. Providers therefore run core links with larger MTUs, commonly 9,000 bytes or more.",
+     "code": {
+      "lang": "python",
+      "src": "import struct\n\ndef encode(label, tc, s, ttl):\n    return (label << 12) | (tc << 9) | (s << 8) | ttl\n\ndef decode(word):\n    return word >> 12, (word >> 9) & 7, (word >> 8) & 1, word & 255\n\nstack = [encode(16010, 5, 0, 64), encode(3001, 5, 1, 64)]\nwire = struct.pack(\"!II\", *stack)\nfor word in struct.unpack(\"!II\", wire):\n    label, tc, s, ttl = decode(word)\n    print(f\"0x{word:08x} = {word}: label {label}, tc {tc}, bottom {s}, ttl {ttl}\")\nprint(\"labelled size of a 1500-byte IP packet:\", 1500 + len(wire))\n",
+      "output": "0x03e8aa40 = 65579584: label 16010, tc 5, bottom 0, ttl 64\n0x00bb9b40 = 12294976: label 3001, tc 5, bottom 1, ttl 64\nlabelled size of a 1500-byte IP packet: 1508"
+     }
+    }
+   ],
+   "exam_angle": "Expect operation questions (push at ingress, swap in the core, pop at or before egress, with penultimate hop popping), terminology (LSR, LER or PE/P, LSP, FEC, label stack, bottom-of-stack bit) and purpose questions: why providers use MPLS today (traffic engineering, VPNs, fast reroute), not mainly speed. A typical exercise gives label tables for several routers and asks for the path and labels. Traps: claiming MPLS replaces IP (IP rides inside), claiming MPLS VPNs are encrypted (they isolate, they do not encrypt), assuming core routers know customer routes, and forgetting the 4-byte-per-label MTU cost. Have ready: **classify once at the edge, switch on labels in the core, pop before the exit; stacked labels give path and service.**",
+   "practice": [
+    {
+     "q": "A label entry is the 32-bit value `0x00064140`. Decode the label, traffic class, bottom-of-stack bit and TTL.",
+     "hint": "Label is the top 20 bits; then 3, 1 and 8 bits.",
+     "solution": "Label = `0x00064140 >> 12` = `0x64` = **100**. The low 12 bits are `0x140` = `0001 0100 0000`: traffic class = top 3 bits `000` = **0**, S = next bit **1** (bottom of stack), TTL = low 8 bits `0x40` = **64**."
+    },
+    {
+     "q": "Why does penultimate hop popping reduce work at the egress router?",
+     "hint": "Count the lookups at the egress with and without it.",
+     "solution": "Without it, the egress router receives a labelled packet, looks up the label only to learn \"pop\", and then does an IP lookup on the exposed packet: two lookups. With penultimate hop popping, the previous router removes the transport label, so the egress receives a plain IP packet (or the VPN label) and does one lookup. The penultimate router does a single label lookup either way."
+    },
+    {
+     "q": "A customer believes their MPLS VPN makes encryption unnecessary. What would you tell them?",
+     "hint": "Isolation versus confidentiality.",
+     "solution": "An MPLS VPN separates customers' routing and traffic by labels and VRFs on the provider's equipment, but the packets cross shared links and devices **unencrypted**. Anyone with access to the provider's network, or a provider misconfiguration, could expose or misdeliver traffic. If confidentiality or integrity matters, run encryption (for example IPsec between sites) over the VPN. MPLS gives isolation and service levels, not secrecy."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How does MPLS forward packets?",
+     "a": "At the edge of the provider network, the ingress router classifies the packet once, by destination and possibly customer or class, and pushes a short label. Core routers forward using an exact-match lookup on that label in their label forwarding table, swapping it for the outgoing label and sending it along a pre-established label switched path. Near the exit, usually the penultimate router, the label is popped, and the egress router forwards the original IP packet. Labels have only local significance and are distributed by protocols like LDP, RSVP-TE or segment routing."
+    },
+    {
+     "level": "intermediate",
+     "q": "If IP lookups are fast in modern hardware, why do providers still use MPLS?",
+     "a": "Because labels express things destination-based IP forwarding cannot. Traffic engineering pins flows to explicit paths with reserved bandwidth, balancing load beyond what shortest-path routing chooses. Label stacks enable services: layer-3 VPNs keep customers with overlapping addresses apart, and layer-2 services carry Ethernet across the core. Fast reroute switches to precomputed backup paths in tens of milliseconds. A label-switched core also keeps customer and internet routes out of core routers. Segment routing now delivers many of these benefits with less signalling state, often still using MPLS labels as the encoding."
+    },
+    {
+     "level": "senior",
+     "q": "Compare an MPLS VPN, an IPsec VPN over the internet and SD-WAN for connecting 50 branch offices.",
+     "a": "An MPLS VPN gives predictable latency, service classes and provider-managed routing, but costs more per site, takes longer to provision and is not encrypted. IPsec over internet broadband is cheap and fast to deploy and encrypted, but performance follows the internet and the mesh of tunnels is complex to manage. SD-WAN puts a controller over several links, often MPLS plus broadband plus LTE, measures them continuously, steers each application to the best link, and encrypts everything, with central policy. For 50 branches, a common answer is SD-WAN over mixed transport, keeping MPLS only where latency-sensitive traffic justifies its cost."
+    }
+   ],
+   "remember": [
+    "Push at the ingress, swap in the core, pop at or before the egress.",
+    "A label entry is 32 bits: 20-bit label, 3-bit class, bottom-of-stack bit, 8-bit TTL.",
+    "Core routers switch on the top label only and need no customer routes.",
+    "MPLS VPNs isolate customers with stacked labels and VRFs; they do not encrypt.",
+    "Every label adds 4 bytes, so core MTUs must be larger."
+   ]
+  }
+ }
+}

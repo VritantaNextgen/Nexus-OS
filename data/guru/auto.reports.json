@@ -1,0 +1,841 @@
+{
+ "skill": "auto.reports",
+ "topics": {
+  "formatting-and-conditional": {
+   "first_principles": "A table of raw numbers such as `1234.5`, `0.256` and `46027` is correct but hard to read: is that a price, a share, a date? Readers of a report skim; they need units, separators and a visual cue for what matters. Typing the decoration into the cell (`$1,234.50`) would turn numbers into text that no formula can add. Spreadsheets therefore separate the **stored value** from its **display**: a number format changes only how a value looks, never what it is. **Conditional formatting** goes one step further and lets the data decide its own look, so an exception lights up when it appears, without anyone scanning thousands of rows. The costs: what you see is not exactly what is stored (rounded displays), and overuse of colour hides the very exceptions it was meant to reveal.",
+   "intuition": "Think of each cell as a value wearing a costume. The value underneath is what every formula, sort and filter works with; the costume (two decimals, a percent sign, a date layout, a yellow fill) is only for human eyes. Changing the costume never changes the actor. Conditional formatting is a costume rule written once for a whole range: \"whenever the value in this row's Qty column is 10 or more, wear yellow\". The rule is checked again every time the data changes, so the highlight always tells the truth about the current values.",
+   "steps": [
+    "**Separate value from display.** A cell storing `0.256` with a percent format shows `25.6%`; formulas still see `0.256`. A cell showing `10.00` may store `10.004`. Use `ROUND` when the stored value itself must be rounded, for example before comparing totals.",
+    "**Choose the format from the meaning.** Thousands separators and fixed decimals for money; percent for shares (store 0.256, not 25.6); a date format for date serial numbers (days counted from a fixed start); text format for codes with leading zeros such as `007`. Never type units or currency signs into number cells.",
+    "**Style sparingly.** Bold header, one thin rule under it, a light fill on totals, right-aligned numbers with equal decimals so digits line up. Copy a look with the format painter or save it as a cell style, so every report sheet matches.",
+    "**Pick a conditional rule type.** Highlight rules (greater than, contains, duplicates) flag individual cells; data bars draw in-cell bars proportional to the value; colour scales shade from low to high; icon sets add arrows or symbols for ranges. Use highlight rules for exceptions, bars and scales for comparing magnitudes.",
+    "**Use formula rules for whole rows.** A rule such as `=$C2>=10` is written for the top-left cell of the range and copied to every cell. The `$` pins the column, so every cell in row 2 checks C2 and the whole row lights up. Without it, each column checks a different cell.",
+    "**Make exceptions rare and explain them.** If more than a small fraction of cells are highlighted, nothing stands out; tighten the rule. Add a note in words (\"yellow = Qty of 10 or more\") because colour alone fails colour-blind readers and greyscale printouts."
+   ],
+   "examples": [
+    {
+     "title": "Displayed values that do not add up",
+     "level": "basic",
+     "problem": "Three cells store 10.004, 20.004 and 30.004 with a two-decimal format. What do the cells and the total cell show? Also format 1234.5, 0.256, 7 and -1234.5 as money, percent, three-digit code and whole number.",
+     "solution": "Each cell shows 10.00, 20.00, 30.00, so a reader expects 60.00. The total cell sums the **stored** values: 60.012, displayed as **60.01**. The report looks wrong by a cent although every number is right. Fixes: round each value (`=ROUND(A1, 2)`) before summing, or show more decimals, or add a note.\n\nFormats: `1,234.50`; `25.6%` (0.256 × 100, one decimal); `007` (zero-padded); and `-1,234`: 1234.5 rounds to the **even** neighbour 1234 under round-half-to-even, used by many programming languages, while spreadsheets usually round halves away from zero and would show -1,235. Know which rule your tool uses.",
+     "code": {
+      "lang": "python",
+      "src": "values = [10.004, 20.004, 30.004]\nfor v in values:\n    print(f\"{v:>10,.2f}\")\nprint(f\"{sum(values):>10,.2f}  <- total of the stored values\")\nprint(f\"{sum(round(v, 2) for v in values):>10,.2f}  <- total of what is shown\")\nprint(f\"{1234.5:,.2f}\", f\"{0.256:.1%}\", f\"{7:03d}\", f\"{-1234.5:,.0f}\")\n",
+      "output": "     10.00\n     20.00\n     30.00\n     60.01  <- total of the stored values\n     60.00  <- total of what is shown\n1,234.50 25.6% 007 -1,234"
+     }
+    },
+    {
+     "title": "Why the dollar sign matters in a row rule",
+     "level": "exam",
+     "problem": "Range A2:D5 holds Product, Region, Qty (column C) and Price. Qty values: 12, 4, 10, 7. Which cells are shaded by the rule `=$C2>=10`, and which by `=C2>=10`?",
+     "solution": "The rule is written for A2 and copied relative to each cell.\n\n**`=$C2>=10`**: the column is pinned, the row is relative. Every cell in row r tests C r. Rows 2 (Qty 12) and 4 (Qty 10) pass: **A2, B2, C2, D2, A4, B4, C4, D4**, two whole rows.\n\n**`=C2>=10`**: both parts are relative. From A2 the rule looks two columns right (C2); from B2 it looks at D2 (price 3.5); from C2 at E2 and from D2 at F2 (empty). Only cells in column A see the Qty: **A2 and A4**.\n\nRule of thumb: pin with `$` whatever must stay fixed as the rule is copied across the range.",
+     "code": {
+      "lang": "python",
+      "src": "# Rows 2..5, columns A..D; column C holds Qty.\ncols = \"ABCD\"\nrows = {2: [\"Pen\", \"North\", 12, 3.5], 3: [\"Ink\", \"South\", 4, 9.0],\n        4: [\"Pad\", \"North\", 10, 2.0], 5: [\"Cap\", \"East\", 7, 1.5]}\n\ndef value(col_index, row):\n    if 0 <= col_index < len(cols):\n        return rows[row][col_index]\n    return None                          # outside the data: an empty cell\n\ndef shade(column_pinned):\n    # The rule is written for A2 and copied to every cell of A2:D5.\n    hits = []\n    for r in rows:\n        for i, c in enumerate(cols):\n            target = 2 if column_pinned else 2 + i   # $C stays C; plain C shifts right\n            v = value(target, r)\n            if isinstance(v, (int, float)) and v >= 10:\n                hits.append(f\"{c}{r}\")\n    return hits\n\nprint(\"=$C2>=10 :\", shade(True))\nprint(\"=C2>=10  :\", shade(False))\n",
+      "output": "=$C2>=10 : ['A2', 'B2', 'C2', 'D2', 'A4', 'B4', 'C4', 'D4']\n=C2>=10  : ['A2', 'A4']"
+     }
+    },
+    {
+     "title": "Numbers that are really text, and dates that are really numbers",
+     "level": "tricky",
+     "problem": "A column holds `\"120\"` (text), 30, `\"$5\"`, 45.5, `\"12 kg\"` and 7. What does SUM return, and what should it be? Then: what are the dates for serial numbers 45658 and 46027, and what serial is 2026-03-01?",
+     "solution": "`SUM` adds only real numbers: 30 + 45.5 + 7 = **82.5**. The three text cells are silently skipped; no error appears. After stripping `$` and `kg` and converting, the true total is 120 + 30 + 5 + 45.5 + 12 + 7 = **219.5**. Warning signs: left-aligned \"numbers\", a COUNT smaller than the row count, error-check markers.\n\nSpreadsheet dates are day counts. Using the start point 1899-12-30 (valid for any date after February 1900): 45658 → **2025-01-01**, 46027 → **2026-01-05**, and 2026-03-01 is serial **46082**. A date column that shows numbers just needs a date format; a column of text dates must be converted before it can be grouped or sorted correctly.",
+     "code": {
+      "lang": "python",
+      "src": "from datetime import date, timedelta\n\ncells = [\"120\", 30, \"$5\", 45.5, \"12 kg\", 7]\nnumbers = [c for c in cells if isinstance(c, (int, float))]\nprint(\"SUM sees:\", numbers, \"=\", sum(numbers))\ncleaned = [float(str(c).replace(\"$\", \"\").replace(\"kg\", \"\").strip()) for c in cells]\nprint(\"after cleaning:\", sum(cleaned))\nepoch = date(1899, 12, 30)\nfor serial in [45658, 46027]:\n    print(serial, \"->\", epoch + timedelta(days=serial))\nprint(\"2026-03-01 is serial\", (date(2026, 3, 1) - epoch).days)\n",
+      "output": "SUM sees: [30, 45.5, 7] = 82.5\nafter cleaning: 219.5\n45658 -> 2025-01-01\n46027 -> 2026-01-05\n2026-03-01 is serial 46082"
+     }
+    }
+   ],
+   "exam_angle": "Questions test the value-versus-display rule: after formatting 0.256 as a percent, what does a formula see (0.256)? After showing two decimals, is the value rounded (no)? Expect matching of format codes to displays (`#,##0.00`, `0.0%`, date codes, leading zeros), and of conditional rule types to purposes (data bars for magnitude, colour scales for gradients, icon sets for thresholds, highlight rules for exceptions). Formula-rule questions test absolute and relative references: why `=$C2>10` shades whole rows. Practical questions ask why a SUM is too small (numbers stored as text) or why a total differs by a cent (hidden decimals). Have ready: **format changes the look, not the value; pin with `$` what must not move.**",
+   "practice": [
+    {
+     "q": "A cell stores 0.0375. What does it display with the format `0.0%`, and what does `=A1*100` return?",
+     "hint": "Display versus value.",
+     "solution": "Display: **3.8%** (3.75 rounded to one decimal for display). `=A1*100` uses the stored value: **3.75**."
+    },
+    {
+     "q": "You want every cell in A2:F200 shaded when the Status in column E says \"Late\". Write the formula rule and say which cell it is written for.",
+     "hint": "Pin the column, leave the row free.",
+     "solution": "Select A2:F200 with A2 as the active cell and use `=$E2=\"Late\"`. The `$E` keeps every column looking at Status; the relative row `2` moves to 3, 4, ... for each row."
+    },
+    {
+     "q": "A report highlights values above the average with a highlight rule, and 48% of the cells turn yellow. Why is that a poor rule, and what would you use instead?",
+     "hint": "What fraction should an exception be?",
+     "solution": "\"Above average\" is true for about half of any roughly symmetric data, so nearly half the table is yellow and nothing stands out. Use a rule for genuine exceptions: a business threshold (overdue by more than 30 days), the top 5 values, or values more than two standard deviations from the mean. For showing magnitude across all rows, use data bars or a colour scale instead of a highlight."
+    },
+    {
+     "q": "An invoice sheet shows line amounts with two decimals; the total of 3 lines shows 100.01 while the visible lines (33.34, 33.34, 33.34) suggest 100.02. Stored values are 33.336 each. Explain both numbers and give two fixes with their trade-offs.",
+     "hint": "Each display is rounded separately.",
+     "solution": "Each 33.336 displays as 33.34 (rounded up), so the visible lines add to 100.02. The total sums stored values: 3 × 33.336 = 100.008, displayed as **100.01**. Fix 1: round each line when it is calculated (`=ROUND(qty*price, 2)`), so lines and total agree to the cent; this changes the total to 100.02, which matches what a customer can check, and is standard for invoices. Fix 2: keep full precision and show three decimals or a note; more accurate but harder to read. For money, round at each line as the business rules require."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "A colleague's SUM over a column of amounts comes out too small. What do you check first?",
+     "a": "I check whether some of the amounts are stored as text rather than numbers. SUM silently skips text, so values typed with a currency sign or unit, imported with spaces, or pasted from another system are ignored. Signs are left alignment, a COUNT lower than the number of filled cells, or error markers. I fix them with a conversion step, such as VALUE or a find-and-replace of the stray characters, or better, by cleaning the import. Then I check for hidden or filtered rows and for decimals hidden by formatting."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do you decide between a highlight rule, data bars and a colour scale in a report?",
+     "a": "By the question the reader has. If they need to spot exceptions, such as overdue invoices or stock below a reorder level, I use a highlight rule with a business threshold so only a few cells light up. If they need to compare sizes across a column, data bars are best, since bar length is read accurately and the numbers stay visible. Colour scales suit dense grids like a heat map of sales by region and month, where the pattern matters more than exact values. In all cases I add a legend in words and avoid red-versus-green as the only cue."
+    },
+    {
+     "level": "senior",
+     "q": "A finance team insists the total row must equal the sum of the displayed line values. How do you design the sheet so that is always true?",
+     "a": "I make the stored values match what is shown by rounding at the point of calculation: each line amount is computed as `ROUND(quantity * unit price, 2)` according to the company's rounding rule, and totals sum those rounded lines. Then any display with two decimals is exact. Taxes and currency conversion follow documented rounding steps, usually per line or per invoice, matching what accounting systems do. I avoid the global \"precision as displayed\" setting because it permanently changes data across the whole file. I also add a check cell comparing the total with the sum of lines and flag any difference."
+    }
+   ],
+   "remember": [
+    "Formatting changes how a value looks, never the value formulas use.",
+    "Round with a function when the stored value must change; displays round only the look.",
+    "Never type units or currency signs into number cells: they become text that SUM skips.",
+    "In a row rule, `=$C2>=10` pins the column so the whole row follows column C.",
+    "Highlight only exceptions, and explain the colour in words."
+   ]
+  },
+  "groupby-aggregates": {
+   "first_principles": "A table of thousands of orders answers no question on its own. Managers ask \"how much per region?\", \"which team logs the most hours?\", \"how many orders did each customer place?\". Each question collapses many rows into a few numbers, one per group. Doing it by hand means sorting, scanning for boundaries and adding sub-totals, which is slow and error-prone. **Aggregate functions** (SUM, COUNT, AVG, MIN, MAX) summarise rows into a number; **grouping** applies them once per distinct value of a column. SQL's `GROUP BY`, a dataframe's `groupby` and a spreadsheet pivot table are the same idea in three tools. The costs are subtle: NULLs are skipped by most aggregates, filtering must happen at the right stage, and averages of groups do not combine like sums.",
+   "intuition": "Grouping is a sorting office with labelled pigeonholes. Each row is a letter; the grouping column is the address. Every letter goes into the pigeonhole for its address, and then a clerk at each hole reports one number: how many letters, the total postage, the heaviest. The output has one line per pigeonhole, not per letter. `WHERE` throws away letters before they are sorted; `HAVING` throws away whole pigeonholes after the clerks have reported.",
+   "steps": [
+    "**Know the five aggregates.** `COUNT(*)` counts rows; `COUNT(col)` counts non-NULL values in a column; `SUM`, `AVG`, `MIN`, `MAX` work on non-NULL values. `AVG` = SUM / COUNT(col), so missing values do not drag it down.",
+    "**Group by the question's \"per\".** \"Hours per team\" means `GROUP BY team`. Every column in the `SELECT` list must either be in `GROUP BY` or be inside an aggregate; otherwise there is no single value to show for the group.",
+    "**Group by several columns for finer piles.** `GROUP BY store, month` gives one row per store-and-month combination that exists in the data. Order still matters for display: add `ORDER BY`.",
+    "**Filter rows with WHERE, groups with HAVING.** The logical order is FROM → WHERE → GROUP BY → aggregates → HAVING → SELECT → ORDER BY. So `WHERE amount >= 40` removes small orders before totals are computed, while `HAVING SUM(amount) >= 60` removes regions whose total is small.",
+    "**Sort the summary.** `ORDER BY SUM(hours) DESC` puts the biggest group first. Beware text sorting: month names sort alphabetically (Feb before Jan), so store months as dates or numbers.",
+    "**Combine averages correctly.** The average of group averages ignores group sizes. The overall average is `SUM(all) / COUNT(all)`, or a weighted average of the group averages by their counts."
+   ],
+   "examples": [
+    {
+     "title": "Hours per team, five ways",
+     "level": "basic",
+     "problem": "Tickets: web 2.0, web 6.0, db 1.5, web 4.0, db 8.5, ops 3.0 hours. For each team give the count, total, average, minimum and maximum, biggest total first.",
+     "solution": "Pigeonholes: web {2.0, 6.0, 4.0}, db {1.5, 8.5}, ops {3.0}.\n\n| team | count | sum | avg | min | max |\n|---|---|---|---|---|---|\n| web | 3 | 12.0 | 12 / 3 = 4.0 | 2.0 | 6.0 |\n| db | 2 | 10.0 | 10 / 2 = 5.0 | 1.5 | 8.5 |\n| ops | 1 | 3.0 | 3.0 | 3.0 | 3.0 |\n\nOrdered by sum descending: web, db, ops. Note that db has the highest **average** although web has the highest **total**: always say which one a ranking uses.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE tickets (id INTEGER, team TEXT, hours REAL);\nINSERT INTO tickets VALUES (1,'web',2.0),(2,'web',6.0),(3,'db',1.5),(4,'web',4.0),(5,'db',8.5),(6,'ops',3.0);\nSELECT team, COUNT(*), SUM(hours), AVG(hours), MIN(hours), MAX(hours)\nFROM tickets GROUP BY team ORDER BY SUM(hours) DESC;\n",
+      "output": "web|3|12.0|4.0|2.0|6.0\ndb|2|10.0|5.0|1.5|8.5\nops|1|3.0|3.0|3.0|3.0"
+     }
+    },
+    {
+     "title": "NULLs, WHERE and HAVING",
+     "level": "exam",
+     "problem": "Orders: North 100 (coupon A), South 40, North 60, South 20 (coupon B), East 30, North NULL amount (coupon C). Per region give COUNT(*), COUNT(amount), COUNT(coupon), SUM and AVG. Then total per region for orders of at least 40, and regions whose total is at least 60.",
+     "solution": "North has 3 rows, but one amount is NULL:\n\n| region | COUNT(*) | COUNT(amount) | COUNT(coupon) | SUM | AVG |\n|---|---|---|---|---|---|\n| East | 1 | 1 | 0 | 30 | 30.0 |\n| North | 3 | 2 | 2 | 160 | 160 / 2 = **80.0** |\n| South | 2 | 2 | 1 | 60 | 30.0 |\n\nNorth's average is 80, not 160 / 3: the NULL row is excluded from both SUM and the AVG denominator.\n\n`WHERE amount >= 40` keeps North 100, North 60, South 40 before grouping: **North 160, South 40** (East disappears). `HAVING SUM(amount) >= 60` groups everything first, then keeps **North 160, South 60**. Same threshold idea, different answers.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE orders (id INTEGER, region TEXT, amount INTEGER, coupon TEXT);\nINSERT INTO orders VALUES (1,'North',100,'A'),(2,'South',40,NULL),(3,'North',60,NULL),\n  (4,'South',20,'B'),(5,'East',30,NULL),(6,'North',NULL,'C');\nSELECT region, COUNT(*), COUNT(amount), COUNT(coupon), SUM(amount), AVG(amount)\nFROM orders GROUP BY region ORDER BY region;\nSELECT region, SUM(amount) FROM orders WHERE amount >= 40 GROUP BY region ORDER BY region;\nSELECT region, SUM(amount) FROM orders GROUP BY region HAVING SUM(amount) >= 60 ORDER BY region;\n",
+      "output": "East|1|1|0|30|30.0\nNorth|3|2|2|160|80.0\nSouth|2|2|1|60|30.0\nNorth|160\nSouth|40\nNorth|160\nSouth|60"
+     }
+    },
+    {
+     "title": "Average of averages and alphabetical months",
+     "level": "tricky",
+     "problem": "Store A has 5 sales of 100; store B has sales of 10, 40, 40. What is each store's average, the average of the two averages, and the true average per sale? Also total per store and month, ordered by month descending.",
+     "solution": "A: 500 / 5 = **100.0**. B: 90 / 3 = **30.0**. Average of averages: (100 + 30) / 2 = **65.0**. True average per sale: (500 + 90) / 8 = 590 / 8 = **73.75**. The first treats store B's 3 sales as if they weighed the same as store A's 5. Weighted: (5 × 100 + 3 × 30) / 8 = 73.75.\n\nBy store and month: A Jan 200, A Feb 300, B Jan 10, B Feb 80. With `ORDER BY month DESC`, **Jan comes before Feb**, because the text \"Jan\" > \"Feb\" alphabetically (J after F). Months stored as text sort wrongly; store `2026-01` or real dates.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE sales (store TEXT, month TEXT, amount INTEGER);\nINSERT INTO sales VALUES ('A','Jan',100),('A','Jan',100),('A','Feb',100),('A','Feb',100),('A','Feb',100),\n  ('B','Jan',10),('B','Feb',40),('B','Feb',40);\nSELECT store, COUNT(*), AVG(amount) FROM sales GROUP BY store ORDER BY store;\nSELECT AVG(avg_amount) FROM (SELECT AVG(amount) AS avg_amount FROM sales GROUP BY store);\nSELECT AVG(amount), SUM(amount) * 1.0 / COUNT(*) FROM sales;\nSELECT store, month, SUM(amount) FROM sales GROUP BY store, month ORDER BY store, month DESC;\n",
+      "output": "A|5|100.0\nB|3|30.0\n65.0\n73.75|73.75\nA|Jan|200\nA|Feb|300\nB|Jan|10\nB|Feb|80"
+     }
+    }
+   ],
+   "exam_angle": "The most common question asks which clause filters on an aggregate (`HAVING`, not `WHERE`) or predicts the output of a `GROUP BY` with `SUM` and `COUNT` on a small table. Know the logical processing order (FROM, WHERE, GROUP BY, HAVING, SELECT, ORDER BY) because it explains why aggregates cannot appear in `WHERE`. NULL questions compare `COUNT(*)` with `COUNT(column)` and ask how `AVG` treats missing values. Error questions show a non-aggregated column missing from `GROUP BY`. A favourite trap is the average of averages; compute the weighted one. Have ready: **WHERE filters rows before grouping; HAVING filters groups after; COUNT(*) counts rows, COUNT(col) counts values.**",
+   "practice": [
+    {
+     "q": "Write a query for the number of orders and total amount per customer from `orders(id, customer, amount)`, largest total first.",
+     "hint": "GROUP BY customer, ORDER BY the aggregate.",
+     "solution": "`SELECT customer, COUNT(*), SUM(amount) FROM orders GROUP BY customer ORDER BY SUM(amount) DESC;`"
+    },
+    {
+     "q": "Why is `SELECT region, SUM(amount) FROM orders WHERE SUM(amount) > 100 GROUP BY region;` wrong, and how do you fix it?",
+     "hint": "When are aggregates computed?",
+     "solution": "`WHERE` runs before grouping, when no sums exist yet, so an aggregate is not allowed there (error). Use `HAVING`: `SELECT region, SUM(amount) FROM orders GROUP BY region HAVING SUM(amount) > 100;`"
+    },
+    {
+     "q": "A column `score` holds 80, NULL, 60, NULL, 70. Give COUNT(*), COUNT(score), SUM(score) and AVG(score). What would the average be if NULLs were treated as 0?",
+     "hint": "Aggregates skip NULL.",
+     "solution": "COUNT(*) = 5; COUNT(score) = 3; SUM = 210; AVG = 210 / 3 = **70**. Treating NULL as 0 would give 210 / 5 = **42**. Decide which is meaningful: \"not taken\" should usually be excluded, so 70; use `COALESCE(score, 0)` only if missing truly means zero."
+    },
+    {
+     "q": "Three branches report average basket values of 40 (2,000 baskets), 60 (500 baskets) and 90 (100 baskets). A slide says the company average basket is 63.3. Compute the correct value and explain the error in one sentence.",
+     "hint": "Weight by baskets.",
+     "solution": "Totals: 40 × 2,000 = 80,000; 60 × 500 = 30,000; 90 × 100 = 9,000; sum 119,000 over 2,600 baskets = **45.8** (to one decimal). The slide averaged the three averages, (40 + 60 + 90) / 3 = 63.3, giving the smallest branch the same weight as the largest."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Explain the difference between WHERE and HAVING with an example.",
+     "a": "WHERE filters individual rows before grouping; HAVING filters groups after the aggregates are computed. For example, `WHERE amount >= 40` drops small orders, then `GROUP BY region` totals what remains. `HAVING SUM(amount) >= 60` totals every order per region and then drops regions whose total is below 60. They answer different questions and can give different results with the same threshold. Aggregates cannot appear in WHERE, because at that stage no groups exist. Use WHERE whenever possible, since filtering early also makes the query cheaper."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do NULL values affect COUNT, SUM and AVG, and how can that mislead a report?",
+     "a": "`COUNT(*)` counts every row; `COUNT(column)`, `SUM`, `AVG`, `MIN` and `MAX` ignore NULLs. So AVG divides by the number of non-missing values, which is usually right but can mislead if missing means zero, like days with no sales recorded as NULL instead of 0, which would inflate the average. SUM over only NULLs returns NULL, not 0, which can break later arithmetic. In reports I show the count of values behind every average, decide explicitly whether missing means zero, and use `COALESCE` deliberately rather than by habit."
+    },
+    {
+     "level": "senior",
+     "q": "A dashboard shows average order value per region and a company-wide average computed by averaging the regions. Finance says the number is wrong. What happened and how do you prevent it structurally?",
+     "a": "Averaging the regional averages weights each region equally regardless of order count, so small regions with unusual values distort the company figure. The correct company average is total revenue divided by total orders, a weighted average. Structurally, I define measures as ratios of additive quantities: store or compute sum of revenue and count of orders at every level, and derive the average as one divided by the other at whatever level is displayed. Then totals, subtotals and filters always compute correctly. The same rule applies to rates, percentages and margins: never sum or average a ratio."
+    }
+   ],
+   "remember": [
+    "An aggregate turns many rows into one number; GROUP BY makes one per group.",
+    "Every selected column is grouped or aggregated.",
+    "WHERE filters rows before grouping; HAVING filters groups after.",
+    "COUNT(*) counts rows; COUNT(col), SUM and AVG skip NULLs.",
+    "Never average averages: divide total by total count."
+   ]
+  },
+  "pivot-tables": {
+   "first_principles": "Every new summary question, by region, by product, by both, by month, used to mean writing a new block of formulas or a new query, then rebuilding it when the question changed. Analysts spend more time rearranging summaries than reading them. A **pivot table** makes the summary itself interactive: you choose which column defines the rows, which defines the columns, what to aggregate and what to filter, and the tool performs the grouping instantly. Rearranging a field is a drag, not a rewrite. Underneath it is the same GROUP BY with a cross-tabulation. The costs are hidden assumptions: the pivot reads a snapshot (cache) of the data and must be refreshed, it trusts the source to be a clean table, and it silently counts instead of sums when a number column contains text.",
+   "intuition": "Picture a grid of empty trays. The Rows field labels the trays down the side, the Columns field labels them across the top, and every source row drops into the one tray where its row label and column label meet. The Values setting says what each tray reports: the sum of quantities in it, or how many rows landed there. Filters decide which rows are allowed onto the grid at all. Drag a different field to the side and the same rows fall into a different set of trays.",
+   "steps": [
+    "**Start from a clean table.** One header row with unique names, one record per row, no merged cells, no blank rows or subtotal rows inside, consistent spelling, numbers stored as numbers. Make it a formal table so the range grows with new data.",
+    "**Place fields in the four areas.** Rows: one row per distinct value. Columns: one column per distinct value. Values: the aggregate (Sum, Count, Average, Min, Max). Filters: restrict the whole pivot. Each cell is the aggregate of the source rows matching both its labels.",
+    "**Check the aggregate label.** A number field defaults to Sum; a text field, or a number column polluted by text values, defaults to Count. \"Count of Qty\" when you expected \"Sum of Qty\" is the classic silent error.",
+    "**Read the totals.** Grand totals for rows and columns are computed from the source, not by adding displayed cells, so they stay correct for averages too. Empty cells mean no rows matched, not zero sales; you can choose to show them as 0.",
+    "**Rearrange to ask new questions.** Swap Rows and Columns, add a second Rows field for a hierarchy (Region then Product), or show values as a percentage of the row or grand total. The source data never changes.",
+    "**Refresh after the source changes.** The pivot summarises a cached copy of the data. New or edited rows appear only after Refresh; rows added outside a fixed source range never appear."
+   ],
+   "examples": [
+    {
+     "title": "A cross-tab with totals, and Count versus Sum",
+     "level": "basic",
+     "problem": "Sales (product, region, qty): Pen North 10, Ink South 4, Pen South 6, Pad North 3, Pen North 5, Ink North 2, Pad South 8. Build Region × Product with Sum of Qty and totals, then the same with Count.",
+     "solution": "Drop each row into its tray: North-Pen gets 10 and 5 = 15; North-Ink 2; North-Pad 3; South-Ink 4; South-Pad 8; South-Pen 6.\n\n| | Ink | Pad | Pen | Total |\n|---|---|---|---|---|\n| North | 2 | 3 | 15 | **20** |\n| South | 4 | 8 | 6 | **18** |\n| Total | 6 | 11 | 21 | **38** |\n\nCheck: 10 + 4 + 6 + 3 + 5 + 2 + 8 = 38. With **Count**, North-Pen shows 2 (two rows), every other cell 1: the same layout answers \"how many orders\" instead of \"how many units\".",
+     "code": {
+      "lang": "python",
+      "src": "import pandas as pd\n\nsales = pd.DataFrame({\n    \"product\": [\"Pen\", \"Ink\", \"Pen\", \"Pad\", \"Pen\", \"Ink\", \"Pad\"],\n    \"region\":  [\"North\", \"South\", \"South\", \"North\", \"North\", \"North\", \"South\"],\n    \"qty\":     [10, 4, 6, 3, 5, 2, 8],\n})\ntable = pd.pivot_table(sales, index=\"region\", columns=\"product\", values=\"qty\",\n                       aggfunc=\"sum\", fill_value=0, margins=True, margins_name=\"Total\")\nprint(table)\ncounts = pd.pivot_table(sales, index=\"region\", columns=\"product\", values=\"qty\",\n                        aggfunc=\"count\", fill_value=0)\nprint(counts)\n",
+      "output": "product  Ink  Pad  Pen  Total\nregion\nNorth      2    3   15     20\nSouth      4    8    6     18\nTotal      6   11   21     38\nproduct  Ink  Pad  Pen\nregion\nNorth      1    1    2\nSouth      1    1    1"
+     }
+    },
+    {
+     "title": "Hand-filling a pivot from raw rows",
+     "level": "exam",
+     "problem": "Rows (Rep, Quarter, Amount): Asha Q1 200, Ben Q1 150, Asha Q2 300, Ben Q2 100, Asha Q2 50, Cy Q1 80. Fill Rows = Rep, Columns = Quarter, Values = Sum of Amount with grand totals, and give the percentage of grand total for Asha.",
+     "solution": "Trays:\n\n| Rep | Q1 | Q2 | Total |\n|---|---|---|---|\n| Asha | 200 | 300 + 50 = 350 | 550 |\n| Ben | 150 | 100 | 250 |\n| Cy | 80 | (empty) | 80 |\n| Total | 430 | 450 | **880** |\n\nCheck both ways: 550 + 250 + 80 = 880 and 430 + 450 = 880. Cy-Q2 is **empty**, meaning no rows, not a zero sale. Asha's share of grand total: 550 / 880 = **62.5%**. \"Show values as % of grand total\" computes exactly this for every cell."
+    },
+    {
+     "title": "Dirty source data breaks the pivot quietly",
+     "level": "tricky",
+     "problem": "Source rows: (North, \"10\" as text), (South, 4), (\"North \" with a trailing space, 6), (\"north\", 3), a blank row, (South, \"7\" as text). What does a Sum-by-region pivot show, and what after cleaning?",
+     "solution": "Before cleaning, the pivot sees **three different North labels** (`North`, `North ` and `north` are distinct values to a computer, although some tools ignore case) and text quantities are not summed:\n\n- North: 1 row, sum **0** (its \"10\" is text)\n- South: 2 rows, sum **4** (the \"7\" is text)\n- \"North \": 6; \"north\": 3\n\nThe blank row is skipped here, but in a plain range it can also cut off everything below it. After trimming spaces, fixing case and converting text to numbers: North 10 + 6 + 3 = **19** (3 rows), South 4 + 7 = **11**. Nothing raised an error; only checking row counts and totals against the source reveals the problem.",
+     "code": {
+      "lang": "python",
+      "src": "rows = [(\"North\", \"10\"), (\"South\", 4), (\"North \", 6), (\"north\", 3), (None, None), (\"South\", \"7\")]\n\ndef pivot(data):\n    out = {}\n    for region, qty in data:\n        if region is None:\n            continue\n        cell = out.setdefault(region, {\"rows\": 0, \"sum\": 0})\n        cell[\"rows\"] += 1\n        if isinstance(qty, (int, float)):\n            cell[\"sum\"] += qty                # text \"10\" is not a number: Sum skips it\n    return out\n\nprint(pivot(rows))\nclean = [(r.strip().title(), int(q)) for r, q in rows if r is not None]\nprint(pivot(clean))\n",
+      "output": "{'North': {'rows': 1, 'sum': 0}, 'South': {'rows': 2, 'sum': 4}, 'North ': {'rows': 1, 'sum': 6}, 'north': {'rows': 1, 'sum': 3}}\n{'North': {'rows': 3, 'sum': 19}, 'South': {'rows': 2, 'sum': 11}}"
+     }
+    }
+   ],
+   "exam_angle": "Questions name the four areas and ask which one to use: \"one row per salesperson\" (Rows), \"one column per quarter\" (Columns), \"sum of revenue\" (Values), \"only 2026\" (Filters). Expect to fill a small pivot by hand from 6 to 10 rows, including grand totals, and to interpret empty cells. Conceptual questions: does a pivot change the source (no), does it update automatically (no, refresh), why does it show Count instead of Sum (text in the column), what source layout it requires (single header row, no merged cells or blank rows). Some compare pivots with SUMIFS formulas. Have ready: **Rows, Columns, Values, Filters; refresh after changes; clean tabular source.**",
+   "practice": [
+    {
+     "q": "To see total revenue per product for each month, with products down the side, which field goes in Rows, Columns and Values?",
+     "hint": "Down the side is Rows.",
+     "solution": "Rows = **Product**, Columns = **Month**, Values = **Sum of Revenue**."
+    },
+    {
+     "q": "Fill Rows = City, Values = Count of Order and Sum of Amount for: Lima 20, Oslo 35, Lima 15, Lima 5, Oslo 10.",
+     "hint": "Two value fields side by side.",
+     "solution": "Lima: count 3, sum 20 + 15 + 5 = 40. Oslo: count 2, sum 35 + 10 = 45. Grand total: count 5, sum 85."
+    },
+    {
+     "q": "Your pivot shows \"Count of Amount\" and every value is a whole number even though amounts have decimals. What happened and how do you fix it?",
+     "hint": "Why would a number field default to Count?",
+     "solution": "At least one cell in the Amount column is text (or blank-looking text), so the tool treated the field as non-numeric and defaulted to Count; the whole numbers are row counts. Fix the source: convert text to numbers (trim spaces, remove symbols), refresh, then change the value setting to Sum. Verify with a SUM of the source column."
+    },
+    {
+     "q": "A manager wants a monthly report of sales by region and product that she can rearrange herself, plus a fixed one-page summary that must update the moment data is entered. Which parts would you build with a pivot table and which with formulas, and why?",
+     "hint": "Interactive exploration versus fixed, live layout.",
+     "solution": "The rearrangeable report suits a **pivot table**: she can drag Region, Product and Month between areas and add slicers, and it handles any number of groups without new formulas; it needs a refresh (or refresh on open). The fixed one-page summary suits **SUMIFS-style formulas** keyed on fixed labels: they recalculate instantly when data is entered and keep an exact layout for printing. Both should read the same formal table so new rows are included automatically, and a check cell should compare their grand totals."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What are the four areas of a pivot table and what does each do?",
+     "a": "Rows creates one row per distinct value of the field placed there, Columns creates one column per distinct value, Values holds the aggregate computed for each row-column combination, such as Sum, Count or Average, and Filters restricts which source rows are included at all. Each cell is the aggregate of the source rows that match both its row and column labels, and grand totals are computed from the source. It is essentially a GROUP BY on one or two fields displayed as a cross-tab, rearranged by dragging."
+    },
+    {
+     "level": "intermediate",
+     "q": "What do you check before trusting numbers from a pivot table someone sends you?",
+     "a": "First the source range: does it cover all rows, ideally as a table, and was the pivot refreshed after the last change? Then the value field label: Sum versus Count, which reveals numbers stored as text. Then the labels: near-duplicates from trailing spaces or spelling variants split groups. I check filters and slicers that might hide data, and reconcile the grand total with a simple SUM and row count of the source. Finally I look at blanks: an empty cell means no rows, which may be a data gap rather than a zero."
+    },
+    {
+     "level": "senior",
+     "q": "When would you move a recurring pivot-table report into a database query or a scripted pipeline?",
+     "a": "When the data outgrows a workbook, roughly millions of rows or several sources needing joins; when the report must refresh on a schedule without anyone opening a file; when several people need the same definitions of measures; or when auditability matters and logic hidden in drag-and-drop settings is hard to review. A query or script puts grouping, filters and measure definitions in version-controlled text, can be tested and scheduled, and can still feed a pivot or dashboard for exploration. I keep the pivot for ad hoc analysis on a clean extract."
+    }
+   ],
+   "remember": [
+    "Rows and Columns make the groups, Values the aggregate, Filters the scope.",
+    "A pivot never changes the source, and does not update until refreshed.",
+    "\"Count of\" a number field means text is hiding in the column.",
+    "Empty cell = no matching rows, not necessarily zero.",
+    "Clean source first: one header row, no merged cells, no blank rows, consistent labels."
+   ]
+  },
+  "pivot-grouping-slicers": {
+   "first_principles": "A basic pivot table answers \"sum per value\", but real data rarely arrives at the level people ask about. Transactions carry exact dates while managers think in months and quarters; amounts are continuous while the question is \"how many orders were small, medium, large?\". Ratios such as price per unit are not stored at all. And a report shared with ten people must let each of them filter it without knowing how pivots work, and must show this week's data, not the data from the day it was built. **Grouping**, **calculated fields**, **slicers** and **refresh** fill these gaps. Their costs are traps: grouping needs real dates and numbers, calculated fields work on sums (which is usually right but surprises people), and a pivot that is not refreshed, or whose source range is fixed, quietly reports stale numbers.",
+   "intuition": "Grouping is zooming out on a map: daily points merge into monthly regions, exact amounts merge into bands. A calculated field is a new column computed from the totals in each tray, not from individual rows, like computing a team's average speed as total distance over total time rather than averaging each runner's speed. A slicer is a panel of light switches that filter the pivot, visible to everyone. Refresh is re-reading the source: the pivot keeps a photograph of the data and only takes a new one when asked.",
+   "steps": [
+    "**Group dates into months, quarters and years.** The field must hold real dates. Quarter = (month − 1) // 3 + 1, so 2026-03-30 is Q1 and 2026-04-02 is Q2. Grouping by month alone merges the same month across years unless you also group by year.",
+    "**Group numbers into bins.** Choose a start and width, such as 0 to 49, 50 to 99, 100 to 149. Each value goes to the bin containing it (`low = amount // 50 * 50`). Counting rows per bin gives a quick histogram; choose widths that match the business question.",
+    "**Add calculated fields carefully.** A calculated field such as `= Revenue / Qty` is evaluated on the **summed** Revenue and Qty of each cell, giving a weighted average price. That is usually the meaningful figure; an average of per-row prices is a different, unweighted number.",
+    "**Add slicers for filtering.** A slicer shows buttons for each value of a field; clicking filters the pivot, and the active selection is visible. One slicer can drive several pivots built on the same source, keeping a dashboard consistent. A timeline slicer does the same for date ranges.",
+    "**Refresh, and make the source grow.** After the data changes, Refresh (or Refresh All) rebuilds the cache. If the source is a fixed range, rows added below it are ignored even after refresh; use a formal table, which expands automatically. Old items can linger in filter lists until the cache is cleared.",
+    "**Automate freshness.** Turn on refresh when the file opens, show a \"data as of\" date on the sheet, and check a grand total against the source before sending the report."
+   ],
+   "examples": [
+    {
+     "title": "From days to quarters and months",
+     "level": "basic",
+     "problem": "Sales: 2026-01-05 120, 2026-02-14 80, 2026-03-30 50, 2026-04-02 200, 2026-07-19 90, 2026-12-31 60. Group by quarter and by month.",
+     "solution": "Quarter = (month − 1) // 3 + 1:\n\n- Q1 (Jan to Mar): 120 + 80 + 50 = **250**\n- Q2 (Apr to Jun): **200** (2026-04-02 crosses into Q2, three days after the Q1 sale of 2026-03-30)\n- Q3: **90**\n- Q4: **60**\n\nTotal 600 either way. By month there are 6 rows: Jan 120, Feb 80, Mar 50, Apr 200, Jul 90, Dec 60; months with no sales (May, Jun, Aug to Nov) do not appear at all unless the tool is told to show empty items. A chart of these months would hide the gaps.",
+     "code": {
+      "lang": "python",
+      "src": "from collections import defaultdict\nfrom datetime import date\n\nrows = [(date(2026, 1, 5), 120), (date(2026, 2, 14), 80), (date(2026, 3, 30), 50),\n        (date(2026, 4, 2), 200), (date(2026, 7, 19), 90), (date(2026, 12, 31), 60)]\nby_quarter, by_month = defaultdict(int), defaultdict(int)\nfor d, amount in rows:\n    by_quarter[f\"{d.year}-Q{(d.month - 1) // 3 + 1}\"] += amount\n    by_month[d.strftime(\"%Y-%m\")] += amount\nprint(dict(by_quarter))\nprint(dict(by_month))\n",
+      "output": "{'2026-Q1': 250, '2026-Q2': 200, '2026-Q3': 90, '2026-Q4': 60}\n{'2026-01': 120, '2026-02': 80, '2026-03': 50, '2026-04': 200, '2026-07': 90, '2026-12': 60}"
+     }
+    },
+    {
+     "title": "Calculated field versus average of row prices",
+     "level": "exam",
+     "problem": "Rows (product, qty, revenue): Pen 10 / 20.0, Pen 1 / 5.0, Ink 100 / 150.0, Ink 2 / 8.0. Compare a calculated field `Revenue / Qty` with the average of per-row prices for each product.",
+     "solution": "**Calculated field** (on sums): Pen 25.0 / 11 = **2.27**; Ink 158.0 / 102 = **1.55**. This is the average price per unit actually sold.\n\n**Average of row prices**: Pen rows are 20 / 10 = 2.0 and 5 / 1 = 5.0, mean **3.5**; Ink rows 1.5 and 4.0, mean **2.75**.\n\nThe second treats a 1-unit sale the same as a 10-unit sale. If the question is \"what did we earn per unit\", the calculated field is right; if it is \"what is a typical listed price\", the row average might be. Name the measure precisely on the report.",
+     "code": {
+      "lang": "python",
+      "src": "rows = [(\"Pen\", 10, 20.0), (\"Pen\", 1, 5.0), (\"Ink\", 100, 150.0), (\"Ink\", 2, 8.0)]\n\nfor product in [\"Pen\", \"Ink\"]:\n    mine = [(q, r) for p, q, r in rows if p == product]\n    calc_field = sum(r for _, r in mine) / sum(q for q, _ in mine)\n    mean_ratio = sum(r / q for q, r in mine) / len(mine)\n    print(product, \"calculated field:\", round(calc_field, 2), \"| mean of row prices:\", round(mean_ratio, 2))\n",
+      "output": "Pen calculated field: 2.27 | mean of row prices: 3.5\nInk calculated field: 1.55 | mean of row prices: 2.75"
+     }
+    },
+    {
+     "title": "A refresh that changes nothing",
+     "level": "tricky",
+     "problem": "Two pivots read the same 3 sales rows; one is built on the fixed range of those 3 rows, the other on a growing table. Two rows (East 30, South 20) are added. What do the pivots show before and after Refresh, and with a South slicer?",
+     "solution": "Before refresh, **both** show the old cache: North 160, South 40. Adding rows never updates a pivot by itself.\n\nAfter refresh:\n\n- Fixed-range pivot: still **North 160, South 40**. It re-read exactly the same 3 rows; the new ones lie outside its range. Nothing signals the omission.\n- Table-based pivot: **East 30, North 160, South 60**.\n\nWith the slicer set to South, the table pivot shows South 60. The fix for the first pivot is to change its source to a table (or a dynamic range) once, so every later refresh includes new rows.",
+     "code": {
+      "lang": "python",
+      "src": "class Pivot:\n    def __init__(self, source, rows):\n        self.source, self.rows = source, rows       # rows = how many source rows it reads\n        self.refresh()\n    def refresh(self):\n        data = self.source[: self.rows] if self.rows else self.source\n        self.cache = {}\n        for region, amount in data:\n            self.cache[region] = self.cache.get(region, 0) + amount\n    def show(self, slicer=None):\n        return {k: v for k, v in sorted(self.cache.items()) if slicer in (None, k)}\n\nsource = [(\"North\", 100), (\"South\", 40), (\"North\", 60)]\nfixed = Pivot(source, rows=3)          # built on the range A2:B4\ntable = Pivot(source, rows=None)       # built on a table that grows\nsource.append((\"East\", 30))\nsource.append((\"South\", 20))\nprint(\"before refresh:\", fixed.show(), table.show())\nfixed.refresh(); table.refresh()\nprint(\"after refresh: \", fixed.show(), table.show())\nprint(\"slicer = South:\", table.show(\"South\"))\n",
+      "output": "before refresh: {'North': 160, 'South': 40} {'North': 160, 'South': 40}\nafter refresh:  {'North': 160, 'South': 40} {'East': 30, 'North': 160, 'South': 60}\nslicer = South: {'South': 60}"
+     }
+    }
+   ],
+   "exam_angle": "Questions ask why date grouping is unavailable (the column holds text, or contains blanks or errors), how a date falls into a quarter, and what bins a value lands in. Calculated-field questions test that the formula operates on summed values, giving a weighted ratio. Slicer questions ask what a slicer does, how it differs from a report filter (visible buttons, can control several pivots) and how to connect it to multiple pivots. Refresh questions are the most common: the source changed but the pivot did not (refresh), new rows were not included after refresh (fixed range; use a table), a deleted item still appears in filters (cache). Have ready: **group real dates and numbers; calculated fields use sums; refresh from a table source.**",
+   "practice": [
+    {
+     "q": "Which quarter are 2026-06-30, 2026-07-01 and 2026-10-15 in?",
+     "hint": "(month − 1) // 3 + 1.",
+     "solution": "June: (6 − 1) // 3 + 1 = **Q2**. July: (7 − 1) // 3 + 1 = **Q3**. October: (10 − 1) // 3 + 1 = **Q4**."
+    },
+    {
+     "q": "Amounts 12, 49, 50, 99, 100, 140, 151 are grouped into bins of width 50 starting at 0. How many fall in each bin?",
+     "hint": "low = amount // 50 * 50.",
+     "solution": "0 to 49: 12, 49 → **2**. 50 to 99: 50, 99 → **2**. 100 to 149: 100, 140 → **2**. 150 to 199: 151 → **1**. Watch the edges: 50 belongs to 50 to 99, not 0 to 49."
+    },
+    {
+     "q": "A calculated field `Margin % = Profit / Revenue` shows 20% for the grand total, while the regional values are 10%, 30% and 50%, with regional revenues 600, 300 and 100. A colleague says the total should be 30%, their average. Who is right?",
+     "hint": "Calculated fields use sums.",
+     "solution": "The pivot is right if it divides total profit by total revenue: that is the true company margin. 30% would be the unweighted average of regional margins, wrong whenever regions have different revenue. Profits are 10% of 600 = 60, 30% of 300 = 90 and 50% of 100 = 50, so total margin = 200 / 1,000 = **20%**, not 30%: the large low-margin region dominates."
+    },
+    {
+     "q": "Design the refresh process for a weekly sales pivot report that five managers open on Monday mornings, fed by a data export that lands in the file every Sunday night. Cover source, refresh, slicers and checks.",
+     "hint": "Table source, refresh on open, data-as-of, reconciliation.",
+     "solution": "1. The export is loaded into a **formal table** (replace contents, keep the table), so new rows are always inside the source.\n2. Pivots are built on that table and set to **refresh when the file opens**, so Monday's view uses Sunday's data even if nobody clicks Refresh.\n3. Shared **slicers** (Region, Product) connect to every pivot so filtering is consistent; a timeline slicer limits to the last 13 weeks.\n4. A visible **\"data as of\"** cell shows the latest date in the table.\n5. A **check cell** compares the pivot grand total with `SUM` of the table's amount column and shows a warning if they differ.\nOptionally clear old items from the cache so discontinued products vanish from slicers."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Your pivot table refreshes but the rows added at the bottom of the data never appear. Why?",
+     "a": "The pivot's source is a fixed range, such as A1:D500, so refresh re-reads exactly those rows and ignores anything added below. Nothing warns you. The fix is to change the source to a formal table, which grows automatically as rows are added, or to a dynamic named range. After that, every refresh includes new data. I would also add a check comparing the pivot's grand total with a SUM over the whole data column, so a mismatch is visible immediately."
+    },
+    {
+     "level": "intermediate",
+     "q": "How does a calculated field in a pivot table compute its value, and why does that matter?",
+     "a": "It applies its formula to the aggregated values of each cell, not to each source row. So `Revenue / Units` in a cell is total revenue divided by total units for that group: a weighted average price. That is usually what you want, and it makes subtotals and grand totals consistent. But it means a calculated field cannot express row-level logic, like an average of per-row ratios or a conditional on individual rows; those need a helper column in the source data. Knowing which you need avoids presenting two different \"average prices\" as if they were the same."
+    },
+    {
+     "level": "senior",
+     "q": "A shared pivot-based report has slicers, several pivots and many users. How do you keep it trustworthy as it grows?",
+     "a": "Separate data, logic and presentation. Load data into a single table from a repeatable query, not by pasting. Build every pivot from that one source so they share a cache and slicers, and keep measures as defined calculated fields with clear names. Turn on refresh on open, show the data-as-of date and a visible reconciliation check against source totals. Document what each slicer filters. When it needs scheduled refresh, row-level security or millions of rows, move the model to a database or BI layer and keep the workbook as a front end."
+    }
+   ],
+   "remember": [
+    "Group real dates into months and quarters; text dates cannot be grouped.",
+    "Quarter = (month − 1) // 3 + 1; check bin edges.",
+    "Calculated fields work on summed values: a weighted ratio.",
+    "Slicers are visible filters that can drive several pivots.",
+    "Refresh re-reads the source; build on a table so new rows are included."
+   ]
+  },
+  "choosing-charts": {
+   "first_principles": "A table of numbers makes the reader do the comparing: scan, remember, compare, repeat. Charts exist because human vision is fast at some judgements, comparing lengths along a common baseline, seeing a slope, spotting a cluster, and slow at others, such as comparing angles, areas or colour shades. Each chart type encodes data in a different visual channel, so the type decides which comparisons the reader can make at a glance. Choosing by habit (a pie for everything, a line through unrelated categories) forces the reader to decode instead of see. The cost of choosing well is thinking first about the question: compare categories, show change over time, show parts of a whole, show a relationship, or show a distribution.",
+   "intuition": "Before picking a chart, finish this sentence: \"The reader should see that ...\". \"... North sells most\" is a ranking: bars, sorted. \"... sales fell all year\" is a change over time: a line. \"... about half our costs are staff\" is a part of a whole: a pie with few slices or a stacked bar. \"... bigger discounts go with bigger orders\" is a relationship: a scatter. \"... most deliveries take 2 to 3 days\" is a distribution: a histogram. The sentence picks the chart.",
+   "steps": [
+    "**Name the question type.** Comparison, change over time, part-to-whole, relationship, or distribution. One chart should answer one question; if you have two questions, make two charts rather than one crowded one.",
+    "**Comparisons: bars.** Lengths from a common zero baseline are the most accurately judged encoding. Use horizontal bars for long category names, sort by value unless the categories have a natural order, and label values directly.",
+    "**Time: lines.** Put time on the horizontal axis in order, with even spacing for even intervals. A line implies continuity between points, which is why it is wrong for unrelated categories. Use columns for a few periods of totals.",
+    "**Part of a whole: pie only when it fits.** The parts must add to one meaningful whole (100%), with about five slices or fewer, and the message is approximate (\"about half\"). Otherwise use a sorted bar or a single stacked bar. Rounded percentages may not sum to 100; fix with the largest-remainder method or a note.",
+    "**Relationships: scatter.** Each point is one item placed by two measures; look for direction, strength, clusters and outliers. Add a trend line only if it helps, and remember a pattern is not proof of cause.",
+    "**Distributions: histogram or box plot.** Count values in ranges (bins) to show shape: where most values are, how spread out, whether skewed. Choose bin widths deliberately; very wide bins hide detail, very narrow ones show noise."
+   ],
+   "examples": [
+    {
+     "title": "Pick the chart from the sentence",
+     "level": "basic",
+     "problem": "Choose a chart for each: (a) revenue for 8 product lines this year; (b) website visits per day for 90 days; (c) share of the budget spent on staff, rent and other (three parts of one budget); (d) advertising spend versus sales for 40 stores; (e) delivery times of 2,000 parcels.",
+     "solution": "(a) **Comparison**: horizontal bar chart, sorted by revenue, values labelled.\n\n(b) **Change over time**: line chart with days on the horizontal axis; 90 points are too many for columns.\n\n(c) **Part of a whole** with 3 parts summing to 100%: a pie works, or a single stacked bar; state the main share in the title.\n\n(d) **Relationship**: scatter plot, one point per store, spend on x, sales on y.\n\n(e) **Distribution**: histogram with bins such as 1-day ranges, or a box plot if comparing several carriers.\n\nNotice that none of the answers depended on the data being \"interesting\"; each followed from the question."
+    },
+    {
+     "title": "Pie percentages that add to 99",
+     "level": "exam",
+     "problem": "Votes: Bus 2, Train 2, Bike 2. Show integer percentages for a pie. Then do the same for sales North 160, South 60, East 30, West 3.",
+     "solution": "Each share is 2 / 6 = 33.33%, which rounds to 33, and 33 + 33 + 33 = **99**. Readers notice and distrust the chart.\n\n**Largest remainder method**: take the whole-number parts (33, 33, 33 = 99), then give the missing 1 point to the part with the largest fractional remainder. Here all remainders tie at 0.33, so a fixed tie rule (alphabetical here) gives it to Bike: 33, 33, 34 = **100**.\n\nSales total 253: North 63.24, South 23.72, East 11.86, West 1.19. Floors 63 + 23 + 11 + 1 = 98; the two largest remainders (East 0.86, South 0.72) get +1: **63, 24, 12, 1**. With four parts and one tiny slice, a sorted bar chart would also be clearer than a pie.",
+     "code": {
+      "lang": "python",
+      "src": "votes = {\"Bus\": 2, \"Train\": 2, \"Bike\": 2}\ntotal = sum(votes.values())\nnaive = {k: round(v / total * 100) for k, v in votes.items()}\nprint(naive, \"sum =\", sum(naive.values()))\n\ndef largest_remainder(counts, total_pct=100):\n    raw = {k: v / sum(counts.values()) * total_pct for k, v in counts.items()}\n    floor = {k: int(x) for k, x in raw.items()}\n    short = total_pct - sum(floor.values())\n    for k in sorted(raw, key=lambda k: (-(raw[k] - floor[k]), k))[:short]:\n        floor[k] += 1\n    return floor\n\nfixed = largest_remainder(votes)\nprint(fixed, \"sum =\", sum(fixed.values()))\nsales = {\"North\": 160, \"South\": 60, \"East\": 30, \"West\": 3}\nprint(largest_remainder(sales))\n",
+      "output": "{'Bus': 33, 'Train': 33, 'Bike': 33} sum = 99\n{'Bus': 33, 'Train': 33, 'Bike': 34} sum = 100\n{'North': 63, 'South': 24, 'East': 12, 'West': 1}"
+     }
+    },
+    {
+     "title": "When the parts are not a whole",
+     "level": "tricky",
+     "problem": "200 customers were asked \"Why did you choose us? Tick all that apply.\" Price 130, Quality 110, Speed 60, Support 20. A draft report shows a pie. What is wrong, and what should be shown?",
+     "solution": "Shares of respondents: 130 / 200 = 65%, 55%, 30%, 10%. They add to **160%**, because people ticked several boxes. The slices of a pie would be computed from 320 ticks and would show Price as 41% of the pie, a number that means nothing to anyone.\n\nA pie requires parts of one whole. Here each bar is an independent percentage of the same 200 people, so a **sorted bar chart** with labels \"65% of customers\" is correct, plus a note: \"multiple answers allowed; totals exceed 100%\".",
+     "code": {
+      "lang": "python",
+      "src": "respondents = 200\nticked = {\"Price\": 130, \"Quality\": 110, \"Speed\": 60, \"Support\": 20}\nshares = {k: round(v / respondents * 100) for k, v in ticked.items()}\nprint(shares, \"total =\", sum(shares.values()), \"%\")\nfor k, pct in sorted(shares.items(), key=lambda kv: -kv[1]):\n    print(f\"{k:8} {'#' * (pct // 5)} {pct}%\")\n",
+      "output": "{'Price': 65, 'Quality': 55, 'Speed': 30, 'Support': 10} total = 160 %\nPrice    ############# 65%\nQuality  ########### 55%\nSpeed    ###### 30%\nSupport  ## 10%"
+     }
+    }
+   ],
+   "exam_angle": "Expect scenario questions: \"which chart best shows the trend of monthly sales\" (line), \"compare sales across 10 regions\" (sorted bar), \"show market share of 4 companies\" (pie or stacked bar), \"is there a relationship between price and units sold\" (scatter), \"how are exam marks spread\" (histogram). Trap options include 3D charts, pies with many slices, lines across unordered categories and scatter plots of one variable. Some questions ask why pies are hard to read (angles and areas are judged poorly) or what must be true for a pie (parts sum to one whole). Have ready: **compare with bars, time with lines, part-of-whole with few-slice pies, relationship with scatter, distribution with histograms.**",
+   "practice": [
+    {
+     "q": "Which chart type for: quarterly profit over the last 5 years, profit by department this year, and the relationship between employee tenure and salary?",
+     "hint": "Time, comparison, relationship.",
+     "solution": "Quarterly profit over 5 years (20 points): **line** chart. Profit by department: **bar** chart, sorted. Tenure versus salary: **scatter** plot."
+    },
+    {
+     "q": "A pie shows 12 product categories, the smallest 6 under 3% each. Suggest a better design.",
+     "hint": "Too many slices.",
+     "solution": "Use a **sorted horizontal bar chart** of all 12, or keep a pie of the top 5 plus one \"Other (7 categories)\" slice if the part-of-whole message matters. Label values directly; slices under 3% are unreadable as angles."
+    },
+    {
+     "q": "A line chart connects the average salaries of the departments Sales, IT, HR and Legal in alphabetical order. What does the line falsely suggest, and what should replace it?",
+     "hint": "What does a line between points mean?",
+     "solution": "A line implies an ordered sequence with values between points, a trend from one category to the next, but departments have no order and nothing lies \"between\" HR and IT. Replace it with a **bar chart**, sorted by salary, so the ranking is the visual message."
+    },
+    {
+     "q": "Sales of 3 products over 24 months must be shown to executives who care mostly about which product is growing fastest. Compare three designs: one line chart with 3 lines, a stacked area chart, and three small line charts with a shared y-axis. Which do you choose?",
+     "hint": "Can the reader compare each product's slope from a common baseline?",
+     "solution": "**Stacked area** is the weakest: only the bottom series sits on a flat baseline, the others ride on top of it, so their growth is hard to judge. **One chart with 3 lines** works if the lines do not tangle and the scales are similar; direct labels at the line ends help. **Small multiples** (three charts with the same y-axis) make each slope clear and avoid clutter. For \"which grows fastest\", consider also plotting growth indexed to 100 at the start, so the steepest line is the answer directly. I would choose the single line chart indexed to 100, or small multiples if the lines overlap."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How do you decide which chart to use for a set of data?",
+     "a": "I start from the question the reader needs answered, not the data. Comparing categories calls for bars, sorted and starting at zero. Change over time calls for a line with time on the horizontal axis. A part-of-whole message with a few parts can use a pie or a stacked bar. A relationship between two measures calls for a scatter plot, and a distribution for a histogram or box plot. Then I check that the chart makes the key comparison easy at a glance and put the message in the title."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why do many analysts discourage pie charts, and when are they still acceptable?",
+     "a": "Because people judge angles and areas much less accurately than lengths, so comparing similar slices, many slices or two pies side by side is error-prone, and pies cannot show change over time. They also tempt misuse when parts do not form one whole, like multi-answer surveys. A pie is still fine for a simple message about a few parts of a true whole, such as \"about two-thirds of costs are staff\", with five or fewer slices, labelled percentages that add to 100, and no 3D effect. A sorted bar or single stacked bar is usually at least as clear."
+    },
+    {
+     "level": "senior",
+     "q": "A stakeholder asks for \"all the charts\" on one page so they can see everything. How do you respond?",
+     "a": "I ask what decisions the page should support and what questions they ask weekly, then design around three to five of those, each answered by one chart with its message in the title. Everything else goes to a drill-down or an appendix. I explain that a page of twenty charts forces the reader to find the signal themselves, which is exactly the job of the report. A quick prototype with the essential charts usually convinces better than argument, and I keep the detailed data available for those who need it."
+    }
+   ],
+   "remember": [
+    "Choose the chart from the question, not the data.",
+    "Bars compare, lines show time, scatters show relationships, histograms show spread.",
+    "Pies only for a few parts of one true whole; otherwise sorted bars.",
+    "Rounded shares may not sum to 100: use largest remainders or say so.",
+    "Multi-answer percentages are not parts of a whole: never a pie."
+   ]
+  },
+  "chart-design": {
+   "first_principles": "A chart is persuasive: readers believe a picture faster than they question a number. That power cuts both ways. The same data can look flat or dramatic depending on where the axis starts, which period is shown, how bubbles are sized, or whether two series share a scale. Most misleading charts are not lies told on purpose; they come from default settings and from wanting the chart to look interesting. Chart design rules exist so that **the visual impression matches the size of the effect in the data**, and so that the reader sees the message without hunting through legends and clutter. The cost is some discipline: a zero baseline for bars, labelled axes with units, honest ranges, consistent scales and the restraint to delete decoration.",
+   "intuition": "Treat every chart as a measuring instrument the reader will hold against the data. A bar is a ruler; if the ruler is cut off at 45, the bars no longer measure the values, they measure the values minus 45. A bubble is a patch of paint; the eye reads its area, so doubling the radius quadruples the paint. A window of time is a camera crop; crop tightly enough and a falling year can look like growth. Good design keeps the instrument calibrated and then points it at the message.",
+   "steps": [
+    "**Bars start at zero.** The length of a bar is the encoding, so a truncated value axis exaggerates differences. With bars of 50 and 55 on an axis starting at 48, the bars are 2 and 7 units tall: a 10% change looks like 250%.",
+    "**Lines may zoom, with care.** A line chart encodes change by slope and position, so a non-zero baseline can be acceptable to show detail, but mark it clearly, avoid exaggerating noise, and use the same scale when charts are compared.",
+    "**Measure distortion with the lie factor.** Lie factor = size of the effect shown ÷ size of the effect in the data. Aim for 1. Truncated axes, radius-scaled bubbles and 3D perspective all push it above 1.",
+    "**Scale areas by area.** If a value doubles, the bubble's area should double, so its radius grows by √2 ≈ 1.41. Scaling the radius by the value makes the area grow with the square: a value 4 times larger looks 16 times larger.",
+    "**Label for the reader.** A title that states the message, axis titles with units, direct labels on lines and bars instead of a distant legend, and a source and date. Show values on bars when there are few.",
+    "**Remove clutter and keep context honest.** Delete heavy gridlines, borders, shadows and 3D. Use one accent colour for the point and greys for the rest, not colour alone. Show a time range that represents the story, not just the window that makes it look good, and avoid dual axes that make unrelated series appear to move together."
+   ],
+   "examples": [
+    {
+     "title": "The lie factor of a truncated axis",
+     "level": "basic",
+     "problem": "Sales rose from 50 to 55. How large does the rise look when the bar chart's axis starts at 0, at 40 and at 48?",
+     "solution": "True change: (55 − 50) / 50 = **10%**.\n\n- Axis from 0: bars 50 and 55, visual change 10%, lie factor **1.0**.\n- Axis from 40: bars 10 and 15, visual change (15 − 10) / 10 = 50%, lie factor 50 / 10 = **5.0**.\n- Axis from 48: bars 2 and 7, visual change 250%, lie factor **25.0**.\n\nThe data did not change; only the ruler did. For bars, start at zero. If a 10% change is the story, say it in the title (\"Sales up 10%\") rather than in the geometry.",
+     "code": {
+      "lang": "python",
+      "src": "def lie_factor(old, new, baseline):\n    data_change = (new - old) / old\n    shown_change = ((new - baseline) - (old - baseline)) / (old - baseline)\n    return data_change, shown_change, shown_change / data_change\n\nfor baseline in [0, 40, 48]:\n    d, s, lf = lie_factor(50, 55, baseline)\n    print(f\"axis from {baseline:2}: data +{d:.0%}, bars +{s:.0%}, lie factor {lf:.1f}\")\n",
+      "output": "axis from  0: data +10%, bars +10%, lie factor 1.0\naxis from 40: data +10%, bars +50%, lie factor 5.0\naxis from 48: data +10%, bars +250%, lie factor 25.0"
+     }
+    },
+    {
+     "title": "Bubbles sized by radius",
+     "level": "exam",
+     "problem": "Three bubbles show values 100, 200 and 400. Compare the drawn areas when the radius is proportional to the value with when the area is proportional to the value.",
+     "solution": "Area = π r². Take value 100 as the reference.\n\n**Radius ∝ value**: radii 10, 20, 40 → areas in the ratio 1 : 4 : 16. The 400 bubble looks **16 times** the 100 bubble although the data says 4.\n\n**Area ∝ value**: radius ∝ √value: radii 10, 10√2 ≈ 14.1, 20 → areas 1 : 2 : **4**, matching the data.\n\nPlotting libraries usually take a marker size meaning area, but hand-made graphics and some tools scale radius; check which one you are using.",
+     "code": {
+      "lang": "python",
+      "src": "import math\n\nvalues = {\"A\": 100, \"B\": 200, \"C\": 400}\nfor name, v in values.items():\n    r_wrong = v / 100 * 10                 # radius proportional to value\n    r_right = math.sqrt(v / 100) * 10      # area proportional to value\n    print(name, v, \"| radius-scaled area x%.0f\" % ((r_wrong / 10) ** 2),\n          \"| area-scaled area x%.0f\" % ((r_right / 10) ** 2))\n",
+      "output": "A 100 | radius-scaled area x1 | area-scaled area x1\nB 200 | radius-scaled area x4 | area-scaled area x2\nC 400 | radius-scaled area x16 | area-scaled area x4"
+     }
+    },
+    {
+     "title": "A cherry-picked window",
+     "level": "tricky",
+     "problem": "Monthly sales: 120, 118, 115, 110, 104, 100, 96, 98, 101, 99, 95, 90 (Jan to Dec). What is the change over the year, and which window looks best?",
+     "solution": "Full year: (90 − 120) / 120 = **−25.0%**.\n\nSearching every start and end month for the largest rise finds **Jul to Sep**: 96 → 101, (101 − 96) / 96 = **+5.2%**. A chart of only those three months, titled \"Sales recovering\", would be accurate in every number and misleading as a whole.\n\nHonest practice: show the full period that answers the question (or a standard one such as the last 12 or 24 months), and if the recent rise matters, highlight it within the longer series so the context remains visible.",
+     "code": {
+      "lang": "python",
+      "src": "monthly = [120, 118, 115, 110, 104, 100, 96, 98, 101, 99, 95, 90]\nnames = [\"Jan\", \"Feb\", \"Mar\", \"Apr\", \"May\", \"Jun\", \"Jul\", \"Aug\", \"Sep\", \"Oct\", \"Nov\", \"Dec\"]\n\ndef change(a, b):\n    return (monthly[b] - monthly[a]) / monthly[a]\n\nprint(f\"full year Jan->Dec: {change(0, 11):+.1%}\")\nbest = max(((a, b) for a in range(12) for b in range(a + 1, 12)), key=lambda ab: change(*ab))\nprint(f\"best-looking window {names[best[0]]}->{names[best[1]]}: {change(*best):+.1%}\")\n",
+      "output": "full year Jan->Dec: -25.0%\nbest-looking window Jul->Sep: +5.2%"
+     }
+    }
+   ],
+   "exam_angle": "Expect a chart description or picture and the question \"what is misleading?\": a truncated bar axis, inconsistent scales between panels, 3D effects, a cherry-picked time range, dual axes, bubbles scaled by radius, or a pie whose slices do not sum to 100%. Calculation questions ask how many times taller one bar looks than another when the axis starts at a given value, or for the lie factor. Design questions ask what makes a good title (the message), what every axis needs (label and unit), when a non-zero baseline is acceptable (line charts, clearly marked) and why colour alone is a poor signal. Have ready: **bars from zero; label axes with units; same scale to compare; message in the title.**",
+   "practice": [
+    {
+     "q": "Two bars show 80 and 84 on an axis starting at 76. How many times taller does the second bar look, and what is the true ratio?",
+     "hint": "Subtract the baseline.",
+     "solution": "Visible heights 4 and 8: it looks **2 times** taller. True ratio 84 / 80 = **1.05** (5% more)."
+    },
+    {
+     "q": "Rewrite the title \"Monthly revenue 2026\" for a chart where revenue rose from 1.2 to 1.5 million over the year.",
+     "hint": "State the message.",
+     "solution": "Something like **\"Revenue grew 25% in 2026, from 1.2 to 1.5 million\"** ((1.5 − 1.2) / 1.2 = 25%). The axis still says \"Revenue, million\" and the months; the title carries the conclusion."
+    },
+    {
+     "q": "Two side-by-side bar charts compare this year's sales by region for two divisions; one axis runs 0 to 500, the other 0 to 50. What will readers get wrong, and how do you fix it?",
+     "hint": "Equal heights, different values.",
+     "solution": "Readers compare bar heights across panels and will think the second division's regions are as large as the first's, though its values are ten times smaller. Fix by giving both panels the **same scale** (0 to 500), or plotting both divisions on one chart, or, if detail in the small division matters, keeping separate scales but labelling them prominently and showing values on bars."
+    },
+    {
+     "q": "A chart puts monthly ice-cream sales (left axis, 0 to 10,000) and monthly drowning incidents (right axis, 0 to 40) on dual axes, and the lines move together. Critique it and suggest an alternative.",
+     "hint": "Who chooses the two scales?",
+     "solution": "With dual axes the designer can choose each scale so any two rising series overlap, making a visual match that implies a link; readers also struggle to tell which line belongs to which axis. Both series probably rise with a third factor, hot weather, so the chart invites a false causal reading. Alternatives: two separate charts with a shared time axis, or index both series to 100 at the start on one axis, or a scatter of one against the other with a note that correlation does not show cause and that temperature drives both."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Why should bar charts start at zero when line charts sometimes need not?",
+     "a": "In a bar chart the length of the bar encodes the value, so cutting the axis removes a chunk of every bar and makes small differences look large: 98 versus 100 on an axis from 97 looks like 1 versus 3. In a line chart the information is in the position and slope of points, so zooming in to show variation can be legitimate, as long as the axis is clearly labelled, the range is not chosen to dramatise noise, and charts being compared use the same scale."
+    },
+    {
+     "level": "intermediate",
+     "q": "Walk me through how you would review a chart before it goes into an executive report.",
+     "a": "First, does the title state the message, and does the chart actually show it at a glance? Then the encoding: right chart type, bars from zero, consistent scales, areas scaled by area, no 3D. Then labels: axis titles with units, direct labels, source and data-as-of date. Then honesty: a representative time range, totals that reconcile with the source, comparable periods. Then accessibility: enough contrast and not relying on colour alone. Finally I remove anything that does not help the reader, like gridlines, legends that could be direct labels and decorative effects."
+    },
+    {
+     "level": "senior",
+     "q": "A product team wants a chart that \"makes the improvement look bigger\" for a launch announcement. How do you handle it?",
+     "a": "I separate emphasis from distortion. Legitimate emphasis is fine: a title that states the improvement, highlighting the new result in an accent colour, showing the percentage change as a large number, or zooming a line chart with a clearly labelled axis. Distortion is not: truncating bar axes, cherry-picking the window or comparing different baselines. I explain the risk that a misleading chart, once noticed, damages trust in the product and in everything else we publish. If the real improvement is small, the honest story might be about consistency or another metric where the gain is meaningful."
+    }
+   ],
+   "remember": [
+    "Bars start at zero; a truncated axis multiplies the visible difference.",
+    "Lie factor = effect shown ÷ effect in data; aim for 1.",
+    "Scale bubble area, not radius, to the value.",
+    "Same scale when charts are compared; be wary of dual axes.",
+    "Title = the message; axes = label and unit; show the honest time range."
+   ]
+  },
+  "averages-and-statistics": {
+   "first_principles": "A report must compress hundreds of values into a sentence: \"a typical response takes 105 ms\", \"admissions favour group 1\". Any single number throws information away, and which information it throws away decides whether the sentence is true. The **mean** uses every value but is dragged by extremes; the **median** resists extremes but ignores how far they reach; the **standard deviation** measures spread; a **weighted average** respects group sizes; **correlation** summarises how two measures move together. Statistics exist to choose the compression that answers the question honestly. The costs: each summary can mislead when used for the wrong question, aggregated groups can reverse the pattern seen inside them (Simpson's paradox), and a correlation coefficient can be zero for a perfect relationship or near one because of a single point.",
+   "intuition": "Picture the values as weights placed along a plank. The **mean** is the point where the plank balances: move one weight far out and the balance point slides towards it. The **median** is the weight in the middle of the queue: move the end weight as far as you like and the middle one stays put. The **standard deviation** is roughly how far, on average, the weights sit from the balance point. **Correlation** is about two planks at once: when one item is far right on the first plank, is it also far right on the second?",
+   "steps": [
+    "**Compute mean, median and mode.** Mean = sum ÷ count. Median: sort, take the middle value, or the mean of the two middle values for an even count. Mode: the most frequent value, mainly useful for categories or repeated values.",
+    "**Prefer the median for skewed data.** Response times, incomes, house prices and order values have long right tails. One timeout of 2,400 ms among values near 105 ms lifts the mean to 392 ms while the median stays at 107.5 ms. Report both when they differ much, and say which you used.",
+    "**Measure spread.** Standard deviation is the square root of the average squared distance from the mean. Population version divides by n (the data is the whole group); sample version divides by n − 1 (the data is a sample used to estimate a larger group), and is slightly larger. Percentiles such as the 95th describe tails directly.",
+    "**Weight averages by size.** Combining groups, the overall mean is Σ(nᵢ × meanᵢ) ÷ Σnᵢ, never the plain mean of the group means. The same holds for rates: total successes ÷ total attempts.",
+    "**Beware Simpson's paradox.** A pattern inside every group can reverse when groups are pooled, if the groups differ in size and base rate. Always look at the breakdown before drawing a conclusion from the total.",
+    "**Read correlation carefully.** Pearson correlation runs from −1 to +1 and measures **linear** association. It can be 0 for a perfect curved relationship, it can be pushed near 1 by one extreme point, and it never shows which variable causes the other. Plot a scatter before quoting the number."
+   ],
+   "examples": [
+    {
+     "title": "One timeout and five summaries",
+     "level": "basic",
+     "problem": "Response times (ms): 120, 95, 110, 105, 2400, 100, 98, 110. Compute mean, median, mode, population and sample standard deviation, then mean and median without the 2400.",
+     "solution": "Sum 3138, count 8: mean = **392.25**. Sorted: 95, 98, 100, 105, 110, 110, 120, 2400; middle pair 105 and 110: median = **107.5**. Mode = **110** (twice).\n\nStandard deviations: population **758.9**, sample **811.3** (dividing by 7 instead of 8 makes it larger). Both are dominated by the single 2400.\n\nWithout it: mean 738 / 7 = **105.4**, median **105**. One value moved the mean by 287 ms and the median by 2.5 ms. A service-level report should quote the median and a high percentile, and count timeouts separately.",
+     "code": {
+      "lang": "python",
+      "src": "import statistics as st\n\nms = [120, 95, 110, 105, 2400, 100, 98, 110]\nprint(\"mean\", st.mean(ms), \"| median\", st.median(ms), \"| mode\", st.mode(ms))\nprint(\"pstdev\", round(st.pstdev(ms), 1), \"| stdev\", round(st.stdev(ms), 1))\nwithout = [m for m in ms if m != 2400]\nprint(\"without the outlier: mean\", round(st.mean(without), 1), \"| median\", st.median(without))\n",
+      "output": "mean 392.25 | median 107.5 | mode 110\npstdev 758.9 | stdev 811.3\nwithout the outlier: mean 105.4 | median 105"
+     }
+    },
+    {
+     "title": "Simpson's paradox in admissions",
+     "level": "exam",
+     "problem": "Dept X: group 1 has 80 of 100 admitted, group 2 18 of 20. Dept Y: group 1 has 4 of 20, group 2 30 of 100. Compare the groups in each department and overall.",
+     "solution": "Within each department, **group 2 does better**: X 90% vs 80%; Y 30% vs 20%.\n\nPooled: group 1 = (80 + 4) / (100 + 20) = 84 / 120 = **70%**; group 2 = (18 + 30) / (20 + 100) = 48 / 120 = **40%**. Overall, **group 1 looks far better**.\n\nThe reversal comes from where people applied: most of group 1 applied to the easy department X (80% admit rate), most of group 2 to the hard department Y. The total mixes department difficulty into the comparison. The breakdown answers \"is each department fair?\"; the total answers a different question.",
+     "code": {
+      "lang": "python",
+      "src": "# (applicants, admitted) per department and group\ndata = {\"Dept X\": {\"group 1\": (100, 80), \"group 2\": (20, 18)},\n        \"Dept Y\": {\"group 1\": (20, 4), \"group 2\": (100, 30)}}\ntotals = {}\nfor dept, groups in data.items():\n    line = []\n    for g, (n, a) in groups.items():\n        line.append(f\"{g} {a}/{n} = {a / n:.0%}\")\n        tn, ta = totals.get(g, (0, 0))\n        totals[g] = (tn + n, ta + a)\n    print(dept, \"|\", \" | \".join(line))\nprint(\"overall |\", \" | \".join(f\"{g} {a}/{n} = {a / n:.0%}\" for g, (n, a) in totals.items()))\n",
+      "output": "Dept X | group 1 80/100 = 80% | group 2 18/20 = 90%\nDept Y | group 1 4/20 = 20% | group 2 30/100 = 30%\noverall | group 1 84/120 = 70% | group 2 48/120 = 40%"
+     }
+    },
+    {
+     "title": "Correlation that lies both ways",
+     "level": "tricky",
+     "problem": "Compute the correlation for y = x² with x = −3..3; for a = 1..6 against b = 3, 5, 1, 6, 2, 4; and for the same a and b with one extra point (50, 60).",
+     "solution": "**y = x²**: y depends perfectly on x, yet correlation is **0.0**. Negative and positive x give the same y, so there is no straight-line trend for Pearson's coefficient to detect.\n\n**a and b**: the values are scrambled; correlation **0.03**, essentially none.\n\n**Add one point (50, 60)**: correlation jumps to **0.99**. One extreme item far from the cloud dominates the sums of products, so the coefficient now describes that point, not the other six.\n\nLesson: plot first, check for outliers, consider a rank-based correlation for robustness, and never read the coefficient as cause.",
+     "code": {
+      "lang": "python",
+      "src": "import statistics as st\n\nx = [-3, -2, -1, 0, 1, 2, 3]\ny = [v * v for v in x]\nprint(\"y = x squared, correlation:\", round(st.correlation(x, y), 2))\na = [1, 2, 3, 4, 5, 6]\nb = [3, 5, 1, 6, 2, 4]\nprint(\"no pattern:\", round(st.correlation(a, b), 2))\nprint(\"one outlier added:\", round(st.correlation(a + [50], b + [60]), 2))\n",
+      "output": "y = x squared, correlation: 0.0\nno pattern: 0.03\none outlier added: 0.99"
+     }
+    }
+   ],
+   "exam_angle": "Calculation questions ask for mean, median and mode of a short list, often with one extreme value, then which best represents a typical value (median). Expect weighted-average problems (combined mean of two classes, or average price across stores with different volumes) where the trap answer is the plain average of averages. Standard deviation questions compare two data sets with the same mean, or ask the difference between population and sample formulas (n versus n − 1). Correlation questions ask what a coefficient near +1, 0 or −1 means and include the statement \"correlation proves causation\" to mark false. Have ready: **median for skewed data; weight by counts; spread with every average; correlation is linear and not causal.**",
+   "practice": [
+    {
+     "q": "Find mean, median and mode of 4, 8, 6, 8, 9, 1.",
+     "hint": "Sort first for the median.",
+     "solution": "Sum 36, count 6: mean **6**. Sorted 1, 4, 6, 8, 8, 9; middle pair 6 and 8: median **7**. Mode **8**."
+    },
+    {
+     "q": "Class A has 20 students averaging 70; class B has 30 averaging 80. What is the combined average?",
+     "hint": "Total marks over total students.",
+     "solution": "(20 × 70 + 30 × 80) / 50 = (1,400 + 2,400) / 50 = **76**, not 75."
+    },
+    {
+     "q": "Data sets P = 49, 50, 51 and Q = 0, 50, 100 share a mean. Compute each population standard deviation and explain what it tells a reader.",
+     "hint": "Distances from 50, squared, averaged, square-rooted.",
+     "solution": "P: deviations −1, 0, 1; squares 1, 0, 1; mean 2/3; sd = √0.667 ≈ **0.82**. Q: deviations −50, 0, 50; squares 2500, 0, 2500; mean 1,666.7; sd ≈ **40.8**. Same mean 50, but P's values cluster tightly while Q's range across the whole scale: quoting only \"average 50\" would hide that difference."
+    },
+    {
+     "q": "A report finds that cities with more hospitals have more deaths per year, correlation 0.9, and suggests hospitals are dangerous. Give two better explanations and say what analysis you would do.",
+     "hint": "Think of a third variable and of rates.",
+     "solution": "(1) **Population size** drives both: bigger cities have more hospitals and more deaths. (2) **Reverse direction / selection**: sick people travel to places with hospitals, so deaths are recorded there. Analysis: use **rates** (deaths per 1,000 residents, hospitals per 100,000), compare cities of similar size or adjust for population and age, and look at outcomes for comparable patients. A raw correlation between two counts that both scale with size says almost nothing."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "When would you report the median instead of the mean?",
+     "a": "When the data is skewed or has outliers, so the mean no longer describes a typical value. Incomes, house prices, order sizes and response times have long right tails: a few huge values pull the mean up while most observations sit well below it. In one set of response times, a single 2,400 ms timeout made the mean 392 ms while the median was about 108 ms. I usually show both, plus a spread measure or a high percentile, and state the count behind them."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is Simpson's paradox, and how do you protect a report against it?",
+     "a": "It is when a trend that holds within every subgroup reverses, or disappears, once the subgroups are combined, because the groups differ in size and in their baseline rates. A classic case is admission rates that favour one group in every department but the other group overall, because the groups applied to departments of different difficulty. To protect against it, I break key metrics down by the main factors that drive them, like segment, region or product mix, before drawing conclusions from totals, and I state which comparison answers the business question. Mix effects should be shown explicitly."
+    },
+    {
+     "level": "senior",
+     "q": "A stakeholder points to a correlation of 0.8 between feature usage and customer retention and wants to force everyone to use the feature. What do you say?",
+     "a": "That correlation shows the two move together, not that one causes the other. Engaged customers may both use more features and stay longer, so forcing usage might change nothing or even annoy people. Before acting I would check for confounders like tenure, plan and company size, look at the scatter for outliers, and compare similar customers. The strongest evidence is an experiment: encourage usage for a random subset, such as with onboarding prompts, and measure retention against a control group. If that is impossible, quasi-experimental methods with matched cohorts are the next best."
+    }
+   ],
+   "remember": [
+    "Mean is pulled by extremes; median is not. Report both for skewed data.",
+    "Always pair an average with its count and a spread measure.",
+    "Combine groups by weighting: total over total, never the average of averages.",
+    "Check breakdowns: Simpson's paradox can reverse a pooled pattern.",
+    "Correlation measures linear association, is sensitive to outliers, and is not causation."
+   ]
+  },
+  "pivotcharts-dashboards-bi": {
+   "first_principles": "Managers check the same handful of numbers every week: revenue, orders, average order value, the trend, the top categories. Rebuilding those numbers by hand each time wastes hours and invites errors, and a 40-page report hides the three numbers that matter. A **dashboard** puts those few measures on one screen, refreshed from the data, with filters so each reader can look at their own region or product. Pivot charts make it possible inside a spreadsheet; **business intelligence (BI) tools** scale it to large data, scheduled refreshes, many users and permissions. The costs are new failure modes: polished screens are trusted even when a join doubled the revenue or the data is three weeks old, and dashboards tend to grow until they answer nothing.",
+   "intuition": "A dashboard is a cockpit, not a filing cabinet. A pilot needs altitude, speed and heading at a glance, with warnings that light up when something is wrong; the detailed logs exist, but elsewhere. Likewise a good dashboard shows a few headline numbers (top-left, largest), one trend, one ranking, and the controls to filter, all computed by the same definitions every time. Behind it sits a model: tables, how they join, and measures such as \"revenue = sum of order amounts\". If the model is wrong, every dial is wrong in the same convincing way.",
+   "steps": [
+    "**Start from the decision.** Write down who reads the dashboard and which three to five questions they ask weekly. Every chart must answer one of them; everything else goes to a detail page or is dropped.",
+    "**Define measures precisely.** Revenue, order count, average order value (revenue ÷ orders), growth versus the previous period. Define them once, as ratios of sums where needed, so every chart and filter computes them consistently.",
+    "**Lay out for scanning.** Headline numbers in a row at the top, the most important top-left; a trend line; a sorted bar chart of categories; slicers to filter all visuals together. One screen, consistent colours, a data-as-of date.",
+    "**Build it.** In a spreadsheet: pivot tables and pivot charts on one source table, shared slicers, raw pivots on a hidden sheet, refresh on open. In a BI tool: **connect** to sources, **model** the tables and relationships, **define measures**, **visualise**, **publish** with permissions and a refresh schedule.",
+    "**Reconcile before sharing.** Compare totals with a trusted source: the finance ledger, a simple SUM of the raw table, last month's signed-off report. Joins between tables are the commonest cause of wrong totals: a one-to-many join repeats rows and inflates sums.",
+    "**Mind filter context and freshness.** A percentage of total under a slicer is a share of the **filtered** total unless defined otherwise; label it. Show when data was last refreshed and alert when a scheduled refresh fails. Move from spreadsheet to a BI tool when data is large, shared widely or must refresh unattended."
+   ],
+   "examples": [
+    {
+     "title": "The headline row of a dashboard",
+     "level": "basic",
+     "problem": "Orders: May North 120, May South 80; June North 150, June South 50, June East 40, June North 60. Compute June revenue, orders and average order value, and their change versus May.",
+     "solution": "June: revenue 150 + 50 + 40 + 60 = **300**; orders **4**; average order 300 / 4 = **75.00**.\n\nMay: revenue 200 from 2 orders, average 100.\n\nChange: revenue (300 − 200) / 200 = **+50.0%**; average order value (75 − 100) / 100 = **−25.0%**.\n\nThe two arrows point in opposite directions: more orders, smaller ones. A dashboard showing only revenue would hide that; three headline numbers tell the story together.",
+     "code": {
+      "lang": "python",
+      "src": "orders = [(\"2026-05\", \"North\", 120), (\"2026-05\", \"South\", 80), (\"2026-06\", \"North\", 150),\n          (\"2026-06\", \"South\", 50), (\"2026-06\", \"East\", 40), (\"2026-06\", \"North\", 60)]\njune = [a for m, _, a in orders if m == \"2026-06\"]\nmay = [a for m, _, a in orders if m == \"2026-05\"]\nrev, n = sum(june), len(june)\nprint(f\"Revenue {rev} | Orders {n} | Avg order {rev / n:.2f}\")\nprint(f\"Revenue vs May: {(rev - sum(may)) / sum(may):+.1%}\")\nprint(f\"Avg order vs May: {(rev / n - sum(may) / len(may)) / (sum(may) / len(may)):+.1%}\")\n",
+      "output": "Revenue 300 | Orders 4 | Avg order 75.00\nRevenue vs May: +50.0%\nAvg order vs May: -25.0%"
+     }
+    },
+    {
+     "title": "A join that inflates revenue",
+     "level": "exam",
+     "problem": "Orders: acme 100, acme 50, zeta 70. A contacts table lists acme twice (two emails) and zeta once. The dashboard model joins orders to contacts. Compare revenue from orders alone with revenue after the join.",
+     "solution": "Orders alone: 100 + 50 + 70 = **220**.\n\nAfter `JOIN contacts`: each acme order matches **2** contact rows, so it appears twice: acme contributes (100 + 50) × 2 = 300, zeta 70, total **370**, a 68% overstatement that looks completely plausible on a chart. The join row counts reveal it: acme has 4 joined rows for 2 orders.\n\nFixes: aggregate or filter before joining, join only to a table with one row per customer, or use `WHERE customer IN (SELECT customer FROM contacts)` when you only need to test existence, which gives **220** again. Reconciling with the plain orders total catches it.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE orders (id INTEGER, customer TEXT, amount INTEGER);\nCREATE TABLE contacts (customer TEXT, email TEXT);\nINSERT INTO orders VALUES (1,'acme',100),(2,'acme',50),(3,'zeta',70);\nINSERT INTO contacts VALUES ('acme','buy@acme.test'),('acme','ceo@acme.test'),('zeta','hi@zeta.test');\nSELECT SUM(amount) FROM orders;\nSELECT SUM(o.amount) FROM orders o JOIN contacts c ON c.customer = o.customer;\nSELECT o.customer, COUNT(*) FROM orders o JOIN contacts c ON c.customer = o.customer GROUP BY o.customer;\nSELECT SUM(amount) FROM orders WHERE customer IN (SELECT customer FROM contacts);\n",
+      "output": "220\n370\nacme|4\nzeta|1\n220"
+     }
+    },
+    {
+     "title": "Share of what? Percentages under a slicer",
+     "level": "tricky",
+     "problem": "Sales: North 160, South 60, East 30, West 50. A slicer selects South and East. What share does South show if the measure is \"% of visible total\", and what if it is \"% of all regions\"?",
+     "solution": "Grand total 160 + 60 + 30 + 50 = 300. Visible total 60 + 30 = 90.\n\n- % of visible: South 60 / 90 = **67%**, East 33%.\n- % of all: South 60 / 300 = **20%**, East 10%.\n\nBoth are correct answers to different questions. A reader seeing \"South 67%\" might conclude South is two-thirds of the business. Name the measure (\"share of selected regions\"), or show the grand-total share, and display the active filter on the page. BI tools let a measure deliberately ignore or respect filters; that choice must be documented.",
+     "code": {
+      "lang": "python",
+      "src": "sales = {\"North\": 160, \"South\": 60, \"East\": 30, \"West\": 50}\ngrand = sum(sales.values())\npicked = [\"South\", \"East\"]                     # slicer selection\nvisible = {k: v for k, v in sales.items() if k in picked}\nshown_total = sum(visible.values())\nfor k, v in visible.items():\n    print(f\"{k}: {v} | share of visible {v / shown_total:.0%} | share of all {v / grand:.0%}\")\n",
+      "output": "South: 60 | share of visible 67% | share of all 20%\nEast: 30 | share of visible 33% | share of all 10%"
+     }
+    }
+   ],
+   "exam_angle": "Questions ask what a dashboard is for, what belongs on it (a few key measures, a trend, a ranking, filters, data-as-of) and common design mistakes (too many charts, no context, inconsistent colours, stale data). Expect to explain pivot charts (charts linked to a pivot that redraw when it changes) and slicers connected to several pivots. BI questions describe the workflow (connect, model, define measures, visualise, publish, schedule refresh) and when a BI tool is preferable to a spreadsheet (large or multiple sources, many users, permissions, unattended refresh). Calculation questions ask for average order value, growth rates or a share under a filter. Have ready: **start from the reader's question; reconcile totals; show freshness.**",
+   "practice": [
+    {
+     "q": "Revenue is 48,000 from 600 orders this month and 40,000 from 400 orders last month. Give the average order value for each month and the growth in revenue and in average order value.",
+     "hint": "AOV = revenue ÷ orders.",
+     "solution": "This month AOV = 48,000 / 600 = **80**; last month 40,000 / 400 = **100**. Revenue growth (48,000 − 40,000) / 40,000 = **+20%**. AOV change (80 − 100) / 100 = **−20%**."
+    },
+    {
+     "q": "List the four or five elements you would put on a one-screen weekly sales dashboard for a regional manager, in layout order.",
+     "hint": "Headline, trend, ranking, filters, freshness.",
+     "solution": "1. Headline numbers top row: revenue, orders, average order value, each with change versus last week. 2. Trend line of weekly revenue for the last 13 weeks. 3. Sorted bar chart of revenue by product or store. 4. Slicers for region, product and period, connected to all visuals. 5. A data-as-of date and source note."
+    },
+    {
+     "q": "A dashboard's total revenue is 12% higher than the finance ledger. List the checks you would run, in order.",
+     "hint": "Scope, duplication, definitions, timing.",
+     "solution": "1. **Filters and scope**: same period, same entities, no hidden slicer or excluded status (cancelled, refunded orders). 2. **Duplication**: row counts before and after each join; a one-to-many join inflating sums. 3. **Definitions**: gross versus net of tax, discounts, returns; currency conversion. 4. **Timing**: order date versus invoice or payment date, time zones at month boundaries, late-arriving data. 5. Reconcile a single day or customer end to end to isolate the difference."
+    },
+    {
+     "q": "Your team maintains 15 spreadsheet dashboards fed by manual exports, used by 80 people. Make the case for (or against) moving to a BI tool, with risks.",
+     "hint": "Scale, refresh, definitions, governance, cost.",
+     "solution": "For: one shared model with measures defined once (no 15 versions of \"revenue\"), direct connections replacing manual exports (fewer copy errors), scheduled refresh with failure alerts, permissions and row-level security instead of emailing files, and better performance on large data. Against or risks: licence and training costs, migration effort, the temptation to rebuild all 15 dashboards one-to-one instead of consolidating, and a new dependency on a central team. A sensible plan: consolidate to the few dashboards people actually use (check access logs), build the shared model first, migrate the highest-value dashboard, and reconcile against the old numbers before retiring each spreadsheet."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What makes a good dashboard?",
+     "a": "It answers a specific reader's recurring questions at a glance. That usually means a few headline measures with comparison to a target or previous period, one trend, one ranked breakdown, and filters, all on one screen. Measures are defined consistently, charts follow design rules like zero-based bars and sorted categories, colours mean the same thing everywhere, and the data-as-of date is visible. Above all the numbers are right: totals reconcile with a trusted source. A dashboard that tries to show everything ends up answering nothing."
+    },
+    {
+     "level": "intermediate",
+     "q": "Revenue on your dashboard suddenly doubled after someone added a new table to the model. What is the most likely cause?",
+     "a": "A fan-out join. If the new table has several rows per key, like multiple contacts or addresses per customer, joining it to orders repeats each order once per matching row, so sums of order amounts multiply. Checking row counts before and after the join, or comparing to the plain orders total, confirms it. The fix is to model relationships correctly: join on a table with one row per key, aggregate the many-side before joining, use the new table only for filtering, or define measures on the fact table so the relationship direction prevents double counting."
+    },
+    {
+     "level": "senior",
+     "q": "How do you make sure metric definitions stay consistent across many dashboards and teams?",
+     "a": "Centralise them in a governed semantic layer: one model where measures like revenue, active customer and churn are defined once, with owners, documentation and tests, and every dashboard reads from it rather than redefining logic locally. Changes go through review and version control, with automated checks that key totals reconcile with source systems. I publish a metric glossary, mark certified dashboards, and retire unofficial copies over time. Cultural parts matter too: when two numbers disagree, people should resolve the definition rather than pick the one they like."
+    }
+   ],
+   "remember": [
+    "A dashboard answers a few recurring questions on one screen.",
+    "Define measures once; ratios are sums divided by sums.",
+    "Reconcile totals with a trusted source; watch for fan-out joins.",
+    "Label shares as of the filtered or the grand total.",
+    "Show data freshness; use a BI tool when data is large, shared or must refresh unattended."
+   ]
+  },
+  "plotting-with-code": {
+   "first_principles": "A chart clicked together in a spreadsheet is a one-off: next week's data means clicking again, and small differences creep in between versions. Reports that recur, analyses that must be reproducible, and charts generated for hundreds of products need charts made by **code**: the script reads the data, aggregates it, draws the chart with exactly the same choices, and saves an image, every time. Python's plotting library builds figures from objects you control (figure, axes, bars, labels), and dataframe libraries wrap it so a summary table can plot itself. The costs are a learning curve, details such as choosing a non-interactive backend on servers and closing figures in loops, and the temptation to plot raw rows instead of a thought-through summary.",
+   "intuition": "Plotting code is a recipe card for a chart. The ingredients are a small, aggregated table; the steps are \"make a page and a chart area, draw bars, sort them, label them, title them with the message, save to a file\". Run the recipe on next week's data and you get next week's chart, identical in every design decision. The objects mirror the picture: a **figure** is the page, an **axes** is one chart area with its own x and y axes, and each bar or line is an object you can inspect, which also makes charts testable.",
+   "steps": [
+    "**Aggregate first.** Group and sum in code (`groupby(...).sum()`), sort the result, and plot that small table. Plotting a million raw rows is slow and unreadable; the summary is the chart's data.",
+    "**Create a figure and axes.** `fig, ax = plt.subplots(figsize=(5, 3))` gives the page and one chart area. On a server, call `matplotlib.use(\"Agg\")` before importing pyplot so no screen is needed.",
+    "**Draw with the right method.** `ax.bar` for comparisons, `ax.plot` for lines over time, `ax.scatter` for relationships, `ax.hist` for distributions. Each returns objects (bars, lines) you can label, such as `ax.bar_label(bars)` to print values on bars.",
+    "**Label and title.** `ax.set_title` with the message, `ax.set_ylabel` with units, tick labels readable. Bars start at zero by default in bar charts; keep it that way. Choose one accent colour.",
+    "**Save and close.** `fig.savefig(path, dpi=...)` writes the image; `plt.close(fig)` frees it. In a loop producing many charts, forgetting to close keeps every figure in memory until the process ends.",
+    "**Use the dataframe shortcut and test.** `summary.plot(kind=\"bar\", title=...)` draws straight from a sorted series. Because charts are objects, a test can assert the bar heights, labels and title, so a data or code change that breaks the chart is caught before the report goes out."
+   ],
+   "examples": [
+    {
+     "title": "A labelled, sorted bar chart saved to a file",
+     "level": "basic",
+     "problem": "Totals: South 60, North 160, East 30. Draw a bar chart sorted descending, titled with the message, with a labelled y-axis and values on bars; save it without a screen and confirm what was drawn.",
+     "solution": "Sort first: North 160, South 60, East 30. The title is computed from the data, \"North leads with 160 of 250\" (160 + 60 + 30 = 250), so it stays right when the data changes.\n\nThe `Agg` backend renders to files only. The script saves to a temporary folder, checks the file is non-empty, closes the figure, then inspects the objects: tick labels `['North', 'South', 'East']`, bar heights `[160, 60, 30]`, title and y-label as set, and the y-axis starting at **0.0**. These checks are exactly what an automated test of a report chart would assert.",
+     "code": {
+      "lang": "python",
+      "src": "import os\nimport tempfile\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\ntotals = {\"South\": 60, \"North\": 160, \"East\": 30}\npairs = sorted(totals.items(), key=lambda kv: -kv[1])\nfig, ax = plt.subplots(figsize=(5, 3))\nbars = ax.bar([k for k, _ in pairs], [v for _, v in pairs], color=\"#4472a8\")\nax.set_title(f\"North leads with {pairs[0][1]} of {sum(totals.values())}\")\nax.set_ylabel(\"Revenue (thousand)\")\nax.bar_label(bars)\nwith tempfile.TemporaryDirectory() as folder:\n    path = os.path.join(folder, \"revenue.png\")\n    fig.savefig(path, dpi=80)\n    print(\"saved:\", os.path.basename(path), os.path.getsize(path) > 0)\nplt.close(fig)\nprint([t.get_text() for t in ax.get_xticklabels()])\nprint([int(b.get_height()) for b in bars])\nprint(ax.get_title(), \"|\", ax.get_ylabel())\nprint(\"bottom of axis:\", ax.get_ylim()[0])\n",
+      "output": "saved: revenue.png True\n['North', 'South', 'East']\n[160, 60, 30]\nNorth leads with 160 of 250 | Revenue (thousand)\nbottom of axis: 0.0"
+     }
+    },
+    {
+     "title": "From raw rows to a plotted summary and a histogram",
+     "level": "exam",
+     "problem": "Orders by region: North 100, South 40, North 60, South 20, East 30, North 15. Plot revenue per region with the dataframe shortcut, sorted. Then draw a histogram of delivery times 12, 15, 17, 21, 22, 22, 25, 29, 31, 38, 44, 58 with bins of width 10 from 10 to 60.",
+     "solution": "Group and sum: North 100 + 60 + 15 = **175**, South 40 + 20 = **60**, East **30**. `sort_values(ascending=False)` orders them before plotting, so the bars come out North, South, East with heights 175, 60, 30.\n\nHistogram bins [10, 20), [20, 30), [30, 40), [40, 50), [50, 60]:\n\n- 10s: 12, 15, 17 → **3**\n- 20s: 21, 22, 22, 25, 29 → **5**\n- 30s: 31, 38 → **2**\n- 40s: 44 → **1**\n- 50s: 58 → **1**\n\nTotal 12 values. `ax.hist` returns the counts and bin edges, so the numbers can be checked or reported alongside the picture.",
+     "code": {
+      "lang": "python",
+      "src": "import matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\nimport pandas as pd\n\ndf = pd.DataFrame({\"region\": [\"North\", \"South\", \"North\", \"South\", \"East\", \"North\"],\n                   \"amount\": [100, 40, 60, 20, 30, 15]})\nsummary = df.groupby(\"region\")[\"amount\"].sum().sort_values(ascending=False)\nprint(summary.to_dict())\nax = summary.plot(kind=\"bar\", title=\"Revenue by region\")\nprint([t.get_text() for t in ax.get_xticklabels()], [int(p.get_height()) for p in ax.patches])\ntimes = [12, 15, 17, 21, 22, 22, 25, 29, 31, 38, 44, 58]\nfig, ax2 = plt.subplots()\ncounts, edges, _ = ax2.hist(times, bins=[10, 20, 30, 40, 50, 60])\nprint(counts.astype(int).tolist(), edges.astype(int).tolist())\nplt.close(\"all\")\n",
+      "output": "{'North': 175, 'South': 60, 'East': 30}\n['North', 'South', 'East'] [175, 60, 30]\n[3, 5, 2, 1, 1] [10, 20, 30, 40, 50, 60]"
+     }
+    },
+    {
+     "title": "The figure leak in a chart loop",
+     "level": "tricky",
+     "problem": "A script draws one line chart per region in a loop. How many figures stay open after the loop if it never closes them, and how many if it calls `plt.close(fig)` each time?",
+     "solution": "Each `plt.subplots()` registers a new figure with pyplot, which keeps a reference until it is closed. After 3 regions without closing: **3** open figures; for a nightly job over 2,000 products that becomes 2,000 figures, with growing memory use and a library warning after 20 open figures.\n\nCalling `plt.close(fig)` after saving each chart leaves **0** open. Alternatives: build figures through the object interface without pyplot's registry, or reuse one figure and clear it (`ax.clear()`) between charts. Combine with the `Agg` backend for unattended runs.",
+     "code": {
+      "lang": "python",
+      "src": "import matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nregions = {\"North\": [5, 7, 6], \"South\": [3, 2, 4], \"East\": [1, 2, 2]}\nfor name, values in regions.items():\n    fig, ax = plt.subplots()\n    ax.plot(values)\n    ax.set_title(name)\nprint(\"open figures without closing:\", len(plt.get_fignums()))\nplt.close(\"all\")\nfor name, values in regions.items():\n    fig, ax = plt.subplots()\n    ax.plot(values)\n    ax.set_title(name)\n    plt.close(fig)\nprint(\"open figures with plt.close(fig):\", len(plt.get_fignums()))\n",
+      "output": "open figures without closing: 3\nopen figures with plt.close(fig): 0"
+     }
+    }
+   ],
+   "exam_angle": "Questions ask what the figure and axes objects are, which method draws which chart (`bar`, `plot`, `scatter`, `hist`), and how to add a title, axis labels and a legend. Expect \"what is wrong with this script\": plotting unaggregated rows, missing labels, no `savefig` on a server, `plt.show()` in a scheduled job with no display (use the Agg backend and save to a file), or figures not closed in a loop. Dataframe questions test the one-line `groupby(...).sum().plot(kind=\"bar\")` and the need to sort first. Some ask why scripted charts are preferable for recurring reports: reproducibility, consistency and automation. Have ready: **aggregate, sort, draw, label, save, close.**",
+   "practice": [
+    {
+     "q": "Which method draws: monthly revenue over two years, revenue by product, price versus units for 300 items, and the spread of 5,000 order values?",
+     "hint": "line, bar, scatter, hist.",
+     "solution": "`ax.plot` (line over time), `ax.bar` (comparison, sorted), `ax.scatter` (relationship), `ax.hist` (distribution)."
+    },
+    {
+     "q": "Fix this scheduled script:\n\n```python\nimport matplotlib.pyplot as plt\nplt.bar(df[\"region\"], df[\"amount\"])\nplt.show()\n```\nwhere `df` has one row per order.",
+     "hint": "Aggregate, backend, label, save.",
+     "solution": "```python\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\ns = df.groupby(\"region\")[\"amount\"].sum().sort_values(ascending=False)\nfig, ax = plt.subplots()\nax.bar(s.index, s.values)\nax.set_title(f\"{s.index[0]} leads with {s.iloc[0]}\")\nax.set_ylabel(\"Revenue\")\nfig.savefig(\"revenue.png\")\nplt.close(fig)\n```\nChanges: one bar per region instead of per order, no screen needed, labels and a message title, saved to a file, figure closed."
+    },
+    {
+     "q": "Delivery times are 3, 4, 4, 5, 9, 10, 11, 11, 12. What counts does a histogram with bins [0, 5), [5, 10), [10, 15) show, and what would bins of width 1 reveal?",
+     "hint": "Check the edges: 5 and 10 start new bins.",
+     "solution": "[0, 5): 3, 4, 4 → **3**. [5, 10): 5, 9 → **2**. [10, 15): 10, 11, 11, 12 → **4**. Width-5 bins hint at two groups; width-1 bins would show two clear clusters (3 to 5 days and 9 to 12 days), suggesting two delivery routes or carriers. Bin width changes what the reader sees, so choose it deliberately and keep it fixed between reports."
+    },
+    {
+     "q": "Design a nightly job that produces a PNG chart for each of 2,000 products and fails loudly if a chart is wrong. Cover data, drawing, resources and checks.",
+     "hint": "Aggregate once; one figure at a time; assert.",
+     "solution": "1. Load and aggregate once (`groupby([\"product\", \"week\"]).sum()`), not per product from raw data.\n2. Use the `Agg` backend; for each product create a figure, plot its weekly series, title it with the product and latest value, save to `charts/<product>.png`, then `plt.close(fig)` so memory stays flat.\n3. Checks per chart: number of points equals number of weeks, last plotted value equals the aggregated value, y-axis starts at zero for bars; collect failures and exit with an error code if any, so the scheduler alerts.\n4. Write a summary log (products drawn, skipped for no data, time taken) and keep chart file names stable so the report picks them up."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "In the standard Python plotting library, what is the difference between a figure and an axes?",
+     "a": "A figure is the whole canvas or page: it has a size, a resolution and can be saved to a file. An axes is one plotting area inside the figure, with its own x and y axes, title, labels and the drawn elements such as bars or lines. A figure can hold several axes, for example a grid of small charts. `fig, ax = plt.subplots()` creates one of each, and the object-oriented style of calling methods on `ax` is clearer than relying on pyplot's notion of the current axes, especially in scripts that make many charts."
+    },
+    {
+     "level": "intermediate",
+     "q": "Your chart script works on your laptop but crashes on the scheduling server. What is the likely cause and fix?",
+     "a": "Most likely the default interactive backend needs a display that the server does not have, or the script calls `plt.show()`. The fix is to select a non-interactive backend such as `Agg` before importing pyplot, or via configuration, and to save figures with `savefig` instead of showing them. I would also check that fonts and output folders exist on the server, pin library versions so rendering matches, and close figures after saving, because long-running jobs that create many charts otherwise leak memory."
+    },
+    {
+     "level": "senior",
+     "q": "How would you test charts produced by an automated reporting pipeline?",
+     "a": "I test at two levels. Data tests check the aggregated table that feeds each chart: row counts, totals reconciled with the source, no missing periods. Chart tests inspect the figure objects rather than pixels: the number of bars or points, their heights against the table, axis limits such as a zero baseline for bars, titles and labels present. For a few key charts, an image comparison against an approved baseline with a tolerance catches rendering regressions after library upgrades. Tests run in continuous integration and in the nightly job, which fails loudly rather than publishing a wrong chart."
+    }
+   ],
+   "remember": [
+    "Aggregate and sort first; plot the summary, not raw rows.",
+    "Figure = page, axes = one chart area; draw with bar, plot, scatter, hist.",
+    "Title with the message, label axes with units, keep bars from zero.",
+    "On servers use the Agg backend and savefig; never rely on show().",
+    "Close figures in loops; test charts by inspecting their objects."
+   ]
+  }
+ }
+}

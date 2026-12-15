@@ -1,0 +1,893 @@
+[
+ {
+  "id": "net-s-001",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In a four-variable Karnaugh map the rows and columns are labelled 00, 01, 11, 10 rather than 00, 01, 10, 11. Why?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "So that the minterm numbers increase steadily from left to right, making the canonical sum of products easier to read straight off the map",
+   "So that each row matches one output of a 2-to-4 decoder, letting the map be wired directly as the final circuit",
+   "So that cells holding don't-care conditions always fall into the last column, where they can safely be ignored",
+   "So that any two neighbouring cells, including across the wrapped edges, differ in exactly one variable, which a group can then drop"
+  ],
+  "correct_index": 3,
+  "explanation": "Gray-code order puts 01 next to 11 and, wrapping round, 10 next to 00, so every pair of adjacent cells differs in a single bit. A rectangle of 2^k adjacent 1-cells therefore eliminates k variables. In plain binary order 01 and 10 would sit side by side although they differ in two variables, and visually adjacent groups would no longer simplify. The labelling actually makes the minterm numbers run 0, 1, 3, 2 along a row, so it is not about tidy numbering, and don't-cares can fall anywhere on the map.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-002",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "A positive-edge-triggered JK flip-flop holds Q = 0. At the next rising clock edge J = 1 and K = 1. What is Q afterwards?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Q = 1, because J = K = 1 makes the flip-flop toggle its stored state",
+   "Q = 0, because J = K = 1 is the hold condition and the state is kept",
+   "Q is undefined, because setting and resetting together is a forbidden input",
+   "Q = 1 only while the clock stays high, falling back to 0 on the falling edge"
+  ],
+  "correct_index": 0,
+  "explanation": "The JK flip-flop gives a use to the input pair that is forbidden in an SR latch: J = K = 1 toggles, so 0 becomes 1. The 'forbidden' answer is true of an SR latch with S = R = 1, not of a JK flip-flop, and hold is J = K = 0. Because the device is edge-triggered, Q changes only at the rising edge and then stays put until the next one; it does not follow the clock level.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-003",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In a write-back data cache, what happens when the CPU stores to a byte whose line is already present in the cache?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The cached line and main memory are both updated at once, so memory never holds a stale copy",
+   "The line is invalidated and the store goes straight to main memory to keep the cache clean",
+   "The cached line is updated and marked dirty; main memory is written only when that line is later evicted",
+   "The store is held in a buffer until the next read of that address, which then flushes the whole line to memory"
+  ],
+  "correct_index": 2,
+  "explanation": "Write-back defers memory traffic: a store hit changes only the cache and sets the line's dirty bit, and the whole line is written to memory once, when it is replaced (or explicitly flushed). Updating memory on every store is write-through, which keeps memory current at the cost of bandwidth on each write. Invalidating on a store is not a write policy of either kind, and a later read of the same address is simply a hit; it does not trigger a write to memory.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-004",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "A graphics processor issues one instruction that adds 32 pairs of numbers held in 32 parallel lanes, all in lock-step. Which class of Flynn's taxonomy is this?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "MIMD: many independent instruction streams on many data elements",
+   "MISD: many instruction streams applied to a single data stream",
+   "SIMD: a single instruction stream applied to many data elements",
+   "SISD: a single instruction stream on single data, issued 32 times"
+  ],
+  "correct_index": 2,
+  "explanation": "One instruction driving many lanes over different data is the definition of SIMD (vector units, GPU warps). MIMD needs independent instruction streams, as in a multicore CPU where each core runs its own program. MISD is rare (some redundant fault-tolerant designs). Issuing a scalar SISD instruction 32 times is exactly the overhead that SIMD removes.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-005",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "A disk controller moves a 64 KiB block into RAM by direct memory access (DMA). What does the CPU typically do during the transfer?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "It copies each word from the controller's data register to RAM in a loop, polling a ready bit between words",
+   "It halts until the transfer finishes, because the DMA controller owns the memory bus for the entire 64 KiB block",
+   "It programs the DMA controller with address and length, runs other work, and takes one interrupt when the block is done",
+   "It takes an interrupt for every byte and moves that byte into the buffer inside the interrupt handler"
+  ],
+  "correct_index": 2,
+  "explanation": "DMA exists so that the CPU does not move the data itself: it sets up source, destination, count and direction, the controller transfers the block, and a single completion interrupt reports the end. The polling loop is programmed I/O and the per-byte interrupt is interrupt-driven I/O; both spend CPU time on every word. The controller does take bus cycles (cycle stealing or bursts), but the CPU keeps executing, largely from its caches, rather than halting for the whole block.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-006",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This script evaluates F = AB + A'C + BC for every input combination, with A as the most significant bit of the minterm number. What does it print?",
+  "code_snippet": "def f(a, b, c):\n    return (a and b) or ((not a) and c) or (b and c)\n\nminterms = [m for m in range(8) if f(m >> 2 & 1, m >> 1 & 1, m & 1)]\nprint(minterms)",
+  "code_lang": "python",
+  "options": [
+   "[1, 3, 5, 6, 7]",
+   "[3, 6, 7]",
+   "[1, 3, 6, 7]",
+   "[1, 3, 7]"
+  ],
+  "correct_index": 2,
+  "explanation": "AB is true for m6 (110) and m7 (111); A'C for m1 (001) and m3 (011); BC for m3 and m7, both already covered. So the list is [1, 3, 6, 7]. BC is the consensus term of AB and A'C: it never adds a minterm of its own, which is why the minimal form is just AB + A'C. Adding m5 (101) reads A'C as AC, and [3, 6, 7] forgets m1, where only A'C is true.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "[1, 3, 6, 7]\n"
+  }
+ },
+ {
+  "id": "net-s-007",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "What is the minimal sum-of-products form of F(A, B, C, D) = Σm(0, 2, 5, 7, 8, 10, 13, 15)?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "B'D + BD'",
+   "A'B'D' + BD",
+   "B'D' + BCD + A'BD",
+   "B'D' + BD"
+  ],
+  "correct_index": 3,
+  "explanation": "The 1s form two quads. The four corners m0, m2, m8 and m10 all have B = 0 and D = 0 and are adjacent because the map wraps in both directions, giving B'D'; the centre block m5, m7, m13, m15 has B = 1 and D = 1, giving BD. So F = B'D' + BD (B XNOR D), and A and C do not matter. The corner quad is the one people miss: A'B'D' covers only m0 and m2 and leaves m8 and m10 uncovered, and the BCD/A'BD version misses m13. B'D + BD' is the XOR, exactly the complement of F.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-008",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Minimise F(A, B, C, D) = Σm(2, 3, 7, 9, 11, 13) with don't-care terms d(1, 10, 15). Which expression is the minimal sum of products?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "CD + B'C + AD",
+   "A'CD + A'B'C + AC'D + AB'D",
+   "CD + B'C + AC'",
+   "CD + AD + A'B'"
+  ],
+  "correct_index": 0,
+  "explanation": "Treating m15 as 1 lets CD cover m3, m7, m11, m15; treating m10 as 1 lets B'C cover m2, m3, m10, m11; and AD covers m9, m11, m13, m15. Three two-literal terms cover every required minterm (6 literals). The four-term expression does implement F, but it ignores the don't-cares and needs 12 literals, so it is not minimal. AC' would pull in m8 and m12, and A'B' would pull in m0, all of which must be 0.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-009",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This program splits a 32-bit address into fields for a 64 KiB, 4-way set-associative cache with 64-byte lines. What does it print?",
+  "code_snippet": "#include <stdio.h>\n#include <stdint.h>\n\n/* 64 KiB, 4-way set-associative cache with 64-byte lines, 32-bit addresses */\n#define LINE   64u\n#define WAYS   4u\n#define SIZE   (64u * 1024u)\n#define SETS   (SIZE / (LINE * WAYS))\n\nint main(void) {\n    uint32_t addr = 0x12345678u;\n    uint32_t offset = addr % LINE;\n    uint32_t index  = (addr / LINE) % SETS;\n    uint32_t tag    = addr / (LINE * SETS);\n    printf(\"sets=%u offset=%u index=%u tag=0x%X\\n\", SETS, offset, index, tag);\n    return 0;\n}",
+  "code_lang": "c",
+  "options": [
+   "sets=256 offset=56 index=89 tag=0x48D1",
+   "sets=1024 offset=56 index=345 tag=0x1234",
+   "sets=256 offset=56 index=89 tag=0x123456",
+   "sets=256 offset=120 index=89 tag=0x48D1"
+  ],
+  "correct_index": 0,
+  "explanation": "Sets = 65536 / (64 x 4) = 256, so the address splits into 6 offset bits, 8 index bits and 18 tag bits. 0x12345678 mod 64 = 0x38 = 56; (0x12345678 >> 6) mod 256 = 0x59 = 89; 0x12345678 >> 14 = 0x48D1. The 1024-set answer forgets that four ways share each set (that is the direct-mapped split). A tag of 0x123456 shifts out only 8 bits, and offset 120 uses 7 offset bits, as if lines were 128 bytes.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "sets=256 offset=56 index=89 tag=0x48D1\n"
+  }
+ },
+ {
+  "id": "net-s-010",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A processor has a base CPI of 1.2 with perfect caches. Every instruction is fetched through an I-cache with a 2% miss rate, 30% of instructions are loads or stores through a D-cache with a 5% miss rate, and every miss costs 80 cycles. What is the effective CPI?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "4.0",
+   "2.4",
+   "2.8",
+   "6.8"
+  ],
+  "correct_index": 0,
+  "explanation": "Memory stall cycles per instruction: instruction side 1 x 0.02 x 80 = 1.6, data side 0.30 x 0.05 x 80 = 1.2. CPI = 1.2 + 1.6 + 1.2 = 4.0, more than three times the ideal. 2.4 forgets that every instruction is fetched and can miss in the I-cache; 6.8 applies the D-cache miss rate to all instructions instead of the 30% that access data; 2.8 is the stall cycles alone, without the base CPI.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-011",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "An unpipelined datapath takes 50 ns per instruction. It is split into five stages of 10, 8, 12, 10 and 10 ns, with 1 ns of pipeline-register delay added to each stage. Ignoring hazards, what is the speedup for a run of 100 instructions?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "About 3.70",
+   "About 3.85",
+   "About 4.17",
+   "Exactly 5.00"
+  ],
+  "correct_index": 0,
+  "explanation": "The clock must fit the slowest stage plus its register: 12 + 1 = 13 ns. 100 instructions take (5 + 99) x 13 = 1352 ns pipelined versus 100 x 50 = 5000 ns unpipelined, a speedup of 3.70. 3.85 (50 / 13) is the steady-state figure that ignores the four cycles needed to fill the pipeline; 4.17 (50 / 12) ignores the register overhead; 5.00 assumes perfectly balanced stages with no overhead at all.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-012",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This script inspects the IEEE 754 single-precision encoding of -6.25. What does it print?",
+  "code_snippet": "import struct\n\nbits = struct.unpack(\">I\", struct.pack(\">f\", -6.25))[0]\nsign = bits >> 31\nexponent = (bits >> 23) & 0xFF\nfraction = bits & 0x7FFFFF\nprint(f\"{bits:08x} sign={sign} exp={exponent} frac={fraction:06x}\")",
+  "code_lang": "python",
+  "options": [
+   "40c80000 sign=0 exp=129 frac=480000",
+   "c0c80000 sign=1 exp=2 frac=480000",
+   "c0e40000 sign=1 exp=129 frac=640000",
+   "c0c80000 sign=1 exp=129 frac=480000"
+  ],
+  "correct_index": 3,
+  "explanation": "6.25 = 110.01 in binary = 1.1001 x 2^2, so the sign bit is 1, the biased exponent is 2 + 127 = 129, and the 23-bit fraction stores only the bits after the hidden leading 1: 1001 then zeros, which is 0x480000. Packed: 1 10000001 1001000... = 0xC0C80000. exp=2 forgets the bias of 127; the 0xC0E40000 variant stores the leading 1, which IEEE 754 leaves implicit for normal numbers; 0x40C80000 is +6.25.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "c0c80000 sign=1 exp=129 frac=480000\n"
+  }
+ },
+ {
+  "id": "net-s-013",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This script runs a 2-bit saturating-counter branch predictor, starting at 3 (strongly taken), over a loop branch that is taken four times and then falls through, for three passes of the loop. What does it print (mispredictions, then the final counter)?",
+  "code_snippet": "# 2-bit saturating counter: 0,1 predict not-taken; 2,3 predict taken\ndef mispredicts(outcomes, state):\n    misses = 0\n    for taken in outcomes:\n        if (state >= 2) != taken:\n            misses += 1\n        state = min(state + 1, 3) if taken else max(state - 1, 0)\n    return misses, state\n\nloop = [True] * 4 + [False]          # a loop branch: taken 4 times, then falls through\nmisses, state = mispredicts(loop * 3, 3)\nprint(misses, state)",
+  "code_lang": "python",
+  "options": [
+   "5 2",
+   "6 2",
+   "3 2",
+   "3 3"
+  ],
+  "correct_index": 2,
+  "explanation": "In each pass the four taken outcomes are predicted correctly, and the fall-through is mispredicted but only moves the counter from 3 to 2 (weakly taken). The next pass's first branch is therefore still predicted taken: one miss per pass, 3 in total, ending at 2. That hysteresis is the point of the second bit: a 1-bit predictor would also mispredict the first branch of every later pass (5 misses). A final counter of 3 ignores the last not-taken outcome, and 6 counts two misses per pass.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "3 2\n"
+  }
+ },
+ {
+  "id": "net-s-014",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A classic five-stage pipeline (IF, ID, EX, MEM, WB) has full forwarding, yet a profiler shows a one-cycle stall on every pass through a loop where 'lw r1, 0(r2)' is immediately followed by 'add r3, r1, r4'. What is the cause, and the usual remedy?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Forwarding paths only run from EX to EX, so adding a separate MEM-to-EX bypass path makes the stall disappear completely",
+   "The loaded value exists only after MEM, when the add already needs it in EX; schedule an independent instruction between the two",
+   "The add reads r1 in ID before the load writes it in WB, so the register file must write in the first half-cycle",
+   "It is a structural hazard: the load and the add need the ALU in the same cycle, so a second ALU is required"
+  ],
+  "correct_index": 1,
+  "explanation": "Forwarding can only pass on a value that already exists. A load produces its data at the end of MEM, but the dependent add needs it at the start of its EX, which is the same clock cycle; even with a MEM/WB-to-EX path one bubble is unavoidable (the load-use hazard). Compilers hide it by moving an unrelated instruction into that slot. Writing the register file in the first half-cycle solves a dependency three instructions apart, not an adjacent one, and there is no ALU conflict because the two instructions are in different stages.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-015",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This tool should count how many sets of a 256-set direct-mapped cache a sequential 16 KiB sweep touches (256 expected), but it prints the output below. What is wrong?",
+  "code_snippet": "#include <stdio.h>\n#include <stdint.h>\n\n#define LINE_BITS 6            /* 64-byte lines */\n#define NUM_SETS  256          /* direct-mapped, 16 KiB */\n\nint main(void) {\n    int used[NUM_SETS] = {0};\n    int distinct = 0;\n    for (uint32_t addr = 0; addr < 16384; addr += 64) {\n        uint32_t set = (addr >> LINE_BITS) & NUM_SETS;\n        if (!used[set]++) distinct++;\n    }\n    printf(\"sets used: %d\\n\", distinct);\n    return 0;\n}",
+  "code_lang": "c",
+  "options": [
+   "The shift must be by NUM_SETS bits, not LINE_BITS, or every address maps onto the same set",
+   "The loop step of 64 skips over the other sets; it must step one byte at a time to reach each of them",
+   "16 KiB is too little data; the sweep must cover at least 64 KiB before it can reach the other sets",
+   "The index mask must be NUM_SETS - 1 (0xFF); AND-ing with 256 keeps only bit 8, which is always 0 here"
+  ],
+  "correct_index": 3,
+  "explanation": "With a power-of-two number of sets, index = (addr >> offset_bits) & (sets - 1). 256 is 1 0000 0000 in binary, so the AND keeps only bit 8 of the line number; for addresses below 16384 the line number is at most 255, so every line lands in set 0 and the tool prints 1. With 0xFF the 256 lines map to 256 distinct sets. Stepping by 64 is right (one access per line), and 16 KiB = 256 lines x 64 bytes fills the cache exactly once.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "sets used: 1\n"
+  }
+ },
+ {
+  "id": "net-s-016",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Firmware counts packets in a float, adding 1.0f per packet. After 20 million packets it reports the value below, and the figure never grows again. What is the cause?",
+  "code_snippet": "#include <stdio.h>\n\nint main(void) {\n    float packets = 0.0f;\n    for (long i = 0; i < 20000000L; i++)\n        packets += 1.0f;\n    printf(\"%.1f\\n\", packets);\n    return 0;\n}",
+  "code_lang": "c",
+  "options": [
+   "The float has overflowed and saturated at its largest finite value; switching to double gives a much higher ceiling",
+   "The compiler hoisted the loop-invariant addition out of the loop; declaring the counter volatile fixes it",
+   "Single-precision addition is exact only for even values, so add 2.0f and halve the total when printing",
+   "A float has a 24-bit significand, so above 2^24 adding 1 rounds back to the same value; count in a 64-bit integer"
+  ],
+  "correct_index": 3,
+  "explanation": "16,777,216 is 2^24. At that magnitude adjacent floats are 2 apart, so 2^24 + 1 lies exactly halfway and round-to-nearest-even returns 2^24: the counter is stuck far below float's maximum (about 3.4 x 10^38), so nothing overflowed. Counters belong in integer types such as uint64_t; double would merely move the cliff to 2^53. volatile does not change rounding, and adding 2.0f gets stuck at 2^25 in the same way.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "16777216.0\n"
+  }
+ },
+ {
+  "id": "net-s-017",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Firmware polls a memory-mapped status register until its READY bit is set. Built with -O0 it works; built with -O2 it hangs forever, although a logic analyser shows the device setting READY. What is the fix?",
+  "code_snippet": "#include <stdint.h>\n\n#define UART_STATUS ((uint32_t *)0x40001000u)\n#define READY 0x1u\n\nvoid wait_ready(void) {\n    while ((*UART_STATUS & READY) == 0) {\n        /* spin until the device sets READY */\n    }\n}",
+  "code_lang": "c",
+  "options": [
+   "Access the register through a volatile-qualified pointer, so every iteration performs a fresh load from the device",
+   "Insert a short delay inside the loop body, so the device has enough time to update the status register",
+   "Mark the function inline, so the optimiser can see the calling context and preserve the loop as written",
+   "Cast the address to a uint8_t pointer, so the read becomes a single atomic byte access to the register"
+  ],
+  "correct_index": 0,
+  "explanation": "Without volatile the compiler may assume that nothing outside the program changes *UART_STATUS, load it once, and turn the loop into an endless spin on a stale register copy. volatile makes every access an observable side effect that must really happen, in order. A delay does not force a reload, inlining gives the optimiser more freedom rather than less, and the access width has nothing to do with the hang.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-018",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Two float arrays a and b of 64 KiB each start at addresses that are multiples of 64 KiB. The loop 'sum += a[i] * b[i]' runs on a core with a 32 KiB direct-mapped L1 data cache and misses on almost every access. What is the main cause?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Capacity misses: 128 KiB of data cannot fit in a 32 KiB cache, so only a larger L1 can help this loop",
+   "Compulsory misses: every line is touched for the first time, and no change of data layout can avoid that",
+   "Coherence misses: the arrays are shared between cores, so every write invalidates the copies held in the other core's private cache",
+   "Conflict misses: a[i] and b[i] always map to the same set and evict each other; pad one array by a line or add associativity"
+  ],
+  "correct_index": 3,
+  "explanation": "Both base addresses are multiples of the cache size, so a[i] and b[i] have identical index bits. Each access evicts the line the other array has just loaded, and the remaining 15 floats of each 64-byte line are lost before use, so nearly every access misses. A streaming loop needs only two lines live at a time, so capacity is not the issue, and compulsory misses alone would be about one per 16 floats. Offsetting one array by 64 bytes or using a 2-way cache removes the ping-pong. The loop only reads, on one core, so there is no coherence traffic.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-019",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A student builds a divide-by-two stage from a level-triggered JK latch with J = K = 1, enabled by a 1 MHz square wave with a 50% duty cycle. Instead of 500 kHz, the output buzzes at a high, irregular frequency. Why?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "J = K = 1 is a forbidden input combination, so the output is undefined; tie K low to make it stable",
+   "The 1 MHz clock is too slow for the latch, so it toggles on supply noise between edges; raise the clock rate to about 10 MHz",
+   "Race-around: while the enable is high the latch keeps toggling through its own feedback; use an edge-triggered flip-flop",
+   "A JK device can only divide by four, so a separate T flip-flop is required for a divide-by-two stage"
+  ],
+  "correct_index": 2,
+  "explanation": "With J = K = 1 a level-sensitive JK toggles whenever it is enabled. The new Q feeds back to the input gates and causes another toggle one propagation delay later, again and again for the whole 500 ns high phase. An edge-triggered (or master-slave) flip-flop samples once per edge and toggles exactly once, giving 500 kHz. J = K = 1 is the legitimate toggle mode of a JK (it is S = R = 1 that is forbidden in an SR latch), tying K low would simply set Q to 1, and a JK with J = K = 1 already behaves as a T flip-flop.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-020",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A circuit implements F = AB + A'C with two AND gates, an inverter and an OR gate. With B = C = 1, F should stay 1 while A falls from 1 to 0, but a scope shows a brief 0 glitch. What is the cause and the standard fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The OR gate is too slow for the AND outputs; replace it with a NOR gate followed by an inverter",
+   "A static-1 hazard caused by the inverter delay on A'; add the redundant consensus term BC, which stays 1 during the change",
+   "The expression is not minimal; reduce it to A + C so that far fewer gates have to switch whenever input A changes state",
+   "Metastability inside the AND gates; add a synchronising flip-flop on input A to remove it"
+  ],
+  "correct_index": 1,
+  "explanation": "When A falls, AB switches off at once but A'C switches on only after the inverter delay, so for a moment both product terms are 0 and the output dips. The consensus term BC is logically redundant but is 1 throughout when B = C = 1, so it bridges the gap; on a K-map, every pair of adjacent 1-cells must share some group. NOR plus inverter is the same slow OR, A + C is a different function, and a synchroniser addresses metastability of asynchronous inputs, which is a different problem.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-021",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This routine should convert a 12-bit two's complement ADC reading, mapping 0x800 to -2048 and 0xFFF to -1, but it prints the output below. What is the fix?",
+  "code_snippet": "def to_signed12(raw):\n    \"\"\"Convert a 12-bit two's complement ADC reading to a Python int.\"\"\"\n    return raw if raw < 0x800 else raw - 0x800\n\nfor raw in (0x7FF, 0x800, 0xFFF):\n    print(hex(raw), to_signed12(raw))",
+  "code_lang": "python",
+  "options": [
+   "Subtract 0x7FF instead of 0x800, because 0x7FF is the largest positive reading",
+   "Mask the reading with 0x7FF before returning it, which strips the sign bit",
+   "Compare against 0x7FF instead of 0x800, so that 0x800 takes the positive branch",
+   "Subtract 0x1000 (2^12) when bit 11 is set, so 0x800 becomes -2048 and 0xFFF becomes -1"
+  ],
+  "correct_index": 3,
+  "explanation": "In n-bit two's complement a pattern with the top bit set means raw - 2^n; for 12 bits that is raw - 4096, giving -2048 for 0x800 and -1 for 0xFFF while 0x7FF stays 2047. Subtracting 0x800 only clears the sign bit, folding the negatives back onto 0..2047, which is exactly the 0 and 2047 in the output. Masking with 0x7FF does the same thing, and subtracting 0x7FF gives 1 and 2048, still positive.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "0x7ff 2047\n0x800 0\n0xfff 2047\n"
+  }
+ },
+ {
+  "id": "net-s-022",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "Many cores use a 32 KiB, 8-way L1 data cache that is virtually indexed and physically tagged, with 4 KiB pages and 64-byte lines. Why do designers not simply grow it to 64 KiB while keeping 8 ways?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "SRAM arrays larger than 32 KiB cannot be built to run at the core clock on current manufacturing processes",
+   "Index plus offset bits must fit in the 12-bit page offset to avoid aliases; 64 KiB at 8 ways would need 13 bits",
+   "The TLB can translate only 32 KiB of address space at a time, which caps the size of a virtually indexed L1",
+   "Doubling the capacity doubles the number of index bits, which would leave the tag too short to identify lines"
+  ],
+  "correct_index": 1,
+  "explanation": "In a VIPT cache the set index comes from the virtual address while the TLB translates in parallel, which is safe only if index and offset bits lie inside the untranslated page offset. 4 KiB pages give 12 bits; 32 KiB / 8 ways = 4 KiB per way = 64 sets x 64 bytes, exactly 12 bits. At 64 KiB and 8 ways each way is 8 KiB (13 bits), so two virtual aliases of one physical line could sit in different sets. Designers grow L1 by adding ways instead. Larger SRAMs are clearly buildable (L2 caches are), the TLB maps pages rather than a fixed span of cache, and doubling capacity adds one index bit, not twice as many.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-023",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A job is 70% parallelisable and currently runs on 4 cores. Option X moves it to 8 cores of the same speed; option Y keeps 4 cores but makes each 1.5 times faster on all code. By Amdahl's law, which is better?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "X: about 5.6x versus about 3.16x for Y, since doubling the cores doubles throughput",
+   "Y: about 3.16x versus about 2.58x for X, measured against one original core",
+   "X: about 2.58x versus about 2.11x for Y, since faster cores do not help parallel code",
+   "Neither: both give about 2.6x, because both options double the available compute"
+  ],
+  "correct_index": 1,
+  "explanation": "Amdahl: S(n) = 1 / (0.3 + 0.7 / n). X gives 1 / (0.3 + 0.0875) = 2.58. Y shortens the whole run by 1.5: 1.5 x 1 / (0.3 + 0.175) = 3.16. Extra cores shrink only the 70% part while the serial 30% stays; faster cores shrink both. Scaling speedup with core count ignores the serial fraction entirely, and 2.11 is today's 4-core speedup, forgetting that Y's faster cores also speed up the parallel part.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-024",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A server's network driver raises one interrupt per received packet. At 1.5 million packets per second the machine spends almost all its time entering and leaving interrupt handlers, and throughput collapses. Which design copes best with both light and heavy load?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Interrupt on the first packet, then mask the interrupt and poll the receive ring in batches until it is empty",
+   "Poll the receive ring continuously on every core at all times, so that no interrupts are ever taken",
+   "Raise the network card's interrupt priority, so its handler pre-empts all other work on the machine",
+   "Copy each packet to user space inside the interrupt handler, so that the work is finished sooner"
+  ],
+  "correct_index": 0,
+  "explanation": "The hybrid interrupt-then-poll scheme (often with interrupt coalescing) keeps latency low and CPU use near zero when traffic is light, and amortises one interrupt over many packets when it is heavy, avoiding receive livelock. Permanent busy polling burns cores even when idle and suits only dedicated packet-processing appliances. Raising the priority deepens the livelock, because the handler then starves the code that consumes packets, and doing more work inside the handler makes each interrupt even longer.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-025",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "architecture",
+  "type": "code_trace",
+  "stem": "Edge case: this program negates the most negative 8-bit value on a typical two's complement platform. What does it print?",
+  "code_snippet": "#include <stdio.h>\n#include <stdint.h>\n#include <stdlib.h>\n\nint main(void) {\n    int8_t x = -128;\n    int8_t y = (int8_t)-x;\n    printf(\"%d %d %d\\n\", y, -x, abs(x) > 0);\n    return 0;\n}",
+  "code_lang": "c",
+  "options": [
+   "128 128 1",
+   "-128 -128 1",
+   "-128 128 1",
+   "127 128 1"
+  ],
+  "correct_index": 2,
+  "explanation": "-x first promotes x to int, so -x is the int 128, printed second. Storing 128 back into an int8_t is out of range; the conversion is implementation-defined and two's complement compilers wrap it to -128. In 8 bits the most negative value has no positive partner: inverting 1000 0000 gives 0111 1111, and adding 1 gives 1000 0000 again. abs(x) works on the promoted int, so it returns 128 and the test prints 1; the same abs applied to INT_MIN would be undefined behaviour. 127 is the largest int8_t, not the negation of -128.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "-128 128 1\n"
+  }
+ },
+ {
+  "id": "net-s-026",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A team must choose cores for (1) an audio DSP running fixed loops with predictable memory latency and (2) a general-purpose server facing unpredictable cache misses. Which pairing of VLIW and out-of-order superscalar fits best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Out-of-order for the DSP because it uses less power per operation; VLIW for the server because it reaches higher clock rates",
+   "VLIW for both, because static scheduling by the compiler always finds more parallelism than hardware can",
+   "VLIW for the DSP, where the compiler can schedule statically; out-of-order for the server, which reorders around misses",
+   "Out-of-order for both, because VLIW cores cannot run loops efficiently without dynamic branch prediction"
+  ],
+  "correct_index": 2,
+  "explanation": "VLIW moves scheduling into the compiler and saves the power and area of renaming, reservation stations and reorder buffers; it shines when latencies are known at compile time, as in DSP loops (software pipelining is its forte). When a load may take 4 or 300 cycles depending on the cache, a static schedule stalls the whole bundle, whereas out-of-order hardware keeps executing independent work. Out-of-order costs more power, not less, and the compiler cannot see run-time cache behaviour.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-027",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A controller FSM has 10 states and will be built on an FPGA whose logic cells each contain a 4-input lookup table and a flip-flop. Comparing binary and one-hot state encoding, which is the best design judgement?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Binary needs only 3 flip-flops for 10 states, and its next-state logic is always the simplest choice",
+   "One-hot uses 10 flip-flops instead of 4 but gives simpler, faster next-state logic, a good trade on FPGAs",
+   "One-hot needs 1,024 flip-flops, one per possible state vector, so it is impractical beyond 8 states",
+   "Both need 4 flip-flops; one-hot simply assigns the codes 0001, 0010, 0100 and 1000 and reuses them"
+  ],
+  "correct_index": 1,
+  "explanation": "Binary needs ceil(log2 10) = 4 flip-flops (3 can encode only 8 states), and every next-state bit depends on all four state bits plus inputs, which often spreads over several LUT levels. One-hot spends one flip-flop per state (10), and each next-state equation ORs only the few predecessor states, usually fitting in a single LUT; since every FPGA logic cell already has a flip-flop, the extra registers are nearly free. One-hot is one flip-flop per state, not 2^n, and four bits hold only four one-hot codes, not ten.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-028",
+  "domain": "net",
+  "subtopic": "net.layers",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "A link layer appends a CRC computed with a generator polynomial of degree 16 (with a nonzero constant term). Which class of error is it guaranteed to detect?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Any number of bit errors, provided the frame is shorter than 2^16 bits",
+   "Any single burst error of 16 bits or fewer",
+   "Every possible error, since any corruption changes the 16-bit remainder",
+   "Only errors flipping an odd number of bits, exactly like a parity bit"
+  ],
+  "correct_index": 1,
+  "explanation": "A degree-r generator with a nonzero x^0 term catches every burst of length r or less, because such an error polynomial cannot be divisible by the generator. Longer bursts and scattered multi-bit errors are caught with very high probability (about 1 - 2^-16), not with certainty: an error pattern that happens to be a multiple of the generator passes unnoticed. Detecting every odd-weight error is an extra property that holds when (x + 1) is a factor of the generator; it is not the limit of what a CRC can do.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-029",
+  "domain": "net",
+  "subtopic": "net.layers",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This script checks a received Hamming(7,4) code word (even parity, parity bits at positions 1, 2 and 4) and corrects a single-bit error. What does it print?",
+  "code_snippet": "# Hamming(7,4): parity bits at positions 1, 2 and 4 (even parity)\nreceived = [1, 0, 1, 1, 0, 1, 1]        # bit positions 1..7, left to right\n\nsyndrome = 0\nfor p in (1, 2, 4):\n    parity = 0\n    for pos in range(1, 8):\n        if pos & p:\n            parity ^= received[pos - 1]\n    if parity:\n        syndrome += p\nprint(\"syndrome\", syndrome)\nif syndrome:\n    received[syndrome - 1] ^= 1\nprint(\"\".join(map(str, received)))",
+  "code_lang": "python",
+  "options": [
+   "syndrome 0, then 1011011",
+   "syndrome 7, then 1011010",
+   "syndrome 5, then 1011111",
+   "syndrome 6, then 1011001"
+  ],
+  "correct_index": 1,
+  "explanation": "Check 1 covers positions 1, 3, 5, 7: bits 1, 1, 0, 1 have odd parity, so it fails (adds 1). Check 2 covers 2, 3, 6, 7: 0, 1, 1, 1, odd, fails (adds 2). Check 4 covers 4, 5, 6, 7: 1, 0, 1, 1, odd, fails (adds 4). The syndrome 1 + 2 + 4 = 7 is the position of the bad bit, and flipping bit 7 gives 1011010. A syndrome of 0 would mean every check passed; 5 or 6 would come from treating one of the failing checks as passing.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "syndrome 7\n1011010\n"
+  }
+ },
+ {
+  "id": "net-s-030",
+  "domain": "net",
+  "subtopic": "net.layers",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This script computes a CRC by modulo-2 long division with the generator x^4 + x + 1 (bits 10011). What does it print?",
+  "code_snippet": "def crc_remainder(data, gen):\n    bits = list(data + \"0\" * (len(gen) - 1))\n    for i in range(len(data)):\n        if bits[i] == \"1\":\n            for j, g in enumerate(gen):\n                bits[i + j] = \"0\" if bits[i + j] == g else \"1\"\n    return \"\".join(bits[-(len(gen) - 1):])\n\nr = crc_remainder(\"1101011011\", \"10011\")\nprint(r, \"1101011011\" + r)",
+  "code_lang": "python",
+  "options": [
+   "1110 1101011011",
+   "1110 11010110111110",
+   "0111 11010110110111",
+   "01110 110101101101110"
+  ],
+  "correct_index": 1,
+  "explanation": "Four zeros (the generator's degree, not its 5-bit length) are appended, and XOR division by 10011 leaves the 4-bit remainder 1110, which replaces those zeros: the transmitted frame 11010110111110 is exactly divisible by the generator, which is what the receiver checks. Sending the data alone gives the receiver nothing to check, and a 5-bit remainder confuses the generator's length with its degree. XOR division has no borrows, so reversed or shifted remainders such as 0111 come from doing ordinary subtraction or misaligning the divisor.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "1110 11010110111110\n"
+  }
+ },
+ {
+  "id": "net-s-031",
+  "domain": "net",
+  "subtopic": "net.layers",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This IPv4 header checksum routine prints the value below for a header whose checksum field is zeroed, but the correct checksum is 0xb1e6 and receivers drop the packets. What is the bug?",
+  "code_snippet": "def checksum(data):\n    total = 0\n    for i in range(0, len(data), 2):\n        total += (data[i] << 8) | data[i + 1]\n    total &= 0xFFFF\n    return ~total & 0xFFFF\n\nheader = bytes.fromhex(\"4500003c1c4640004006\" \"0000\" \"ac100a63ac100a0c\")\nprint(hex(checksum(header)))",
+  "code_lang": "python",
+  "options": [
+   "The words must be read little-endian, low byte first, because that is how most hosts store 16-bit values in memory",
+   "Carries above 16 bits are thrown away instead of folded back in; add them to the low 16 bits until none remain",
+   "Each 16-bit word should be complemented before it is added, rather than complementing the final total",
+   "The checksum field must be set to 0xFFFF rather than 0x0000 while the sum over the header is computed"
+  ],
+  "correct_index": 1,
+  "explanation": "The Internet checksum is a ones'-complement sum: every carry out of bit 15 is added back in at bit 0 (end-around carry). Here the raw sum is 0x24E17. Masking keeps 0x4E17 and loses the 2, giving ~0x4E17 = 0xB1E8; folding gives 0x4E17 + 0x2 = 0x4E19 and ~0x4E19 = 0xB1E6. Reading words in network (big-endian) order is correct, and byte-swapping consistently would only byte-swap the result. Complementing the final folded sum is the defined procedure, and the checksum field is zero while computing.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "0xb1e8\n"
+  }
+ },
+ {
+  "id": "net-s-032",
+  "domain": "net",
+  "subtopic": "net.layers",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A space probe sends telemetry from about 300 million km away (roughly 17 minutes each way) over a noisy radio link. Which error-control design fits best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Strong forward error correction, so the receiver repairs most errors itself without asking for a resend",
+   "Stop-and-wait ARQ, so that every frame is confirmed by the ground before the next one is transmitted",
+   "Go-Back-N ARQ with a small window, to limit how much data must be resent after each error is finally reported",
+   "A CRC on every frame with no correction at all, silently discarding each damaged frame on arrival"
+  ],
+  "correct_index": 0,
+  "explanation": "Any ARQ scheme pays at least one round trip, here about 34 minutes, per repair. Stop-and-wait would send one frame per 34 minutes, and Go-Back-N with a small window idles most of the time and then resends many good frames. Forward error correction spends bandwidth on redundancy so the receiver can fix errors locally, which is why deep-space links rely on powerful codes (with retransmission only as a last resort for whole files). Detection alone just loses the data.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-033",
+  "domain": "net",
+  "subtopic": "net.physical",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In Manchester encoding, as used by the original 10 Mb/s Ethernet, what property lets the receiver recover the sender's clock?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Every bit period has a transition in its middle, so the signal never stays flat for long",
+   "Each symbol carries two bits on one of four voltage levels, which halves the baud rate",
+   "A separate clock pair runs alongside each data pair inside the cable, all the way to the receiver",
+   "Long runs of zeros are replaced with special code groups by the receiver as they arrive"
+  ],
+  "correct_index": 0,
+  "explanation": "Manchester signals each bit as a mid-bit transition whose direction gives the value, so there is a guaranteed transition every bit time and the receiver's clock recovery stays locked. The price is bandwidth: the signalling rate is twice the bit rate (20 Mbaud for 10 Mb/s), the opposite of halving it. Multi-level schemes reduce the baud rate; Ethernet has no separate clock pair; and run-length substitution or scrambling is applied by the transmitter, not invented by the receiver.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-034",
+  "domain": "net",
+  "subtopic": "net.physical",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "How does statistical (asynchronous) time-division multiplexing differ from synchronous TDM?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "It gives slots only to inputs that have data, so each slot must carry an address naming its source",
+   "It gives every input a fixed slot in each frame, even during periods when that input has nothing to send",
+   "It separates the inputs by assigning each one its own carrier frequency on the shared link",
+   "It spreads each input across all the slots, so no single slot can be tied to one input"
+  ],
+  "correct_index": 0,
+  "explanation": "Synchronous TDM assigns fixed slots in a repeating frame: an idle input's slot travels empty, but the slot position alone identifies the source. Statistical TDM allocates slots on demand, so the link can be sized for average rather than peak load, at the cost of an address in each slot and buffering for bursts. Fixed slots describe synchronous TDM, separate carriers describe FDM, and spreading over all slots describes spread-spectrum techniques rather than TDM.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-035",
+  "domain": "net",
+  "subtopic": "net.physical",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "What does the Simultaneous Authentication of Equals (SAE) handshake in WPA3-Personal protect against that the WPA2-Personal pre-shared-key handshake does not?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Any eavesdropping at all, since WPA2 leaves data frames unencrypted",
+   "Rogue access points, since SAE checks the network's server certificate",
+   "Jamming of the radio channel by a nearby high-power transmitter",
+   "Offline dictionary attacks on the passphrase using a captured handshake"
+  ],
+  "correct_index": 3,
+  "explanation": "With WPA2-Personal an attacker who captures the four-way handshake can test passphrase guesses offline at full speed. SAE is a password-authenticated key exchange: each guess needs a live exchange with the network, a captured exchange gives nothing to test against, and it adds forward secrecy. WPA2 does encrypt data frames (with CCMP). SAE involves no certificates (that is 802.1X with EAP-TLS in Enterprise mode), and no handshake can stop jamming, which is a physical-layer denial of service.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-036",
+  "domain": "net",
+  "subtopic": "net.physical",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A 3 kHz voice channel has a signal-to-noise ratio of 30 dB. What is the smallest number of signal levels that lets a Nyquist-rate signalling scheme reach the channel's Shannon capacity?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "16",
+   "32",
+   "1001",
+   "1024"
+  ],
+  "correct_index": 1,
+  "explanation": "Shannon: C = 3000 x log2(1 + 1000) = about 29.9 kb/s, because 30 dB is a linear power ratio of 1000. Nyquist: R = 2B log2 L = 6000 log2 L, so log2 L must be at least 4.98, and L = 32 gives 30 kb/s. Sixteen levels reach only 24 kb/s. 1001 plugs the linear SNR in as a level count, and 1024 levels would ask for 60 kb/s, which Nyquist allows on a noiseless channel but the noise forbids: Shannon caps what any number of levels can deliver.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-037",
+  "domain": "net",
+  "subtopic": "net.physical",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A slotted ALOHA channel runs at 100 kb/s, and the stations' combined offered load (new frames plus retransmissions) is 0.5 frames per slot. What is the expected throughput of successfully delivered data?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "About 18.4 kb/s",
+   "About 36.8 kb/s",
+   "About 30.3 kb/s",
+   "Exactly 50 kb/s"
+  ],
+  "correct_index": 2,
+  "explanation": "In slotted ALOHA a slot succeeds when exactly one frame is sent in it: S = G e^-G = 0.5 x e^-0.5 = 0.303, so about 30.3 kb/s. 18.4 kb/s uses the pure ALOHA formula G e^-2G, whose vulnerable period is two frame times. 36.8 kb/s is the maximum, reached at G = 1, not the value at G = 0.5, and 50 kb/s assumes that no frames ever collide.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-038",
+  "domain": "net",
+  "subtopic": "net.physical",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A single-mode link has a 25 dB power budget (transmit power minus receiver sensitivity). Connectors cost 2 dB in total, the design keeps a 3 dB safety margin, and the fibre loses 0.25 dB/km plus an average 0.05 dB/km for splices. What is the longest span the budget allows?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "About 66 km",
+   "About 77 km",
+   "80 km",
+   "100 km"
+  ],
+  "correct_index": 0,
+  "explanation": "Loss available for distance = 25 - 2 - 3 = 20 dB, and each kilometre costs 0.25 + 0.05 = 0.30 dB, so 20 / 0.30 = 66.7 km, about 66 km. About 77 km spends the safety margin (23 / 0.30), 80 km forgets the splice allowance (20 / 0.25), and 100 km ignores every loss except the fibre itself (25 / 0.25).",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-039",
+  "domain": "net",
+  "subtopic": "net.physical",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Fast Ethernet over copper (100BASE-TX) carries 100 Mb/s using 4B/5B block coding followed by MLT-3 signalling. What are the symbol rate on the wire and the fundamental frequency of the worst-case MLT-3 pattern?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "125 Mbaud and 31.25 MHz",
+   "100 Mbaud and 50 MHz",
+   "125 Mbaud and 62.5 MHz",
+   "80 Mbaud and 20 MHz"
+  ],
+  "correct_index": 0,
+  "explanation": "4B/5B sends 5 code bits for every 4 data bits: 100 x 5/4 = 125 Mbaud. MLT-3 steps through 0, +, 0, - to complete one cycle, so a run of 1s produces one cycle per four symbols: 125 / 4 = 31.25 MHz, low enough for Category 5 cable. 62.5 MHz is what two symbols per cycle (NRZI) would give, 100 Mbaud ignores the 25% coding overhead, and 80 Mbaud applies the 4/5 ratio upside down.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-040",
+  "domain": "net",
+  "subtopic": "net.physical",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A 10 km single-mode link between buildings was re-patched. The receiver now reads -19 dBm (sensitivity -14.4 dBm) where it used to read -6 dBm, and the link is down. The new patch cords at one end have orange jackets labelled 62.5/125. What is the most likely cause?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The fibre is now too long for the optics, because no single-mode transceiver can drive a 10 km span",
+   "The transmit and receive strands are swapped at one end, which typically shows up as roughly 13 dB of extra loss",
+   "Multimode cords on a single-mode path: light going from a 62.5 um core into a 9 um core loses most of its power",
+   "The receiver is overloaded with too much light and needs an inline attenuator to bring the level down"
+  ],
+  "correct_index": 2,
+  "explanation": "Coupling from a large multimode core (62.5 um) into a 9 um single-mode core throws away most of the light; losses of 10 to 20 dB are typical, matching the 13 dB drop. Orange jackets and 62.5/125 mark multimode (OM1) cord, whereas single-mode cords are usually yellow and 9/125. Swapped strands give no light at all (a dark receiver), not a partial loss; -19 dBm is too little light, the opposite of overload; and the same optics ran this 10 km span before the re-patch.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-041",
+  "domain": "net",
+  "subtopic": "net.physical",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A laptop walks from one end of an office to the other. It stays associated with the first access point, now at -82 dBm, while another AP on the same network name is a few metres away at -45 dBm, and calls break up. What is the underlying cause and a sensible fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The two APs use different channels, which blocks roaming; move every AP onto one shared channel",
+   "The two APs need different network names, so that the laptop can see a better network is available nearby and switch to it",
+   "The client chooses when to roam and clings to the weak AP; add 802.11k/v neighbour reports and avoid excess AP power",
+   "The first AP's DHCP lease must expire before roaming can occur; shorten the lease to one minute"
+  ],
+  "correct_index": 2,
+  "explanation": "In Wi-Fi the client, not the infrastructure, decides when to roam, and many clients hang on until the signal is almost gone (the 'sticky client'). Neighbour reports (802.11k), BSS transition requests (802.11v), sensible minimum-signal settings and moderate AP transmit power all encourage timely roaming. Neighbouring APs should sit on different, non-overlapping channels; one shared channel adds co-channel contention. Separate network names would force a full reconnect, and roaming within one network and subnet keeps the same DHCP lease.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-042",
+  "domain": "net",
+  "subtopic": "net.physical",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Outdoor cameras on a PoE switch work all day but reboot every evening when their infrared illuminators switch on. Each port negotiates 802.3af class 0, and the datasheet gives the cameras an 18 W maximum draw. What is the cause?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The infrared illuminators interfere with the twisted-pair signalling, corrupting frames until the link resets",
+   "Cooler evening air raises the copper's resistance enough to make the link renegotiate its speed, so the cameras reboot",
+   "The switch ages the cameras out of its MAC table at night because they send less traffic, so links drop",
+   "At night the camera draws more than 802.3af gives (about 12.95 W at the device), so the port cuts power; use 802.3at/bt"
+  ],
+  "correct_index": 3,
+  "explanation": "802.3af guarantees 15.4 W at the switch port and 12.95 W at the powered device after cable loss. By day the camera stays under that, but with infrared illuminators (and sometimes heaters) it approaches 18 W; the switch sees overcurrent and removes power, so the camera reboots. 802.3at (25.5 W at the device) or 802.3bt ports, or a suitable injector, fix it. Infrared light does not couple into twisted copper, cooling lowers copper resistance slightly rather than raising it, and MAC aging affects forwarding, not power.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-043",
+  "domain": "net",
+  "subtopic": "net.physical",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A link-planning script estimates the Shannon capacity in Mb/s of a 3 MHz channel at 30 dB SNR. It prints the value below, but a reference table gives about 29.9 Mb/s. What is wrong?",
+  "code_snippet": "import math\n\ndef capacity_mbps(bandwidth_hz, snr_db):\n    return bandwidth_hz * math.log2(1 + snr_db) / 1e6\n\nprint(round(capacity_mbps(3e6, 30), 1))",
+  "code_lang": "python",
+  "options": [
+   "It feeds the SNR in decibels into log2(1 + SNR); convert it first with snr = 10 ** (snr_db / 10)",
+   "It should use the natural logarithm, because Shannon's formula is defined in terms of ln",
+   "It should multiply by twice the bandwidth, as Nyquist's formula does for a noisy channel",
+   "It should divide the bandwidth by the number of signal levels before taking the logarithm"
+  ],
+  "correct_index": 0,
+  "explanation": "Shannon's C = B log2(1 + S/N) needs the linear power ratio. 30 dB is 10^3 = 1000, so C = 3 MHz x log2(1001) = about 29.9 Mb/s; passing 30 directly computes 3 MHz x log2(31) = 14.9 Mb/s. Doubling looks tempting because the answer is about half here, but the factor 2B belongs to Nyquist's noiseless formula and would be wrong at other SNRs. The base-2 logarithm gives bits per second, and Shannon's limit does not depend on the number of levels.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "14.9\n"
+  }
+ },
+ {
+  "id": "net-s-044",
+  "domain": "net",
+  "subtopic": "net.physical",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A farm will deploy 2,000 battery-powered soil sensors over 3 square kilometres with no mains power in the fields. Each sends about 20 bytes every 15 minutes, and batteries must last five years. Which wireless approach fits best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A Wi-Fi 6 mesh spread across the fields, because its high data rates let each transfer finish fastest",
+   "Bluetooth Low Energy, with every one of the sensors connecting directly to a single central hub in the farm office",
+   "Millimetre-wave 5G small cells, because their very wide bandwidth can serve thousands of devices",
+   "A sub-GHz low-power wide-area network: kilometre range from a few gateways, low data rates, very low duty cycle"
+  ],
+  "correct_index": 3,
+  "explanation": "The requirements are range in kilometres, tiny payloads and years on one battery. Sub-GHz LPWAN radios trade data rate for link budget, reaching kilometres from one or a few gateways while sleeping almost all the time. Wi-Fi's association and power draw suit mains-powered devices, and a field mesh needs powered nodes. Bluetooth Low Energy reaches tens of metres, not kilometres. Millimetre-wave cells have very short range, are easily blocked and would need many powered sites.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-045",
+  "domain": "net",
+  "subtopic": "net.physical",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "Why do most fibre-to-the-home networks use a passive optical network (one fibre from the exchange split passively to 32 or 64 homes) instead of a dedicated fibre from the exchange to every home?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A passive splitter amplifies the optical signal, so the network reaches farther than a point-to-point link",
+   "Each home on the passive network gets its own wavelength, so capacity is never shared between homes",
+   "A dedicated point-to-point fibre cannot carry more than 1 Gb/s, so passive splitting is needed to offer higher speeds",
+   "It needs far fewer exchange ports and feeder fibres and no powered field equipment, at the cost of shared capacity"
+  ],
+  "correct_index": 3,
+  "explanation": "A PON shares one optical line terminal port and one feeder fibre among many homes through unpowered splitters, cutting cost and field maintenance; downstream traffic is broadcast (and encrypted per home) and upstream uses time slots. A 1:32 split costs about 15 dB, so it shortens reach rather than amplifying. Standard PONs share time slots on common wavelengths, and dedicated fibres are not capacity-limited: their drawback is cost.",
+  "remediation_sim_id": "packet-router"
+ }
+]

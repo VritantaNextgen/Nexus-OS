@@ -1,0 +1,984 @@
+{
+ "skill": "sec.forensics",
+ "topics": {
+  "incident-response-lifecycle": {
+   "first_principles": "Every organisation will eventually face an attack that gets through: a phished password, ransomware on a file server, a leaked database. What separates a bad day from a disaster is rarely the attack itself; it is what people do in the first hours. Without a plan, responders improvise under pressure: they reboot machines and destroy evidence, wipe systems before finding how the attacker got in, forget to tell the people who must be told, and leave the same hole open for a second visit.\n\nThe **incident response lifecycle** turns that improvisation into a rehearsed sequence: prepare, detect and analyse, contain, eradicate, recover, learn. Published incident-handling guides describe the same loop with small variations. The cost is up-front work, plans, logging, drills and contact lists, and accepting deliberate trade-offs such as taking a service offline to stop an attack spreading.",
+   "intuition": "Think of a fire service. **Preparation** is the hydrants, the drills and the map of the building. **Detection** is the smoke alarm and the call that confirms a real fire. **Containment** is the firebreak and closed doors that stop it spreading. **Eradication** is putting out every ember, including the one smouldering in the wall. **Recovery** is reopening the building with someone watching for flare-ups. **Lessons learned** is the inspection that finds the faulty wiring.\n\nThe order matters for the same reason: you do not reopen a building while embers are still hidden in it, and you do not hose down the room before photographing where the fire started.",
+   "steps": [
+    "**Prepare.** Write the plan: who leads, who decides to take systems offline, who talks to legal, management, customers and regulators, and how to reach them out of hours. Make sure logs are collected centrally and kept long enough, backups are tested and offline, and responders have tools and access ready. Run tabletop exercises, which turn the plan from a document into a habit.",
+    "**Detect and triage.** Signals arrive as alerts, user reports, partner tips or a ransom note. Triage asks: is it real, what is affected, how bad is it? Assign a **severity** from impact (data, money, safety, number of systems) and urgency, open an incident ticket and start a time-stamped log of every observation and action. Severity decides who is woken up.",
+    "**Analyse the scope.** Find the first affected system (often called patient zero), the entry route and the attacker's footprint: other hosts, accounts, persistence mechanisms. Turn what you find into **indicators of compromise**, such as hashes, addresses and account names, and search for them everywhere. Containing only the machine you noticed first, while three others are compromised, just warns the attacker.",
+    "**Contain, preserving evidence.** Short-term containment stops the spread: isolate hosts from the network (keep them powered on), disable or reset stolen accounts, block malicious addresses. Capture volatile evidence such as memory before anything that would destroy it. Long-term containment keeps the business running on temporary measures while the clean-up is prepared. Every containment step is a trade-off between stopping damage and alerting the attacker.",
+    "**Eradicate the root cause.** Remove malware and persistence (scheduled tasks, new accounts, web shells), close the entry route, patch the flaw, and reset every credential the attacker could have seen. If the root cause is not found, eradication is guesswork and the attacker can return through the same door.",
+    "**Recover and watch.** Restore from known-clean sources: rebuilt systems and backups taken before the compromise, not snapshots the attacker may have touched. Test, return to service in stages, and monitor closely for the indicators found earlier, since attackers often try to come back. Recovery ends when normal operations are restored and monitoring shows no recurrence.",
+    "**Learn and measure.** Within days, hold a blameless review: timeline, what worked, what was slow, root cause, and concrete actions with owners and dates. Track metrics across incidents, such as time to detect and time to contain, preferring medians because one long incident distorts an average. Feed the actions back into preparation: the lifecycle is a loop."
+   ],
+   "examples": [
+    {
+     "title": "Which phase is this?",
+     "level": "basic",
+     "problem": "Assign each action to a phase: (a) run a ransomware tabletop exercise; (b) confirm that an alert is a real intrusion; (c) unplug the infected laptop's network cable; (d) remove a malicious scheduled task; (e) restore the database from last week's clean backup; (f) hold a blameless review.",
+     "solution": "| Action | Phase | Why |\n|---|---|---|\n| (a) tabletop exercise | Prepare | done before any incident |\n| (b) confirm the alert | Detect and analyse | triage: is it real? |\n| (c) unplug network | Contain | stops spread, keeps power and memory |\n| (d) remove scheduled task | Eradicate | removes persistence |\n| (e) restore clean backup | Recover | returns service from a trusted source |\n| (f) blameless review | Lessons learned | improves the next response |\n\nNote (c): isolating the network while leaving the machine **on** keeps its memory for analysis. Pulling the power cable would be containment too, but it destroys volatile evidence.",
+     "code": {
+      "lang": "python",
+      "src": "phases = [\"prepare\", \"detect\", \"contain\", \"eradicate\", \"recover\", \"lessons\"]\nactions = {\n    \"tabletop exercise\": \"prepare\",\n    \"confirm alert\": \"detect\",\n    \"unplug network cable\": \"contain\",\n    \"remove scheduled task\": \"eradicate\",\n    \"restore clean backup\": \"recover\",\n    \"blameless review\": \"lessons\",\n}\nfor action, phase in sorted(actions.items(), key=lambda kv: phases.index(kv[1])):\n    print(phases.index(phase) + 1, phase, \"-\", action)\n",
+      "output": "1 prepare - tabletop exercise\n2 detect - confirm alert\n3 contain - unplug network cable\n4 eradicate - remove scheduled task\n5 recover - restore clean backup\n6 lessons - blameless review"
+     }
+    },
+    {
+     "title": "Ransomware at two in the morning",
+     "level": "exam",
+     "problem": "At 02:00 a monitoring alert shows files on a file server being renamed with a strange extension, and a ransom note appears. Order these actions and justify: restore from backup; isolate the server from the network; capture memory; find how the attacker got in; reboot the server; reset the administrator passwords; tell the incident lead.",
+     "solution": "1. **Tell the incident lead** and open the incident log: severity is high and decisions need authority.\n2. **Isolate the server from the network**, keeping it powered on: encryption may be spreading to shares and other hosts.\n3. **Capture memory**: the encryption process, its network connections and possibly its keys live there.\n4. **Find how the attacker got in** and which other systems and accounts are involved (scope).\n5. **Reset the administrator passwords** and remove persistence (eradicate).\n6. **Restore from backup**, from a copy older than the intrusion, after the entry route is closed (recover).\n\n**Rebooting** does not belong in the list: it destroys memory evidence, can trigger further encryption at start-up, and fixes nothing. Restoring before eradicating invites re-encryption through the same door."
+    },
+    {
+     "title": "Measuring response: mean versus median",
+     "level": "tricky",
+     "problem": "Three incidents (start, detected, contained): (Feb 3 08:00, Feb 5 14:30, Feb 5 18:00), (Mar 10 22:15, Mar 11 01:15, Mar 11 03:45), (Apr 1 09:00, Apr 21 09:00, Apr 21 13:00). Compute time to detect and time to contain for each, then the means and the median time to detect. Which figure should the report lead with?",
+     "solution": "Time to detect: 54.5 h, 3 h and 480 h (20 days). Time to contain (detection to containment): 3.5 h, 2.5 h, 4 h.\n\nMean time to detect = (54.5 + 3 + 480)/3 ≈ **179.2 h**; median = **54.5 h**. Mean time to contain ≈ **3.3 h**.\n\nThe 20-day incident dominates the mean, so the mean hides the fact that two of three incidents were found within about two days. Report the median as the typical case **and** call out the outlier, because a 20-day undetected intrusion is the real finding: it points at a detection gap (missing logs or alerts) that the lessons-learned actions must close.",
+     "code": {
+      "lang": "python",
+      "src": "from datetime import datetime\nfrom statistics import mean, median\n\nincidents = [\n    (\"2026-02-03T08:00\", \"2026-02-05T14:30\", \"2026-02-05T18:00\"),\n    (\"2026-03-10T22:15\", \"2026-03-11T01:15\", \"2026-03-11T03:45\"),\n    (\"2026-04-01T09:00\", \"2026-04-21T09:00\", \"2026-04-21T13:00\"),\n]\nhours = lambda a, b: (datetime.fromisoformat(b) - datetime.fromisoformat(a)).total_seconds() / 3600\ndetect = [hours(s, d) for s, d, c in incidents]\ncontain = [hours(d, c) for s, d, c in incidents]\nprint(detect, round(mean(detect), 1), median(detect))\nprint(contain, round(mean(contain), 1))\n",
+      "output": "[54.5, 3.0, 480.0] 179.2 54.5\n[3.5, 2.5, 4.0] 3.3"
+     }
+    }
+   ],
+   "exam_angle": "Questions ask you to name the phases in order, to place an action in its phase (disabling an account is containment; resetting all credentials after removing malware is eradication), and to order actions in a scenario. The favourite trap is rebooting or shutting down first, which destroys memory evidence; the second is restoring from backup before the entry route is closed. Expect \"what is the most important phase?\" with preparation as the intended answer, and questions on lessons learned (blameless, timely, actions with owners). Have ready: **prepare, detect and analyse, contain, eradicate, recover, lessons learned; isolate but keep powered on; keep a time-stamped log throughout.**",
+   "practice": [
+    {
+     "q": "Which phase is \"disable the stolen account\" and which is \"reset every password the attacker could have read\"? Why the difference?",
+     "hint": "One stops the spread now; the other removes the attacker's foothold for good.",
+     "solution": "Disabling the stolen account is **containment**: it stops the attacker using it immediately. Resetting every exposed credential is **eradication**: done once the scope is known, it removes all the access the attacker gained, including accounts not yet seen being used. Resetting everything too early, before the scope is known, can tip off the attacker and still miss credentials found later."
+    },
+    {
+     "q": "A team uses severity = impact × urgency, each scored 1 to 3, with severity 6 or more meaning \"wake the on-call lead\". Score: (a) one workstation with adware, low urgency; (b) customer database being copied out right now.",
+     "hint": "Multiply the two scores.",
+     "solution": "(a) Impact 1 (one machine, no sensitive data), urgency 1: severity **1**, handle in working hours.\n(b) Impact 3 (customer data, regulatory exposure), urgency 3 (ongoing): severity **9**, wake the lead now, start containment immediately and involve legal early because notification deadlines may apply."
+    },
+    {
+     "q": "Two weeks after recovery the same attacker is back on the same server. What most likely went wrong, and in which phase?",
+     "hint": "Think about the root cause and persistence.",
+     "solution": "**Eradication** was incomplete: the entry route was not found and closed, a persistence mechanism (an extra account, a scheduled task, a web shell) was missed, or stolen credentials were not all reset. Recovery may also have restored a backup taken after the compromise, reintroducing the attacker's foothold. The fix is a deeper scope analysis, credential resets across everything exposed, restoring from a point before the intrusion, and monitoring for the earlier indicators."
+    },
+    {
+     "q": "An intrusion started on 1 June at 00:00 and was detected on 15 June at 12:00; containment completed on 15 June at 20:00. Give the dwell time and the time to contain, and say which one the lessons-learned review should focus on.",
+     "hint": "Dwell time runs from compromise to detection.",
+     "solution": "Dwell time = 14 days 12 hours = **348 hours**. Time to contain = **8 hours**. Containment was quick once the alarm sounded; the weakness is detection. The review should ask why two weeks of attacker activity produced no alert: missing log sources, untuned rules, or alerts that fired but were dismissed in triage."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Walk me through the phases of incident response.",
+     "a": "Prepare: plans, roles, contacts, central logging, tested backups and drills. Detect and analyse: confirm the event is real, assess severity and scope, and start a time-stamped log. Contain: stop the spread, for example by isolating hosts and disabling accounts, while preserving evidence such as memory. Eradicate: remove malware and persistence, close the entry route, reset exposed credentials. Recover: restore from known-clean sources and monitor for return. Lessons learned: a blameless review with concrete actions that feed back into preparation. In practice analysis, containment and eradication overlap and repeat as the scope grows."
+    },
+    {
+     "level": "intermediate",
+     "q": "You find a compromised server that is still serving production traffic. Do you pull the plug?",
+     "a": "Usually not literally. Pulling power destroys memory evidence and may corrupt data, and a sudden cut can tell the attacker they are discovered. I would isolate it at the network level, keeping it powered, ideally after shifting traffic to a healthy replica, and capture memory and key logs first. The decision is a trade-off owned by the incident lead with the business: if the server is actively encrypting data or leaking customer records, stopping the damage outweighs evidence and you act immediately. I record who decided what and why in the incident log."
+    },
+    {
+     "level": "senior",
+     "q": "How would you measure whether your organisation's incident response is getting better?",
+     "a": "Track a few metrics consistently per severity level: time from compromise to detection (dwell time), detection to containment, and containment to recovery, reported as medians with outliers called out, since one long incident skews a mean. Add the share of incidents detected internally rather than by outsiders, recurrence rates, and how many lessons-learned actions are closed on time. Exercise results count too: how long a tabletop takes to reach key decisions. Numbers need context, since better detection can raise incident counts, so I present trends alongside qualitative findings from reviews."
+    },
+    {
+     "level": "intermediate",
+     "q": "What should come out of a lessons-learned review after an incident?",
+     "a": "A shared, accurate timeline; the root cause and contributing factors, technical and process; what worked well and should be kept; and a short list of specific actions, each with an owner and a due date, such as adding a missing log source, tightening an alert or fixing an approval step that delayed containment. It should be blameless, so people report mistakes honestly, and held within days while memories are fresh. The plan, playbooks and detection rules are updated from it, and the actions are tracked to completion, otherwise the review is just a meeting."
+    }
+   ],
+   "remember": [
+    "Prepare, detect and analyse, contain, eradicate, recover, lessons learned.",
+    "Isolate from the network but keep the machine powered: memory is evidence.",
+    "Eradicate the root cause before restoring, or the attacker walks back in.",
+    "Keep a time-stamped log of every observation and action.",
+    "Preparation decides most of the outcome; lessons learned feed it."
+   ]
+  },
+  "forensics-process-volatility": {
+   "first_principles": "After an incident someone will ask: what exactly happened, and can you prove it? The answer may end up in a disciplinary hearing, an insurance claim or a court, where it will be challenged. Digital evidence is unusually fragile: memory vanishes at power-off, logs rotate, timestamps change when files are opened, and every command typed on a live system alters it.\n\n**Digital forensics** is the discipline that makes such evidence trustworthy: identify, preserve, collect, examine and report, changing as little as possible and documenting everything so another examiner could repeat the work. The **order of volatility**, set out in the public guideline RFC 3227, adds the rule for a live system: collect what disappears fastest first. The cost is time and restraint at the very moment everyone wants to fix things.",
+   "intuition": "Imagine investigating footprints at a scene where snow is melting. The footprints in the snow will be gone within the hour, the mud prints will last the day, and the broken window will still be there next week. You photograph the snow first, then the mud, and only then measure the window, and you walk carefully, because your own boots leave prints too.\n\nOn a computer the snow is RAM and network state, the mud is temporary files, the window is the disk. Your own commands are your boots: necessary, but each one must be chosen and written down.",
+   "steps": [
+    "**Identify and scope.** Decide what may hold evidence (servers, laptops, phones, cloud accounts, network devices, logs held by third parties) and what you are authorised to examine. Scope and authority come first, because evidence gathered beyond them can be unusable and can itself be a privacy breach.",
+    "**Preserve and document the scene.** Photograph screens and connections, note what is running and who is present, and record the system's clock against a trusted reference, since all later timestamps will be interpreted through that offset. Prevent change: stop users touching the machine, isolate it from the network if needed, and keep phones from receiving remote commands.",
+    "**Apply the order of volatility.** Collect from the most to the least volatile: CPU registers and cache (rarely practical), then network and process state and memory, then temporary files and swap, then disk, then remote logs, then archives and backups. A minute spent imaging a disk first can cost the only copy of the attacker's running process and its decryption keys.",
+    "**Do live response with a light footprint.** Run trusted tools from your own external media, not the suspect system's binaries, which an attacker may have replaced. Write output to external storage, not the suspect disk. Record every command, its start time and its result. Accept that capturing memory changes memory a little, and document it: a small, known change beats losing everything.",
+    "**Collect, then verify.** Capture memory, then image disks through a write blocker, hashing originals and copies. Label each item, start the chain-of-custody record and store originals sealed. From here on, examination happens only on verified copies.",
+    "**Examine, analyse and report reproducibly.** Extract and examine artefacts, build a timeline, test hypotheses against the evidence, and record tools and versions. The goal is that an independent examiner, given the same copies and the report, reaches the same observations. Reproducibility, not authority, is what makes forensic findings convincing."
+   ],
+   "examples": [
+    {
+     "title": "Ranking sources by volatility",
+     "level": "basic",
+     "problem": "On a live compromised server you could collect: the disk, a RAM capture, the backup tapes, the list of open network connections and the remote syslog server's copy of the logs. In what order?",
+     "solution": "1. **Network connections and process list**: change within seconds as connections close.\n2. **RAM**: lost at power-off; holds processes, connections, keys, fileless malware.\n3. **Disk**: persists, but changes the longer the system runs.\n4. **Remote syslog copy**: safe from local tampering, but subject to its retention period.\n5. **Backup tapes**: the least volatile.\n\nRFC 3227 groups routing, ARP and process tables with memory; in practice you note network state quickly and then capture all of RAM, which also contains that state.",
+     "code": {
+      "lang": "python",
+      "src": "rank = {\"network connections\": 1, \"ram capture\": 2, \"disk\": 3,\n        \"remote syslog\": 4, \"backup tapes\": 5}\ncollected = [\"disk\", \"backup tapes\", \"ram capture\", \"remote syslog\", \"network connections\"]\nfor source in sorted(collected, key=rank.get):\n    print(rank[source], source)\n",
+      "output": "1 network connections\n2 ram capture\n3 disk\n4 remote syslog\n5 backup tapes"
+     }
+    },
+    {
+     "title": "What to do at a live server",
+     "level": "exam",
+     "problem": "You arrive at a running server suspected of hosting an attacker's tool. A colleague suggests shutting it down cleanly and imaging the disk. What do you do instead, step by step?",
+     "solution": "1. Document: photograph the screen, note the time on the server and on your reference clock, list visible sessions.\n2. Isolate from the network if the attacker may still be active, without powering off.\n3. From trusted external media, record network connections and running processes, writing results to external storage and logging each command.\n4. Capture the full RAM to external storage and hash the capture.\n5. Then decide how to stop the system. A clean shutdown runs scripts and writes to disk (and malware may hook it); pulling power preserves the disk state but risks file-system damage. Document the choice.\n6. Image the disk through a write blocker and verify hashes.\n\nThe colleague's plan loses everything in step 3 and 4 for good."
+    },
+    {
+     "title": "Correcting for a skewed clock",
+     "level": "tricky",
+     "problem": "When you arrive, the server's clock reads 10:22:40 while your trusted reference reads 10:15:10. A server log shows a suspicious login at 10:15:00 server time. What was the real time of the login, and why does it matter?",
+     "solution": "Offset = 10:22:40 − 10:15:10 = **7 min 30 s fast**. Real time = server time − offset: 10:15:00 − 7:30 = **10:07:30**.\n\nIt matters because the timeline will combine this log with sources on correct clocks: firewall logs, email servers, badge readers. Uncorrected, the login would appear 7.5 minutes later than it was, possibly after a firewall event it actually caused, reversing cause and effect. Record the offset at collection time with both readings, since drift can change later, and state in the report how times were adjusted.",
+     "code": {
+      "lang": "python",
+      "src": "from datetime import datetime\nserver_now = datetime.fromisoformat(\"2026-05-04 10:22:40\")\nreference_now = datetime.fromisoformat(\"2026-05-04 10:15:10\")\noffset = server_now - reference_now\nlogin_server_time = datetime.fromisoformat(\"2026-05-04 10:15:00\")\nprint(offset, login_server_time - offset)\n",
+      "output": "0:07:30 2026-05-04 10:07:30"
+     }
+    }
+   ],
+   "exam_angle": "The order of volatility is the core exam item: rank a list of sources, or pick what to collect first on a running machine (memory, or network state then memory). Process questions list the stages (identify, preserve, collect, examine and analyse, report) and ask which one an action belongs to. Scenario questions test the traps: powering off before capturing memory, running tools from the suspect system, saving output onto the suspect disk, and working on originals. Expect a question on why documentation and reproducibility matter for court. Have ready: **most volatile first; trusted tools, external storage, every command logged; work on verified copies.**",
+   "practice": [
+    {
+     "q": "Rank: swap space, ARP cache, archived backups, files on disk, RAM.",
+     "hint": "How long does each survive on a running system?",
+     "solution": "**ARP cache** (seconds to minutes) → **RAM** (until power-off) → **swap space** (overwritten as memory pressure changes) → **files on disk** (until overwritten) → **archived backups** (long-lived). ARP and RAM are often captured together, since a memory capture contains the ARP table too."
+    },
+    {
+     "q": "Why should live-response tools run from your own external media rather than from the suspect system?",
+     "hint": "Who controls the suspect system's programs?",
+     "solution": "The attacker may have replaced or hooked system utilities (a rootkit can make the process lister hide its own process), so their output cannot be trusted. Running them also loads files from the suspect disk, changing access times. Trusted, statically built tools on external media give honest output with a smaller, known footprint, and writing results to external storage avoids overwriting deleted data on the suspect disk."
+    },
+    {
+     "q": "A workstation's clock was 3 minutes 20 seconds slow compared with the reference. A file shows modification time 14:02:10 workstation time. What is the corrected time?",
+     "hint": "A slow clock shows earlier times than reality.",
+     "solution": "The workstation lags by 3:20, so real time = shown time + 3:20 = **14:05:30**. State the direction of the correction explicitly in notes and reports: \"fast\" and \"slow\" are easy to flip under pressure."
+    },
+    {
+     "q": "You find a laptop powered on, logged in, with full-disk encryption. What do you do first and why?",
+     "hint": "Where is the disk encryption key right now?",
+     "solution": "Keep it powered and prevent it from sleeping or locking. Capture RAM first: the disk encryption keys, open documents and decrypted data are in memory now. Then, while the volume is unlocked, consider a live logical image of the decrypted file system. If you power it off first, the disk becomes an encrypted block of data that you may never open without the passphrase or a recovery key. Document every step, since live acquisition changes the system slightly."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the order of volatility, and why does it matter in an investigation?",
+     "a": "It is the rule of collecting evidence from the most short-lived to the most durable: CPU state and caches, network and process state, memory, temporary files and swap, disk, remote logs, then archives and backups. It matters because the act of collecting the durable evidence, or powering down, destroys the volatile evidence: running malware, open connections, encryption keys and command history exist only in RAM. So on a live system you capture memory before imaging the disk, even though the disk feels more important. The idea is set out in RFC 3227."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do you collect evidence from a live system without contaminating it?",
+     "a": "You cannot avoid all change, so you minimise and document it. I use trusted tools from external read-only media, never the suspect system's own programs, and send output to external storage rather than the suspect disk. I follow the order of volatility, log each command with time and purpose, and hash every output file. I record the system clock against a reference and note anything I touched. Afterwards the change is known and explainable, which is what an examiner can defend, unlike an undocumented clean-up."
+    },
+    {
+     "level": "senior",
+     "q": "A server under investigation must stay online for business reasons. How do you balance preservation with operations?",
+     "a": "I agree the constraint with the business and legal owners and record the decision. Then I collect live: memory capture, volatile state, and a live disk or logical image, accepting and documenting that the system keeps changing, with hashes of what was captured at each point. Where possible I snapshot the virtual machine or storage volume, which gives a consistent copy without downtime. I contain through the network, with firewall rules or by moving traffic, rather than shutting it down. Findings are then qualified: the report states that acquisition was live and what that implies."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why do you record the offset between a suspect system's clock and a reference clock?",
+     "a": "Every timestamp from that system is shifted by its clock error, and a timeline merges sources with different errors. Without the offset, events can appear in the wrong order: a login can seem to happen after the firewall connection it triggered. I note both readings at collection time, because clocks drift and the offset may change, and I state in the report how times were corrected and whether they are expressed in UTC. Time zone settings and daylight-saving changes need the same care."
+    }
+   ],
+   "remember": [
+    "Identify, preserve, collect, examine and analyse, report.",
+    "Most volatile first: network and process state, memory, then disk, then backups.",
+    "Use trusted tools from external media and write output elsewhere.",
+    "Log every command and record the clock offset.",
+    "Findings must be reproducible by another examiner from your copies."
+   ]
+  },
+  "evidence-acquisition": {
+   "first_principles": "An investigation stands or falls on its copy of the evidence. If the copy is incomplete, the deleted file that proves the case is missing; if obtaining it changed the original, the defence can argue that anything might have changed. Copying files the normal way fails on both counts: it sees only what the file system shows, and opening files updates their timestamps.\n\n**Forensic acquisition** solves both problems. A **forensic image** copies every sector of the device, allocated or not, so deleted data, slack and hidden areas come along. A **write blocker** guarantees that nothing is written to the original during the process, and hashing proves that the image matches the source bit for bit. The costs are time (a large drive takes hours), storage for images as large as the drives, and special handling for systems that cannot be switched off or devices such as SSDs that manage their own storage.",
+   "intuition": "Compare retyping a notebook with photocopying it. Retyping captures the words you can read; it misses the crossed-out lines, the faint pencil notes, the indentations from a page that was torn out. A careful photocopy of every page, blank ones included, captures all of it, and with the original kept untouched in a sealed envelope, anyone can later check the copy against it.\n\nA file copy is the retyping. A sector-by-sector image is the photocopy, the write blocker is the glass that stops anyone writing on the original while it is copied, and the hash is the check that every page matches.",
+   "steps": [
+    "**Document the device.** Photograph it in place, then record make, model, serial number, capacity and connection type, and any damage. Note how it was found (connected to what, powered or not). This record ties the image you will present to the physical object you seized.",
+    "**Block writes.** Connect the drive through a hardware write blocker, or a validated software write-blocking setup, which passes read commands and rejects writes. Without it, the operating system may mount the volume, replay a journal, update access times or write index files, changing the original and its hash before you have read a byte.",
+    "**Choose the image type.** A **physical** image copies every sector of the device (including unallocated space and slack); a **logical** image copies selected files or a partition's contents, used when physical access is impossible or too large (cloud mailboxes, a single share). A **raw** image is a plain sector copy; container formats add compression, case metadata, embedded hashes and segmenting into manageable files.",
+    "**Image to separate, clean storage.** Write the image to wiped or new media, never to the evidence drive. A drive of N bytes has N / 512 sectors of 512 bytes (or N / 4096 on 4K-sector drives). Expect reading speed to set the time: 1 TB at 200 MB/s takes about 1.4 hours, plus a verification pass.",
+    "**Handle errors honestly.** Damaged sectors cannot be read; imaging tools retry, then fill the unreadable sectors (often with zeros) and log their numbers. The image then cannot match a hash of the source taken later, so the log and the image hash become the reference. Hidden areas reserved by the drive firmware may need explicit handling.",
+    "**Hash, verify and store.** Hash the source (where readable) and the image; they must match. Store the original sealed, with the chain-of-custody record, make a working copy of the image, verify its hash too, and analyse only the working copy.",
+    "**Know the special cases.** **Live acquisition** of running servers, virtual machines (snapshot the virtual disk) and cloud resources (provider exports, API-based collection) accepts some change and documents it. **SSDs** may erase blocks internally (TRIM and garbage collection) even behind a write blocker, so image them promptly. Encrypted volumes may need to be captured while unlocked."
+   ],
+   "examples": [
+    {
+     "title": "How big, how many sectors, how long",
+     "level": "basic",
+     "problem": "A 1 TB drive reports 1,000,204,886,016 bytes. How many 512-byte sectors does it have, how much space does a raw image need, and how long does imaging take at 200 MB/s?",
+     "solution": "Sectors: 1,000,204,886,016 / 512 = **1,953,525,168** sectors (it divides exactly).\n\nA raw image is the same size as the drive: about **1.0 TB**, whatever is stored on it, because empty sectors are copied too. Container formats can compress unused space.\n\nTime: 1,000,204,886,016 / 200,000,000 ≈ 5,001 s ≈ **1.39 hours**, plus a similar time again for a verification pass that re-reads and hashes the image.",
+     "code": {
+      "lang": "python",
+      "src": "size = 1_000_204_886_016\nprint(size // 512, size % 512)\nseconds = size / 200e6\nprint(round(seconds), round(seconds / 3600, 2))\n",
+      "output": "1953525168 0\n5001 1.39"
+     }
+    },
+    {
+     "title": "A bit-for-bit copy and its hash",
+     "level": "exam",
+     "problem": "Simulate imaging: create a small \"disk\" file, copy it sector by sector, and show that the hashes match. Then change one byte of the copy and show what verification reports.",
+     "solution": "`dd` copies raw blocks: here 512-byte blocks (`bs=512`), so the copy includes every byte, not just files. `sha256sum` prints the digest of each file; identical digests show the copy is exact.\n\nAfter one byte of the copy is altered, its digest changes completely, while the original's stays the same. A verification run therefore catches any change, accidental or deliberate. In real casework the source is read through a write blocker and the image is written to separate storage, but the logic is exactly this.",
+     "code": {
+      "lang": "bash",
+      "src": "printf 'evidence-%06d\\n' $(seq 1 64) > disk.raw\ndd if=disk.raw of=image.raw bs=512 status=none\necho \"size: $(wc -c < disk.raw) bytes = $(( $(wc -c < disk.raw) / 512 )) full sectors\"\na=$(sha256sum disk.raw | cut -c1-16)\nb=$(sha256sum image.raw | cut -c1-16)\necho \"source $a\"\necho \"image  $b\"\n[ \"$a\" = \"$b\" ] && echo \"verified: identical\"\nprintf 'X' | dd of=image.raw bs=1 seek=100 conv=notrunc status=none\nc=$(sha256sum image.raw | cut -c1-16)\necho \"after change $c\"\n[ \"$a\" = \"$c\" ] || echo \"verification FAILED\"\n",
+      "output": "size: 1024 bytes = 2 full sectors\nsource 4ead382af5d51479\nimage  4ead382af5d51479\nverified: identical\nafter change 60d73bf7a893e840\nverification FAILED"
+     }
+    },
+    {
+     "title": "When a sector cannot be read",
+     "level": "tricky",
+     "problem": "A 4-sector disk has an unreadable sector 2. The imaging tool fills it with zeros and logs it. What can you still prove, and what can you no longer prove?",
+     "solution": "The image differs from the true disk content in sector 2, so its hash will not match a hash of the source, and no full-source hash can be computed because sector 2 cannot be read.\n\nWhat you **can** prove: the image is exactly what was acquired (hash of the image recorded at acquisition and re-verified later); sectors 0, 1 and 3 match the source (per-sector or per-segment hashes, which good tools record); and which sector is missing (the error log). What you **cannot** prove: anything about the content of sector 2. The report must state this limitation, and findings that depend on that region must be qualified.",
+     "code": {
+      "lang": "python",
+      "src": "import hashlib\nSECTOR = 512\ndisk = [bytes([65 + i]) * SECTOR for i in range(4)]\nbad = {2}\nimage, log = b\"\", []\nfor n, data in enumerate(disk):\n    if n in bad:\n        image += bytes(SECTOR)\n        log.append(f\"sector {n} unreadable, zero-filled\")\n    else:\n        image += data\nh = lambda b: hashlib.sha256(b).hexdigest()[:12]\nprint(log)\nprint(\"true disk  \", h(b\"\".join(disk)))\nprint(\"image      \", h(image))\nprint(\"per-sector match:\", [h(disk[n]) == h(image[n * SECTOR:(n + 1) * SECTOR]) for n in range(4)])\n",
+      "output": "['sector 2 unreadable, zero-filled']\ntrue disk   291b808471ca\nimage       89b6d880d637\nper-sector match: [True, True, False, True]"
+     }
+    }
+   ],
+   "exam_angle": "Expect definitions (forensic image, write blocker, sector, physical versus logical acquisition, live acquisition) and the reason a write blocker is needed even when you only read: the operating system writes on connection. Procedure questions list the steps in order and ask what comes first or what is wrong: imaging onto the evidence drive, copying files instead of imaging, skipping the hash comparison, analysing the original. Calculation questions ask for sector counts or imaging times. A frequent distractor claims a file copy is enough because \"the files are what matter\". Have ready: **document, write-block, image every sector to clean storage, hash both, work on a verified copy.**",
+   "practice": [
+    {
+     "q": "A 2 TB drive (2,000,398,934,016 bytes) uses 4,096-byte physical sectors. How many physical sectors does it have?",
+     "hint": "Divide by 4,096.",
+     "solution": "2,000,398,934,016 / 4,096 = **488,378,646** sectors. Many such drives still present 512-byte logical sectors to the computer (3,907,029,168 of them); the image is the same bytes either way, but sector numbers in reports must state which size is used."
+    },
+    {
+     "q": "A junior examiner saved the image file onto a free partition of the suspect drive \"to save time\". What is wrong?",
+     "hint": "What happens to unallocated space when you write to it?",
+     "solution": "Writing the image to the suspect drive overwrites its unallocated space, destroying deleted files and fragments that might be evidence, and it changes the original, so its hash no longer matches anything recorded before. The defence can argue the evidence was altered. Images always go to separate, clean storage, and the drive is accessed only through a write blocker."
+    },
+    {
+     "q": "Should you take a physical or a logical acquisition of (a) a seized laptop disk, (b) one user's mailbox on a cloud service?",
+     "hint": "What can you physically reach?",
+     "solution": "(a) **Physical**: you hold the device, and a full sector image captures deleted data and slack.\n(b) **Logical**: there is no disk to reach; you export the mailbox through the provider's interfaces with proper authority, recording the method, time and hashes of the export. Deleted-item recovery then depends on the provider's retention, not on sectors."
+    },
+    {
+     "q": "Estimate the total time to image a 2 TB drive at 150 MB/s and then verify the image with a second full read at the same speed.",
+     "hint": "Two full passes.",
+     "solution": "One pass: 2 × 10¹² / 1.5 × 10⁸ ≈ 13,333 s ≈ **3.7 hours**. Imaging plus verification: about **7.4 hours**. Tools that hash while imaging save the second read of the source, but verifying the written image still needs a pass. Plan acquisitions around such times, especially for many devices."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Why do investigators image a whole disk instead of copying the files they need?",
+     "a": "A file copy captures only what the file system currently lists, so deleted files, file slack, unallocated space, hidden partitions and file-system metadata are lost, and these often hold the decisive evidence. Copying also changes access timestamps on the source unless writes are blocked. A sector-by-sector image preserves everything, can be hashed and verified against the source, and lets the analysis be repeated later by anyone, including the other side's expert. Logical file copies are used only when a full image is impossible, such as for cloud data, and that limitation is documented."
+    },
+    {
+     "level": "intermediate",
+     "q": "What exactly does a write blocker do, and is software write-blocking good enough?",
+     "a": "It sits between the examiner's computer and the evidence drive, passing read commands and rejecting or intercepting write commands, so mounting, journaling, indexing or careless clicks cannot change the original. Hardware blockers do this in a separate device independent of the examiner's operating system, which makes them easy to validate and explain. Software blocking, done by the operating system or a forensic boot environment, can be acceptable if it has been tested and documented, but it depends on that configuration being right every time. For contested cases I prefer hardware blockers, and I test either kind against known media."
+    },
+    {
+     "level": "senior",
+     "q": "How would you acquire evidence from a production database server that cannot be shut down?",
+     "a": "Get the authority and constraints agreed and documented first. Capture volatile data and memory with trusted tools to external storage. For the disks, prefer a storage-level or virtual-machine snapshot, which gives a crash-consistent copy without downtime, then image or export that snapshot and hash it. If that is not possible, take a live logical or physical image while noting that data changes during the copy, and record exact start and end times. Preserve the database's own logs and transaction logs separately. In the report I state that acquisition was live and what that means for interpretation."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is different about acquiring evidence from SSDs compared with spinning disks?",
+     "a": "SSDs manage storage internally. After deletion and TRIM, the controller may erase blocks during garbage collection on its own, even while connected through a write blocker, so deleted data can disappear between seizure and imaging, and two images taken hours apart may differ. Wear levelling also means the logical sectors you image are a mapping, not physical locations, and spare blocks are invisible to normal reads. So I image SSDs promptly, document timing, and expect less recoverable deleted data. Hashes still verify the image, but the source's hash may not be repeatable."
+    }
+   ],
+   "remember": [
+    "A forensic image copies every sector, including deleted data and slack.",
+    "A write blocker passes reads and blocks writes; connecting without one alters evidence.",
+    "Image to separate clean storage; hash source and image; analyse a verified copy.",
+    "Log unreadable sectors and state the limitation.",
+    "Live systems, cloud and SSDs need documented special handling."
+   ]
+  },
+  "hashing-custody": {
+   "first_principles": "Months after a seizure, in a hearing, someone asks: \"How do we know this image is what came off the drive, and that nobody changed it since?\" Trust in the examiner is not an answer. Two mechanisms provide one.\n\nA **cryptographic hash** reduces any amount of data to a short fingerprint that changes completely if even one bit changes, and for which no one can practically construct a second input with the same value. Recording the hash at acquisition and re-checking it later proves the data is unchanged. The **chain of custody** proves the physical and logical history: who held the evidence, when, where and why, at every step. Together they make tampering detectable and the evidence's history explainable. The costs are discipline and paperwork, and the need to retire hash functions such as MD5 and SHA-1 once collisions are found.",
+   "intuition": "Think of a sealed evidence bag with a numbered tamper-evident seal and a signature log stapled to it. The seal number is the hash: if the bag is opened and resealed, the number cannot match. The log is the chain of custody: every person who took the bag, with time and reason.\n\nEither one alone is weak. A matching seal with gaps in the log invites \"where was it on Tuesday?\"; a perfect log with no seal invites \"how do you know nothing was swapped?\" Courts want both.",
+   "steps": [
+    "**Know the properties you rely on.** A cryptographic hash is deterministic (same input, same digest), fixed length (256 bits for SHA-256), shows the **avalanche effect** (one changed bit flips about half the output bits), and is **collision resistant** and **preimage resistant**: you cannot feasibly find two inputs with one digest, or an input for a given digest. Integrity checking needs exactly these.",
+    "**Hash at every hand-off point.** Hash the source during acquisition, the image immediately after, and each working copy when created. Re-verify before analysis, after transfers between systems or people, and before presenting results. Record each value with time, tool and operator. A hash recorded only once proves nothing about later moments.",
+    "**Choose the algorithm.** Use SHA-256 or stronger. MD5 and SHA-1 have practical collision attacks: someone can craft two different files with the same digest. Many labs still record MD5 alongside SHA-256 for compatibility with older records; that is fine, as long as the strong hash is the one relied on.",
+    "**Interpret a mismatch correctly.** Different digests mean the data differs, for sure, but not why: corruption in storage or transfer, a write during access, an unreadable sector filled differently on a second read, or tampering. Stop, document, re-verify against another copy, and investigate. Never \"fix\" a mismatch by recomputing and overwriting the recorded value.",
+    "**Hash in segments for large images.** Tools often record a hash per segment (for example per gigabyte) in addition to the whole-image hash. If verification fails, segment hashes show where the damage is, and the rest of the image remains provably intact. This also makes re-verification of very large images parallelisable.",
+    "**Keep a complete chain of custody.** For every item: unique identifier, description, where and when it was seized and by whom, then every transfer with date, time, from, to, purpose and a signature, plus storage location and the hash verified at each step. Gaps or vague entries are exactly what opposing counsel looks for.",
+    "**Protect storage and access.** Keep originals sealed in locked, access-logged storage; keep digital images on write-protected or access-controlled storage with audit logs. Limit who can handle evidence. Digital custody needs the same rigour as physical custody: an image copied to an analyst's laptop without a record is a gap."
+   ],
+   "examples": [
+    {
+     "title": "The avalanche effect, measured",
+     "level": "basic",
+     "problem": "Hash \"invoice 100\" and \"invoice 900\" with SHA-256. How many of the 256 output bits differ?",
+     "solution": "One character changes (1 → 9), but the two digests share no visible pattern. Counting bit differences gives **140 of 256**, close to the half (128) expected from a good hash: each output bit behaves like an independent coin flip with respect to the change.\n\nThis is why a hash detects any modification, however small, and why nobody can predict how to adjust a file to keep its hash. Re-hashing the same input gives the identical digest, which makes verification repeatable.",
+     "code": {
+      "lang": "python",
+      "src": "import hashlib\na = hashlib.sha256(b\"invoice 100\").digest()\nb = hashlib.sha256(b\"invoice 900\").digest()\nprint(a.hex()[:16], b.hex()[:16])\nprint(sum(bin(x ^ y).count(\"1\") for x, y in zip(a, b)), \"of\", len(a) * 8, \"bits differ\")\nprint(hashlib.sha256(b\"invoice 100\").digest() == a)\n",
+      "output": "dcd749973453e212 2e13c1c3e1b139fe\n140 of 256 bits differ\nTrue"
+     }
+    },
+    {
+     "title": "Auditing a custody record",
+     "level": "exam",
+     "problem": "A custody log for item EV-07 has four entries. Check that each hand-off starts where the previous one ended and that every entry records a verified hash. What would you flag?",
+     "solution": "The checks: the \"to\" of each entry must equal the \"from\" of the next, times must increase, and each entry must show the hash verified.\n\nThe audit finds two problems:\n- Between 13:40 and 16:05 the item went to **Analyst B**, but the next entry starts from **Analyst C**: an unexplained hand-off, a gap in custody.\n- The 16:05 entry has **no hash check**, so nothing proves the item was unchanged when it returned to storage.\n\nBoth must be explained in writing (with statements from B and C) and the image re-verified against the recorded hash before analysis continues; otherwise its integrity can be challenged.",
+     "code": {
+      "lang": "python",
+      "src": "log = [\n    (\"09:10\", \"Collector A\", \"Locker 4\", \"storage\", True),\n    (\"13:40\", \"Locker 4\", \"Analyst B\", \"examination\", True),\n    (\"16:05\", \"Analyst C\", \"Locker 4\", \"return\", False),\n    (\"17:30\", \"Locker 4\", \"Analyst B\", \"examination\", True),\n]\nfor prev, cur in zip(log, log[1:]):\n    if prev[2] != cur[1]:\n        print(\"gap:\", prev[0], \"to\", prev[2], \"but\", cur[0], \"from\", cur[1])\n    if cur[0] <= prev[0]:\n        print(\"time order problem at\", cur[0])\nfor t, src, dst, why, hashed in log:\n    if not hashed:\n        print(\"no hash check at\", t, src, \"->\", dst)\n",
+      "output": "gap: 13:40 to Analyst B but 16:05 from Analyst C\nno hash check at 16:05 Analyst C -> Locker 4"
+     }
+    },
+    {
+     "title": "Finding damage with segment hashes",
+     "level": "tricky",
+     "problem": "An image is stored as 8 segments of 4,096 bytes, each with its recorded SHA-256. Later one byte changes. Show how segment hashes localise the problem, and what the whole-image hash alone would tell you.",
+     "solution": "The whole-image hash only says **something** changed, somewhere in the 32,768 bytes. Re-hashing each segment and comparing with the recorded values pinpoints the changed one, here **segment 5** (bytes 20,480 to 24,575). The other seven segments still match their recorded hashes, so their contents are still provably original.\n\nIn practice, you would then restore that segment from another verified copy, if one exists, or report that findings depending on that region are qualified. Segment hashing does not weaken the evidence; it limits the blast radius of a corruption.",
+     "code": {
+      "lang": "python",
+      "src": "import hashlib\nSEG = 4096\nimage = bytearray(hashlib.sha256(str(i).encode()).digest()[0] for i in range(8 * SEG))\nrecorded = [hashlib.sha256(image[i:i + SEG]).hexdigest() for i in range(0, len(image), SEG)]\nwhole = hashlib.sha256(image).hexdigest()\n\nimage[5 * SEG + 123] ^= 0x01\nprint(\"whole image matches:\", hashlib.sha256(image).hexdigest() == whole)\nfor n in range(8):\n    if hashlib.sha256(image[n * SEG:(n + 1) * SEG]).hexdigest() != recorded[n]:\n        print(\"segment\", n, \"changed: bytes\", n * SEG, \"to\", (n + 1) * SEG - 1)\n",
+      "output": "whole image matches: False\nsegment 5 changed: bytes 20480 to 24575"
+     }
+    }
+   ],
+   "exam_angle": "Questions ask what a matching hash proves (the copy is identical to the source at the time both were hashed), when hashes should be computed (at acquisition and at every transfer or verification point), and why MD5 or SHA-1 should not be relied on (known collision attacks). Custody questions ask what a record must contain and what weakens it: gaps, missing signatures, unrecorded transfers, evidence left unsecured. Scenario questions present a mismatch and ask for the right response (stop, document, investigate, re-verify, never overwrite the recorded value). Have ready: **hash plus chain of custody; SHA-256; a mismatch proves change but not its cause.**",
+   "practice": [
+    {
+     "q": "Why should an examiner rely on SHA-256 rather than MD5 for evidence integrity, given that both detect accidental changes equally well?",
+     "hint": "Think about a deliberate adversary.",
+     "solution": "Against accidental corruption both work. But MD5 (and SHA-1) have practical **collision attacks**: an adversary can prepare two different files with the same digest, for example an innocent and an incriminating version, so an MD5 match does not rule out deliberate substitution. SHA-256 has no known practical collisions. Labs may record MD5 as well for compatibility with old systems, but the conclusion should rest on SHA-256."
+    },
+    {
+     "q": "Before analysis, the working copy's hash no longer matches the hash recorded at acquisition. List what you do, in order.",
+     "hint": "Preserve, document, compare, explain.",
+     "solution": "1. Stop analysis on that copy and record the mismatch with time, tool and both values.\n2. Verify the original image (or the sealed original drive through a write blocker) against the recorded hash.\n3. If the original verifies, discard the bad working copy, make a new copy and verify it.\n4. Investigate the cause (storage error, transfer, mounting without write protection, tampering) using the custody and access logs, and document the outcome.\nNever recompute and overwrite the recorded hash to make it \"match\"."
+    },
+    {
+     "q": "Name six things a chain-of-custody entry should record.",
+     "hint": "Who, what, when, where, why, and proof of integrity.",
+     "solution": "The item's unique identifier and description; date and time of the transfer; who released it and who received it, with signatures; the reason or purpose; the location or storage it moved to; and the hash value verified at that moment (with the tool). Condition of seals or packaging is often recorded too."
+    },
+    {
+     "q": "A lab has stored 10¹² SHA-256 digests over its lifetime. Estimate the probability that any two different files share a digest by accident.",
+     "hint": "Birthday bound: about n² / 2 divided by 2²⁵⁶.",
+     "solution": "p ≈ n² / 2²⁵⁷ = 10²⁴ / (2.3 × 10⁷⁷) ≈ **4 × 10⁻⁵⁴**. Even for a 128-bit hash it would be about 10²⁴ / 2¹²⁹ ≈ 1.5 × 10⁻¹⁵. Accidental collisions are not a practical concern for SHA-256; the real risk with weak hashes is deliberate collisions, which is a different, structural weakness."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How do you prove that a forensic image has not changed since it was acquired?",
+     "a": "Compute a cryptographic hash, typically SHA-256, of the source and the image at acquisition, record both with time, tool and operator in the case notes and custody record, and re-compute the image's hash whenever it is used or transferred. Matching values show the image is bit-for-bit identical to what was acquired, because changing even one bit changes the digest and nobody can feasibly craft a different input with the same digest. The chain of custody complements it by showing who had access, so the history of the evidence is explained as well as verified."
+    },
+    {
+     "level": "intermediate",
+     "q": "MD5 has known collisions. Does that make evidence verified only with MD5 years ago worthless?",
+     "a": "Not automatically. A collision attack requires someone to prepare two colliding files in advance; it does not let an attacker modify an existing image to match a recorded MD5, which would be a second-preimage attack, still impractical for MD5. So an old MD5 record remains good evidence against accidental change and against later tampering with an image whose hash was recorded at acquisition. The weakness matters where an adversary could have supplied or crafted the data. Today I would re-hash such evidence with SHA-256, document both values, and rely on the stronger one going forward."
+    },
+    {
+     "level": "senior",
+     "q": "Design an evidence-integrity process for a team that handles hundreds of devices a year.",
+     "a": "Unique identifiers and barcodes for every item, a central case-management system for custody entries with mandatory fields and signatures, and sealed, access-logged storage for physical evidence. Digital images live on write-once or tightly permissioned storage with audit logs and replication. Acquisition tools record SHA-256 whole-image and segment hashes automatically; every copy and transfer triggers verification, logged by the system rather than by hand. Mismatches open a tracked exception. Tools are validated and versioned, staff are trained, and periodic audits compare records to physical items. The design goal: any examiner can reconstruct each item's history quickly."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is chain of custody, and what typically breaks it?",
+     "a": "It is the documented, unbroken history of an evidence item from seizure to court: who had it, when, where, why and in what condition, with each transfer signed and the item's hash verified. It shows the evidence presented is the evidence collected and that no one had unrecorded access. It breaks through unrecorded hand-offs, missing signatures or times, evidence left in unsecured places, images copied to personal machines without a record, and seals found broken without explanation. A break does not automatically exclude evidence, but it gives the other side room to argue tampering."
+    }
+   ],
+   "remember": [
+    "Same data gives the same hash; one changed bit changes about half the bits.",
+    "Hash at acquisition and at every transfer; record values, tools and times.",
+    "Use SHA-256; MD5 and SHA-1 have practical collisions.",
+    "A mismatch proves change, not its cause: stop, document, investigate.",
+    "Chain of custody records every hand-off; gaps invite tampering claims."
+   ]
+  },
+  "timelines-siem": {
+   "first_principles": "An intrusion leaves traces scattered across dozens of systems: an email gateway, a laptop, a VPN concentrator, a web server, a database. Each keeps its own logs, in its own format, often in its own time zone, and an attacker may delete some of them. No one can read millions of log lines and see the story.\n\nA **timeline** puts every relevant event from every source on one clock, in order, so the story appears: entry, movement, action. **Log management** keeps copies off the original machines so deletion fails, and a **SIEM** (security information and event management) collects, normalises, searches and correlates logs continuously, raising alerts when patterns appear. A **SOC** (security operations centre) is the people and process that act on those alerts. The costs: storage, licensing and tuning, and the constant fight against false positives that bury real alerts.",
+   "intuition": "Imagine reconstructing a robbery from security cameras in different shops, each with a clock set wrong in its own way. Before you can say \"he entered the jeweller's, then the car arrived\", you must line up every camera on one true clock. Only then can you play all the recordings side by side and see the sequence.\n\nNormalising time is lining up the cameras. Correlation is the guard who watches all screens at once and shouts when the same person appears at three doors within five minutes.",
+   "steps": [
+    "**Gather the sources.** Operating system and application logs, authentication records, file-system timestamps (created, modified, accessed, changed), email and web proxy logs, DNS and firewall logs, endpoint detection data, cloud audit logs. Each answers different questions; the gaps between them are where an attacker hides.",
+    "**Normalise time to UTC.** Parse every timestamp with its offset or source time zone and convert to UTC; record clock skew measured at collection; beware daylight-saving transitions (an hour that repeats or vanishes) and formats without time zones. Sorting raw text from mixed time zones gives the wrong order.",
+    "**Normalise fields.** Map each source to common fields: time, host, user, source and destination address, action, outcome. Normalisation lets one query or rule cover every source (\"all failed logins for user ana\") instead of one per product format.",
+    "**Anchor and pivot.** Start from a known event, such as the phishing email arriving or the first alert. Pivot on its attributes: the user, host, address or file hash, forwards and backwards in time. Each pivot adds events, and the story grows outward from the anchor rather than from millions of unrelated lines.",
+    "**Look for absence as well as presence.** A log that stops, a counter that resets, a heartbeat that misses ten minutes, or audit logging turned off can mean tampering. Central log servers keep copies the attacker cannot reach from the compromised host, so compare local logs with the central copy.",
+    "**Correlate and alert.** SIEM rules combine events across sources and time windows: several failed logins then a success from one address; a new administrator account created outside a change window; a user logging in from two distant countries within an hour. Each rule has a cost in false positives, which must be measured and tuned.",
+    "**Run the SOC workflow.** Alert, triage (real or false, and how urgent), investigation with the timeline, escalation to incident response, documentation and closure, then feedback to tune rules. Retain logs for months or longer, because intrusions are often discovered long after they began."
+   ],
+   "examples": [
+    {
+     "title": "Four sources, four time zones",
+     "level": "basic",
+     "problem": "Events: mail gateway 2026-03-02T00:58:00+01:00 \"attachment opened by ana\"; laptop VPN log 2026-03-01T18:59:30−05:00 \"outbound connection\"; web server 2026-03-02T00:03:00+00:00 \"admin login from 203.0.113.7\"; database 2026-03-02T02:10:00+02:00 \"bulk export\". Build the timeline.",
+     "solution": "Convert each to UTC:\n\n| Source | Local | UTC |\n|---|---|---|\n| mail | 00:58 +01:00 on 2 Mar | **23:58** on 1 Mar |\n| VPN | 18:59:30 −05:00 on 1 Mar | **23:59:30** on 1 Mar |\n| web | 00:03 +00:00 on 2 Mar | **00:03** on 2 Mar |\n| db | 02:10 +02:00 on 2 Mar | **00:10** on 2 Mar |\n\nThe story: attachment opened, the laptop calls out 90 seconds later, an admin login follows, then a bulk export. Sorting the raw strings instead would put the VPN event first and the mail event third, breaking cause and effect.",
+     "code": {
+      "lang": "python",
+      "src": "from datetime import datetime, timezone\nevents = [\n    (\"2026-03-02T00:58:00+01:00\", \"mail\", \"attachment opened by ana\"),\n    (\"2026-03-01T18:59:30-05:00\", \"vpn\", \"outbound connection from laptop\"),\n    (\"2026-03-02T00:03:00+00:00\", \"web\", \"admin login from 203.0.113.7\"),\n    (\"2026-03-02T02:10:00+02:00\", \"db\", \"bulk export of customers\"),\n]\nfor t, src, what in sorted(events, key=lambda e: datetime.fromisoformat(e[0])):\n    utc = datetime.fromisoformat(t).astimezone(timezone.utc)\n    print(utc.strftime(\"%Y-%m-%d %H:%M:%S\"), src, what)\nprint(\"naive text order:\", [e[1] for e in sorted(events)])\n",
+      "output": "2026-03-01 23:58:00 mail attachment opened by ana\n2026-03-01 23:59:30 vpn outbound connection from laptop\n2026-03-02 00:03:00 web admin login from 203.0.113.7\n2026-03-02 00:10:00 db bulk export of customers\nnaive text order: ['vpn', 'web', 'mail', 'db']"
+     }
+    },
+    {
+     "title": "A correlation rule: guessing, then success",
+     "level": "exam",
+     "problem": "Write a rule: alert when one source address has at least 5 failed logins followed by a success within 10 minutes. Apply it to the given authentication events.",
+     "solution": "For each success, count failures from the same address in the preceding 10 minutes; alert if there are 5 or more.\n\n- 198.51.100.4: failures at 10:00, 10:01, 10:01, 10:02, 10:03 and a success at 10:04: 5 failures in the window: **alert**.\n- 192.0.2.10: 2 failures then a success: a mistyped password, no alert.\n- 203.0.113.9: 5 failures at 09:00 to 09:04 and a success at 09:30: the failures are outside the 10-minute window, so no alert from this rule, although a slower guessing pattern might deserve its own rule.\n\nThresholds and windows are tuning choices: too tight misses slow attacks, too loose floods the SOC.",
+     "code": {
+      "lang": "python",
+      "src": "from datetime import datetime, timedelta\nraw = [\"10:00 198.51.100.4 fail\", \"10:01 198.51.100.4 fail\", \"10:01 198.51.100.4 fail\",\n       \"10:02 198.51.100.4 fail\", \"10:03 198.51.100.4 fail\", \"10:04 198.51.100.4 success\",\n       \"10:05 192.0.2.10 fail\", \"10:05 192.0.2.10 fail\", \"10:06 192.0.2.10 success\",\n       \"09:00 203.0.113.9 fail\", \"09:01 203.0.113.9 fail\", \"09:02 203.0.113.9 fail\",\n       \"09:03 203.0.113.9 fail\", \"09:04 203.0.113.9 fail\", \"09:30 203.0.113.9 success\"]\nevents = []\nfor line in raw:\n    t, ip, outcome = line.split()\n    events.append((datetime.strptime(t, \"%H:%M\"), ip, outcome))\nfor t, ip, outcome in events:\n    if outcome == \"success\":\n        fails = [e for e in events if e[1] == ip and e[2] == \"fail\" and t - timedelta(minutes=10) <= e[0] < t]\n        print(ip, t.strftime(\"%H:%M\"), len(fails), \"ALERT\" if len(fails) >= 5 else \"ok\")\n",
+      "output": "198.51.100.4 10:04 5 ALERT\n192.0.2.10 10:06 2 ok\n203.0.113.9 09:30 0 ok"
+     }
+    },
+    {
+     "title": "Spotting a silent gap",
+     "level": "tricky",
+     "problem": "A server writes a heartbeat line every minute to the central log. Find any gap longer than 5 minutes between 01:00 and 01:30, and explain what it could mean.",
+     "solution": "Walk the sorted timestamps and compare each with the previous one. The heartbeats run every minute until **01:07**, then resume at **01:19**: a **12-minute gap**. Everything else is regular.\n\nPossible causes: the server was down or rebooted (check boot records and uptime), the network to the log server failed (check the log server's other sources for the same period), the logging service was stopped, or an attacker disabled logging while acting. The gap is a lead, not a conclusion: correlate it with other sources, such as firewall logs showing the server's traffic during those 12 minutes.",
+     "code": {
+      "lang": "python",
+      "src": "from datetime import datetime, timedelta\nbeats = [datetime(2026, 3, 2, 1, m) for m in list(range(0, 8)) + list(range(19, 31))]\nfor prev, cur in zip(beats, beats[1:]):\n    if cur - prev > timedelta(minutes=5):\n        print(\"gap from\", prev.strftime(\"%H:%M\"), \"to\", cur.strftime(\"%H:%M\"), \"=\", cur - prev)\nprint(len(beats), \"heartbeats received of\", 31, \"expected\")\n",
+      "output": "gap from 01:07 to 01:19 = 0:12:00\n20 heartbeats received of 31 expected"
+     }
+    }
+   ],
+   "exam_angle": "Expect definitions and roles (timeline, SIEM, SOC, log management, correlation), the reason for central log storage (an attacker who wipes one machine cannot erase the off-box copy), and the first step of timeline analysis (normalise every timestamp to one zone, usually UTC). Scenario questions give events in mixed time zones and ask for the correct order, or describe a sudden stop in logging and ask what it suggests. Others ask what a correlation rule would detect, or how to reduce alert fatigue. Have ready: **UTC first; anchor and pivot; absence of logs is evidence; SIEM correlates, SOC acts.**",
+   "practice": [
+    {
+     "q": "A log in a zone that observes daylight saving records 01:30 twice on the night clocks go back. How do you order events in that hour?",
+     "hint": "Local time is ambiguous there; what extra information settles it?",
+     "solution": "Local times between 01:00 and 02:00 occur twice, so they cannot be ordered by local time alone. Use the offset if the log records it (the first 01:30 is at the summer offset, the second at the winter offset), a sequence number or monotonic counter, or correlation with a UTC-based source. This is why systems should log in UTC with explicit offsets; if the source does not, the report must state the ambiguity."
+    },
+    {
+     "q": "A rule runs over 2,000,000 benign events a day and wrongly fires on 0.05% of them. How many false alerts per day? If an analyst needs 10 minutes per alert, how many analyst-hours is that?",
+     "hint": "Multiply, then convert minutes to hours.",
+     "solution": "2,000,000 × 0.0005 = **1,000** false alerts per day. At 10 minutes each: 10,000 minutes ≈ **167 analyst-hours per day**, about 20 full-time people doing nothing else. A \"99.95% accurate\" rule is useless at this volume; it needs tighter conditions, suppression of known-benign patterns, or risk-based aggregation before it reaches a human."
+    },
+    {
+     "q": "Why should logs be retained for months even if most alerts are handled within hours?",
+     "hint": "When are intrusions usually discovered?",
+     "solution": "Intrusions are often discovered weeks or months after they began, by an outside party or a later alert. To find the entry point, the attacker's earlier actions and the full scope, you need the logs from the start of the intrusion. With 30 days of retention and a 90-day dwell time, the beginning of the story is gone. Regulations and contracts may also set minimum retention periods."
+    },
+    {
+     "q": "A file's modified time is 2026-03-01 23:50 UTC, but its created time is 2026-03-02 00:20 UTC, after the modification. Is this impossible? What could explain it?",
+     "hint": "Think about copying and timestamp manipulation.",
+     "solution": "It is possible. Copying a file to a new location often gives it a new created time (the copy's birth) while keeping the original's modified time, so \"created after modified\" is a classic sign of a copied file. It can also indicate deliberate timestamp manipulation, which tools can do. Check other evidence: file-system journal entries, metadata timestamps that are harder to alter, and the source location. Timestamps are evidence to be interpreted, not facts to be read off."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What does a SIEM give you beyond plain log storage?",
+     "a": "Log storage keeps data; a SIEM makes it usable for security. It collects logs from many sources into one place, parses and normalises them into common fields and one time base, indexes them for fast search, and runs correlation rules across sources and time windows, for example several failed logins then a success, followed by a new admin account. It raises and prioritises alerts, supports investigation dashboards and timelines, and often enriches events with context such as asset owners and threat intelligence. Its value depends entirely on the quality of sources and tuning; a badly tuned one becomes an expensive alarm generator."
+    },
+    {
+     "level": "intermediate",
+     "q": "How would you build a timeline from logs that come from systems in different time zones with unreliable clocks?",
+     "a": "First establish time: for each source, determine its time zone or offset and measure its clock error against a reference, ideally recorded at collection. Convert every timestamp to UTC, applying the skew correction and handling daylight-saving ambiguity explicitly. Then normalise fields, merge and sort. I anchor on a well-established event and check consistency: cause should precede effect across sources, such as a firewall connection before the server log entry it produced. Where clocks are uncertain I note error margins in the report rather than claiming second-level precision."
+    },
+    {
+     "level": "senior",
+     "q": "Your SOC is drowning in false positives and missing real incidents. What do you change?",
+     "a": "Measure first: alert volume, true-positive rate and handling time per rule. Retire or rewrite the noisiest low-value rules; add context such as asset criticality, known-good baselines and user role, so alerts are scored by risk rather than fired individually; aggregate related events into one case; automate enrichment and routine triage steps. Then fill gaps: map detections to the attacker techniques that matter most to us, add the missing log sources, and test rules with simulated attacks. Make tuning a weekly routine owned by the SOC, and track analyst workload, since burnout is how real alerts get dismissed."
+    },
+    {
+     "level": "intermediate",
+     "q": "How can you tell whether an attacker tampered with the logs on a compromised host?",
+     "a": "Compare the local logs with copies forwarded in real time to a central server, since deletions or edits show up as differences. Look for gaps in normally regular events such as heartbeats or scheduled tasks, sequence numbers that jump, log-clearing events, the logging service being stopped, timestamps out of order, and records referencing activity that other sources show but this log does not. File-system metadata on the log files themselves can show unexpected modification. Prevention is better: forward logs off-host immediately and store them append-only or with integrity protection."
+    }
+   ],
+   "remember": [
+    "Convert every timestamp to UTC and record clock skew before sorting.",
+    "Anchor on a known event, then pivot on user, host, address and hash.",
+    "A gap in logs is a lead: compare with the central copy.",
+    "SIEM collects, normalises and correlates; the SOC triages and acts.",
+    "False positives scale with volume: tune rules or the real alerts drown."
+   ]
+  },
+  "file-recovery-carving": {
+   "first_principles": "Overwriting data costs time and wears storage, so file systems do not do it when a file is deleted. They mark the file's directory entry as unused and its clusters as free, and move on. The bytes stay where they were until new data happens to land on them. For investigators that is a gift: deleted documents, images and logs are often fully recoverable. For people disposing of computers it is a trap: deletion and even quick formatting are not erasure.\n\nRecovery works at two levels. If the file system's records survive, the file comes back with its name and timestamps. If they are gone, **file carving** scans raw bytes for known file signatures and cuts files out by content alone. Leftovers also hide in **slack space**, the unused tail of allocated clusters. Limits come from overwriting, fragmentation, encryption and SSDs that erase freed blocks on their own.",
+   "intuition": "Picture a library where deleting a book means removing its card from the catalogue and putting a \"free\" sticker on its shelf space. The book stays on the shelf until a new one is put in that spot.\n\nIf the old card is still in the bin, you can find the book directly: that is metadata recovery. If the card is gone, you walk the shelves looking for anything that looks like the cover of a book, and read until it looks like the back cover: that is carving. And when a short new book sits in a long slot, the end of the old book is still visible behind it: that is slack.",
+   "steps": [
+    "**Know the storage layout.** Drives are read in **sectors** (512 or 4,096 bytes); file systems allocate in **clusters** (often 4,096 bytes, one or more sectors). A directory entry or metadata record holds the name, size, timestamps and the list of clusters a file occupies; an allocation map records which clusters are free.",
+    "**See what deletion really does.** It marks the metadata record unused and the clusters free; the data is untouched. Many file systems also leave the old record in place until it is reused. **Quick format** rebuilds empty file-system structures but leaves data areas intact; only overwriting, cryptographic erase or physical destruction actually removes content.",
+    "**Recover through metadata first.** If the deleted record still exists and its clusters have not been reused, the file comes back complete, with name, size and timestamps. Check whether the clusters are now allocated to another file: if so, the recovered content may be partly someone else's newer data.",
+    "**Carve by signature.** Without metadata, scan raw data (usually unallocated space) for **file signatures**: JPEG starts with FF D8 FF and ends with FF D9; PDF starts with %PDF and ends with %%EOF; ZIP-based documents start with PK followed by 03 04. Cut from header to footer, or to a size read from the header. Carved files have no names or file-system timestamps, only content and internal metadata.",
+    "**Expect fragmentation to hurt.** Header-to-footer carving assumes a file is stored contiguously. If its clusters were scattered, the carve grabs unrelated data in between and the file is corrupt. Smarter carvers validate structure as they go and try to reassemble fragments, but recovery of fragmented files is often partial.",
+    "**Mine slack space.** A file occupies whole clusters, so the space after its last byte up to the cluster boundary, **file slack**, may still hold remnants of whatever was there before. A 10,000-byte file in 4,096-byte clusters uses 3 clusters (12,288 bytes) and leaves 2,288 bytes of slack. Unallocated space and the gaps around partitions hold remnants too.",
+    "**Respect the limits.** Overwritten data is gone. SSDs with TRIM let the controller erase freed blocks, sometimes within minutes. Encrypted volumes yield only ciphertext without the key. Report what was recovered, from where (allocated, unallocated, slack), and how complete it is, since a carved fragment carries less context than a file with metadata."
+   ],
+   "examples": [
+    {
+     "title": "How much slack?",
+     "level": "basic",
+     "problem": "With 4,096-byte clusters, how many clusters and how much file slack do files of 1, 4,096, 10,000 and 20,481 bytes use?",
+     "solution": "Clusters = ceiling(size / 4,096); slack = clusters × 4,096 − size.\n\n| Size | Clusters | Allocated | Slack |\n|---|---|---|---|\n| 1 | 1 | 4,096 | 4,095 |\n| 4,096 | 1 | 4,096 | 0 |\n| 10,000 | 3 | 12,288 | 2,288 |\n| 20,481 | 6 | 24,576 | 4,095 |\n\nTotal slack for these four files: **10,478 bytes**, every byte of which may hold remnants of older files. Small files waste most; files that end exactly on a boundary waste none.",
+     "code": {
+      "lang": "python",
+      "src": "CLUSTER = 4096\ntotal = 0\nfor size in (1, 4096, 10_000, 20_481):\n    clusters = -(-size // CLUSTER)\n    slack = clusters * CLUSTER - size\n    total += slack\n    print(size, clusters, clusters * CLUSTER, slack)\nprint(\"total slack\", total)\n",
+      "output": "1 1 4096 4095\n4096 1 4096 0\n10000 3 12288 2288\n20481 6 24576 4095\ntotal slack 10478"
+     }
+    },
+    {
+     "title": "Carving two file types",
+     "level": "exam",
+     "problem": "Unallocated space contains a JPEG and a PDF among junk bytes. Carve both by header and footer and report their offsets and lengths.",
+     "solution": "Signatures used: JPEG header FF D8 FF, footer FF D9; PDF header %PDF, footer %%EOF.\n\nThe scan finds the JPEG header at offset **5** and its footer right after the image data, so the carved JPEG spans bytes 5 to 24 (**20 bytes**: 3 header bytes, 15 data bytes, 2 footer bytes). The PDF header appears at offset **31**; the carve runs to the end of %%EOF, **23 bytes**.\n\nThe output files have no names or file-system timestamps. Validation matters: a carver should open each carved file (or check its internal structure) and record its own hash, because a header-footer match can also come from random bytes or a damaged file.",
+     "code": {
+      "lang": "python",
+      "src": "blob = (b\"junk!\" + b\"\\xff\\xd8\\xff\" + b\"PICTURE-BYTES-1\" + b\"\\xff\\xd9\"\n        + b\"......\" + b\"%PDF-1.7 tiny doc \" + b\"%%EOF\" + b\"zzzz\")\nsignatures = {\"jpg\": (b\"\\xff\\xd8\\xff\", b\"\\xff\\xd9\"), \"pdf\": (b\"%PDF\", b\"%%EOF\")}\nfor kind, (head, foot) in signatures.items():\n    start = blob.find(head)\n    while start != -1:\n        end = blob.find(foot, start + len(head))\n        if end == -1:\n            break\n        end += len(foot)\n        print(kind, \"offset\", start, \"length\", end - start)\n        start = blob.find(head, end)\n",
+      "output": "jpg offset 5 length 20\npdf offset 31 length 23"
+     }
+    },
+    {
+     "title": "When the file is fragmented",
+     "level": "tricky",
+     "problem": "A deleted JPEG of 3 clusters was stored in clusters 10, 11 and 14; clusters 12 and 13 now hold another file's data. What does naive header-to-footer carving produce?",
+     "solution": "The carver finds the header at the start of cluster 10 and the footer at the end of the JPEG's last part in cluster 14, and cuts everything between: clusters 10, 11, **12, 13** and 14. The result is 5 clusters long and contains 2 clusters of unrelated data in the middle. Its hash does not match the original, and an image viewer would show the top of the picture and then garbage.\n\nRemedies: structure-aware carving that checks each cluster fits the format, or reassembly that tries skipping candidate clusters until the file validates. Metadata, if any survives, would give the exact cluster list (10, 11, 14). The report should say that a carved file is incomplete or reassembled, and how.",
+     "code": {
+      "lang": "python",
+      "src": "import hashlib\nC = 8\njpeg = b\"\\xff\\xd8\\xff\" + b\"ABCDEFGHIJKLMNOPQRS\" + b\"\\xff\\xd9\"\nparts = [jpeg[i:i + C] for i in range(0, len(jpeg), C)]\ndisk = {n: bytes(C) for n in range(16)}\ndisk[10], disk[11], disk[14] = parts\ndisk[12], disk[13] = b\"OTHERFIL\", b\"E-DATA..\"\nraw = b\"\".join(disk[n] for n in range(16))\nstart = raw.find(b\"\\xff\\xd8\\xff\")\nend = raw.find(b\"\\xff\\xd9\", start) + 2\ncarved = raw[start:end]\nprint(len(jpeg), len(carved), carved[16:32])\nprint(hashlib.sha256(carved).digest() == hashlib.sha256(jpeg).digest())\nprint(disk[10] + disk[11] + disk[14] == jpeg)\n",
+      "output": "24 40 b'OTHERFILE-DATA..'\nFalse\nTrue"
+     }
+    }
+   ],
+   "exam_angle": "Expect \"why can deleted files be recovered?\" (deletion marks space free; data stays until overwritten), definitions (file carving, file signature or magic number, slack space, unallocated space, cluster), and slack calculations for a given file size and cluster size. Scenario questions ask what survives a quick format (most data) or a full overwrite (nothing recoverable), and why SSDs and encryption limit recovery. A common distractor claims carving restores file names and dates; it does not. Have ready: **deleted is not erased; carving uses headers and footers; slack = clusters × cluster size − file size; TRIM and encryption defeat recovery.**",
+   "practice": [
+    {
+     "q": "Identify the file types from these first bytes: (a) 25 50 44 46, (b) FF D8 FF E0, (c) 50 4B 03 04, (d) 89 50 4E 47.",
+     "hint": "Convert the hex to ASCII where possible.",
+     "solution": "(a) \"%PDF\": **PDF**. (b) FF D8 FF: **JPEG**. (c) \"PK\" 03 04: a **ZIP** container, which also covers many office document formats. (d) 89 then \"PNG\": **PNG** image. Signatures identify content regardless of the file's name or extension, which is how renamed files are caught."
+    },
+    {
+     "q": "With 4,096-byte clusters, how much slack does a 1-byte file leave? With 512-byte clusters?",
+     "hint": "A file always occupies at least one whole cluster.",
+     "solution": "4,096-byte clusters: **4,095 bytes** of slack. 512-byte clusters: **511 bytes**. Larger clusters waste more space per small file but mean fewer allocation records; for investigators, larger slack means more room for remnants of earlier data."
+    },
+    {
+     "q": "A suspect quick-formatted a USB stick before handing it over. What can you expect to recover, and would the answer change if it were a full format that writes zeros?",
+     "hint": "What does each format do to the data area?",
+     "solution": "A **quick format** writes new, empty file-system structures but leaves the data area untouched, so carving (and sometimes reconstruction of old metadata) can recover much of the previous content. A **format that overwrites** every sector with zeros removes the old data; nothing meaningful is recoverable by software. Flash controllers may still hold some data in spare blocks, but reaching it needs chip-level work and is rarely possible."
+    },
+    {
+     "q": "A disk has files of 300, 5,000, 8,192 and 9,000 bytes with 4,096-byte clusters. How many clusters do they use in total, and how much total slack is there?",
+     "hint": "Round each file up to whole clusters.",
+     "solution": "300 → 1 cluster, slack 3,796. 5,000 → 2 clusters (8,192), slack 3,192. 8,192 → 2 clusters, slack 0. 9,000 → 3 clusters (12,288), slack 3,288.\nTotal: **8 clusters** (32,768 bytes) for 22,492 bytes of data; total slack **10,276 bytes**."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Why can deleted files often be recovered?",
+     "a": "Because deletion is a bookkeeping change, not an erasure. The file system marks the file's directory or metadata record as unused and its clusters as free, and leaves the bytes where they were, since overwriting would cost time and wear. Until new data is written over those clusters, the content can be read back, through the old metadata record if it survives, or by carving raw data for file signatures. The chance falls as the disk is used. SSDs are an exception: with TRIM the controller may erase freed blocks soon after deletion, and encrypted volumes yield nothing without the key."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is file carving, and what are its limits?",
+     "a": "Carving recovers files from raw bytes without file-system metadata, by searching for known headers such as FF D8 FF for JPEG or %PDF, and cutting to a matching footer or a length taken from the header. It works when metadata is gone, for example after formatting or in unallocated space. Its limits: no file names, paths or file-system timestamps; fragmented files come out corrupted or incomplete; false positives from random byte patterns; and nothing survives overwriting or encryption. Good practice validates every carved file's structure, records its offset and hash, and reports carving as the recovery method."
+    },
+    {
+     "level": "senior",
+     "q": "How would you make sure retired SSDs holding customer data cannot be recovered?",
+     "a": "Deleting or formatting is not enough, and overwriting through the normal interface is unreliable on SSDs because wear levelling and spare blocks mean some physical cells are never addressed. The strongest practical route is encryption from day one, followed by cryptographic erase: destroying the key renders all data, including spare blocks, unreadable. Otherwise use the drive's built-in sanitize or secure-erase commands, verified by sampling reads, and for the most sensitive data physical destruction by shredding to a specified particle size. I would document each drive's serial number, method, date and verifier, since the evidence of sanitisation matters for audits."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is slack space, and why does it interest investigators?",
+     "a": "Files are stored in whole clusters, so the last cluster of a file usually has unused space after the file's final byte; that is file slack. The operating system does not clear it when a new file is written, so it can still contain fragments of whatever previously occupied that cluster: parts of deleted documents, emails or logs. For a 10,000-byte file in 4,096-byte clusters, 2,288 bytes of slack exist. A forensic image captures slack, a file copy does not, and examiners search it with keyword searches and carving. Its contents are fragmentary, so findings need careful wording about context."
+    }
+   ],
+   "remember": [
+    "Deleting marks space free; data stays until overwritten.",
+    "Recover by metadata if it survives, otherwise carve by headers and footers.",
+    "Carved files have no names or file-system dates; fragmentation corrupts them.",
+    "Slack = clusters × cluster size − file size, and may hold old data.",
+    "Overwriting, TRIM on SSDs and encryption defeat recovery."
+   ]
+  },
+  "memory-malware-analysis": {
+   "first_principles": "A disk shows what a computer stored; it does not show what the computer was **doing**. Modern attacks increasingly avoid the disk altogether: code injected into legitimate processes, scripts run straight from memory, credentials and encryption keys held only in RAM. Once the machine powers off, that evidence is gone, and an investigation based on the disk alone may conclude that nothing happened.\n\n**Memory forensics** analyses a capture of RAM to recover running and hidden processes, network connections, loaded code, command history and keys. **Malware analysis** then studies suspicious code to learn what it does and to produce **indicators of compromise** for finding it elsewhere. The costs: memory must be captured live and quickly, captures are as large as the RAM, analysis depends on understanding operating-system structures, and running malware to observe it is dangerous without strict isolation.",
+   "intuition": "The disk is the script of a play; memory is a photograph of the stage during the performance. The script tells you which scenes exist. The photograph shows who is actually on stage, who is talking to whom, and the uninvited actor hiding behind the curtain who is not in the script at all.\n\nMalware analysis is the two ways of studying that uninvited actor: reading their notes without letting them act (static analysis), or letting them perform in a sealed rehearsal room with cameras running (dynamic analysis in a sandbox).",
+   "steps": [
+    "**Capture memory first, carefully.** On a live system, run a trusted memory-acquisition tool from external media and write the capture to external storage, before shutdown or disk imaging. Record the time, tool and version, and hash the capture. The tool itself occupies some memory; that small, documented change is the accepted price.",
+    "**Walk the process tree.** List processes with their parent, start time, path and command line. Anomalies stand out against normal patterns: a document reader that spawns a shell, a system service started from a user's temporary folder, a familiar name with a slightly wrong spelling or path, two copies of a process that should be unique.",
+    "**Tie network activity to processes.** List connections and listening ports with the process that owns each. A text editor holding a connection to an unknown address, or a process listening on an unusual port, is a strong lead, and the remote addresses become indicators to search for in network logs.",
+    "**Look for what hides.** Compare the operating system's own process list with processes found by scanning memory for process structures: a process present in the scan but missing from the list suggests a rootkit unlinking itself. Look for executable memory regions not backed by any file on disk, a common sign of injected code.",
+    "**Study samples statically.** Hash the file, check it against known-bad lists, extract readable strings (ASCII and UTF-16), inspect headers and the functions it imports, and measure **entropy**: around 8 bits per byte suggests compressed or encrypted (packed) content that hides the real code. Static analysis is safe but blinded by packing and obfuscation.",
+    "**Study samples dynamically, in a sandbox.** Run the sample in an isolated virtual machine with no route to real networks (or a simulated internet), snapshots to roll back, and monitoring of files, registry or configuration changes, processes and network calls. Watch for evasion: malware may check for virtual hardware, debuggers or user activity, and stay dormant if it detects analysis.",
+    "**Turn findings into indicators and detections.** Output hashes, file names, mutex names, domains, addresses and behaviour patterns. Search for them across the estate, feed them to monitoring, and record which are fragile (a hash changes with one byte) and which are durable (a behaviour such as a document reader spawning a shell)."
+   ],
+   "examples": [
+    {
+     "title": "An odd parent in the process tree",
+     "level": "basic",
+     "problem": "A process listing (pid, parent pid, name) from a memory capture is given. Flag parent-child pairs where a document viewer starts a shell or a download tool.",
+     "solution": "Build a map from pid to name, then check each process's parent against a list of suspicious pairs.\n\nThe tree: init (1) starts sshd (210) and desktop (300); desktop starts pdf_viewer (412) and browser (415); pdf_viewer (412) starts **sh (480)**, which starts **curl (481)**.\n\nFlagged: **pdf_viewer → sh**. A PDF reader has no business starting a shell; this pattern usually means a malicious document exploited the reader. The child curl (481), fetching something from the network, is the next lead: its command line and connections show where the second stage came from.",
+     "code": {
+      "lang": "python",
+      "src": "procs = [(1, 0, \"init\"), (210, 1, \"sshd\"), (300, 1, \"desktop\"), (412, 300, \"pdf_viewer\"),\n         (415, 300, \"browser\"), (480, 412, \"sh\"), (481, 480, \"curl\")]\nname = {pid: n for pid, _, n in procs}\nsuspicious = {(\"pdf_viewer\", \"sh\"), (\"pdf_viewer\", \"curl\"), (\"browser\", \"sh\")}\nfor pid, ppid, n in procs:\n    pair = (name.get(ppid), n)\n    if pair in suspicious:\n        print(\"flag:\", pair[0], f\"({ppid}) ->\", n, f\"({pid})\")\nprint(\"children of 480:\", [n for pid, pp, n in procs if pp == 480])\n",
+      "output": "flag: pdf_viewer (412) -> sh (480)\nchildren of 480: ['curl']"
+     }
+    },
+    {
+     "title": "Entropy as a packing detector",
+     "level": "exam",
+     "problem": "Compute the Shannon entropy (bits per byte) of three buffers: English text, pseudo-random bytes, and all zeros. What does a section with entropy 7.9 suggest?",
+     "solution": "Entropy H = −Σ p(b)·log₂ p(b) over the byte values b that occur.\n\n- Repeated English text: **4.44** bits per byte, since few distinct characters are used, unevenly.\n- Pseudo-random bytes (like compressed or encrypted data): **7.91**, close to the maximum of 8.\n- All zeros: **0**, a single value.\n\nNormal machine code usually sits roughly between 5 and 7. A section at 7.9 suggests packed or encrypted content: the real code is unpacked only in memory at run time. That is a reason to analyse the unpacked image from a memory capture or a sandbox run, not to conclude the file is malicious, since legitimate software also compresses resources.",
+     "code": {
+      "lang": "python",
+      "src": "import hashlib, math\nfrom collections import Counter\n\ndef entropy(data):\n    counts, n = Counter(data), len(data)\n    return abs(-sum(c / n * math.log2(c / n) for c in counts.values()))\n\ntext = b\"The quick brown fox jumps over the lazy dog. \" * 20\nnoise = b\"\".join(hashlib.sha256(str(i).encode()).digest() for i in range(64))\nzeros = bytes(2048)\nfor label, buf in [(\"text\", text), (\"random\", noise), (\"zeros\", zeros)]:\n    print(label, len(buf), round(entropy(buf), 2))\n",
+      "output": "text 900 4.44\nrandom 2048 7.91\nzeros 2048 0.0"
+     }
+    },
+    {
+     "title": "Strings hidden as UTF-16",
+     "level": "tricky",
+     "problem": "A naive strings scan of a sample finds only one URL. Why might it miss others, and how do you find them?",
+     "solution": "A plain scan looks for runs of printable single-byte (ASCII) characters. Many programs store text as **UTF-16LE**, two bytes per character, where every second byte of an English string is 00: \"evil\" becomes 65 00 76 00 69 00 6C 00. A run of printable bytes never exceeds one character, so the scan misses it.\n\nScanning separately for the pattern (printable byte, 00) repeated finds the second string: the sample also contains **C2: beacon.example.net** in UTF-16, which the ASCII pass missed. Analysts always run both passes, and also check for strings that are XOR-encoded or built at run time, which only dynamic analysis or memory captures reveal.",
+     "code": {
+      "lang": "python",
+      "src": "import re\nsample = (b\"MZ\\x90\\x00junk\\x01\\x02http://drop.example/a.bin\\x00\\x00\"\n          + \"C2: beacon.example.net\".encode(\"utf-16-le\") + b\"\\x00\\x00tail\")\nascii_hits = [m.decode() for m in re.findall(rb\"[\\x20-\\x7e]{6,}\", sample)]\nwide_hits = [m.decode(\"utf-16-le\") for m in re.findall(rb\"(?:[\\x20-\\x7e]\\x00){6,}\", sample)]\nprint(\"ascii:\", ascii_hits)\nprint(\"utf-16:\", wide_hits)\n",
+      "output": "ascii: ['http://drop.example/a.bin']\nutf-16: ['C2: beacon.example.net']"
+     }
+    }
+   ],
+   "exam_angle": "Questions ask what memory forensics reveals that disk analysis cannot (running and hidden processes, network connections, keys, injected and fileless code), why memory is captured before shutdown, and to compare static and dynamic malware analysis in a table: safety, depth, what defeats each (packing and obfuscation versus sandbox evasion). Expect \"why use a sandbox?\", \"what is fileless malware?\", and \"what is an indicator of compromise?\" Scenario questions present a suspicious parent-child process pair or a high-entropy file. The trap: running a sample on a normal workstation, or trusting static results on a packed file. Have ready: **capture RAM first; static is safe but blind to packing; dynamic only in an isolated sandbox; produce IOCs.**",
+   "practice": [
+    {
+     "q": "List four kinds of evidence a memory capture can contain that a disk image usually cannot.",
+     "hint": "Think about the running state of the machine.",
+     "solution": "Any four of: running processes and their command lines; hidden or injected code with no file on disk (fileless malware); open network connections and listening ports with their owning processes; encryption keys and decrypted data (including disk-encryption keys); clipboard and recently typed commands; credentials cached by the operating system."
+    },
+    {
+     "q": "A sample's .text section has entropy 7.95 and imports only two functions, both used to load other code. What do you conclude, and what is the next step?",
+     "hint": "What does near-maximal entropy plus a tiny import table suggest?",
+     "solution": "It is very likely **packed**: the real code is compressed or encrypted and a small stub unpacks it at run time using those loader functions. Static analysis of the file will show little. Next: run it in a sandbox and dump the unpacked image from memory once it has unpacked itself, or unpack it with a known unpacker for that packer, then analyse the unpacked code statically."
+    },
+    {
+     "q": "Name three ways malware may detect that it is running in a sandbox, and one counter-measure for each.",
+     "hint": "Hardware, timing and human activity.",
+     "solution": "1. **Virtual hardware artefacts** (device names, MAC address ranges, small disk or RAM): use realistic virtual machine configurations.\n2. **Timing**: sleeping for long periods or measuring execution speed: accelerate or patch sleep calls and run longer analyses.\n3. **No user activity** (no mouse movement, empty documents folder): simulate input and seed realistic user data.\nAlso check for analysis tools by process name, and for a missing internet connection, which simulated network services can answer."
+    },
+    {
+     "q": "Rank these indicators from most fragile to most durable: a file hash, a command-and-control domain, the behaviour \"document reader spawns a shell\".",
+     "hint": "How cheap is each to change for the attacker?",
+     "solution": "**File hash** (most fragile: changing one byte or repacking produces a new hash), then **domain** (cheap but not free to change: registration and infrastructure), then **behaviour** (most durable: changing how the intrusion works costs the attacker real effort). Good detection uses all three, but invests most in behaviour."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What can memory forensics find that disk forensics can't?",
+     "a": "The machine's live state: which processes are running with which command lines and parents, network connections and the processes that own them, code injected into other processes, malware that never wrote a file, decrypted data and encryption keys, cached credentials and recently typed commands. A rootkit that hides from the operating system's own listings can often be found by scanning memory structures directly. All of this vanishes at power-off, which is why responders capture RAM before shutting down or imaging disks, and why a disk-only investigation can miss a fileless intrusion entirely."
+    },
+    {
+     "level": "intermediate",
+     "q": "Static versus dynamic malware analysis: when do you use each?",
+     "a": "I start static because it is safe and fast: hash lookups, strings, headers, imports, entropy and, if needed, disassembly. That gives capabilities and quick indicators, but packing, encryption and obfuscation hide the real logic. Dynamic analysis runs the sample in an isolated sandbox and records file, configuration, process and network behaviour, showing what it actually does, including unpacked code in memory. Its limits are evasion and incomplete paths: code that waits for a date or a command may never run. In practice I alternate: static to plan, dynamic to observe and unpack, static again on the unpacked code."
+    },
+    {
+     "level": "senior",
+     "q": "How would you set up a safe malware analysis environment for your team?",
+     "a": "Dedicated hardware or an isolated hypervisor host on a separate network segment with no route to production, and default-deny egress. Analysis virtual machines are built from known-clean snapshots, reverted after every run, and configured to look realistic so samples do not detect them. Network access goes to a simulated internet or a tightly controlled, logged exit if live contact is approved. Samples are stored encrypted or in password-protected archives, with access logging, and transferred by a controlled one-way process. Add monitoring tooling, written procedures, and rules about who may detonate what, plus legal review for any live interaction with attacker infrastructure."
+    },
+    {
+     "level": "intermediate",
+     "q": "During triage you see a PDF reader process that has spawned a shell, which then started a download tool. What do you do next?",
+     "a": "Treat it as a likely exploitation and act on two tracks. Investigation: capture memory before anything else, record the full process tree with command lines and start times, the download tool's destination address and the dropped file, and preserve the PDF that was opened. Containment: isolate the host from the network while keeping it powered, then search other hosts and proxy logs for the same address, file hash and parent-child pattern. The opened PDF and the downloaded payload go to static and sandbox analysis to produce further indicators."
+    }
+   ],
+   "remember": [
+    "Capture memory before shutdown or disk imaging.",
+    "Check parent-child process pairs and which process owns each connection.",
+    "Entropy near 8 bits per byte suggests packed or encrypted content.",
+    "Static analysis is safe but blind to packing; dynamic runs only in an isolated sandbox.",
+    "Hashes are fragile indicators; behaviours are durable."
+   ]
+  },
+  "network-forensics-threat-intel": {
+   "first_principles": "Hosts can be wiped, logs on them deleted, and malware can hide from the operating system, but almost every intrusion has to talk over the network: to receive commands, to move between machines, to send stolen data out. The network is therefore a witness that the attacker does not control.\n\n**Network forensics** studies records of that traffic: full packet captures, flow records summarising who talked to whom, and logs from firewalls, proxies and DNS servers. **Threat intelligence** brings knowledge from outside: indicators seen in other attacks and descriptions of how attacker groups operate. The costs: full capture is enormous and full of private data, most traffic is now encrypted, and indicators go stale within days, so both need careful scoping and judgement.",
+   "intuition": "Think of the postal service. A **flow record** is the envelope: sender, recipient, date, weight. A **packet capture** is a photocopy of the letter inside. Envelopes are cheap to keep for a year and already reveal a lot: someone writing to the same unknown address every hour, or a parcel of 5 kg leaving at 3 a.m. Photocopies give the content, but they fill warehouses and many letters are sealed in code anyway (encryption).\n\nThreat intelligence is the police bulletin listing known bad addresses and the methods a known gang uses.",
+   "steps": [
+    "**Know the evidence types.** Full packet capture (PCAP) holds headers and content: decisive but huge and privacy-sensitive. Flow records (in open formats such as IPFIX) hold addresses, ports, protocol, start time, duration, bytes and packets: small enough to keep for months. Device logs (firewall, proxy, DNS, VPN, intrusion detection) add context such as domain names, users and verdicts.",
+    "**Budget storage and retention.** A link fully used at 1 Gbit/s carries 1 × 10⁹ / 8 × 86,400 ≈ 10.8 TB per day. Full capture is usually kept for days at chokepoints, flows for months. Decide in advance where capture happens, how long it is kept, who may access it, and how private content is protected.",
+    "**Ask the forensic questions.** Which internal hosts talked to the suspicious address, and when did it start? How much data left, to where? Which protocols and ports were used, and do they match what is expected on those ports? Which domains were looked up, and when were they first seen in your environment? Each answer adds hosts and times to the timeline.",
+    "**Recognise the classic patterns.** **Beaconing**: an implant calling home at regular intervals, visible as connections with near-constant gaps. **Exfiltration**: unusually large outbound volume, often at night or to cloud storage. **Lateral movement**: internal hosts connecting to many peers on administrative ports. **DNS abuse**: random-looking names (generated domains), very long query names, or many unique subdomains (tunnelling).",
+    "**Work with encryption.** When content is encrypted, metadata still speaks: who, when, how often, how much, the server name and certificate offered during the handshake, and fingerprints of the client's handshake. Endpoint logs and, where lawful and configured, decryption at managed proxies fill the remaining gaps.",
+    "**Use indicators with judgement.** Indicators of compromise (hashes, domains, addresses, file names) are matched against current and past logs: a **retro hunt** finds intrusions that began before the indicator was known. Record each indicator's source, date and confidence, expire old ones, and expect false positives on shared hosting and cloud addresses.",
+    "**Aim for tactics, techniques and procedures.** Hashes and addresses are cheap for attackers to change; their working methods (TTPs) are not. Detections built on behaviour, such as regular beaconing or credential theft followed by administrative logins, survive infrastructure changes. Share intelligence through trusted communities using open formats such as STIX over TAXII."
+   ],
+   "examples": [
+    {
+     "title": "How much would full capture cost?",
+     "level": "basic",
+     "problem": "Estimate daily storage for full packet capture of a 1 Gbit/s link at 100% and at 30% average utilisation, and compare with flow records if each flow record takes about 100 bytes and the link carries 50 million flows a day.",
+     "solution": "100%: 10⁹ bit/s ÷ 8 = 1.25 × 10⁸ bytes/s × 86,400 s = **10.8 TB per day**.\n30%: **3.24 TB per day**, or about 97 TB for 30 days.\nFlows: 5 × 10⁷ × 100 bytes = **5 GB per day**, about 650 times less than full capture at 30% utilisation.\n\nThis is why organisations keep flows for months and full capture only for days, and only at chosen points.",
+     "code": {
+      "lang": "python",
+      "src": "per_day_full = 1e9 / 8 * 86_400\nfor util in (1.0, 0.3):\n    print(util, round(per_day_full * util / 1e12, 2), \"TB/day\")\nflows = 50e6 * 100\nprint(flows / 1e9, \"GB/day\", round(per_day_full * 0.3 / flows))\n",
+      "output": "1.0 10.8 TB/day\n0.3 3.24 TB/day\n5.0 GB/day 648"
+     }
+    },
+    {
+     "title": "Finding a beacon",
+     "level": "exam",
+     "problem": "Two internal hosts contact the same external address. Host A's connection times (seconds): 0, 60, 120, ..., 540. Host B's: 0, 13, 95, 101, 340, 352, 700, 911, 960, 1400. Which looks like an implant beaconing, and why?",
+     "solution": "Compute the gaps between consecutive connections and their spread.\n\n- Host A: every gap is **60 s**; mean 60, standard deviation **0**. A machine-like heartbeat: classic beaconing.\n- Host B: gaps 13, 82, 6, 239, 12, 348, 211, 49, 440; mean about 155.6 s, standard deviation about **152 s**: irregular, typical of a person browsing.\n\nA rule such as \"at least 10 connections with a coefficient of variation (standard deviation ÷ mean) below 0.1\" flags A and not B. Real implants add random jitter, so practical detectors also look at periodicity over longer windows, consistent request sizes and rare destinations.",
+     "code": {
+      "lang": "python",
+      "src": "from statistics import mean, pstdev\nhosts = {\"A\": [0, 60, 120, 180, 240, 300, 360, 420, 480, 540],\n         \"B\": [0, 13, 95, 101, 340, 352, 700, 911, 960, 1400]}\nfor h, times in hosts.items():\n    gaps = [b - a for a, b in zip(times, times[1:])]\n    m, s = mean(gaps), pstdev(gaps)\n    print(h, gaps, round(m, 1), round(s, 1), \"beacon?\" , s / m < 0.1)\n",
+      "output": "A [60, 60, 60, 60, 60, 60, 60, 60, 60] 60 0.0 beacon? True\nB [13, 82, 6, 239, 12, 348, 211, 49, 440] 155.6 152.0 beacon? False"
+     }
+    },
+    {
+     "title": "Exfiltration from flow records",
+     "level": "tricky",
+     "problem": "Night-time flow records (internal host, external destination, bytes out, bytes in) are given. Find hosts that sent more than 1 GB out overnight and whose out/in ratio is above 10.",
+     "solution": "Sum bytes per internal host, then compute the ratio.\n\n- 10.0.0.5: 3.2 GB out, 0.04 GB in, ratio 80: **flag**. Mostly to one destination, and uploads dwarf downloads.\n- 10.0.0.9: 1.5 GB out but 1.2 GB in, ratio 1.25: a large two-way transfer, more like a sync or backup.\n- 10.0.0.7: 0.2 GB out: below the volume threshold.\n\nVolume alone would flag 10.0.0.9 too; the direction of traffic separates the upload. Next steps for 10.0.0.5: identify the destination (cloud storage? newly registered domain?), check the process responsible on the host, and confirm with proxy or endpoint logs. Thresholds should come from each host's normal baseline, not one global number.",
+     "code": {
+      "lang": "python",
+      "src": "from collections import defaultdict\nflows = [(\"10.0.0.5\", \"198.51.100.20\", 2.0e9, 2.0e7), (\"10.0.0.5\", \"198.51.100.20\", 1.2e9, 2.0e7),\n         (\"10.0.0.9\", \"203.0.113.40\", 1.5e9, 1.2e9), (\"10.0.0.7\", \"192.0.2.80\", 2.0e8, 1.0e8)]\nout, inn = defaultdict(float), defaultdict(float)\nfor host, dest, b_out, b_in in flows:\n    out[host] += b_out\n    inn[host] += b_in\nfor host in sorted(out):\n    ratio = out[host] / inn[host]\n    flag = out[host] > 1e9 and ratio > 10\n    print(host, round(out[host] / 1e9, 2), \"GB out\", round(ratio, 2), \"FLAG\" if flag else \"\")\n",
+      "output": "10.0.0.5 3.2 GB out 80.0 FLAG\n10.0.0.7 0.2 GB out 2.0 \n10.0.0.9 1.5 GB out 1.25 "
+     }
+    }
+   ],
+   "exam_angle": "Expect comparisons of full packet capture with flow records (content versus metadata, storage cost, retention, privacy), definitions of IOC and TTP, and why TTPs make more durable detections. Scenario questions describe regular outbound connections every few minutes (beaconing), large night-time uploads (exfiltration) or random-looking domain lookups (generated domains or tunnelling) and ask what they suggest. Others ask what can still be learned from encrypted traffic (metadata, server names, timing and volume), and why indicators must be dated and expired. Have ready: **flows for long retention, PCAP for depth; IOCs are short-lived, TTPs last; encryption hides content, not patterns.**",
+   "practice": [
+    {
+     "q": "How much storage does 14 days of full packet capture need for a link averaging 200 Mbit/s?",
+     "hint": "Bits to bytes, then seconds per day.",
+     "solution": "2 × 10⁸ / 8 = 2.5 × 10⁷ bytes/s × 86,400 = 2.16 × 10¹² bytes ≈ **2.16 TB per day**; 14 days ≈ **30.2 TB**, before indexes and any compression. Traffic peaks also need headroom in the capture hardware."
+    },
+    {
+     "q": "A threat feed lists an address seen hosting malware 18 months ago. Your firewall shows one connection to it today. How do you treat the match?",
+     "hint": "Consider the indicator's age and who uses that address now.",
+     "solution": "With low confidence. Addresses are reassigned, and many belong to shared hosting or cloud providers, so an 18-month-old indicator may now point at an innocent service. Check current context: what domain name the connection used, what the address hosts today, the process that made the connection, and whether any other indicators coincide. Feeds should carry first-seen and last-seen dates so stale entries can expire automatically."
+    },
+    {
+     "q": "Why might the name \"xk7qz9vbt2lw.example\" be more suspicious than \"mail.example\" in DNS logs, and how could a tool score it?",
+     "hint": "Character distribution of the first label.",
+     "solution": "Malware often contacts domains generated by an algorithm, which look random. A simple score is the Shannon entropy of the characters in the first label: \"mail\" scores 2.0 bits per character, \"xk7qz9vbt2lw\" about 3.58. Real tools combine entropy with length, digit ratio, letter-pair frequencies typical of natural words, domain age and how many hosts query it. Entropy alone produces false positives (content delivery names and hashes in subdomains), so it is one feature, not a verdict."
+    },
+    {
+     "q": "An implant beacons every 300 seconds with ±20% random jitter. Why does the zero-variance rule fail, and what detection would still work?",
+     "hint": "Look at the distribution of gaps over many connections.",
+     "solution": "Gaps now range from 240 to 360 s, so the standard deviation is about 35 s (for a uniform spread: 120/√12 ≈ 34.6) and the coefficient of variation is about 0.12, above a strict 0.1 threshold. Over hundreds of connections, however, the gaps cluster tightly around 300 s, far more regularly than human activity. Detection can test the gap distribution (a narrow peak), look for periodicity across days, and combine it with constant request sizes, a rare destination and out-of-hours activity when no user is present."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Full packet capture or flow records: what are the trade-offs?",
+     "a": "Full capture records every packet with its content, so it can show exactly what was sent, reconstruct files and confirm exploitation. But it is huge, around 10.8 TB per day for a saturated 1 Gbit/s link, it contains private data that needs strict handling, and encrypted content is opaque anyway. Flow records keep only metadata: addresses, ports, times, bytes and packets, at a tiny fraction of the size, so they can be retained for months and searched quickly for patterns such as beaconing or large uploads. Most organisations keep flows broadly and full capture briefly at key chokepoints."
+    },
+    {
+     "level": "intermediate",
+     "q": "How would you detect command-and-control beaconing in network data?",
+     "a": "Group connections by internal host and external destination, then look at timing: implants call home at regular intervals, so the gaps between connections have low variance relative to their mean, or show a strong periodic peak even with jitter. Strengthen it with other signals: consistent request and response sizes, connections continuing when the user is absent, destinations rare across the organisation or recently registered, and unusual client handshake fingerprints. Then whitelist known software updaters and monitoring agents, which also beacon. Confirm by finding the responsible process on the endpoint."
+    },
+    {
+     "level": "senior",
+     "q": "How do you make threat intelligence useful instead of drowning in stale indicators?",
+     "a": "Start from our own threat model, which attackers and techniques are relevant to our sector and technology, and choose sources accordingly. Every indicator carries its source, first- and last-seen dates, confidence and an expiry, and is enriched before it reaches analysts; low-confidence or aged indicators are used for hunting, not blocking. Measure feeds by the true detections they produce. Invest most in behaviour-based detections mapped to attacker techniques, which outlive infrastructure changes, and feed lessons from our own incidents back as intelligence to share with trusted peers in open formats."
+    },
+    {
+     "level": "intermediate",
+     "q": "If nearly all traffic is encrypted, what can network forensics still tell you?",
+     "a": "Quite a lot from metadata: which hosts talked to which destinations, when, how often and how much, which reveals beaconing, exfiltration volumes and lateral movement. DNS logs show the names that were resolved. The handshake often still exposes the requested server name and certificate details, and client handshake fingerprints can identify unusual software. Combined with endpoint telemetry, that usually identifies the process and user responsible. Where policy and law allow, managed decryption at a proxy restores content inspection for selected traffic, with privacy safeguards."
+    }
+   ],
+   "remember": [
+    "PCAP = content, huge and short-lived; flows = metadata, small and kept for months.",
+    "A saturated 1 Gbit/s link is about 10.8 TB per day.",
+    "Beacons are regular; exfiltration is large, outbound and often at night.",
+    "IOCs need dates and confidence; they go stale fast.",
+    "TTPs (behaviours) are the durable detection target."
+   ]
+  },
+  "mobile-windows-tools": {
+   "first_principles": "Every operating system keeps records of normal use for its own purposes: to start programs faster, to show recent files, to remember devices, to synchronise to the cloud. Those records, **artefacts**, outlive the user's intentions: they show that a program ran, that a USB stick was connected, that a file was opened, even after the file itself is deleted. Each platform keeps different artefacts in different places and formats, so examiners need platform knowledge.\n\nDesktop systems such as Windows are rich in artefacts and relatively open to examination. Phones are the opposite: encrypted by default, locked, protected by hardware security, yet holding the most personal evidence of all. **Forensic tools** automate parsing these sources, but they can be wrong or incomplete, so their output must be validated and their versions recorded. The cost: constant change, since each software update can move or alter artefacts.",
+   "intuition": "Picture a house where every room keeps its own diary without being asked. The hall diary records every visitor's arrival (logon events), the garage notes every vehicle that parked (USB devices), the kitchen remembers which recipes were cooked recently (recently used files and execution traces). Reading all the diaries together tells the story of the week.\n\nA phone is a safe in that house: the richest diary is inside, but it opens only partially, depending on its model, its software version and the keys you are lawfully given.",
+   "steps": [
+    "**Windows registry.** A hierarchical database of settings stored in hive files. Investigators read it for installed software, autostart entries (persistence), recently opened files, typed paths, connected USB devices with serial numbers and first and last connection times, and user activity. Each key has a last-write time, which helps date changes.",
+    "**Windows event logs.** Structured records with numeric event IDs: 4624 is a successful logon (with a logon type, such as interactive or remote), 4625 a failed logon, 4672 special privileges assigned to a new logon, 4688 a process created (if auditing is enabled), 1102 the security log cleared. Correlating IDs gives logon sessions, brute-force attempts and log clearing.",
+    "**Execution and file traces.** Prefetch files and similar caches record which programs ran, how often and when; shortcut (LNK) files and jump lists record opened documents, including on removable or network drives; the file-system master table and journal record file timestamps and changes; the recycle bin keeps deleted items with original paths; browsers keep history, downloads and caches.",
+    "**Mobile: preserve and isolate.** On seizure, keep the phone powered if it is on (an unlocked or recently unlocked phone is far easier to examine), and isolate it from networks with airplane mode or a shielded bag, so a remote wipe or new messages cannot change it. Record its state, screen, model and visible identifiers. Act within legal authority, because the data is intensely personal.",
+    "**Mobile: choose the acquisition level.** **Logical** extraction gets what the operating system's backup or sync interfaces provide; **file-system** extraction gets app data directories, including app databases; **physical** extraction copies flash storage, rarely possible on modern encrypted phones. Many apps store messages and history in SQLite databases with timestamps in various epochs. Cloud accounts tied to the phone may hold more, under separate authority.",
+    "**Validate tools and record versions.** Test tools against reference images with known contents, record tool name and version for every result, and confirm critical findings with a second tool or by manual parsing. Parsers fail silently when an app or operating-system update changes a format, so \"the tool showed nothing\" is not proof of absence.",
+    "**Convert timestamps carefully.** Platforms count time differently: Unix time (seconds since 1970-01-01 UTC), Windows FILETIME (100-nanosecond intervals since 1601-01-01 UTC), and the 2001-01-01 epoch used by some mobile and desktop platforms. Some store local time without a zone. A wrong epoch shifts events by decades or by hours; always verify a conversion with an event of known time."
+   ],
+   "examples": [
+    {
+     "title": "Messages from an app database",
+     "level": "basic",
+     "problem": "A messaging app stores messages in a SQLite table with Unix timestamps and a deleted flag. List the messages from the evening of 3 March 2026 (18:00 to 24:00 UTC) with readable times, including deleted ones.",
+     "solution": "Convert the window to Unix time: 2026-03-03 18:00 UTC = 1,772,560,800 and 2026-03-04 00:00 UTC = 1,772,582,400. Query with `datetime(ts, 'unixepoch')` to display UTC.\n\nThe query returns three messages in the window; the one at 21:15 is marked deleted but still present in the table, because the app only set a flag. Rows the app truly removed may survive in the database's free pages or its write-ahead log, which parsing tools should also examine. The examiner works on a copy of the database and records its hash.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE messages (id INTEGER, sender TEXT, body TEXT, ts INTEGER, deleted INTEGER);\nINSERT INTO messages VALUES\n  (1, 'ana', 'see you at the station', 1772550000, 0),\n  (2, 'ben', 'bring the drive', 1772562600, 0),\n  (3, 'ana', 'delete this after reading', 1772572500, 1),\n  (4, 'ben', 'done', 1772578800, 0),\n  (5, 'ana', 'morning', 1772611200, 0);\nSELECT strftime('%s', '2026-03-03 18:00:00'), strftime('%s', '2026-03-04 00:00:00');\nSELECT id, sender, datetime(ts, 'unixepoch'), body, deleted\nFROM messages\nWHERE ts >= 1772560800 AND ts < 1772582400\nORDER BY ts;\n",
+      "output": "1772560800|1772582400\n2|ben|2026-03-03 18:30:00|bring the drive|0\n3|ana|2026-03-03 21:15:00|delete this after reading|1\n4|ben|2026-03-03 23:00:00|done|0"
+     }
+    },
+    {
+     "title": "Reading logon events",
+     "level": "exam",
+     "problem": "Security log entries (time, event ID, account, source address) show activity on a server. Identify the brute-force attempt, the successful logon it led to, and whether the attacker gained administrative rights.",
+     "solution": "Group by account and source:\n- account **svc_backup** from 203.0.113.7: six 4625 (failed logon) events from 02:11 to 02:13, then **4624** (success) at 02:14, immediately followed by **4672** (special privileges assigned): the guessed account had administrative rights.\n- account **ana** from 10.0.0.12: one failure then success at 08:59: a mistyped password.\n\nThen **1102** at 02:20: the security log was cleared, a strong sign of an attacker covering tracks. Events before the clearing survive here only because this copy was forwarded centrally; on the server itself they would be gone.",
+     "code": {
+      "lang": "python",
+      "src": "events = [(\"02:11\", 4625, \"svc_backup\", \"203.0.113.7\"), (\"02:11\", 4625, \"svc_backup\", \"203.0.113.7\"),\n          (\"02:12\", 4625, \"svc_backup\", \"203.0.113.7\"), (\"02:12\", 4625, \"svc_backup\", \"203.0.113.7\"),\n          (\"02:13\", 4625, \"svc_backup\", \"203.0.113.7\"), (\"02:13\", 4625, \"svc_backup\", \"203.0.113.7\"),\n          (\"02:14\", 4624, \"svc_backup\", \"203.0.113.7\"), (\"02:14\", 4672, \"svc_backup\", \"203.0.113.7\"),\n          (\"02:20\", 1102, \"svc_backup\", \"-\"),\n          (\"08:58\", 4625, \"ana\", \"10.0.0.12\"), (\"08:59\", 4624, \"ana\", \"10.0.0.12\")]\nfails = {}\nfor t, eid, acct, src in events:\n    key = (acct, src)\n    if eid == 4625:\n        fails[key] = fails.get(key, 0) + 1\n    elif eid == 4624:\n        print(t, acct, src, \"logon after\", fails.get(key, 0), \"failures\")\n    elif eid == 4672:\n        print(t, acct, \"admin privileges on this logon\")\n    elif eid == 1102:\n        print(t, \"security log cleared by\", acct)\n",
+      "output": "02:14 svc_backup 203.0.113.7 logon after 6 failures\n02:14 svc_backup admin privileges on this logon\n02:20 security log cleared by svc_backup\n08:59 ana 10.0.0.12 logon after 1 failures"
+     }
+    },
+    {
+     "title": "Three epochs, one instant",
+     "level": "tricky",
+     "problem": "Three artefacts record the values 1767225600 (Unix seconds), 134116992000000000 (Windows FILETIME) and 788918400 (seconds since 2001-01-01). Do they refer to the same moment?",
+     "solution": "Convert each to UTC:\n\n- Unix: 1,767,225,600 s after 1970-01-01 = **2026-01-01 00:00:00 UTC**.\n- FILETIME: 134,116,992,000,000,000 × 100 ns = 13,411,699,200 s after 1601-01-01. Subtract 11,644,473,600 s (1601 to 1970): 1,767,225,600 Unix seconds = **2026-01-01 00:00:00 UTC**.\n- 2001 epoch: 788,918,400 + 978,307,200 (1970 to 2001) = 1,767,225,600 = **2026-01-01 00:00:00 UTC**.\n\nYes: three very different numbers, one instant. Reading the FILETIME as Unix seconds, or the 2001-based value as Unix, would place events centuries or 31 years away, errors that a sanity check against a known event catches at once.",
+     "code": {
+      "lang": "python",
+      "src": "from datetime import datetime, timedelta, timezone\nUTC = timezone.utc\nunix = datetime(1970, 1, 1, tzinfo=UTC) + timedelta(seconds=1767225600)\nfiletime = datetime(1601, 1, 1, tzinfo=UTC) + timedelta(microseconds=134116992000000000 // 10)\nepoch2001 = datetime(2001, 1, 1, tzinfo=UTC) + timedelta(seconds=788918400)\nprint(unix, filetime, epoch2001, unix == filetime == epoch2001)\nprint(int(datetime(2001, 1, 1, tzinfo=UTC).timestamp()), -int(datetime(1601, 1, 1, tzinfo=UTC).timestamp()))\n",
+      "output": "2026-01-01 00:00:00+00:00 2026-01-01 00:00:00+00:00 2026-01-01 00:00:00+00:00 True\n978307200 11644473600"
+     }
+    }
+   ],
+   "exam_angle": "Expect questions on where evidence lives: which Windows artefacts show program execution, USB connections or opened files (registry, prefetch, shortcut files, event logs); what common event IDs mean (4624, 4625, 1102); why a seized phone must be isolated from networks (remote wipe, new data); the difference between logical, file-system and physical acquisition; and why tools must be validated and their versions recorded. Timestamp conversion appears as a calculation or as a trap. Have ready: **registry, event logs, execution traces; isolate phones but keep them powered; validate tools with known data; convert epochs and zones explicitly.**",
+   "practice": [
+    {
+     "q": "What do Windows security event IDs 4624, 4625, 4672 and 1102 indicate?",
+     "hint": "Logon success, failure, privileges, log clearing.",
+     "solution": "**4624**: an account logged on successfully (with a logon type such as interactive, network or remote interactive). **4625**: a logon failed. **4672**: special (administrative) privileges were assigned to a new logon. **1102**: the security audit log was cleared, which is rarely legitimate during an incident and often marks an attacker covering tracks."
+    },
+    {
+     "q": "A seized phone is on and unlocked. List your first three actions and why.",
+     "hint": "Prevent change, keep access, document.",
+     "solution": "1. **Isolate it from networks** (airplane mode, or a shielded bag if touching settings is risky) to stop remote wipe, sync or incoming messages changing data.\n2. **Keep it powered and prevent locking** (adjust auto-lock if lawful and documented, connect power): once locked after a restart, much data becomes inaccessible due to encryption.\n3. **Document** its state: photographs of the screen, model, visible identifiers, time shown versus reference time, and every interaction. Then acquire at the best available level under your legal authority."
+    },
+    {
+     "q": "How would you validate a new version of a forensic parsing tool before relying on it in a case?",
+     "hint": "Known input, expected output.",
+     "solution": "Run it against reference images or test devices whose contents you created and documented (known files, deletions, messages with known timestamps), and compare its output with the expected results and with the previous version and a second tool. Record differences, limitations and the version number. For the case itself, confirm key findings by a second method, such as parsing the database manually with SQL, and record the tool version in the report."
+    },
+    {
+     "q": "Convert the Windows FILETIME 132537600000000000 to a UTC date.",
+     "hint": "Divide by 10⁷ for seconds since 1601, then subtract 11,644,473,600.",
+     "solution": "132,537,600,000,000,000 / 10⁷ = 13,253,760,000 s since 1601-01-01. Subtract 11,644,473,600: **1,609,286,400** Unix seconds = **2020-12-30 00:00:00 UTC**. A quick check: Unix 1,609,459,200 is 2021-01-01, and the difference, 172,800 s, is exactly 2 days."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Which Windows artefacts would show that a particular USB drive was connected to a computer?",
+     "a": "The registry records USB storage devices with vendor, product and serial number, and associates them with drive letters, volume names and the user who mounted them, with first and later connection times available from key timestamps and device properties. The system's device setup logs record first installation of the device's driver. Event logs may record device connection events, depending on configuration. Shortcut files and jump lists show files opened from that volume, linking the device to user activity. Together these tie a specific stick, by serial number, to a time and a user account."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do you validate the output of a forensic tool?",
+     "a": "Before use, test the tool and version against reference data with known contents, such as published test images or test devices you populated yourself, and record its accuracy and limitations. During a case, confirm important findings with an independent method: a second tool, or manual inspection, for example querying an app's SQLite database directly or reading raw bytes at the reported offset. Record tool names and versions for every result. Treat \"found nothing\" with suspicion when formats change often; it may mean the parser failed rather than that no evidence exists."
+    },
+    {
+     "level": "senior",
+     "q": "A suspect's phone is locked and fully encrypted. What are your realistic options?",
+     "a": "It depends on the device, its software version, whether it has been unlocked since the last restart, and legal authority. Options include: lawful compelled or voluntary provision of the passcode; extraction methods supported for that model and version, which may only work in the after-first-unlock state, so keeping the device powered matters; data from other sources such as cloud backups and synced accounts with separate authority; paired computers that hold backups or pairing records; and carrier or provider records. I would document that some data may be unrecoverable, avoid repeated passcode guesses that could trigger wiping, and prioritise preserving the device's current state."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why do timestamps from different platforms need careful conversion in a forensic timeline?",
+     "a": "Platforms count time from different epochs and in different units: Unix seconds since 1970, Windows FILETIME in 100-nanosecond intervals since 1601, and some mobile formats in seconds since 2001, plus milliseconds or microseconds in app databases. Some store local time without a zone, and daylight saving creates repeated hours. A wrong assumption shifts events by hours, years or centuries and can reverse the order of events from different sources. I convert everything to UTC with documented rules, verify each conversion against an event of known time, and note precision and uncertainty in the report."
+    }
+   ],
+   "remember": [
+    "Windows: registry, event logs, execution traces, shortcut files, browser data.",
+    "4624 success, 4625 failure, 4672 admin rights, 1102 log cleared.",
+    "Phones: isolate from networks, keep powered, document, act within authority.",
+    "Validate tools on known data and record versions; absence in a tool is not absence of evidence.",
+    "Unix 1970, FILETIME 1601 in 100 ns, some mobile formats 2001: always convert to UTC."
+   ]
+  },
+  "forensic-reporting": {
+   "first_principles": "An investigation's value is decided by people who were not there: managers deciding whether to notify customers, lawyers deciding whether to proceed, judges deciding what is true. They cannot inspect the images themselves; they rely on the report and, sometimes, on the examiner's testimony under hostile questioning. A brilliant analysis that is unclear, overstated or poorly documented can be worthless or even harmful.\n\n**Forensic reporting** turns analysis into findings that a non-specialist can understand and a specialist can verify: what was examined, how, what was observed, what it means, and what remains uncertain. **Admissibility** is the formal question of whether evidence may be used in a proceeding, which depends on lawful collection, relevance, authenticity and reliable method. The costs are precision and humility: every claim must be traceable to evidence, and limits must be stated openly.",
+   "intuition": "A good report is like a map with a legend and the surveyor's notes. The map shows the conclusions at a glance; the legend explains every symbol; the notes record exactly where the surveyor stood and which instruments were used, so anyone can walk the same route and check each landmark.\n\nAn opinion with no route back to the evidence is a map drawn from memory: it might be right, but no one can tell.",
+   "steps": [
+    "**Write for the reader.** Open with a short summary in plain language: the question asked, the key findings and the conclusion, with no jargon. Many readers will read only this part, so it must not claim more than the body supports. Technical detail follows in later sections and appendices.",
+    "**State scope and authority.** Who requested the examination, under what authority (warrant, consent, contract, policy), what questions were asked, and what was in and out of scope. This protects both the findings and the people involved, and shows the evidence was lawfully obtained.",
+    "**List the evidence and the method.** Every item with its identifier, description, acquisition details and hash values; the chain of custody; tools with versions; and the steps taken, in enough detail that another examiner could repeat them on the same copies and reach the same observations.",
+    "**Separate observation from interpretation.** \"A file named budget.xlsx was copied to the USB device with serial 4C53... at 14:02 UTC\" is an observation. \"This indicates the employee took the budget\" is an interpretation, which depends on who used the account. Label interpretations, state the reasoning, and express confidence honestly.",
+    "**Consider alternatives and limits.** State other explanations you considered and why the evidence does or does not support them (shared accounts, malware acting for the user, clock errors). List limitations: unreadable sectors, encrypted data, missing logs, tool limits. Include evidence that points against your main conclusion: objectivity is a duty, not an option.",
+    "**Present time and data precisely.** Use UTC with the offset stated (or local time with its zone), explain conversions and clock corrections, and put long tables, timelines and screenshots in appendices referenced from the findings. Precision prevents misreading; vague phrases such as \"late that night\" invite challenge.",
+    "**Prepare for scrutiny.** Admissibility generally asks whether evidence was lawfully obtained, is relevant, is authentic (hashes, custody) and comes from a reliable, repeatable method; local rules differ, so take legal advice. As an expert witness, stay within your expertise, explain plainly, concede limits, and never overstate. Peer review of the report before release catches gaps cheaply."
+   ],
+   "examples": [
+    {
+     "title": "Rewriting a finding",
+     "level": "basic",
+     "problem": "Improve this sentence from a draft report: \"Bob stole the customer list on Friday night using a USB stick.\"",
+     "solution": "The sentence mixes observations with conclusions and has no time zone, device identity or evidence reference. A better version, split into observation and interpretation:\n\n**Observation:** \"At 2026-03-06 22:41:07 UTC, the file customers_2026.csv (SHA-256 recorded in Appendix B) was written to the removable volume with serial number 4C530001 (item EV-03), while the account bob.k was logged on interactively at workstation WS-17 (event records, Appendix C).\"\n\n**Interpretation:** \"This is consistent with a user of the bob.k account copying the file to EV-03. No evidence was found of other users or remote sessions on WS-17 at that time; the account's password was not known to be shared.\"\n\nWhether Bob is guilty of theft is for the decision-maker, not the examiner."
+    },
+    {
+     "title": "Checking a report before release",
+     "level": "exam",
+     "problem": "A draft report record has sections and evidence entries. Write a check that lists missing sections and evidence items without a valid SHA-256 hash (64 hexadecimal characters).",
+     "solution": "Required sections: summary, scope, evidence, methods, findings, limitations. Each evidence item needs a hash of exactly 64 hex characters.\n\nThe check reports: **limitations** missing, item **EV-02** with a 32-character value (an MD5, not SHA-256), and **EV-03** with no hash at all. All three must be fixed before release: a report without limitations overstates certainty, and items without a strong hash cannot be authenticated. Automating such checks in the lab's workflow catches routine omissions before peer review.",
+     "code": {
+      "lang": "python",
+      "src": "import re\nreport = {\n    \"sections\": [\"summary\", \"scope\", \"evidence\", \"methods\", \"findings\"],\n    \"evidence\": {\"EV-01\": \"9f2c\" * 16, \"EV-02\": \"d41d8cd98f00b204e9800998ecf8427e\", \"EV-03\": \"\"},\n}\nrequired = [\"summary\", \"scope\", \"evidence\", \"methods\", \"findings\", \"limitations\"]\nprint(\"missing sections:\", [s for s in required if s not in report[\"sections\"]])\nfor item, h in report[\"evidence\"].items():\n    if not re.fullmatch(r\"[0-9a-f]{64}\", h):\n        print(item, \"bad or missing SHA-256:\", len(h), \"characters\")\n",
+      "output": "missing sections: ['limitations']\nEV-02 bad or missing SHA-256: 32 characters\nEV-03 bad or missing SHA-256: 0 characters"
+     }
+    },
+    {
+     "title": "The shared-account problem",
+     "level": "tricky",
+     "problem": "Logs show the account \"reception\" downloaded a confidential file at 13:05 UTC. Three staff use that account. The client wants the report to name the person. What do you write?",
+     "solution": "You report what the evidence supports and no more. Observation: the file was downloaded by a session of the shared account \"reception\" from workstation WS-02 at 13:05 UTC. Then the limitation: three staff members use that account, so the account does not identify an individual.\n\nThen look for evidence that could narrow it, and report it with its weight: door access records for the reception area, the rota, which person was logged into other personal accounts on WS-02 at the time, camera footage, or phone and email activity. If those point to one person, say so as an interpretation with stated confidence; if not, state that the individual could not be determined. Naming someone on account membership alone would be speculation and would collapse under cross-examination."
+    }
+   ],
+   "exam_angle": "Expect \"list the sections of a forensic report\" and \"why separate observation from interpretation?\" (so readers can tell established facts from inferences drawn from them). Questions on admissibility ask for the common criteria: lawfully obtained, relevant, authentic and unaltered, produced by a reliable and repeatable method. Scenario questions describe a report that omits contrary evidence, works on originals, or has custody gaps, and ask what is wrong. Expert-witness questions test objectivity and staying within expertise. Have ready: **summary, scope and authority, evidence with hashes, methods with tool versions, findings, limitations, appendices; objective, reproducible, precise.**",
+   "practice": [
+    {
+     "q": "Label each statement as observation (O) or interpretation (I): (a) the browser history contains 14 visits to a file-sharing site between 21:00 and 21:30 UTC; (b) the user was preparing to leak data; (c) the file's SHA-256 matches the one on the seized USB drive; (d) the user deliberately deleted the logs.",
+     "hint": "Could another examiner verify it directly from the data?",
+     "solution": "(a) **O**: directly verifiable from the artefact. (b) **I**: an inference about intent. (c) **O**: a verifiable comparison. (d) **I**: that logs were deleted may be an observation (a clearing event, a gap), but \"the user\" and \"deliberately\" are inferences that need supporting evidence about who acted and why."
+    },
+    {
+     "q": "Give four reasons evidence might be challenged or excluded in a formal proceeding.",
+     "hint": "Lawfulness, authenticity, method, relevance.",
+     "solution": "Any four of: collected without proper authority or beyond the authorised scope; gaps in the chain of custody; no hashes or mismatched hashes, so authenticity cannot be shown; analysis performed on the original rather than a verified copy; undocumented or unrepeatable methods, or unvalidated tools; irrelevance to the questions at issue; the examiner overstating findings beyond their expertise."
+    },
+    {
+     "q": "Write a limitations paragraph for a case where one disk had 37 unreadable sectors and the firewall logs covered only the last 30 days of a 90-day period.",
+     "hint": "State what is missing and its effect on the conclusions.",
+     "solution": "\"Item EV-01 contained 37 unreadable sectors (listed in Appendix A); their contents could not be examined, and no finding depends on data in those regions. Firewall records were available only for 2026-02-01 to 2026-03-02 UTC; network activity before 2026-02-01 could not be assessed, so the absence of earlier connections to the addresses in Section 5 cannot be established.\" Short, specific, and linked to the conclusions it affects."
+    },
+    {
+     "q": "Under cross-examination you are asked: \"Can you rule out that malware, not my client, performed these actions?\" How do you answer?",
+     "hint": "Honesty about limits, then what the evidence does show.",
+     "solution": "Answer directly and within the evidence: \"I cannot rule it out with absolute certainty. I examined the system for malware using the methods described in Section 4, including a memory capture and a scan of autostart locations, and found none. The actions occurred during an interactive session with keyboard-driven activity and were interleaved with the user's personal email use, which is more consistent with a person at the keyboard.\" Conceding a limit honestly strengthens credibility; overclaiming destroys it."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What makes a forensic report good?",
+     "a": "A reader who was not there can understand it and a specialist can verify it. It starts with a plain-language summary that claims no more than the body supports; states scope and authority; lists each evidence item with hashes and custody; describes methods and tool versions precisely enough to be repeated; presents findings in time order with times in UTC, separating observation from interpretation; considers alternative explanations; and states limitations. It is objective, including evidence that cuts against the main conclusion. Supporting data goes in appendices, and peer review before release catches gaps."
+    },
+    {
+     "level": "intermediate",
+     "q": "During analysis you find evidence that contradicts the conclusion your client expects. What do you do?",
+     "a": "I report it. An examiner's duty is to the evidence and, in formal proceedings, to the court, not to the client's preferred outcome. I would verify the contradictory finding carefully, consider whether it changes the overall conclusion, and present it with its weight and my reasoning. I would tell the client early rather than surprise them at the end. Omitting it would make the report misleading and would almost certainly be discovered by the other side's expert, destroying the credibility of everything else in it."
+    },
+    {
+     "level": "senior",
+     "q": "Opposing counsel asks: \"Couldn't someone else have used that account?\" How do you handle it?",
+     "a": "Acknowledge the point honestly: an account shows which credentials were used, not who typed them. Then explain what the evidence adds beyond the account: whether the password was known to be shared, physical presence evidence such as badge records or cameras, other activity in the same session that is personal to the user, the device used, and the absence or presence of remote access. If the report already stated this as a limitation and qualified the interpretation, the answer is consistent with it. The worst response is defensive overstatement; calm precision is what makes an expert credible."
+    },
+    {
+     "level": "intermediate",
+     "q": "What generally makes digital evidence admissible?",
+     "a": "Rules differ between jurisdictions, so legal advice is essential, but the common tests are: it was obtained lawfully, within valid authority or consent and scope; it is relevant to the questions in the proceeding; it is authentic, shown by hashes and an unbroken chain of custody; and it was produced by reliable methods, using validated tools and documented, repeatable procedures, by a competent examiner. Weaknesses in any of these may lead to exclusion or reduce the weight the evidence carries. Good practice from the first moment of collection is what makes evidence survive this test later."
+    }
+   ],
+   "remember": [
+    "Summary, scope and authority, evidence with hashes, methods, findings, limitations, appendices.",
+    "Separate observation from interpretation and state confidence.",
+    "Report contrary evidence and alternatives: objectivity is a duty.",
+    "Admissible evidence is lawful, relevant, authentic and reliably produced.",
+    "Use precise UTC times and make every claim traceable to evidence."
+   ]
+  }
+ }
+}

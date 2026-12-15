@@ -1,0 +1,643 @@
+{
+ "skill": "os.threads",
+ "topics": {
+  "address-space-layout": {
+   "first_principles": "Early computers ran one program at a time, and that program could touch every byte of memory. Once several programs shared one machine, two problems appeared. A bug in one program could scribble over another, and every program had to be written for whatever memory happened to be free when it loaded.\n\nThe fix was to give each process its own **address space**: a private, numbered range of memory that starts at the same place every time and that no other process can see. Inside it, memory is split by *lifetime*: code that never changes, globals that live for the whole run, blocks you ask for while running, and short-lived call data. Grouping by lifetime lets the OS protect code as read-only and lets the stack free itself automatically. The cost is translation hardware and a per-process page table.",
+   "intuition": "Picture a tall apartment building that every process gets for itself. The ground floors hold the **text** (the instructions, locked so nobody rewrites them) and the **data** floors (globals, which stay for the whole stay). The **heap** is a storage room that grows upward as you rent boxes with `malloc`. The **stack** hangs from the roof and grows downward: each function call adds a floor (a frame) below the last, and each return removes it. The empty floors in the middle are what both can grow into. When they meet, you are out of room.",
+   "steps": [
+    "**Start with one rule: sort memory by how long it lives.** Code lives as long as the program and never changes. Globals live as long as the program but change. Some data lives until you say \"free it\". Some lives only during one function call. Four lifetimes give four regions: text, data, heap, stack.",
+    "**Text and data are fixed at load time.** The compiler knows how big the code and the globals are, so the loader maps them in once. Initialized globals (`int g = 5;`) are stored in the file. Zero-initialized globals (`int z;`) go to **bss**, which takes no space in the file: the loader just hands out zero-filled pages. String literals usually sit in a read-only area next to the code.",
+    "**The stack serves function calls.** Calling a function pushes a **frame** holding its arguments, its locals and the return address. Returning pops it by moving one register, the **stack pointer**. Allocation and freeing cost almost nothing, which is why locals are fast, but the frame is gone after the return, so its locals are too.",
+    "**The heap serves data whose lifetime you decide.** `malloc(n)` finds `n` free bytes and returns a pointer; the block stays valid until `free`. That flexibility costs a search in the allocator, possible fragmentation and the risk of leaks or use-after-free.",
+    "**Put the growing regions at opposite ends.** The heap grows up from just above the data, the stack grows down from near the top. Neither needs a fixed size in advance; the gap between them is shared. On Linux the default main-thread stack limit is commonly 8 MiB, so very deep recursion still runs out and the process gets a **stack overflow** (a segmentation fault).",
+    "**Translation makes it private.** Every address the program uses is a *virtual* address. The page table maps it to a physical frame, and only pages the program has touched get real memory. Two processes can both use address `0x601040` for different data. **ASLR** (address space layout randomization) shifts the starting points on each run so attackers cannot guess where things are; the order of regions stays the same."
+   ],
+   "examples": [
+    {
+     "title": "Where does each variable live?",
+     "level": "basic",
+     "problem": "In the program below, name the region of `g`, `z`, `calls`, `local`, `h` and `*h`, and predict the output.",
+     "solution": "| Name | Region | Why |\n|---|---|---|\n| `g` | data | global with a non-zero initial value |\n| `z` | bss (part of data) | global, starts at zero |\n| `calls` | data | `static` local: one copy for the whole run |\n| `local` | stack | ordinary local: new frame each call |\n| `h` | stack | the pointer itself is a local of `main` |\n| `*h` | heap | the block `malloc` returned |\n\n`calls` survives between calls, so it counts 1, 2, 3. `local` is created fresh in every frame, so it is always 1. `*h` holds `g + z = 5 + 0 = 5`.",
+     "code": {
+      "lang": "c",
+      "src": "#include <stdio.h>\n#include <stdlib.h>\nint g = 5;   /* data */\nint z;       /* bss  */\nvoid counter(void) {\n    static int calls = 0;  /* data: one copy for the whole run */\n    int local = 0;         /* stack: new in every frame */\n    calls++;\n    local++;\n    printf(\"calls=%d local=%d\\n\", calls, local);\n}\nint main(void) {\n    int *h = malloc(sizeof *h);  /* h on the stack, *h on the heap */\n    *h = g + z;\n    counter();\n    counter();\n    counter();\n    printf(\"*h=%d\\n\", *h);\n    free(h);\n    return 0;\n}\n",
+      "output": "calls=1 local=1\ncalls=2 local=1\ncalls=3 local=1\n*h=5"
+     }
+    },
+    {
+     "title": "How deep can recursion go?",
+     "level": "exam",
+     "problem": "A thread has an 8 MiB stack. (a) Each recursive call uses a 128-byte frame. About how many nested calls fit? (b) The function gains a local `char buf[1024]`, so each frame becomes 1,056 bytes. How many now?",
+     "solution": "8 MiB = 8 x 1024 x 1024 = 8,388,608 bytes.\n\n(a) 8,388,608 / 128 = **65,536** calls.\n\n(b) 8,388,608 / 1,056 = 7,943.75, so **7,943** whole frames fit. Check: 7,943 x 1,056 = 8,387,808, leaving 800 bytes, less than one more frame.\n\nThe lesson: one innocent local array cut the safe depth by a factor of about 8. Large buffers in recursive functions belong on the heap. In practice the real limit is a little lower because the startup code and environment already use some of the stack.",
+     "code": {
+      "lang": "python",
+      "src": "stack = 8 * 1024 * 1024\nprint(\"stack bytes:\", stack)\nfor frame in (128, 1056):\n    print(f\"frame {frame}: {stack // frame} calls, {stack % frame} bytes left\")\n",
+      "output": "stack bytes: 8388608\nframe 128: 65536 calls, 0 bytes left\nframe 1056: 7943 calls, 800 bytes left"
+     }
+    },
+    {
+     "title": "Why bss makes files smaller",
+     "level": "tricky",
+     "problem": "Program A declares `int big[250000];` at file scope. Program B declares `int big[250000] = {1};`. Both use the same amount of memory when running. Which executable file is larger, and by about how much?",
+     "solution": "Both arrays take 250,000 x 4 = 1,000,000 bytes in memory.\n\n- In A every element is zero, so `big` goes to **bss**. The file records only \"1,000,000 zero bytes needed\"; the loader supplies zero pages.\n- In B one element is non-zero, so the whole array is *initialized data* and all 1,000,000 bytes must be stored in the file, mostly zeros.\n\nSo B's file is larger by roughly **1,000,000 bytes (about 1 MB)**. A tool that lists section sizes shows A's array under bss and B's under data. Same running cost, very different file size."
+    }
+   ],
+   "exam_angle": "Expect three kinds of question. **Placement**: given a short C program, say where each variable lives; the traps are `static` locals (data, not stack), the pointer versus what it points to (`p` on the stack, `*p` on the heap), and string literals (read-only). **Direction and growth**: which region grows up and which down, and what happens when recursion is too deep (stack overflow, a segmentation fault). **Bugs from lifetime**: returning the address of a local, and writing into a string literal. Have one fact ready: locals die when their frame is popped, heap blocks die only when freed. Diagrams usually put low addresses at the bottom; read the axis before answering.",
+   "practice": [
+    {
+     "q": "Inside a function you write `static int seen;` and `int *p = malloc(40);`. Where do `seen`, `p` and the 40 bytes live?",
+     "hint": "Separate the pointer from what it points to.",
+     "solution": "`seen` is a static local, so it lives in **bss** (zero-initialized data) for the whole run. `p` is an ordinary local, so it is on the **stack** and disappears on return. The 40 bytes are on the **heap** and stay until `free(p)`; if you lose `p` without freeing, they leak."
+    },
+    {
+     "q": "A thread's stack is 1 MiB and each call of a recursive function uses 64 bytes. How many levels deep can it go, ignoring other stack use?",
+     "hint": "Convert MiB to bytes first.",
+     "solution": "1 MiB = 1,048,576 bytes. 1,048,576 / 64 = **16,384** levels. Any real program uses some stack before the recursion starts, so the true limit is a little lower."
+    },
+    {
+     "q": "Why does `char *s = \"hello\"; s[0] = 'J';` usually crash, while `char s[] = \"hello\"; s[0] = 'J';` works?",
+     "hint": "Where is the literal stored in each case?",
+     "solution": "In the first, `s` points at the string literal itself, which the compiler puts in a **read-only** area next to the code. Writing to it triggers a protection fault. In the second, `s` is an array on the **stack** that is *initialized by copying* the literal, so the program owns a writable copy and can change it."
+    },
+    {
+     "q": "With ASLR turned off, a parent and its forked child both print `&g` for a global `g` and get the same address. The child then sets `g = 99`. What does the parent see, and why are the addresses equal?",
+     "hint": "Virtual versus physical.",
+     "solution": "The parent still sees its old value. The addresses are equal because they are **virtual** addresses: the child's address space is a copy of the parent's layout, so the same numbers appear. Each process has its own page table, so the same virtual address maps to different physical memory (after copy-on-write gives the child its own page when it writes). Same number, different place."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Walk me through the memory layout of a running process.",
+     "a": "From low to high addresses: **text** (machine code, read-only), **data** (initialized globals and statics, then bss for zero-initialized ones), the **heap** growing upward for `malloc` and `new`, a large gap that also holds shared libraries and memory-mapped files, and the **stack** near the top growing downward with one frame per call. Each thread has its own stack; all share the rest. The addresses are virtual and ASLR randomizes the bases, so you reason about regions, not fixed numbers."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do you decide between allocating something on the stack and on the heap?",
+     "a": "Use the stack when the size is small and known and the data is not needed after the function returns: allocation is a pointer bump and freeing is automatic. Use the heap when the data must outlive the call, when the size is only known at run time, or when it is large, say tens of kilobytes or more, because stacks are limited (often 8 MiB for the main thread, less for others). The heap costs an allocator call, possible fragmentation and the duty to free it."
+    },
+    {
+     "level": "intermediate",
+     "q": "A service crashes with a segmentation fault only on very large inputs. How would you check whether it is a stack overflow?",
+     "a": "First look at the crash's stack trace: thousands of repeated frames of one function point to unbounded or too-deep recursion. A core dump or debugger shows the faulting address just below the stack's guard page. I would check the input that drives recursion depth, and test by raising the stack limit: if the crash moves, it is the stack. Fixes are an explicit loop with a heap-allocated stack, tail-recursive rewrites, or moving large local arrays to the heap; raising the limit only hides it."
+    },
+    {
+     "level": "senior",
+     "q": "What does ASLR change in a process's layout, and what does it not protect against?",
+     "a": "ASLR randomizes the base addresses of the stack, heap, shared libraries and, for position-independent executables, the program's own text, on every run. The order of regions is kept. It makes exploits that jump to a known address unreliable, since the attacker must guess. It does not fix the underlying memory bug, and it can be defeated by an information leak that reveals one address, after which offsets give the rest. It is one layer, used with non-executable stacks, stack canaries and bounds checking."
+    }
+   ],
+   "remember": [
+    "Four regions by lifetime: text (code), data and bss (globals), heap (until freed), stack (until return).",
+    "The pointer lives where it is declared; the block it points to lives where it was allocated.",
+    "Stack frames are pushed on call and popped on return, so never return the address of a local.",
+    "Heap grows up, stack grows down, and too-deep recursion overflows the stack.",
+    "Addresses are virtual and private per process; ASLR moves the bases but not the order."
+   ]
+  },
+  "threads-basics": {
+   "first_principles": "Before threads, a program that needed to do two things at once (draw a window while loading a file, or serve two clients) had two bad options. It could write one tangled loop that checked everything in turn, or it could start a second **process**. A process gets a copy of the memory map and its own page table, so creating one is slow, and two processes can only share data through pipes, sockets or explicitly shared memory.\n\nThreads were invented to split the process idea in two: the **resources** (address space, open files) stay with the process, and the **execution** (program counter, registers, stack) becomes the thread. Many threads then share one set of resources. The gain is cheap creation and data sharing through ordinary variables. The price is that every shared variable is now a possible race.",
+   "intuition": "Think of a process as a kitchen and threads as cooks in it. The kitchen holds the shared things: the fridge (heap), the recipe book (code), the shelves (globals) and the doors to the outside (open files). Each cook has only their own hands and their own notepad of what step they are on: that is the program counter, registers and stack. Adding a cook is cheap because you do not build a new kitchen. But two cooks reaching for the same bowl at the same moment is exactly a race condition.",
+   "steps": [
+    "**Split process into two parts.** A process is the container: its address space, page table, open files, process ID and permissions. A thread is one *flow of control* inside it. A single-threaded process has exactly one; a multithreaded process has several sharing the same container.",
+    "**Give each thread what it needs to run alone.** To pause and resume a flow of control you must save where it is and what it is holding: the **program counter** (next instruction), the **registers**, and a **stack** for its own calls and locals. The kernel keeps these in a per-thread record, often called the thread control block.",
+    "**Share everything else.** Code, globals, the heap and file descriptors belong to the process, so a pointer made in one thread is valid in all. Data passes between threads with an ordinary assignment, no copying and no system call. That is the main reason to use threads instead of processes.",
+    "**Count the benefits.** Responsiveness: one thread waits on the disk while another keeps the interface alive. Throughput on many cores: threads of one process can run truly at the same time. Cheap switching: two threads of one process share the page table, so cached translations stay valid and only registers change.",
+    "**Count the costs.** Shared memory means two threads can update the same variable at once and lose an update; that is a **race condition**, fixed with locks and other tools from the synchronization skill. A fault in one thread, such as a bad pointer, kills the whole process. And each thread reserves a stack, so thousands of threads cost real memory.",
+    "**Use threads where the work splits cleanly.** Good fits: a server handling independent requests, a program that overlaps computation with I/O, a computation over a big array split into chunks. Poor fits: tightly coupled work where threads must lock on every step, since they then mostly wait for each other."
+   ],
+   "examples": [
+    {
+     "title": "Shared global, private locals",
+     "level": "basic",
+     "problem": "Two threads run the same function. Each records the address of the global `g` and of its own local variable. Are the two global addresses equal? Are the two local addresses equal?",
+     "solution": "Globals live once in the process's data region, so both threads see the **same** `&g`. Each thread has its **own** stack, so a local in one thread is at a different address from the same-named local in the other.\n\nThe program makes both threads wait at a barrier (a meeting point that releases only when both have arrived) so both stacks are alive when the addresses are taken. Without that, a finished thread's stack could be reused by the next and give a misleading match.",
+     "code": {
+      "lang": "c",
+      "src": "#define _POSIX_C_SOURCE 200809L\n#include <pthread.h>\n#include <stdio.h>\nint g = 0;\nvoid *glob_addr[2], *local_addr[2];\npthread_barrier_t meet;\nvoid *work(void *arg) {\n    long id = (long)arg;\n    int local = (int)id;\n    glob_addr[id] = &g;\n    local_addr[id] = &local;\n    pthread_barrier_wait(&meet);  /* both stacks alive here */\n    return NULL;\n}\nint main(void) {\n    pthread_t t[2];\n    pthread_barrier_init(&meet, NULL, 2);\n    for (long i = 0; i < 2; i++) pthread_create(&t[i], NULL, work, (void *)i);\n    for (int i = 0; i < 2; i++) pthread_join(t[i], NULL);\n    printf(\"same global address: %d\\n\", glob_addr[0] == glob_addr[1]);\n    printf(\"same local address:  %d\\n\", local_addr[0] == local_addr[1]);\n    pthread_barrier_destroy(&meet);\n    return 0;\n}\n",
+      "output": "same global address: 1\nsame local address:  0"
+     }
+    },
+    {
+     "title": "Shared or private?",
+     "level": "exam",
+     "problem": "For a multithreaded process, mark each as shared by all threads or private to one: (a) a global counter, (b) a local variable in the thread function, (c) a buffer from `malloc` whose pointer is passed to two threads, (d) an open file descriptor, (e) the program counter, (f) the process ID.",
+     "solution": "| Item | Answer | Reason |\n|---|---|---|\n| (a) global counter | shared | data region belongs to the process |\n| (b) local in thread function | private | lives in that thread's stack frame |\n| (c) malloc buffer | shared | heap is shared; both hold the same address |\n| (d) file descriptor | shared | the file table belongs to the process |\n| (e) program counter | private | each thread is at its own instruction |\n| (f) process ID | shared | all threads report the same PID |\n\nThe trap is (c): the *pointer variable* may be private, but the *block* is shared, so both threads need synchronization to write it. A second trap: a private stack is still in the shared address space, so a thread *can* reach another's local through a pointer. Private means \"not shared by default\", not \"protected\"."
+    },
+    {
+     "title": "How one increment gets lost",
+     "level": "tricky",
+     "problem": "Two threads each run `count = count + 1` once on a shared `count = 0`. The statement is really three machine steps: load, add, store. Show an order of steps that ends with `count = 1`.",
+     "solution": "Each thread copies `count` into its own register, adds 1 and writes back. If both load before either stores, both compute 1:\n\n1. T1 loads 0 into its register.\n2. T2 loads 0 into its register.\n3. T1 adds 1: register 1, stores: `count` = 1.\n4. T2 adds 1: register 1, stores: `count` = 1.\n\nOne update is lost. Registers are private per thread, which is exactly why each holds a stale copy. The simulation below replays this interleaving step by step and also the safe order (T1 fully, then T2), which gives 2. A lock around the three steps forces the safe order.",
+     "code": {
+      "lang": "python",
+      "src": "def run(order):\n    count = 0\n    reg = {\"T1\": 0, \"T2\": 0}\n    for t, op in order:\n        if op == \"load\":\n            reg[t] = count\n        elif op == \"add\":\n            reg[t] += 1\n        else:\n            count = reg[t]\n    return count\nbad = [(\"T1\", \"load\"), (\"T2\", \"load\"), (\"T1\", \"add\"), (\"T1\", \"store\"), (\"T2\", \"add\"), (\"T2\", \"store\")]\ngood = [(\"T1\", \"load\"), (\"T1\", \"add\"), (\"T1\", \"store\"), (\"T2\", \"load\"), (\"T2\", \"add\"), (\"T2\", \"store\")]\nprint(\"interleaved:\", run(bad))\nprint(\"one after the other:\", run(good))\n",
+      "output": "interleaved: 1\none after the other: 2"
+     }
+    }
+   ],
+   "exam_angle": "The standard question is a **shared versus private table**: stack, registers, program counter and thread ID are private; code, globals, heap, open files and process ID are shared. Examiners love to put \"heap\" or \"stack\" in the wrong column of an option. A second form asks for **benefits** (responsiveness, resource sharing, economy, scalability) or for **why thread switching is cheaper** than process switching: same address space, so no page table switch and cached translations survive. A third form shows code where two threads update a global and asks for possible final values, testing that you know an unsynchronized `x++` can lose updates. Have ready: threads share everything except stack and registers.",
+   "practice": [
+    {
+     "q": "A server process runs 8 threads. One thread dereferences a NULL pointer. What happens to the other 7?",
+     "hint": "Who owns the address space?",
+     "solution": "They all die. The invalid access raises a fault (SIGSEGV on Unix-like systems) and its default action terminates the **whole process**, since all threads share one address space and the kernel cannot know which data the bad thread corrupted. This is why some programs use separate processes for isolation."
+    },
+    {
+     "q": "A program on one core does three independent jobs: 2 s of computation, a 3 s disk read and a 4 s network wait. How long does it take with one thread doing them in turn, and roughly how long with three threads?",
+     "hint": "Waiting does not need the CPU.",
+     "solution": "One thread: 2 + 3 + 4 = **9 s**. Three threads: the disk read and network wait overlap with each other and with the computation, which only needs the core for 2 s. The total is set by the longest job, about **4 s**. Threads helped even on one core, because most of the time was waiting, not computing."
+    },
+    {
+     "q": "Each thread on a system reserves an 8 MiB stack. How much virtual address space do 1,000 threads reserve for stacks, and why does physical memory use stay far lower?",
+     "hint": "Reserved is not the same as touched.",
+     "solution": "1,000 x 8 MiB = 8,000 MiB, about **7.8 GiB** of virtual space. Physical pages are only given out when a thread actually touches them, and a typical thread uses a few kilobytes to tens of kilobytes of stack, so real memory is a small fraction. Still, the address space and kernel bookkeeping are real costs, which is one reason servers use pools instead of thousands of threads."
+    },
+    {
+     "q": "Two threads each increment a shared counter 3 times with an unprotected `count++` (load, add, store), starting from 0. What are the smallest and largest final values possible?",
+     "hint": "For the minimum, let one thread's stale store erase many updates.",
+     "solution": "Largest: **6**, when increments never overlap. Smallest: **2**. Schedule: T1 loads 0. T2 runs its first two increments completely (count = 2). T1 stores 1 (count = 1). T2 loads 1. T1 runs its last two increments (count = 3). T2 adds and stores 2. The final value is 2. It cannot be 1, because the last store always comes after that thread has loaded a value written by at least one completed increment."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between a process and a thread?",
+     "a": "A process is a running program with its own address space, page table, open files and process ID. A thread is a flow of execution inside a process with its own program counter, registers and stack, but it shares the address space, heap, globals and files with the other threads. So threads are cheaper to create and switch and can share data directly, while processes are isolated: a crash in one process does not take the others with it, whereas a crash in one thread ends the whole process."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why does every thread need its own stack if they share everything else?",
+     "a": "Because each thread is in the middle of its own chain of function calls. The stack holds return addresses, arguments and locals for those calls. If two threads shared one stack, a call in one would push a frame on top of the other's and a return would pop the wrong frame, corrupting both. Private stacks let each thread call, recurse and return independently. They are still in the shared address space, so passing a pointer to a local into another thread is legal but dangerous once that frame is gone."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why is a context switch between two threads of the same process cheaper than one between two processes?",
+     "a": "Both threads use the same address space, so the kernel saves and restores registers, the program counter and the stack pointer but keeps the same page table. Cached address translations in the TLB stay valid and the CPU caches still hold useful data. A process switch also changes the page table, which invalidates or tags-out translations and usually causes extra cache and TLB misses afterwards. The saving is mostly those indirect misses, not the save and restore itself, so it varies by hardware."
+    },
+    {
+     "level": "senior",
+     "q": "We added more threads to a CPU-heavy service and it got slower. What would you investigate?",
+     "a": "First, threads versus cores: more runnable CPU-bound threads than cores only adds switching. Second, contention: a hot lock or a shared counter serializes the threads, so I would profile lock wait time. Third, false sharing: per-thread counters packed into one cache line bounce between cores; padding them fixes it. Fourth, memory bandwidth and the allocator, since many threads allocating at once can contend. I would measure throughput as threads go from 1 to the core count to see where scaling stops."
+    }
+   ],
+   "remember": [
+    "A thread owns a program counter, registers and a stack; it shares code, globals, heap and files.",
+    "Threads are cheap because they reuse the process's address space.",
+    "Shared memory makes communication easy and races likely.",
+    "One thread's crash ends the whole process."
+   ]
+  },
+  "multitasking-multithreading-multiprocessing": {
+   "first_principles": "A CPU core executes one instruction stream at a time. Early batch systems therefore ran one job to the end, and the processor sat idle every time the job waited for a tape or a printer. **Multitasking** was the answer: when one task waits, switch to another, and with a timer interrupt, switch often enough that every task seems to run continuously. Later, programs wanted the same trick *inside* themselves, which gave **multithreading**. Finally, clock speeds stopped rising and chips gained several cores, which gave real **multiprocessing**: more than one stream truly running at the same instant.\n\nThe three words name different levels (processes, threads, hardware), and the key split behind them is **concurrency** (overlapping progress) versus **parallelism** (simultaneous execution). Confusing the two leads to wrong expectations about speed.",
+   "intuition": "One chef with three pots is **concurrency**: she stirs one, turns to the next while the first simmers, and all three dishes progress, but her two hands are only ever on one pot. Three chefs with three pots is **parallelism**: three things truly happen at once. Waiting (simmering, the oven) is where one chef can still win big by switching. Chopping is pure work: switching between three chopping jobs does not finish them sooner, only more chefs do.",
+   "steps": [
+    "**Name the unit being switched.** Multitasking switches between *processes*: the OS keeps many programs alive and gives each turns on the CPU. Multithreading switches between *threads of one process*. Multiprocessing is about *hardware*: two or more cores or CPUs, each running its own stream.",
+    "**Separate structure from execution.** **Concurrency** means a program is organized as several tasks that can make progress in overlapping time periods. **Parallelism** means two tasks are executing at the same instant. Concurrency is possible on one core by interleaving; parallelism needs at least two cores. A parallel program is concurrent, but not the other way round.",
+    "**Know how switching is forced.** In **preemptive** multitasking a hardware timer interrupts the running task and the kernel picks another, so a stuck task cannot freeze the system. In **cooperative** multitasking each task must yield voluntarily; one bad task can hang everyone. All mainstream desktop and server systems are preemptive.",
+    "**Ask what the work is waiting for.** I/O-bound work spends most of its time waiting for disks or networks, so concurrency alone helps: while one task waits, another runs. CPU-bound work needs the processor the whole time, so only parallelism (more cores) speeds it up, and running more CPU-bound threads than cores only adds switching.",
+    "**Respect the serial part.** If a fraction `s` of the work cannot be split, **Amdahl's law** gives the best speedup on `n` cores as `1 / (s + (1 - s) / n)`. With `s` = 0.1, even infinite cores give at most 10 times. Parallelism has a ceiling set by the part that stays serial.",
+    "**Choose threads or processes for the job.** Threads share memory: fast exchange, but races and shared fate. Processes are isolated: a crash stays contained and no data is shared by accident, but exchange needs IPC. Some language runtimes add a twist; for example, the default CPython build runs Python code in only one thread at a time, so CPU-bound Python uses processes for parallelism."
+   ],
+   "examples": [
+    {
+     "title": "One core versus two",
+     "level": "basic",
+     "problem": "Task A needs 3 time units of CPU and task B needs 2. Using round-robin with a 1-unit slice, write the timeline on one core and on two cores. When does each finish?",
+     "solution": "**One core:** the tasks alternate A, B, A, B, A. B finishes at the end of unit 4 (time 4), A at time 5. Both progressed during units 0-3: concurrency without parallelism.\n\n**Two cores:** A and B run at the same time. B finishes at time 2, A at time 3. That is parallelism.\n\nThe total work is 5 units either way; two cores did not reduce work, they shortened the elapsed time from 5 to 3.",
+     "code": {
+      "lang": "python",
+      "src": "def run(tasks, cores):\n    left = dict(tasks)\n    order = list(tasks)\n    t, done, lines = 0, {}, []\n    while left:\n        ready = [n for n in order if n in left][:cores]\n        lines.append(f\"t{t}: \" + \"+\".join(ready))\n        for n in ready:\n            left[n] -= 1\n            if left[n] == 0:\n                del left[n]\n                done[n] = t + 1\n        order = order[len(ready):] + order[:len(ready)]\n        t += 1\n    return lines, done\nfor cores in (1, 2):\n    lines, done = run({\"A\": 3, \"B\": 2}, cores)\n    print(f\"{cores} core(s): {' | '.join(lines)}  finish {done}\")\n",
+      "output": "1 core(s): t0: A | t1: B | t2: A | t3: B | t4: A  finish {'B': 4, 'A': 5}\n2 core(s): t0: A+B | t1: A+B | t2: A  finish {'B': 2, 'A': 3}"
+     }
+    },
+    {
+     "title": "Amdahl's ceiling",
+     "level": "exam",
+     "problem": "90% of a job can be split across cores and 10% must run serially. What is the best speedup on 2, 4, 8 and 16 cores, and the limit as cores grow without bound?",
+     "solution": "Speedup = 1 / (s + (1 - s)/n) with s = 0.1.\n\n- n = 2: 1 / (0.1 + 0.45) = 1 / 0.55 = **1.82**\n- n = 4: 1 / (0.1 + 0.225) = 1 / 0.325 = **3.08**\n- n = 8: 1 / (0.1 + 0.1125) = 1 / 0.2125 = **4.71**\n- n = 16: 1 / (0.1 + 0.05625) = 1 / 0.15625 = **6.40**\n- n to infinity: 1 / 0.1 = **10**\n\nDoubling from 8 to 16 cores gains only 1.36 times, because the serial 10% now dominates. This is why reducing the serial part often beats buying cores.",
+     "code": {
+      "lang": "python",
+      "src": "s = 0.1\nfor n in (2, 4, 8, 16):\n    print(f\"{n:>2} cores: {1 / (s + (1 - s) / n):.2f}x\")\nprint(f\"limit: {1 / s:.0f}x\")\n",
+      "output": " 2 cores: 1.82x\n 4 cores: 3.08x\n 8 cores: 4.71x\n16 cores: 6.40x\nlimit: 10x"
+     }
+    },
+    {
+     "title": "Name the idea",
+     "level": "tricky",
+     "problem": "Classify each: (a) a single-core phone plays music while a download runs; (b) an image filter splits a photo into four strips processed on four cores; (c) a word processor checks spelling in a background thread on a single-core laptop; (d) a script starts four copies of itself to compress four files on a four-core machine.",
+     "solution": "(a) **Multitasking**, concurrent but not parallel: two processes interleave on one core.\n\n(b) **Multithreading on multiprocessing hardware**: concurrent *and* parallel.\n\n(c) **Multithreading**, concurrent but not parallel: one core interleaves the threads. It still helps, because the interface stays responsive.\n\n(d) Four **processes** running in **parallel** on four cores. The word \"multiprocessing\" is often used for this software technique too; the hardware meaning (four cores) is what makes it parallel.\n\nThe trap is (c): having threads does not mean running in parallel. Parallelism depends on the number of cores actually available."
+    }
+   ],
+   "exam_angle": "Typical questions: define and distinguish **concurrency** and **parallelism** (\"can a single-core system be parallel?\" No); match multitasking, multithreading and multiprocessing to processes, threads and hardware; and say whether **preemptive** or **cooperative** multitasking lets one task hang the system. Numeric questions use **Amdahl's law**: given a serial fraction and core count, compute the speedup or its limit `1/s`. The trap is assuming speedup equals the number of cores. A second trap is the double meaning of \"multiprocessing\" (several CPUs, or several processes); read the context. Have ready: concurrency is about dealing with many things, parallelism about doing many things at once.",
+   "practice": [
+    {
+     "q": "A program has 6 CPU-bound threads on a 2-core machine. At most how many run at any instant, and what is the rest of the time spent on?",
+     "hint": "Cores, not threads, limit simultaneous execution.",
+     "solution": "At most **2** run at once, one per core. The other 4 wait in the ready queue; the scheduler rotates them, adding context-switch overhead. For CPU-bound work, more threads than cores does not raise throughput."
+    },
+    {
+     "q": "A job is 75% parallelizable. What speedup does 4 cores give, and what is the limit?",
+     "hint": "s = 0.25.",
+     "solution": "1 / (0.25 + 0.75/4) = 1 / (0.25 + 0.1875) = 1 / 0.4375 = **2.29**. The limit is 1 / 0.25 = **4**, no matter how many cores."
+    },
+    {
+     "q": "Why can a cooperative multitasking system freeze when one program enters an infinite loop, while a preemptive one stays responsive?",
+     "hint": "Who takes the CPU back?",
+     "solution": "In cooperative multitasking the running task must call a yield to give up the CPU. An infinite loop never yields, so no other task ever runs. In preemptive multitasking a hardware **timer interrupt** returns control to the kernel at regular intervals no matter what the task is doing, and the scheduler can run someone else."
+    },
+    {
+     "q": "You must speed up a CPU-bound computation in a language runtime that lets only one thread execute interpreted code at a time. You have 8 cores. Threads or processes, and why?",
+     "hint": "What does the runtime lock prevent?",
+     "solution": "**Processes.** With a single global interpreter lock, CPU-bound threads take turns and use about one core, so threads give no speedup and add switching. Separate processes each have their own interpreter and lock, so 8 processes can use 8 cores. The cost is that data must be sent between them (copied or put in shared memory). Threads remain fine for I/O-bound work in such runtimes, since the lock is released while waiting."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Explain the difference between concurrency and parallelism.",
+     "a": "Concurrency is about structure: a program has several tasks in progress whose execution overlaps in time, even if only one runs at any instant. Parallelism is about execution: two or more tasks run at the same instant on different cores. A single-core machine can be concurrent by interleaving but never parallel. For example, an event loop serving thousands of connections is concurrent on one core; a matrix multiply split over 8 cores is parallel. Concurrency helps waiting-heavy work; parallelism is needed to speed up computing-heavy work."
+    },
+    {
+     "level": "intermediate",
+     "q": "When would you use multiple processes instead of multiple threads?",
+     "a": "When isolation matters more than cheap sharing. A crash or memory corruption in one process does not take the others down, and separate processes can run with different privileges, which is why some programs put untrusted or risky work in its own process. Processes also sidestep runtimes where one lock limits threads to one core at a time. The cost is heavier creation and explicit communication through pipes, sockets or shared memory. If tasks exchange lots of data constantly, threads are usually simpler and faster."
+    },
+    {
+     "level": "senior",
+     "q": "Your parallel job scales well to 4 cores but barely improves from 8 to 16. How do you reason about it?",
+     "a": "I would first fit Amdahl's law: if the speedup flattens around 5 or 6, a serial fraction of roughly 10% explains it, and the fix is shrinking that part, such as setup, merging or a single-threaded output step. Then I would check for things Amdahl ignores: lock contention, memory bandwidth saturation, false sharing, and load imbalance where some chunks take longer. Profiling per-thread busy time shows whether cores are idle waiting or busy but slowed. Bigger problem sizes may also scale better, the point Gustafson's law makes."
+    }
+   ],
+   "remember": [
+    "Multitasking switches processes, multithreading uses threads, multiprocessing means several cores.",
+    "Concurrency is overlap in time; parallelism is simultaneous execution and needs several cores.",
+    "I/O-bound work gains from concurrency; CPU-bound work gains only from parallelism.",
+    "Amdahl: speedup is at most 1 / serial fraction, however many cores you add."
+   ]
+  },
+  "user-kernel-threads-models": {
+   "first_principles": "When threads first became popular, most kernels knew only about processes. So thread libraries were built entirely in user space: the library kept its own list of threads, its own saved registers and stacks, and switched between them with ordinary function calls. This was fast and needed no kernel changes, but the kernel still saw a single flow of control. It could not put two of those threads on two CPUs, and when one of them made a blocking system call such as `read`, the kernel blocked the whole process.\n\nKernels then learned to schedule threads directly. That restored parallelism and independent blocking, at the cost of a system call for every thread operation. The **mapping models** describe the design space between the two: how many user-visible threads ride on how many kernel-scheduled ones.",
+   "intuition": "Picture kernel threads as **taxis** the kernel dispatches to CPU **roads**, and user threads as **passengers**. Many-to-one puts every passenger in one taxi: cheap to swap who sits in front, but only one road used, and if the taxi stops at a toll booth (a blocking call), everyone waits. One-to-one gives each passenger a taxi: all roads usable and nobody waits for others, but taxis are expensive. Many-to-many keeps a small fleet and a runtime dispatcher that moves passengers between taxis as they become free.",
+   "steps": [
+    "**Define who schedules.** A **kernel-level thread** is one the kernel knows about: it has a kernel record and the kernel's scheduler decides when and on which core it runs. A **user-level thread** exists only inside a library or language runtime; the kernel cannot see it.",
+    "**See why user threads are fast.** Creating or switching a user thread is a function call that saves registers into a library structure and loads another set. No system call, no mode switch into the kernel. Switching can cost tens of nanoseconds instead of the microsecond range of a kernel switch.",
+    "**See their two limits.** Because the kernel sees one flow, it schedules it on one core at a time, so user threads of one kernel thread cannot run in **parallel**. And if any user thread makes a blocking system call, the kernel blocks that kernel thread, so every user thread on it stops. Runtimes work around this with non-blocking I/O.",
+    "**Many-to-one** maps all user threads to one kernel thread: cheapest, no parallelism, one block stalls all. **One-to-one** gives each user thread its own kernel thread: parallel, independent blocking, but each thread costs a kernel record and stack, so you rarely create hundreds of thousands. Linux, Windows and macOS thread libraries use one-to-one.",
+    "**Many-to-many** multiplexes M user threads onto N kernel threads with N usually close to the core count. A runtime scheduler moves user threads between kernel threads, so it can have millions of cheap tasks and still use every core. When a task is about to block, the runtime can hand its kernel thread's other work elsewhere or add a kernel thread. Go's goroutines and Erlang processes work this way.",
+    "**Weigh the trade-off.** Many-to-many gives the best of both but needs a sophisticated runtime and two schedulers that do not fully know about each other. One-to-one is simple and predictable. Many-to-one survives mainly in teaching and in single-threaded coroutine libraries where parallelism is not the goal."
+   ],
+   "examples": [
+    {
+     "title": "Who keeps running?",
+     "level": "basic",
+     "problem": "A process has 4 user threads on a 4-core machine. Thread 1 calls a blocking `read` on a slow disk. How many threads can still run, and how many in parallel, under many-to-one and under one-to-one?",
+     "solution": "**Many-to-one:** all 4 share one kernel thread. The `read` blocks that kernel thread, so **0** threads run until the read returns. Even before the read, at most **1** ran at a time.\n\n**One-to-one:** thread 1's kernel thread blocks; threads 2, 3 and 4 have their own kernel threads, so **3** keep running, and all 3 can run **in parallel** on 3 of the 4 cores.\n\nThe difference is exactly the two limits of user-level threads: no parallelism and shared blocking."
+    },
+    {
+     "title": "Many-to-many with blocking",
+     "level": "exam",
+     "problem": "A runtime maps 8 user threads onto 3 kernel threads on a 4-core machine. (a) At most how many user threads execute at the same instant? (b) Two of the kernel threads are now blocked in system calls, and the runtime does not add kernel threads. How many user threads can execute now? (c) What do runtimes do about (b)?",
+     "solution": "(a) Only kernel threads get cores, so at most **min(3, 4) = 3** user threads run at once. The fourth core idles for this process.\n\n(b) One kernel thread is free, so **1** user thread runs at a time; the other 7 user threads either wait in the runtime's queue or are the 2 that are blocked.\n\n(c) A good runtime notices that a kernel thread is entering a blocking call and either hands its queue of runnable user threads to another kernel thread or starts an extra kernel thread, so the number of kernel threads *running* user code stays near the core count. It also prefers non-blocking I/O with an event mechanism so that few calls block at all."
+    },
+    {
+     "title": "A blocking call freezes green threads",
+     "level": "tricky",
+     "problem": "Simulate two user-level threads with generators on one kernel thread. Thread A makes a real blocking call (a 0.2 s sleep) in its first step. Does B get to run during A's sleep?",
+     "solution": "The round-robin loop below runs one step of A, then one of B, and so on. A's first step calls `time.sleep(0.2)`, a real blocking call. The kernel blocks the only kernel thread, so the loop itself cannot continue: B's first step happens only after the sleep returns, at least 0.2 s after the start.\n\nWith one-to-one threads B would have run during the sleep. The usual cure in user-level schedulers is a non-blocking version of the call that yields back to the scheduler and asks to be resumed when the time or the data is ready.",
+     "code": {
+      "lang": "python",
+      "src": "import time\nstart = time.monotonic()\nlog = []\ndef a():\n    time.sleep(0.2)  # a real blocking call\n    log.append((\"A0\", time.monotonic() - start))\n    yield\n    log.append((\"A1\", time.monotonic() - start))\n    yield\ndef b():\n    log.append((\"B0\", time.monotonic() - start))\n    yield\n    log.append((\"B1\", time.monotonic() - start))\n    yield\ntasks = [a(), b()]\nwhile tasks:\n    t = tasks.pop(0)\n    try:\n        next(t)\n        tasks.append(t)\n    except StopIteration:\n        pass\nprint(\"order:\", [name for name, _ in log])\nb0 = dict(log)[\"B0\"]\nprint(\"B waited for A's sleep:\", b0 >= 0.2)\n",
+      "output": "order: ['A0', 'B0', 'A1', 'B1']\nB waited for A's sleep: True"
+     }
+    }
+   ],
+   "exam_angle": "Expect a **comparison table** question: which model gives parallelism, which lets one blocking call stall the process, which is cheapest to create. Answers: many-to-one has no parallelism and blocks all; one-to-one has both parallelism and independent blocking; many-to-many has both, with fewer kernel threads. A second form asks **which model mainstream operating systems use** (one-to-one) and why user threads are faster to switch (no kernel entry). A trap: \"user-level threads run on multiple cores\" is false under many-to-one. Another trap is assuming the kernel can schedule user threads it cannot see. Have ready: the kernel only schedules what it knows about.",
+   "practice": [
+    {
+     "q": "Name the mapping model: (a) each Java or C thread on Linux; (b) a coroutine library that runs everything in one OS thread; (c) a runtime that runs 100,000 tasks over 8 OS threads.",
+     "hint": "Count kernel threads.",
+     "solution": "(a) **One-to-one**: each language thread is a kernel thread. (b) **Many-to-one**: all coroutines share one kernel thread. (c) **Many-to-many**: 100,000 user tasks multiplexed over 8 kernel threads."
+    },
+    {
+     "q": "Why can a switch between two user-level threads be much faster than a switch between two kernel threads of the same process?",
+     "hint": "What does each switch have to cross?",
+     "solution": "A user-level switch is a library call in user mode: save a few registers to one structure, load them from another, jump. A kernel-thread switch needs an interrupt or system call to enter kernel mode, the scheduler to pick a thread, and a return to user mode. The mode crossings and scheduler work cost far more than the register copy itself."
+    },
+    {
+     "q": "Under many-to-one, a program uses non-blocking I/O for every system call. Which limit of user threads does that remove, and which remains?",
+     "hint": "There were two limits.",
+     "solution": "It removes the **blocking** limit: no call blocks the kernel thread, so the library can switch to another user thread while data is not ready. The **parallelism** limit remains: there is still only one kernel thread, so only one core is used."
+    },
+    {
+     "q": "A runtime uses many-to-many with N kernel threads. Why is N usually set close to the number of cores rather than much larger or much smaller?",
+     "hint": "Think about idle cores and switching.",
+     "solution": "With N smaller than the cores, some cores sit idle, so parallelism is wasted. With N much larger, extra kernel threads compete for the same cores and the kernel switches between them, adding overhead the runtime was designed to avoid. Near the core count, every core can run user code and almost all switching happens cheaply in user space. Runtimes temporarily exceed N when kernel threads are stuck in blocking calls."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between a user-level thread and a kernel-level thread?",
+     "a": "A kernel-level thread is known to and scheduled by the kernel, so it can run on any core and block on its own without stopping others; creating and switching it needs kernel involvement. A user-level thread is managed by a library or runtime in user space; switching is a cheap function call, but the kernel only sees the kernel thread it runs on. So user threads on one kernel thread cannot run in parallel, and a blocking system call by one stops all of them."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why did mainstream operating systems settle on the one-to-one threading model?",
+     "a": "It is simple and correct by construction: every thread gets true parallelism and independent blocking, and the kernel scheduler sees all threads, so priorities and fairness work. Hardware made kernel threads cheap enough that the speed advantage of user threads mattered less for typical counts of hundreds or thousands of threads. Many-to-many implementations in the past were complex and had hard bugs around signals and blocking. The cost of one-to-one is per-thread kernel memory, so it suits thousands of threads, not millions."
+    },
+    {
+     "level": "senior",
+     "q": "How can a runtime with lightweight tasks multiplexed over a few OS threads stop one blocking call from stalling everything?",
+     "a": "Three techniques. First, make I/O non-blocking: the runtime registers the socket with an event mechanism such as epoll, parks the task and resumes it when ready, so the OS thread never blocks. Second, for calls that must block, such as some file operations or foreign code, the runtime detaches that OS thread from its run queue and lets another OS thread, new if needed, pick up the queue. Third, it runs a monitor that preempts long-running tasks. The caveat is that foreign code holding the OS thread still escapes the scheduler."
+    }
+   ],
+   "remember": [
+    "The kernel schedules only the threads it can see.",
+    "User-level threads switch fast but share one kernel thread: no parallelism, one block stops all.",
+    "Many-to-one, one-to-one, many-to-many: mainstream OS thread libraries use one-to-one.",
+    "Language runtimes with millions of tasks use many-to-many over about one kernel thread per core."
+   ]
+  },
+  "posix-threads": {
+   "first_principles": "Every Unix-like system once had its own thread interface, so threaded C code written for one system did not compile on another. The POSIX standard fixed one portable set of calls, **pthreads**, that every conforming system provides. It had to work for C, which has no closures and no garbage collection, so the design is deliberately minimal: a thread runs a function that takes one `void *` and returns one `void *`, and the program must explicitly say whether it will wait for the thread (**join**) or let it clean up after itself (**detach**).\n\nWithout join or detach, the system would never know when it can free a finished thread's record and stack, and the program would have no defined moment when a thread's result is ready. Those two rules, plus careful ownership of the argument pointer, are most of what makes pthread code correct.",
+   "intuition": "Think of `pthread_create` as **handing a sealed envelope to a courier**: the envelope is the `void *arg`, the courier is the new thread, and the job is the function. You keep a receipt, the `pthread_t`. `pthread_join` is waiting at the door with the receipt until the courier comes back with a reply envelope. `pthread_detach` is saying \"no reply needed, go home when done\". The two classic bugs fit the picture: changing the envelope's contents after handing it over (the loop-variable bug), and a courier replying with a note written on a whiteboard that gets wiped (returning a pointer to a local).",
+   "steps": [
+    "**Write the thread function.** Its shape is fixed: `void *fn(void *arg)`. Cast `arg` to the real type inside. To pass several values, define a struct, fill one per thread and pass its address. The function's return value, also a `void *`, is the thread's result.",
+    "**Start it with `pthread_create(&tid, NULL, fn, arg)`.** The second argument is an attribute object; `NULL` means defaults (joinable, default stack size). It returns **0 on success or an error number**; pthread calls report errors by return value, not through `errno`. After the call, the new thread and the caller run in an unspecified order.",
+    "**Keep the argument alive and unchanging.** The new thread may read `*arg` long after `pthread_create` returns. Passing `&i` of a loop counter lets every thread see whatever `i` is when it gets around to reading it. Give each thread its own slot, such as `&args[i]`, or pass a small integer cast into the pointer itself.",
+    "**Collect the result with `pthread_join(tid, &ret)`.** It blocks until that thread ends, stores its return value in `ret`, and releases the thread's resources. Anything the thread wrote before ending is visible to the joiner afterwards, so join is also a synchronization point. Return heap memory or a pointer into the caller's data, never the address of the thread's own local.",
+    "**Or detach it with `pthread_detach(tid)`.** A detached thread frees its resources when it ends, and you may no longer join it. Use this for fire-and-forget work. Each thread must be joined or detached exactly once; a joinable thread that is never joined keeps its record until the process ends, like a zombie process.",
+    "**Mind how the program ends.** Returning from `main` calls `exit`, which ends the whole process and every thread in it. Calling `pthread_exit` from `main` instead ends only the main thread; the process lives until the last thread finishes. Build with `-pthread` so the compiler and linker use the thread-safe library."
+   ],
+   "examples": [
+    {
+     "title": "Splitting a sum across four threads",
+     "level": "basic",
+     "problem": "Sum the numbers 1 to 100 with 4 threads, each summing 25 numbers. Pass each thread its range in a struct, store the partial sum in the same struct, and print the parts and the total.",
+     "solution": "Each thread gets its own struct, so no two threads share an argument. The ranges and their sums, using n(first+last)/2 with n = 25:\n\n- 1..25: 25 x 26 / 2 = **325**\n- 26..50: 25 x 76 / 2 = **950**\n- 51..75: 25 x 126 / 2 = **1575**\n- 76..100: 25 x 176 / 2 = **2200**\n\nTotal 325 + 950 + 1575 + 2200 = **5050**, matching 100 x 101 / 2. Each thread writes only its own struct, so no lock is needed, and `pthread_join` guarantees the writes are visible to `main` before it reads them.",
+     "code": {
+      "lang": "c",
+      "src": "#include <pthread.h>\n#include <stdio.h>\nstruct job { int first, last; long sum; };\nstatic void *partial(void *arg) {\n    struct job *j = arg;\n    j->sum = 0;\n    for (int x = j->first; x <= j->last; x++) j->sum += x;\n    return NULL;\n}\nint main(void) {\n    pthread_t t[4];\n    struct job jobs[4];\n    for (int i = 0; i < 4; i++) {\n        jobs[i].first = i * 25 + 1;\n        jobs[i].last = (i + 1) * 25;\n        if (pthread_create(&t[i], NULL, partial, &jobs[i]) != 0) return 1;\n    }\n    long total = 0;\n    for (int i = 0; i < 4; i++) {\n        pthread_join(t[i], NULL);\n        printf(\"%d..%d = %ld\\n\", jobs[i].first, jobs[i].last, jobs[i].sum);\n        total += jobs[i].sum;\n    }\n    printf(\"total = %ld\\n\", total);\n    return 0;\n}\n",
+      "output": "1..25 = 325\n26..50 = 950\n51..75 = 1575\n76..100 = 2200\ntotal = 5050"
+     }
+    },
+    {
+     "title": "What can this print?",
+     "level": "exam",
+     "problem": "```c\nvoid *show(void *p) { printf(\"%d\\n\", *(int *)p); return NULL; }\nint main(void) {\n    pthread_t t[3];\n    for (int i = 0; i < 3; i++) pthread_create(&t[i], NULL, show, &i);\n    for (int i = 0; i < 3; i++) pthread_join(t[i], NULL);\n}\n```\nThe programmer expects 0, 1, 2 in some order. What can actually be printed, and how do you fix it?",
+     "solution": "All three threads receive the **same address**, `&i`. Each reads `i` whenever it happens to run:\n\n- If each thread runs before the loop advances: 0, 1, 2.\n- If they all run after the loop ends: 3, 3, 3 (the loop stops when `i` becomes 3).\n- Anything in between, such as 1, 2, 3 or 0, 3, 3.\n\nWorse, the first loop's `i` goes out of scope once that loop ends, so reading it afterwards is undefined behaviour. The output is unpredictable.\n\n**Fix:** give each thread its own stable value. Either `int args[3]` with `args[i] = i` and pass `&args[i]`, or pass the value itself: `pthread_create(&t[i], NULL, show, (void *)(intptr_t)i)` and read it with `(int)(intptr_t)p`."
+    },
+    {
+     "title": "pthread_exit in main keeps the process alive",
+     "level": "tricky",
+     "problem": "`main` starts a worker that sleeps 100 ms and then prints, and `main` does not join it. Compare `return 0;` at the end of `main` with `pthread_exit(NULL);`. What is printed in the second case?",
+     "solution": "With `return 0;`, `main` returns, the C runtime calls `exit`, and the whole process ends after about 0 ms: the worker is killed during its sleep and **never prints**.\n\nWith `pthread_exit(NULL);` only the main thread ends. The process keeps running until its last thread ends, so the worker wakes and prints. Output:\n\n1. `main: leaving` (printed at once)\n2. `worker: done` (printed about 100 ms later)\n\nThen the process exits with status 0. Joining is still the clearer choice, because it shows the reader exactly when the work is complete.",
+     "code": {
+      "lang": "c",
+      "src": "#define _POSIX_C_SOURCE 200809L\n#include <pthread.h>\n#include <stdio.h>\n#include <time.h>\nstatic void *worker(void *arg) {\n    (void)arg;\n    struct timespec ts = {0, 100000000};  /* 100 ms */\n    nanosleep(&ts, NULL);\n    printf(\"worker: done\\n\");\n    return NULL;\n}\nint main(void) {\n    pthread_t t;\n    pthread_create(&t, NULL, worker, NULL);\n    printf(\"main: leaving\\n\");\n    fflush(stdout);\n    pthread_exit(NULL);  /* only the main thread ends */\n}\n",
+      "output": "main: leaving\nworker: done"
+     }
+    }
+   ],
+   "exam_angle": "Questions come as **code to read**. The common forms: predict the output of create and join code (remember that order between threads is unspecified unless joins or locks force it); spot the bug in passing `&i` from a loop; spot returning the address of a local from the thread function; and say what happens when `main` returns before the threads end (all are killed). Definition questions ask for the signature `void *(*)(void *)`, the meaning of join versus detach, and how a thread passes back a value. A detail examiners use: pthread functions return an **error number** and do not set `errno`. Have ready: join waits and collects, detach frees itself, and every thread needs exactly one of the two.",
+   "practice": [
+    {
+     "q": "Write the prototype of a thread function and the `pthread_create` call that starts it with an `int` argument stored in `arg_value`.",
+     "hint": "One pointer in, one pointer out.",
+     "solution": "`void *work(void *arg);` and `pthread_create(&tid, NULL, work, &arg_value);` where `tid` is a `pthread_t`. Inside, read it with `int n = *(int *)arg;`. `arg_value` must stay alive and unchanged until the thread has read it."
+    },
+    {
+     "q": "A thread function ends with `int r = 42; return &r;`. The joiner prints `*(int *)ret`. Why is this wrong, and give a correct version.",
+     "hint": "Where does `r` live?",
+     "solution": "`r` lives in the thread's stack frame, which is gone once the thread returns, so the joiner reads freed stack memory: undefined behaviour. Correct: `int *r = malloc(sizeof *r); *r = 42; return r;` and the joiner calls `free` after using it. Alternatives: write into a struct the caller passed in, or for small integers return `(void *)(intptr_t)42`."
+    },
+    {
+     "q": "A program creates 3 joinable threads, joins 2 of them, and then `main` returns. What happens to the third thread, and what resource issue would arise if the program instead ran forever creating threads this way?",
+     "hint": "Neither joined nor detached.",
+     "solution": "When `main` returns, `exit` ends the process, so the third thread is killed wherever it is. If the program ran forever and kept leaving threads unjoined, each finished-but-unjoined thread would keep its record (and in many implementations its stack) until joined, so memory and thread slots leak, much like zombie processes. Join or detach every thread."
+    },
+    {
+     "q": "`pthread_create` returns 11 on a Linux system. What does that mean, how should code report it, and why is printing `strerror(errno)` the wrong way?",
+     "hint": "Where does a pthread call put its error?",
+     "solution": "11 is `EAGAIN`: the system lacked resources to create another thread, often a thread-count or memory limit. Pthread calls **return** the error number and do not set `errno`, so report it with `strerror(rc)` where `rc` is the return value. `errno` may hold an unrelated older value, so `strerror(errno)` could print a misleading message."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between joining and detaching a POSIX thread?",
+     "a": "Joining means another thread calls `pthread_join`, blocks until the target thread finishes, receives its return value and lets the system release its resources. Detaching with `pthread_detach` says nobody will ever join it, so its resources are freed automatically when it ends, and its return value is discarded. Each thread must be joined or detached exactly once. I join when I need the result or need to know the work is complete, for example before shutdown; I detach long-lived background work whose completion I track some other way."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do you pass several arguments to a pthread and get a result back safely?",
+     "a": "Put the inputs in a struct, give each thread its own instance, for example one element of an array, and pass its address as the `void *` argument. The thread writes its result into a field of the same struct or returns a heap pointer. The caller reads the results only after `pthread_join`, which guarantees the thread's writes are visible. The struct must outlive the thread, so not a local of a function that returns before the join, and it must not be reused for another thread while still in use."
+    },
+    {
+     "level": "senior",
+     "q": "A C service occasionally prints the wrong customer ID in logs from worker threads. The code passes `&request.id` from the accept loop to `pthread_create`. What is happening and how would you fix it?",
+     "a": "The accept loop reuses `request` for the next connection, so by the time a worker reads `*arg`, the loop may already have overwritten the id. It is a classic shared-argument race: timing-dependent, so it shows up only under load. The fix is ownership transfer: allocate a fresh struct per request with `malloc`, fill it, pass that pointer, and have the worker free it when done. Under high load I would also move to a bounded thread pool with a queue, which removes per-request thread creation entirely."
+    }
+   ],
+   "remember": [
+    "Thread function: `void *fn(void *arg)`; one pointer in, one pointer out.",
+    "Every thread is joined or detached exactly once.",
+    "Give each thread its own stable argument; never `&i` from a loop.",
+    "Return heap data or write into caller-owned memory, never the address of a local.",
+    "Returning from `main` ends every thread; pthread calls return error numbers instead of setting `errno`."
+   ]
+  },
+  "thread-local-storage": {
+   "first_principles": "C library functions written before threads often kept state in globals: `errno` for the last error, a static buffer for `strtok` or `ctime`, a seed for `rand`. With one thread this is fine. With many, thread A's failing `open` would set the global `errno`, and before A could read it, thread B's successful call might change it. The program would report the wrong error.\n\nPassing an extra parameter through every function would fix it but would break every existing caller. **Thread-local storage** (TLS) solves it without changing code: declare the variable like a global, and the system silently gives each thread its own copy. Same name, separate storage. The price is memory for every thread and slightly more work to compute each access, and it is useless for anything threads must share.",
+   "intuition": "Think of hotel rooms that all have a minibar at the same spot, labelled \"minibar\". Every guest (thread) says \"the minibar\" and means the one in their own room. Nobody needs to lock it, because nobody else can reach it, and what one guest drinks does not change another's. The hotel (the runtime) finds the right room from the guest's key card, which is like the special CPU register pointing at each thread's block. When a guest checks out, that room's minibar is cleared.",
+   "steps": [
+    "**Start from the problem variable.** A global is one variable for the whole process. Some globals really mean \"state of the current thread\", such as the last error or a per-thread buffer. Making them shared forces locks or causes wrong answers.",
+    "**Declare it thread-local.** In C11 write `_Thread_local int x;` (or `thread_local` after including `threads.h`); GCC and Clang also accept `__thread`; C++ uses `thread_local`. Each thread now has its own `x`, starting at the declared initial value, not at the creating thread's current value.",
+    "**Know how it is found.** Each thread has a small block of TLS data. On x86-64 Linux the `fs` segment register points to the current thread's block, so the compiler turns `x` into \"the value at `fs` plus a fixed offset\". In shared libraries the lookup can take a function call, so TLS access may cost a little more than a normal global.",
+    "**Use the API form when you need dynamic keys.** POSIX provides `pthread_key_create(&key, destructor)`, then `pthread_setspecific(key, ptr)` and `pthread_getspecific(key)`. The optional destructor runs when a thread exits with a non-NULL value, so per-thread heap buffers can be freed. Higher-level languages offer the same idea, for example `threading.local()` in Python.",
+    "**Recognize the good uses.** `errno` is the textbook case. Others: a per-thread random number generator so threads do not contend on one seed, per-thread counters summed at the end to avoid a hot lock, a per-thread scratch buffer, and the current request ID for log lines.",
+    "**Recognize the limits.** Thread-local data cannot pass information between threads. It persists for the thread's whole life, so in a **thread pool** a value set by one task is still there when the next task runs on that thread; clear it at the end of each task. And every thread pays for every TLS variable, so large thread-local arrays multiply quickly."
+   ],
+   "examples": [
+    {
+     "title": "A request ID per thread",
+     "level": "basic",
+     "problem": "Three worker threads each handle one request and log through a helper that reads `ctx.request_id` from a `threading.local()` object. What does each log line show, and what does the main thread see?",
+     "solution": "Each worker sets its own `ctx.request_id`, so the helper prints that worker's ID even though it never receives it as a parameter. The main thread never set the attribute, so it falls back to `\"none\"`.\n\nThe list is sorted before printing because the three threads may finish in any order.",
+     "code": {
+      "lang": "python",
+      "src": "import threading\nctx = threading.local()\nlines = []\ndef log(msg):\n    lines.append(f\"[{getattr(ctx, 'request_id', 'none')}] {msg}\")\ndef handle(rid):\n    ctx.request_id = rid\n    log(\"handled\")\nts = [threading.Thread(target=handle, args=(f\"req-{n}\",)) for n in (7, 8, 9)]\nfor t in ts: t.start()\nfor t in ts: t.join()\nfor line in sorted(lines):\n    print(line)\nlog(\"main thread\")\nprint(lines[-1])\n",
+      "output": "[req-7] handled\n[req-8] handled\n[req-9] handled\n[none] main thread"
+     }
+    },
+    {
+     "title": "Thread-local versus shared counters",
+     "level": "exam",
+     "problem": "Three threads each increment a thread-local counter 1,000 times and also add 1 to a shared total under a mutex each time. Each thread then stores its local counter in a results array. What are the three local values and the shared total?",
+     "solution": "Each thread has its own `mine`, starting at 0, and increments it 1,000 times: **1000, 1000, 1000**. The shared `total` is one variable incremented by all three: 3 x 1,000 = **3000**. The mutex prevents lost updates on `total`; `mine` needs no lock because no other thread can touch it.\n\nA common design is to use only the thread-local counters during the hot loop and add them to the total once at the end: three locked additions instead of 3,000.",
+     "code": {
+      "lang": "c",
+      "src": "#include <pthread.h>\n#include <stdio.h>\nstatic _Thread_local int mine = 0;\nstatic int total = 0;\nstatic int results[3];\nstatic pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;\nstatic void *work(void *arg) {\n    long id = (long)arg;\n    for (int i = 0; i < 1000; i++) {\n        mine++;\n        pthread_mutex_lock(&lock);\n        total++;\n        pthread_mutex_unlock(&lock);\n    }\n    results[id] = mine;\n    return NULL;\n}\nint main(void) {\n    pthread_t t[3];\n    for (long i = 0; i < 3; i++) pthread_create(&t[i], NULL, work, (void *)i);\n    for (int i = 0; i < 3; i++) pthread_join(t[i], NULL);\n    printf(\"thread-local: %d %d %d\\n\", results[0], results[1], results[2]);\n    printf(\"shared total: %d\\n\", total);\n    printf(\"main's own copy: %d\\n\", mine);\n    return 0;\n}\n",
+      "output": "thread-local: 1000 1000 1000\nshared total: 3000\nmain's own copy: 0"
+     }
+    },
+    {
+     "title": "errno is per thread",
+     "level": "tricky",
+     "problem": "A worker thread calls `open` on a path that does not exist, then records `errno`. Meanwhile the main thread sets `errno = 0` before starting the worker. After joining, what does each thread see in `errno`?",
+     "solution": "`open` fails with `ENOENT` (\"no such file\"), which is 2 on Linux, and sets the **worker's** `errno`. In a threaded C library `errno` expands to a per-thread location, so the main thread's `errno` is untouched and still 0.\n\nIf `errno` were one shared global, the main thread could see 2 even though none of its own calls failed, and a thread could lose its own error code to another thread's call.",
+     "code": {
+      "lang": "c",
+      "src": "#include <errno.h>\n#include <fcntl.h>\n#include <pthread.h>\n#include <stdio.h>\nstatic int worker_errno;\nstatic void *work(void *arg) {\n    (void)arg;\n    if (open(\"/no/such/file\", O_RDONLY) < 0) worker_errno = errno;\n    return NULL;\n}\nint main(void) {\n    errno = 0;\n    pthread_t t;\n    pthread_create(&t, NULL, work, NULL);\n    pthread_join(t, NULL);\n    printf(\"worker errno = %d (ENOENT = %d)\\n\", worker_errno, ENOENT);\n    printf(\"main errno = %d\\n\", errno);\n    return 0;\n}\n",
+      "output": "worker errno = 2 (ENOENT = 2)\nmain errno = 0"
+     }
+    }
+   ],
+   "exam_angle": "Questions are usually short. **Definition**: what TLS is and why `errno` must be thread-local. **Prediction**: two or more threads increment a thread-local variable N times; each sees N, and a new thread starts from the declared initial value, not the creator's value. Compare with the same loop on a shared global, which can show lost updates. **Syntax recognition**: `_Thread_local`, `__thread`, `thread_local`, and the POSIX key functions. A trap: \"TLS can be used to send data to another thread\" is false. Another trap: confusing a thread-local variable with a local (stack) variable; a local lives for one call, a thread-local lives for the thread's whole life. Have ready the `errno` example.",
+   "practice": [
+    {
+     "q": "A thread-local `int n = 10;` is incremented 3 times by thread A. Thread A then creates thread B, which increments `n` once. What does each thread see?",
+     "hint": "What does a new thread start from?",
+     "solution": "A sees 10 + 3 = **13**. B starts from the declared initial value 10, not A's 13, so after one increment B sees **11**."
+    },
+    {
+     "q": "Why is `strtok` unsafe in threaded code, and how do the thread-safe alternatives fix it?",
+     "hint": "Where does it remember its position?",
+     "solution": "`strtok` keeps its position in a hidden static variable, so two threads tokenizing different strings overwrite each other's position. The alternative `strtok_r` takes an extra `char **saveptr` argument, so the caller stores the position. An implementation could also have used a thread-local variable, but an explicit argument additionally allows one thread to tokenize two strings at once."
+    },
+    {
+     "q": "A web server uses a pool of 8 worker threads. Each task sets a thread-local `current_user` and logs with it. A bug report shows a log line with the wrong user for an anonymous request. Explain.",
+     "hint": "Pool threads outlive tasks.",
+     "solution": "Pool threads are reused. An earlier task on the same thread set `current_user` to a real user. The anonymous request never set it, so the stale value from the previous task was still there. Fix: set the value at the start of every task (including to \"anonymous\") and clear it in a `finally` block or cleanup step at the end."
+    },
+    {
+     "q": "8 threads each increment a counter 10 million times. Version 1 uses one shared counter with a mutex per increment. Version 2 uses a thread-local counter and adds it to a shared total once at the end, under the mutex. How many lock operations does each version do, and which is faster?",
+     "hint": "Count lock and unlock pairs.",
+     "solution": "Version 1: 8 x 10,000,000 = **80,000,000** lock and unlock pairs, with heavy contention on one lock and one cache line. Version 2: **8** pairs, one per thread at the end. Version 2 is far faster, often by orders of magnitude, and gives the same total of 80,000,000. This is the per-thread accumulation pattern."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is thread-local storage and give a real example of where it is needed.",
+     "a": "Thread-local storage is a variable declared like a global but with one separate copy per thread, so each thread reads and writes only its own. The classic example is `errno`: system calls report errors through it, and if it were shared, a call in one thread could overwrite the error another thread is about to read. Other uses are per-thread random generators, scratch buffers and a request ID for logging. It needs no locks, but it costs memory per thread and cannot be used to share data."
+    },
+    {
+     "level": "intermediate",
+     "q": "How would you use thread-local storage to reduce lock contention on a hot counter?",
+     "a": "Each thread increments its own thread-local counter in the hot path, with no lock and no shared cache line. Periodically, or when the thread finishes, it adds its local count to the global total under a lock or with one atomic add. Readers that need an exact value sum the per-thread counts. This turns millions of contended operations into a handful. The trade-offs are that the global value is stale between flushes, and you must flush when threads exit, for example with a key destructor."
+    },
+    {
+     "level": "senior",
+     "q": "What can go wrong with thread-local state in a thread pool or async runtime?",
+     "a": "Pool threads are reused, so thread-local values leak from one task to the next unless each task resets them; that gives wrong user IDs or tenant data in logs, or worse, authorization checks. In async runtimes a single logical request may resume on a different thread after each await, so thread-local context disappears or belongs to another request. The fixes are explicit context passing or task-local context that the runtime carries across suspensions, and strict set-and-clear around each task when thread-local storage is unavoidable."
+    }
+   ],
+   "remember": [
+    "Thread-local: declared once, one private copy per thread, no locks needed.",
+    "A new thread starts from the declared initial value, not its creator's value.",
+    "`errno` is per thread; that is why threaded C code can trust it.",
+    "TLS cannot pass data between threads; in pools, reset it per task."
+   ]
+  },
+  "thread-pools-and-event-loops": {
+   "first_principles": "The simplest server starts a new thread for each connection. It works until load grows: thread creation costs time on every request, each thread reserves a stack, and with thousands of threads the CPU spends more and more time switching. Under a burst the server can create threads until memory runs out and fall over.\n\nTwo ideas fixed this. A **thread pool** creates a fixed number of workers once and feeds them from a queue, so the cost of creation disappears and the number of threads, and therefore memory, is bounded. An **event loop** notices that most connections are idle, waiting for the network, and handles all of them with one thread that asks the OS which ones are ready. Each design trades something: pools need careful sizing and queue limits, and event loops demand that no handler ever blocks.",
+   "intuition": "A **thread pool** is a bank with a fixed number of tellers and one queue. Customers do not get a personal teller; they wait in line, and a free teller calls the next one. Hiring a teller per customer would be absurd. An **event loop** is a single waiter in a restaurant: he does not stand at one table while its customers read the menu; he walks the room, serves whichever table has raised a hand, and moves on. He can serve fifty tables, unless one table asks him to wait in the kitchen, and then everyone waits.",
+   "steps": [
+    "**Measure the cost of thread-per-request.** Each request pays for thread creation and destruction, and each live thread holds a stack and a kernel record. With more runnable threads than cores, the scheduler time-slices them, which wastes time on switches and cache misses. There is also no upper limit, so a traffic spike becomes a memory spike.",
+    "**Build a pool.** Create N worker threads at start-up. Put incoming work items in a shared **queue** protected by a lock, with a condition variable so idle workers sleep until work arrives. Each worker loops: take an item, run it, repeat. Creation cost is paid once and the thread count is fixed at N.",
+    "**Size the pool.** For CPU-bound tasks, N about equal to the number of cores keeps every core busy without extra switching. For tasks that wait, a common rule is N = cores x (1 + wait time / compute time), so that while some workers wait, others compute. Measure, because real tasks are mixed.",
+    "**Bound the queue.** If work arrives faster than workers finish it, an unbounded queue grows until memory runs out. A bounded queue gives **back-pressure**: when it is full, the server rejects, delays or slows the producer, which turns overload into a visible error instead of a crash.",
+    "**Build an event loop for I/O-heavy work.** One thread registers every socket with the kernel and calls a readiness function: `select` and `poll` scan the whole list each call, while Linux `epoll` returns only the ready ones, so its cost grows with activity rather than with the number of connections. For each ready socket the loop runs a short **non-blocking** handler, then waits again.",
+    "**Respect the one rule of event loops.** A handler that blocks, by sleeping, reading a slow file or doing long computation, stops the loop and every connection with it. So real systems combine the two ideas: an event loop for network waiting, plus a thread pool to which blocking or CPU-heavy work is handed, with the result posted back to the loop."
+   ],
+   "examples": [
+    {
+     "title": "Four waits on two workers",
+     "level": "basic",
+     "problem": "Four tasks each wait 0.1 s (like a network call). How long do they take one after another, and with a pool of 2 workers?",
+     "solution": "Serially: 4 x 0.1 = **0.4 s**. With 2 workers, tasks 1 and 2 run together for 0.1 s, then tasks 3 and 4 for another 0.1 s: **0.2 s**. Results still come back in submission order, because `map` returns them in the order of its inputs, even if they finish in a different order.\n\nThe elapsed times are rounded to one decimal place so the output does not depend on tiny scheduling delays.",
+     "code": {
+      "lang": "python",
+      "src": "import time\nfrom concurrent.futures import ThreadPoolExecutor\ndef task(n):\n    time.sleep(0.1)\n    return n * n\nstart = time.monotonic()\nserial = [task(n) for n in range(4)]\nprint(\"serial:\", serial, round(time.monotonic() - start, 1), \"s\")\nstart = time.monotonic()\nwith ThreadPoolExecutor(max_workers=2) as pool:\n    pooled = list(pool.map(task, range(4)))\nprint(\"pool of 2:\", pooled, round(time.monotonic() - start, 1), \"s\")\n",
+      "output": "serial: [0, 1, 4, 9] 0.4 s\npool of 2: [0, 1, 4, 9] 0.2 s"
+     }
+    },
+    {
+     "title": "How many workers?",
+     "level": "exam",
+     "problem": "A machine has 8 cores. (a) Tasks are pure computation. (b) Each task computes for 10 ms and then waits 90 ms for a database. Using N = cores x (1 + wait/compute), how many workers for each? (c) Case (b) receives 400 tasks per second. Can 80 workers keep up?",
+     "solution": "(a) wait/compute = 0, so N = 8 x 1 = **8** workers.\n\n(b) wait/compute = 90 / 10 = 9, so N = 8 x (1 + 9) = **80** workers. While one worker waits 90 ms, nine others can use its core.\n\n(c) Each task occupies a worker for 10 + 90 = 100 ms, so one worker finishes 10 tasks per second and 80 workers finish **800** per second. The CPU needs 400 x 10 ms = 4 core-seconds per second, half of the 8 cores. So yes, with headroom. At 1,000 tasks per second the workers could do only 800 per second, the queue would grow without limit, and a bounded queue would start rejecting.",
+     "code": {
+      "lang": "python",
+      "src": "cores, compute_ms, wait_ms = 8, 10, 90\nn = cores * (1 + wait_ms / compute_ms)\nper_worker = 1000 / (compute_ms + wait_ms)\nprint(\"cpu-bound workers:\", cores)\nprint(\"mixed workers:\", int(n))\nprint(\"capacity per second:\", int(n * per_worker))\nprint(\"cores needed at 400/s:\", 400 * compute_ms / 1000)\n",
+      "output": "cpu-bound workers: 8\nmixed workers: 80\ncapacity per second: 800\ncores needed at 400/s: 4.0"
+     }
+    },
+    {
+     "title": "One blocking handler stalls the loop",
+     "level": "tricky",
+     "problem": "Two coroutines A and B each print a step, pause 10 ms, and print another step. Run them on one event loop, first pausing with `await asyncio.sleep` and then with `time.sleep`. What order is printed each time?",
+     "solution": "With `await asyncio.sleep(0.01)` each coroutine hands control back to the loop while it waits, so the loop runs the other: **A0, B0, A1, B1**.\n\nWith `time.sleep(0.01)` the coroutine blocks the loop's only thread and never yields. A runs to completion before B starts: **A0, A1, B0, B1**. In a server, B would be another client whose response is delayed by every blocking call A makes. One `time.sleep` or synchronous file read in a handler is enough to stall all connections.",
+     "code": {
+      "lang": "python",
+      "src": "import asyncio, time\nasync def polite(name):\n    for i in range(2):\n        print(f\"{name}{i}\")\n        await asyncio.sleep(0.01)\nasync def rude(name):\n    for i in range(2):\n        print(f\"{name}{i}\")\n        time.sleep(0.01)\nasync def main():\n    print(\"await asyncio.sleep:\")\n    await asyncio.gather(polite(\"A\"), polite(\"B\"))\n    print(\"time.sleep:\")\n    await asyncio.gather(rude(\"A\"), rude(\"B\"))\nasyncio.run(main())\n",
+      "output": "await asyncio.sleep:\nA0\nB0\nA1\nB1\ntime.sleep:\nA0\nA1\nB0\nB1"
+     }
+    }
+   ],
+   "exam_angle": "Expect **design-choice** questions: given a workload (many idle connections, heavy computation, a few long jobs), pick thread-per-request, a pool or an event loop and justify it. Know the benefits of a pool: no per-request creation, bounded resources, back-pressure. Numeric questions ask for a pool size from the core count and the ratio of waiting to computing, or for throughput: workers divided by time per task. For event loops, know the steps (register, wait for readiness, run short handlers, repeat), the names `select`, `poll` and `epoll`, and the trap: a blocking call inside a handler freezes every client. Have ready: pools bound threads; event loops avoid them, but only if nothing blocks.",
+   "practice": [
+    {
+     "q": "Give three costs of creating one thread per request that a pool avoids.",
+     "hint": "Time, memory and scheduling.",
+     "solution": "1. **Creation and teardown time** on every request. 2. **Memory**: each live thread holds a stack and kernel bookkeeping, with no upper limit under a burst. 3. **Scheduling overhead**: far more runnable threads than cores means frequent context switches and cache misses. A pool pays creation once and caps the count."
+    },
+    {
+     "q": "A pool has 4 workers and each task takes 50 ms of pure computation on a 4-core machine. What is the maximum throughput in tasks per second? What happens if 100 tasks per second arrive?",
+     "hint": "One worker finishes 1000/50 tasks per second.",
+     "solution": "Each worker does 1000 / 50 = 20 tasks per second, so 4 workers do **80 per second**. At 100 per second the queue grows by 20 tasks every second. With an unbounded queue, latency and memory rise without limit; with a bounded queue, the excess is rejected or the senders are slowed. Adding workers does not help here, since all 4 cores are already busy."
+    },
+    {
+     "q": "Why does `epoll` scale better than `select` for 50,000 connections of which only 20 are active at any moment?",
+     "hint": "What does each call have to scan?",
+     "solution": "`select` (and `poll`) receive the whole list of 50,000 descriptors on every call, and the kernel checks all of them, so each call costs work proportional to 50,000 even when 20 are ready. `epoll` keeps the interest list inside the kernel, registered once, and returns only the ready descriptors, so each call costs roughly proportional to the 20 active ones. `select` also has a fixed limit on descriptor numbers on many systems, commonly 1024."
+    },
+    {
+     "q": "An event-loop server must resize uploaded images, which takes 200 ms of CPU each. Describe a design that keeps other clients responsive.",
+     "hint": "Where should the CPU work run?",
+     "solution": "Keep the event loop for network I/O only. When an upload completes, submit the resize to a **separate pool** of worker threads or processes sized near the core count, and return to the loop at once. When the worker finishes, it posts the result back to the loop, which sends the response. A bounded queue in front of the pool rejects or delays uploads when resizing cannot keep up. Done inside the handler, every resize would freeze all clients for 200 ms."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is a thread pool and why would you use one?",
+     "a": "A thread pool is a fixed set of worker threads created once that take tasks from a shared queue, run them and go back for more. It avoids paying thread creation per task, caps the number of threads so memory and switching stay bounded, and with a bounded queue gives back-pressure under overload. For example, a server with 8 cores might run 8 workers for CPU-heavy work. The trade-offs are choosing the size and handling a full queue, and long blocking tasks can tie up every worker."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do you choose the size of a thread pool?",
+     "a": "Start from the work's nature. For CPU-bound tasks, about the number of cores, perhaps plus one. For tasks that wait, use cores times one plus the ratio of wait time to compute time: with 8 cores, 10 ms of computing and 90 ms of waiting, about 80. Then measure throughput and latency under realistic load and adjust, because real tasks are mixed. Also watch downstream limits: 80 workers each holding a database connection need a pool of 80 connections, which the database must allow."
+    },
+    {
+     "level": "intermediate",
+     "q": "Explain how an event loop serves thousands of connections with one thread.",
+     "a": "The loop registers every socket with a kernel readiness mechanism such as epoll, then blocks in one call until some sockets are ready to read or write. It runs a short non-blocking handler for each ready one, which reads what is available, updates that connection's state and possibly queues a write, then returns to waiting. Idle connections cost only a small state object, not a thread. The catch is that handlers must never block or compute for long, since the loop is single-threaded; such work goes to a separate pool."
+    },
+    {
+     "level": "senior",
+     "q": "Your event-loop service shows latency spikes for all clients at once every few seconds. How would you find the cause?",
+     "a": "A spike that hits every client at once suggests the loop thread itself is blocked. I would turn on the runtime's slow-callback or blocked-loop detection, which logs any handler that runs longer than a threshold, and take stack samples during a spike. Common causes are a synchronous file or DNS call, a large JSON encode, logging that blocks on disk, or garbage-collection pauses. Fixes are making the call asynchronous, moving the work to a worker pool, or chunking large work so it yields between pieces."
+    }
+   ],
+   "remember": [
+    "A pool creates threads once, caps their number and feeds them from a queue.",
+    "Bound the queue: back-pressure beats running out of memory.",
+    "CPU-bound pool: about one worker per core; waiting tasks: cores x (1 + wait/compute).",
+    "An event loop serves many idle connections with one thread, but one blocking handler stalls all."
+   ]
+  }
+ }
+}

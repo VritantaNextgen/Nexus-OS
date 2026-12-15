@@ -1,0 +1,1186 @@
+{
+ "skill": "db.normal",
+ "topics": {
+  "anomalies": {
+   "first_principles": "Early business systems kept each record as one long line in a file: an order line carried the customer's name, address and the product's price, all copied in. Storage was the only worry. Then the data started to change. A customer moved, and somebody had to find every line that mentioned the old address; a product with no orders yet had nowhere to live; deleting the last order erased the customer. In 1970 the relational model gave a precise vocabulary for this, and the **normal forms** followed as rules that say which facts belong in which table. The cost of the cure is real: more tables, and joins to put the picture back together when you read. Normalization trades a little read effort for writes that cannot contradict themselves.",
+   "intuition": "Think of every table as a collection of **sentences** (facts), and ask one question of each sentence: *how many rows must I touch to change it?* \"DB is taught in room R1\" lives in every DB enrolment row, so changing it touches many rows. \"Ann takes DB\" lives in exactly one row. A well-designed table only holds sentences of the second kind. When a table answers \"many rows\" for some fact, that table is describing **two subjects at once** (students and courses here), and each anomaly is that second subject leaking through.",
+   "steps": [
+    "**Name the facts.** Read a row of `Enroll(student, course, instructor, room)` aloud: \"Ann takes DB; DB is taught by Rao; DB meets in R1.\" One row, three facts. Only the first is about the pair (student, course); the other two are about the course alone.",
+    "**Count the copies.** A fact about the course appears once per student enrolled. With 200 students in DB, the sentence \"DB meets in R1\" is stored 200 times. That copy count is the **redundancy**, and every anomaly below is a consequence of it.",
+    "**Update anomaly.** Changing a copied fact means changing every copy in one go. If any copy is missed (a failed batch, a `WHERE` clause that is too narrow), the table now holds two answers to one question, and nothing inside the table tells you which is right.",
+    "**Insertion anomaly.** A row needs a value for its key. The key here includes `student`, so a new course with no students cannot be recorded without inventing a student or storing NULL in a key column. A fact about one subject is blocked by the absence of the other.",
+    "**Deletion anomaly.** Deleting the last row about one subject deletes facts about the other. When the only student of OS leaves, the fact \"Lim teaches OS in R2\" disappears with that enrolment.",
+    "**Find the root cause and the cure.** All three anomalies come from one table holding facts about two subjects. Give each subject its own table, keyed by its own identifier: `Course(course, instructor, room)` and `Enrolled(student, course)`. Each fact then has exactly one home, and the shared column `course` lets a join rebuild the original view."
+   ],
+   "examples": [
+    {
+     "title": "Counting the rows one change must touch",
+     "level": "basic",
+     "problem": "In `Enroll` with Ann and Bo in DB and Cy in OS, the DB room moves to R7. How many rows must change in the wide table, and how many after the split into `Course` and `Enrolled`?",
+     "solution": "In the wide table the room is stored once per DB enrolment. Ann and Bo take DB, so **2 rows** must change. After the split the room lives in `Course`, one row per course, so **1 row** changes, whatever the number of students. The program asks the database itself: `changes()` reports how many rows the last statement modified.\n\nWith 200 DB students the wide table would need 200 changes, and a single missed row would be an update anomaly; the split design still needs 1.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE enroll(student TEXT, course TEXT, instructor TEXT, room TEXT);\nINSERT INTO enroll VALUES ('Ann','DB','Rao','R1'),('Bo','DB','Rao','R1'),('Cy','OS','Lim','R2');\nUPDATE enroll SET room = 'R7' WHERE course = 'DB';\nSELECT 'wide table rows changed', changes();\nCREATE TABLE course(course TEXT PRIMARY KEY, instructor TEXT, room TEXT);\nINSERT INTO course VALUES ('DB','Rao','R1'),('OS','Lim','R2');\nUPDATE course SET room = 'R7' WHERE course = 'DB';\nSELECT 'split table rows changed', changes();",
+      "output": "wide table rows changed|2\nsplit table rows changed|1"
+     }
+    },
+    {
+     "title": "The insertion anomaly meets a key constraint",
+     "level": "exam",
+     "problem": "`Enroll` has key `{student, course}`, both columns `NOT NULL`. The department wants to record the new course Networks (instructor Kay, room R3) before anyone enrols. What happens in the wide design, and in the split design?",
+     "solution": "1. In the wide design the new row would be `(NULL, 'Net', 'Kay', 'R3')`. The key column `student` cannot be NULL, so the database refuses the row. The program uses `INSERT OR IGNORE`, which skips a row that breaks a constraint instead of stopping, so we can count what got in: **0** Networks rows.\n2. The only ways around it are bad: invent a fake student such as `'TBA'` (a false fact that every count of students now includes) or drop the key.\n3. In the split design Networks goes into `Course`, whose key is `course` alone. It is stored at once: **1** row.\n\nThe insertion anomaly is not a missing feature; it is the key doing its job on a table that holds facts about two subjects.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE enroll(student TEXT NOT NULL, course TEXT NOT NULL, instructor TEXT, room TEXT, PRIMARY KEY(student, course));\nINSERT INTO enroll VALUES ('Ann','DB','Rao','R1');\nINSERT OR IGNORE INTO enroll VALUES (NULL,'Net','Kay','R3');\nSELECT 'wide: Net rows', COUNT(*) FROM enroll WHERE course = 'Net';\nCREATE TABLE course(course TEXT PRIMARY KEY, instructor TEXT, room TEXT);\nINSERT INTO course VALUES ('Net','Kay','R3');\nSELECT 'split: Net rows', COUNT(*) FROM course WHERE course = 'Net';",
+      "output": "wide: Net rows|0\nsplit: Net rows|1"
+     }
+    },
+    {
+     "title": "Spot all three in an unfamiliar table",
+     "level": "tricky",
+     "problem": "`Staff(emp_id, name, dept, dept_head)`, key `emp_id`. Each department has one head. Name one update, one insertion and one deletion anomaly, and the split that removes them.",
+     "solution": "The table describes two subjects: employees and departments. `dept_head` is a fact about the department, copied into every employee of that department.\n\n- **Update:** the Sales head changes. Every Sales employee row must be edited; missing one leaves two heads for Sales.\n- **Insertion:** a new department Legal with a head but no employees has no `emp_id` to sit under, so it cannot be stored.\n- **Deletion:** the last employee of Legal leaves; deleting that row loses who heads Legal.\n\nSplit: `Staff(emp_id, name, dept)` and `Dept(dept, dept_head)`. The trap is that the key here is a single column, so the redundancy is not a partial-key problem but a chain `emp_id → dept → dept_head`, which the 3NF topic names a transitive dependency."
+    }
+   ],
+   "exam_angle": "Questions come in three shapes. **Name the anomaly**: a scenario (\"a course cannot be added until a student enrols\") and four labels; match the verb: change = update, add = insertion, remove = deletion. **Find the anomalies in a table**: you are given a wide table and must point at the repeated fact and say what goes wrong when it changes. **Propose the split**: name the tables and their keys. The trap examiners set is to describe a slow query or a typing error and offer \"update anomaly\" as an option; an anomaly is a contradiction or a blocked or lost fact caused by **design**, never speed. Have one fact ready: every anomaly comes from storing a fact about one subject in a table keyed by another.",
+   "practice": [
+    {
+     "q": "`Book(isbn, title, publisher, publisher_city)`, key `isbn`. A publisher moves city. Which anomaly can appear?",
+     "hint": "Count how many rows store the publisher's city.",
+     "solution": "The city is stored once per book of that publisher. Changing it means editing every such row; missing one gives the publisher two cities. That is an **update anomaly**. Fix: `Publisher(publisher, publisher_city)` and `Book(isbn, title, publisher)`."
+    },
+    {
+     "q": "In `Enroll(student, course, instructor, room)`, the course Robotics is cancelled and its only student's row is deleted. Which fact is lost and which anomaly is this?",
+     "hint": "What else did that one row say?",
+     "solution": "The row also said who teaches Robotics and in which room. Those course facts vanish with the enrolment: a **deletion anomaly**. In the split design the `Course` row stays until someone deletes the course itself."
+    },
+    {
+     "q": "A shop table `Sale(sale_id, product_id, product_price, qty)` has 10 000 sales of product 7. The price of product 7 changes. How many rows hold the old price, and what should be stored on the sale instead, given that receipts must show the price paid?",
+     "hint": "Is the price on a sale the current price or the historical one?",
+     "solution": "**10 000** rows hold product 7's price. If the column means the *current* price, it is a copied fact and belongs only in `Product`: one row to change. But a receipt needs the price **at the time of sale**, which is a different fact (`sale_id → price_paid`) and correctly stays on the sale. The lesson: decide what fact a column states before calling it redundant. Rename it `price_paid`, keep it on `Sale`, and keep `current_price` in `Product`."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What problem is normalization solving, in one sentence, and can you give an example?",
+     "a": "It stops one fact from being stored in many rows, because copies can disagree. Example: if every order row carries the customer's address, an address change must touch every order, and a partial update leaves the customer with two addresses. Insertion and deletion anomalies come from the same cause: you cannot record a customer without an order, and deleting the last order loses the customer. Normalization gives each fact one home. The trade-off is more tables and more joins on read, which is acceptable for most transactional systems."
+    },
+    {
+     "level": "intermediate",
+     "q": "Is redundancy always a design error?",
+     "a": "No. Redundancy is a problem when the copies must stay equal and nothing enforces it. Two cases look like redundancy but are not: **historical facts**, such as the price or address on an invoice, which record what was true then and should not follow later changes; and **deliberate denormalization**, such as a cached total, where the copy is kept in sync by triggers or jobs and documented. The test I use is: if the original changes, must this copy change too? If yes and nothing guarantees it, it is an anomaly waiting to happen."
+    },
+    {
+     "level": "senior",
+     "q": "A team says they will keep a wide table and \"just be careful\" with updates. How do you respond?",
+     "a": "I would ask what enforces the care. Application code is written by many people over years; one missed `WHERE` clause or a crash mid-batch leaves contradictory rows, and nothing in the schema detects it. The database can only enforce rules it can see as keys and constraints. If the wide table is wanted for reading speed, I would keep the normalized tables as the source of truth and build the wide shape as a view or a materialized view refreshed from them. That keeps the fast read while the integrity rule lives in one place."
+    }
+   ],
+   "remember": [
+    "Every anomaly is one fact stored in many rows.",
+    "Update: copies disagree. Insertion: a fact cannot be stored alone. Deletion: one removal erases another fact.",
+    "The cure is one table per subject, each fact in one place.",
+    "Normalization rearranges data; it never removes information."
+   ]
+  },
+  "functional-dependencies": {
+   "first_principles": "To fix anomalies we must say precisely which facts belong to which subject. \"The room belongs to the course\" is a feeling; a design method needs a rule a machine could check. The **functional dependency** is that rule. Without it, splitting tables was judgement and argument: two designers could split the same table differently and neither could prove the other wrong. With FDs, every normal form becomes a precise test, and keys stop being guesses. The cost is that FDs come from the meaning of the data, not from the data itself, so someone must ask the business questions (\"can a course have two instructors?\") and write the answers down. Get an FD wrong and every later step inherits the mistake.",
+   "intuition": "Picture `X → Y` as a **lookup table** from X values to Y values, one answer per key. `course → room` means you could print a little dictionary: DB: R1, OS: R2. The FD holds exactly when such a dictionary can exist for every possible valid state of the table. Two rows with the same course and different rooms would need two entries under one word, which a dictionary forbids. So an FD is a promise that Y is a **function** of X, and the arrow points from the input to the output.",
+   "steps": [
+    "**The two-row test.** `X → Y` holds if any two rows that agree on every attribute of X also agree on every attribute of Y. Take rows (DB, Rao) and (DB, Rao): they agree on course and on instructor, fine. A third row (DB, Kim) agrees on course but not instructor, which breaks `course → instructor`.",
+    "**Left sides can be sets.** `{student, course} → grade`: knowing the student alone does not fix the grade, nor does the course alone, but the pair does. We write such a set without braces when it is clear, as `student course → grade`. The attributes on the left are the **determinant**.",
+    "**Trivial FDs.** If Y is a subset of X, `X → Y` holds in every table because two rows that agree on X agree on any part of X. `{course, room} → room` is **trivial**. Normal forms only care about **non-trivial** FDs, where the right side brings something new.",
+    "**Data can refute but never prove.** One pair of rows can show an FD is false. No number of rows can show it is true, because the next insert might break it. `name → emp_id` may hold today only because no two employees share a name yet. FDs are decided by asking about the rules of the world, then enforced by the schema.",
+    "**Keys are FDs.** If `X → every attribute` of R, X is a **superkey**: no two distinct rows can share X, since they would then agree on everything and be the same row. A minimal superkey is a **candidate key**. This is how FDs connect to the keys you declare.",
+    "**Read the arrow one way.** `course → room` does not give `room → course`: R1 might host DB in the morning and OS in the afternoon. Each direction is a separate business question and needs its own answer."
+   ],
+   "examples": [
+    {
+     "title": "Which FDs does this instance refute?",
+     "level": "basic",
+     "problem": "R(A, B, C) holds the rows (1, x, p), (1, x, q), (2, y, p), (3, x, p). For each of `A → B`, `A → C`, `B → A`, `C → B`, `A C → B` and `B C → A`, say whether the data refutes it.",
+     "solution": "Apply the two-row test, grouping rows by the left side.\n\n- `A → B`: A = 1 appears with B = x twice; A = 2 and A = 3 appear once. No conflict: **not refuted**.\n- `A → C`: A = 1 appears with C = p and C = q: **refuted**.\n- `B → A`: B = x appears with A = 1 and A = 3: **refuted**.\n- `C → B`: C = p appears with B = x and B = y: **refuted**.\n- `A C → B`: every (A, C) pair occurs once, so there is nothing to compare: **not refuted**.\n- `B C → A`: (x, p) appears with A = 1 and A = 3: **refuted**.\n\n\"Not refuted\" means only that these four rows are consistent with the FD. The program runs the same test mechanically.",
+     "code": {
+      "lang": "python",
+      "src": "rows = [(1, 'x', 'p'), (1, 'x', 'q'), (2, 'y', 'p'), (3, 'x', 'p')]\ncol = {'A': 0, 'B': 1, 'C': 2}\n\ndef refuted(left, right):\n    seen = {}\n    for r in rows:\n        k = tuple(r[col[a]] for a in left)\n        v = tuple(r[col[a]] for a in right)\n        if seen.setdefault(k, v) != v:\n            return True\n    return False\n\nfor left, right in [('A', 'B'), ('A', 'C'), ('B', 'A'), ('C', 'B'), ('AC', 'B'), ('BC', 'A')]:\n    print(f'{left} -> {right}:', 'refuted' if refuted(left, right) else 'not refuted')",
+      "output": "A -> B: not refuted\nA -> C: refuted\nB -> A: refuted\nC -> B: refuted\nAC -> B: not refuted\nBC -> A: refuted"
+     }
+    },
+    {
+     "title": "An FD that holds by luck",
+     "level": "tricky",
+     "problem": "`Emp(emp_id, name, dept)` has three rows with distinct names. A designer checks the data, finds `name → emp_id` never violated, and proposes `name` as the key. Show the danger in SQL.",
+     "solution": "1. The violation hunt groups by `name` and looks for more than one `emp_id`. With three distinct names, each group has one row, so the hunt returns nothing.\n2. That proves only that the **current** rows are consistent. The business rule (\"two people can share a name\") says the FD is false.\n3. Insert a second Ann. The same query now returns `Ann|2`: the FD is refuted.\n\nIf `name` had been declared the primary key, the second Ann could not be hired at all. Decide FDs from the rules of the domain; use the data only to find mistakes.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE emp(emp_id INTEGER PRIMARY KEY, name TEXT, dept TEXT);\nINSERT INTO emp VALUES (1,'Ann','Sales'),(2,'Bo','IT'),(3,'Cy','IT');\nSELECT 'violations before:', COUNT(*) FROM (SELECT name FROM emp GROUP BY name HAVING COUNT(DISTINCT emp_id) > 1);\nINSERT INTO emp VALUES (4,'Ann','IT');\nSELECT name, COUNT(DISTINCT emp_id) FROM emp GROUP BY name HAVING COUNT(DISTINCT emp_id) > 1;",
+      "output": "violations before:|0\nAnn|2"
+     }
+    },
+    {
+     "title": "From business rules to an FD list",
+     "level": "exam",
+     "problem": "A hospital rule book says: each patient has one date of birth; each ward has one sister in charge; a patient is in one ward per admission; each admission has an id. Relation: `Adm(adm_id, patient_id, dob, ward, sister)`. List the non-trivial FDs and the key.",
+     "solution": "Translate each sentence into an arrow, left side = the thing that fixes the value.\n\n1. One date of birth per patient: `patient_id → dob`.\n2. One sister per ward: `ward → sister`.\n3. One patient and one ward per admission: `adm_id → patient_id, ward`.\n4. Following the arrows from `adm_id`: patient_id then dob, ward then sister. So `adm_id → patient_id, dob, ward, sister`: everything. `adm_id` is a **superkey**, and as a single attribute it is minimal, so it is the **candidate key**.\n\nNot FDs: `patient_id → ward` (a patient can be readmitted to another ward) and `sister → ward` (unless the rules say a sister runs one ward only). The chains through `patient_id` and `ward` are exactly what later normal forms will split out."
+    }
+   ],
+   "exam_angle": "The commonest question gives a small table instance and asks which FDs **could** hold, or which **definitely do not**. Work column by column, group rows by the left side, and look for one conflicting pair. The trap is the word \"holds\": an instance can only show an FD is *violated* or *not violated*; the right answer is usually phrased as \"is satisfied by the instance\". A second form asks you to read FDs from English rules, where the trap is reversing the arrow. A third asks whether an FD is trivial. Have ready: `X → Y` is violated iff two rows agree on X and differ on Y.",
+   "practice": [
+    {
+     "q": "Is `{emp_id, dept} → dept` trivial or non-trivial?",
+     "hint": "Is the right side inside the left side?",
+     "solution": "**Trivial.** `dept` is part of the left side, so any two rows that agree on `{emp_id, dept}` agree on `dept`. Trivial FDs hold in every table and are ignored by the normal forms."
+    },
+    {
+     "q": "Rows of R(P, Q): (1, a), (2, a), (3, b). Which of `P → Q` and `Q → P` does the instance refute?",
+     "hint": "Group by the left side.",
+     "solution": "`P → Q`: each P value appears once, so it is **not refuted**. `Q → P`: Q = a appears with P = 1 and P = 2, so it is **refuted**. The instance cannot prove `P → Q`; it is only consistent with it."
+    },
+    {
+     "q": "Write the FDs for `Flight(flight_no, date, pilot, aircraft, aircraft_model)` under these rules: a flight number on a date has one pilot and one aircraft; an aircraft has one model. What is the key?",
+     "hint": "Start from what identifies one flight.",
+     "solution": "`flight_no date → pilot, aircraft` and `aircraft → aircraft_model`. From `{flight_no, date}` you reach pilot, aircraft and then aircraft_model, so it determines every attribute. Neither part alone does (a flight number flies every day; a date has many flights), so **`{flight_no, date}` is the candidate key**. `aircraft → aircraft_model` has a non-key left side, a sign that the model belongs in its own table."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is a functional dependency, and how would you check one against existing data?",
+     "a": "`X → Y` means any two rows with the same X values must have the same Y values. To check it against data I group by X and count distinct Y: `SELECT X FROM t GROUP BY X HAVING COUNT(DISTINCT Y) > 1`. Any row returned is a violation. An empty result does not prove the FD, though; it only shows the current data is consistent with it. The FD itself comes from the business rule, and once agreed I enforce it with a key or unique constraint so future data cannot break it."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do functional dependencies relate to primary keys and unique constraints?",
+     "a": "A key is an FD whose left side determines every column. Declaring `UNIQUE(X)` or `PRIMARY KEY(X)` makes the database enforce `X → all columns` in that table. Other FDs, like `zip → city` in a customer table, cannot be enforced by a key in that table because zip is not unique there. That is the practical point of normalization: move each FD into a table where its left side **is** a key, so the database enforces it for free. Otherwise you need triggers or application checks, which are easier to get wrong."
+    },
+    {
+     "level": "senior",
+     "q": "A data team infers FDs automatically from a large dataset. What would you warn them about?",
+     "a": "Inferred FDs are **candidate rules**, not facts. With enough columns, many FDs hold by coincidence, especially on small or skewed samples; a column with all distinct values determines everything. NULLs and dirty data also hide or invent dependencies. I would rank the discovered FDs, review each with a domain owner, and only then encode the confirmed ones as keys and constraints. Approximate FDs, ones that hold for 99% of rows, are useful for spotting data-quality problems rather than for schema design."
+    }
+   ],
+   "remember": [
+    "`X → Y`: same X, same Y, in every valid state of the table.",
+    "Data can disprove an FD; only the business rule can establish it.",
+    "A key is an FD whose left side determines every attribute.",
+    "The arrow runs one way: `X → Y` says nothing about `Y → X`."
+   ]
+  },
+  "armstrong": {
+   "first_principles": "Designers write down a handful of FDs, but the anomalies often hide in FDs nobody wrote: if order determines customer and customer determines city, then order determines city, and that hidden chain is what duplicates the city. We need a way to find **every** consequence of the FDs we listed, and to be sure we never invent a false one. In 1974 Armstrong gave three inference rules with exactly that property: they are **sound** (anything derived is true in every table satisfying the given FDs) and **complete** (anything true in all such tables can be derived). Before that, reasoning about FDs was informal. The cost is that the full set of derivable FDs, `F+`, grows exponentially, so in practice we use the rules to justify a cheaper algorithm: attribute closure.",
+   "intuition": "Treat each FD as a **one-way road** between groups of attributes, and the axioms as the only legal driving moves. **Reflexivity**: you can always reach anything you are already holding. **Augmentation**: you may carry extra passengers along a road, as long as they arrive with you. **Transitivity**: two roads end to end make a route. Every FD you can derive is a route built from these moves, and every route is a real consequence. Nothing else is allowed, which is why no false FD can sneak in.",
+   "steps": [
+    "**Reflexivity.** If Y ⊆ X then `X → Y`. Two rows that agree on all of X agree on any part of it. This produces only trivial FDs, but proofs need it, for example to start from `AB → A`.",
+    "**Augmentation.** If `X → Y`, then for any Z, `XZ → YZ`. Two rows that agree on XZ agree on X, hence on Y, and they agree on Z by assumption, so they agree on YZ. The same Z must be added to **both** sides.",
+    "**Transitivity.** If `X → Y` and `Y → Z`, then `X → Z`. Rows agreeing on X agree on Y (first FD), and so on Z (second FD). This chain rule is the source of the transitive dependencies that 3NF removes.",
+    "**Union, derived.** From `X → Y` and `X → Z`: augment the first with X to get `X → XY`; augment the second with Y to get `XY → YZ`; transitivity gives `X → YZ`. Every derived rule is a short chain of the three axioms like this.",
+    "**Decomposition and pseudotransitivity.** `X → YZ` gives `X → Y` (reflexivity `YZ → Y`, then transitivity). From `X → Y` and `WY → Z`: augment the first by W to get `WX → WY`, then transitivity gives `WX → Z`. These two save many lines in proofs.",
+    "**Why closure replaces F+.** `F+` holds every derivable FD; with n attributes there are about 4^n candidate FDs to consider. Instead, to test one FD `X → Y`, compute the attribute closure `X+` (the next topic). The axioms guarantee `X → Y` is in `F+` exactly when Y ⊆ `X+`. One cheap computation answers one question."
+   ],
+   "examples": [
+    {
+     "title": "A two-link chain, then union",
+     "level": "basic",
+     "problem": "F = { `A → B`, `B → C`, `C → D` }. Derive `A → D` and then `A → BCD`, naming the rule at each step.",
+     "solution": "1. `A → B` (given)\n2. `B → C` (given)\n3. `A → C` (transitivity, 1 and 2)\n4. `C → D` (given)\n5. `A → D` (transitivity, 3 and 4)\n6. `A → BC` (union, 1 and 3)\n7. `A → BCD` (union, 6 and 5)\n\nCheck with closure: start {A}; `A → B` adds B; `B → C` adds C; `C → D` adds D. `A+` = {A, B, C, D}, which contains B, C and D, so `A → BCD` is in `F+`. The proof and the closure agree, as soundness and completeness promise."
+    },
+    {
+     "title": "Prove pseudotransitivity from the axioms",
+     "level": "exam",
+     "problem": "Using only reflexivity, augmentation and transitivity, prove: if `X → Y` and `WY → Z` then `WX → Z`.",
+     "solution": "1. `X → Y` (given)\n2. `WX → WY` (augmentation of 1 by W: add W to both sides)\n3. `WY → Z` (given)\n4. `WX → Z` (transitivity of 2 and 3)\n\nFour lines, each citing one axiom. Examiners award marks per justified line, so name the rule and the lines it uses every time. A common lost mark: writing `WX → Y` at step 2, which adds W to the left only. That FD is true (augment then decompose), but it does not feed step 3, whose left side needs W **and** Y."
+    },
+    {
+     "title": "What follows, and what does not",
+     "level": "tricky",
+     "problem": "F = { `AB → C`, `C → D`, `D → A` } on R(A, B, C, D). Prove `BD → C`. Then decide whether `A → C` follows.",
+     "solution": "**Proof of `BD → C`:**\n1. `D → A` (given)\n2. `BD → AB` (augmentation of 1 by B)\n3. `AB → C` (given)\n4. `BD → C` (transitivity of 2 and 3)\n\n**Does `A → C` follow?** Compute `A+`: start {A}. `AB → C` needs B: no. `C → D` needs C: no. `D → A` needs D: no. So `A+` = {A}, and C is not in it. By completeness, no proof exists: `A → C` is **not** implied. A two-row table confirms it: (a, b1, c1, d1) and (a, b2, c2, d2) satisfies all of F yet has the same A with different C.\n\nThe program checks both closures.",
+     "code": {
+      "lang": "python",
+      "src": "F = [('AB', 'C'), ('C', 'D'), ('D', 'A')]\n\ndef closure(x):\n    r = set(x)\n    while True:\n        new = {c for l, rt in F if set(l) <= r for c in rt} - r\n        if not new:\n            return ''.join(sorted(r))\n        r |= new\n\nfor x, y in [('BD', 'C'), ('A', 'C')]:\n    c = closure(x)\n    print(f'{x}+ = {c}; {x} -> {y} implied: {set(y) <= set(c)}')",
+      "output": "BD+ = ABCD; BD -> C implied: True\nA+ = A; A -> C implied: False"
+     }
+    }
+   ],
+   "exam_angle": "Expect three forms. **Which FD follows from F?** with four options: compute the left side's closure for each option rather than hunting for proofs. **Prove an FD** step by step: every line must cite an axiom or a derived rule and the lines it uses. **Is a rule valid?**, often a false rule in disguise such as \"`XY → Z` gives `X → Z`\" or \"`X → Y` gives `Y → X`\"; refute it with a two-row counterexample. The trap examiners love is augmentation applied to one side only. Have ready: reflexivity, augmentation, transitivity are sound and complete; union, decomposition and pseudotransitivity are derived from them.",
+   "practice": [
+    {
+     "q": "From `A → BC`, derive `A → B` naming each rule.",
+     "hint": "Decomposition is itself a two-step proof.",
+     "solution": "1. `A → BC` (given). 2. `BC → B` (reflexivity, since B ⊆ BC). 3. `A → B` (transitivity of 1 and 2). This is the decomposition rule."
+    },
+    {
+     "q": "Is the rule \"if `AB → C` then `A → C`\" valid? Prove it or give a counterexample.",
+     "hint": "Find two rows that agree on A but not on C, while AB → C holds.",
+     "solution": "**Invalid.** Rows (a, b1, c1) and (a, b2, c2) over (A, B, C): the AB values differ, so `AB → C` is satisfied; A values are equal and C differ, so `A → C` fails. Removing an attribute from a left side is only safe when that attribute is extraneous, which must be checked."
+    },
+    {
+     "q": "F = { `A → B`, `BC → D`, `D → E` }. Prove `AC → E`.",
+     "hint": "Use pseudotransitivity or augment A → B by C.",
+     "solution": "1. `A → B` (given). 2. `AC → BC` (augmentation by C). 3. `BC → D` (given). 4. `AC → D` (transitivity 2, 3). 5. `D → E` (given). 6. `AC → E` (transitivity 4, 5). Check: `AC+` = {A, C} → add B → BC fires, add D → add E. E is present."
+    },
+    {
+     "q": "Is the rule \"if `X → Z` and `Y → Z` then `XY → Z`\" sound? Prove it or refute it, and compare it with union.",
+     "hint": "Try augmentation on X → Z.",
+     "solution": "It is sound, but it is a different rule. Proof: `X → Z` (given); augment by Y: `XY → YZ`; decomposition: `XY → Z`. It only needs one of the two premises, which shows it adds nothing new: any superset of a determinant is still a determinant. Union is different: it combines **right** sides under one left side, and it needs both premises."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Name Armstrong's axioms and say what 'sound and complete' means for them.",
+     "a": "Reflexivity (if Y is a subset of X then X → Y), augmentation (X → Y gives XZ → YZ) and transitivity (X → Y and Y → Z give X → Z). **Sound** means every FD they derive really holds in every table satisfying the original FDs. **Complete** means every FD that holds in all such tables can be derived with them. Together they say the axioms capture FD reasoning exactly. In practice I rarely write proofs; I compute attribute closures, which the axioms justify."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why don't design tools compute F+, the closure of a set of FDs?",
+     "a": "Because it is exponentially large. With n attributes there are 2^n possible left sides and 2^n right sides, and even trivial FDs alone number in the thousands for a ten-column table. Most questions are \"does X → Y follow?\" or \"is X a key?\", and both are answered by computing `X+`, which takes time roughly proportional to the number of FDs times the number of attributes per pass. So tools compute attribute closures on demand and never materialise F+."
+    },
+    {
+     "level": "senior",
+     "q": "How would you use FD inference when reviewing a proposed schema?",
+     "a": "I list the agreed business FDs, then compute the closure of each table's declared key to confirm it really determines every column, and compute the closure of each non-key determinant I see, such as `zip` or `product_id`. If a non-key attribute set determines other columns, inference has found a hidden dependency that will duplicate data. I also check that every FD is enforceable inside one table. The caveat: inference is only as good as the FD list, so the interviews with domain owners matter more than the algebra."
+    }
+   ],
+   "remember": [
+    "Three axioms: reflexivity, augmentation (both sides), transitivity.",
+    "They are sound and complete: they derive every true FD and no false one.",
+    "Union, decomposition and pseudotransitivity are short proofs from the axioms.",
+    "To test whether `X → Y` follows, check whether Y ⊆ `X+`."
+   ]
+  },
+  "closure-keys": {
+   "first_principles": "Every normal form asks whether a left side is a key, and every key question is an FD question: does this set of attributes determine everything? Listing `F+` to answer it is hopeless, so we need a fast, mechanical test. **Attribute closure** is that test: start from a set of attributes and keep following FDs until nothing new appears. It turns \"is X a key?\" into a few passes over the FD list. Without it, people declare keys by habit (\"tables have an id\") and miss that a table really has two candidate keys, which matters for 3NF's prime-attribute rule and for unique constraints. The cost is that finding **all** candidate keys can still take exponential time in the worst case, because there can be exponentially many keys.",
+   "intuition": "Picture a **spreading fire**. The attributes in X are lit. Each FD `A → B` is a fuse: once every attribute in A is burning, B catches fire. Keep checking fuses until a full sweep lights nothing new. The burnt set is `X+`. If the whole relation burns, X is a superkey. A candidate key is a smallest set of matches that still burns everything; take away any one match and some attribute stays cold.",
+   "steps": [
+    "**Run the closure.** `result = X`. Repeat: for each FD `A → B`, if A ⊆ result, add B. Stop when a whole pass adds nothing. Order of FDs does not change the final answer, only how many passes it takes.",
+    "**Superkey test.** X is a superkey exactly when `X+` contains every attribute of R. This follows from the axioms: everything in `X+` is derivable from X, and `X → R` means no two distinct rows share X.",
+    "**Minimality test.** A superkey is a **candidate key** if no proper subset is a superkey. It is enough to drop one attribute at a time and check each resulting set's closure. If none of those covers R, the set is minimal.",
+    "**Must-have attributes.** An attribute that appears on **no** right side can never be derived, so it must be in every key. Put all of them in a core set. If the core's closure is all of R, the core is the only candidate key.",
+    "**Never-needed attributes.** An attribute that appears on right sides but on **no** left side never helps derive anything else. It can be in a key only if it is derivable from nothing else; in practice you can leave such attributes out of key search once the core is known.",
+    "**Grow the core.** Add the remaining attributes one at a time, then two at a time, testing closures. Skip any set that contains a key already found, since it is a superkey but not minimal. The keys found are all the candidate keys; their union gives the **prime attributes**."
+   ],
+   "examples": [
+    {
+     "title": "One closure, one key",
+     "level": "basic",
+     "problem": "R(A, B, C, D) with F = { `A → B`, `B → C`, `C → D` }. Compute `A+` and `B+`. Find every candidate key.",
+     "solution": "`A+`: start {A}. `A → B` adds B. `B → C` adds C. `C → D` adds D. Result {A, B, C, D}: all of R, so A is a superkey, and as a single attribute it is minimal.\n\n`B+`: start {B}. `B → C` adds C, `C → D` adds D. Result {B, C, D}, missing A.\n\nKey search: A appears on no right side, so A is in every key. `A+` = R already, so **A is the only candidate key**. Any set containing A, such as {A, C}, is a superkey but not a candidate key."
+    },
+    {
+     "title": "A relation with three candidate keys",
+     "level": "exam",
+     "problem": "R(A, B, C, D) with F = { `AB → C`, `C → D`, `D → A` }. Find all candidate keys and the prime attributes.",
+     "solution": "1. Right sides: C, D, A. B never appears on a right side, so **B is in every key**. `B+` = {B}: not enough.\n2. Try B plus one attribute:\n   - `AB+`: {A, B} → `AB → C` adds C → `C → D` adds D. All four: **key**.\n   - `BC+`: {B, C} → D → A. All four: **key**.\n   - `BD+`: {B, D} → `D → A` adds A → `AB → C` adds C. All four: **key**.\n3. Every three-attribute set containing B contains one of these pairs, so none is minimal.\n\nCandidate keys: **{A, B}, {B, C}, {B, D}**. Prime attributes: A, B, C, D, all four. That matters later: every attribute is prime, so this relation is automatically in 3NF, even though `C → D` and `D → A` have left sides that are not superkeys (so it is not in BCNF). The program brute-forces every subset to confirm.",
+     "code": {
+      "lang": "python",
+      "src": "from itertools import combinations\nR = 'ABCD'\nF = [('AB', 'C'), ('C', 'D'), ('D', 'A')]\n\ndef closure(x):\n    r = set(x)\n    changed = True\n    while changed:\n        changed = False\n        for l, rt in F:\n            if set(l) <= r and not set(rt) <= r:\n                r |= set(rt)\n                changed = True\n    return r\n\nsuper_keys = [set(s) for k in range(1, 5) for s in combinations(R, k) if closure(s) == set(R)]\nkeys = [s for s in super_keys if not any(o < s for o in super_keys)]\nprint('candidate keys:', [''.join(sorted(k)) for k in keys])\nprint('superkeys:', len(super_keys))\nprint('prime:', ''.join(sorted(set().union(*keys))))",
+      "output": "candidate keys: ['AB', 'BC', 'BD']\nsuperkeys: 7\nprime: ABCD"
+     }
+    },
+    {
+     "title": "Counting superkeys without listing them",
+     "level": "tricky",
+     "problem": "Using the relation from the previous example, how many superkeys are there? Explain the count, then check it against the program's output.",
+     "solution": "A set is a superkey iff it contains at least one candidate key. All keys contain B and one of A, C, D. So a superkey is: B, plus any subset of {A, C, D} **except the empty one**.\n\nSubsets of {A, C, D}: 2^3 = 8. Remove the empty set: **7** superkeys: AB, BC, BD, ABC, ABD, BCD, ABCD.\n\nThe program above printed `superkeys: 7`, matching. A useful formula when one key K exists alone: a relation of n attributes has 2^(n - |K|) superkeys, because the other attributes can each be in or out. With several keys, count by inclusion and exclusion or by structure as here."
+    }
+   ],
+   "exam_angle": "This is the workhorse of normalization questions. Forms: **compute `X+`** for a given set (show the table of steps); **is X a candidate key?** (closure, then test every subset one smaller); **find all candidate keys** (start from attributes on no right side); **how many superkeys?** (count supersets of keys). The trap is stopping the closure after one pass, or reporting a superkey such as {A, B, C} as a candidate key. Another trap: forgetting that a relation can have several keys, which changes which attributes are prime and so the 3NF verdict. Have ready: attributes on no right side are in every key.",
+   "practice": [
+    {
+     "q": "R(A, B, C, D, E), F = { `A → B`, `B → C`, `CD → E` }. Compute `{A, D}+` and `{B, D}+`.",
+     "hint": "Repeat passes until nothing changes.",
+     "solution": "`{A, D}+`: {A, D} → B → C → (CD present) E = {A, B, C, D, E}. `{B, D}+`: {B, D} → C → E = {B, C, D, E}, missing A. So AD is a superkey; BD is not."
+    },
+    {
+     "q": "For the same R and F, find all candidate keys.",
+     "hint": "Which attributes are on no right side?",
+     "solution": "Right sides: B, C, E. A and D appear on none, so both are in every key. `{A, D}+` = R (previous problem). So **{A, D} is the only candidate key**."
+    },
+    {
+     "q": "R(A, B, C, D, E), F = { `AB → C`, `C → D`, `D → E`, `E → A` }. Find all candidate keys.",
+     "hint": "B is on no right side; try B with each other attribute.",
+     "solution": "B is in every key; `B+` = {B}. `AB+`: C, D, E → all. `BC+`: D, E, A → all. `BD+`: E, A, then AB → C → all. `BE+`: A, then C, D → all. So **{A, B}, {B, C}, {B, D}, {B, E}**: four candidate keys, and every attribute is prime."
+    },
+    {
+     "q": "R(A, B, C, D, E, F) has exactly one candidate key, {A, B}. How many superkeys does it have?",
+     "hint": "Each of the other attributes is in or out.",
+     "solution": "A superkey must contain A and B; each of C, D, E, F may be in or out: 2^4 = **16** superkeys, including {A, B} itself."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between a superkey, a candidate key and a primary key?",
+     "a": "A **superkey** is any set of columns that uniquely identifies a row; adding columns to one keeps it a superkey. A **candidate key** is a minimal superkey: remove any column and it stops being unique. A table can have several. The **primary key** is the one candidate key chosen as the main identifier, often the one other tables reference. For an employee table, `{emp_id}` and `{national_id}` might both be candidate keys, `{emp_id, name}` is a superkey that is not minimal, and `emp_id` is chosen as primary."
+    },
+    {
+     "level": "intermediate",
+     "q": "Walk me through how you would determine whether a column set is a key, given the functional dependencies.",
+     "a": "I compute its attribute closure: start with the set, and repeatedly add the right side of any FD whose left side is already inside, until a pass adds nothing. If the closure contains every column, the set is a superkey. To confirm it is a candidate key, I drop each column in turn and recompute; if none of the smaller sets covers everything, it is minimal. For speed I first note columns that appear on no right side, since every key must include them."
+    },
+    {
+     "level": "senior",
+     "q": "Why does it matter in practice that a table can have more than one candidate key?",
+     "a": "Each candidate key is a uniqueness rule the business relies on, so each should be declared as a unique constraint, not just the primary key; otherwise duplicates creep into the alternate key. It also changes normalization verdicts: 3NF allows a non-key determinant whose right side is prime, so missing a key can make a table look in violation, or hide a BCNF problem. Overlapping composite keys are exactly where 3NF and BCNF differ. Finally, the choice of primary key affects foreign keys and index size, so it is worth choosing deliberately."
+    }
+   ],
+   "remember": [
+    "`X+`: keep adding right sides whose left sides are inside, until nothing changes.",
+    "X is a superkey iff `X+` is every attribute.",
+    "A candidate key is a minimal superkey; test by dropping one attribute at a time.",
+    "Attributes on no right side belong to every key."
+   ]
+  },
+  "minimal-cover": {
+   "first_principles": "FD lists written by people are messy. The same rule appears twice, a rule is implied by two others, or a left side carries an extra attribute \"just to be safe\". Each extra FD is an extra constraint to enforce and, in 3NF synthesis, an extra table. We need a **standard, stripped-down form** of an FD set that says exactly the same thing. The **canonical** or **minimal cover** is that form: single attributes on the right, no extraneous attributes on the left, no FD implied by the rest. It exists because 3NF synthesis builds one table per FD, so a bloated FD set produces a bloated schema. The cost: computing it takes many closure tests, and the result depends on the order you test in, so it is not unique.",
+   "intuition": "Think of an FD set as a **set of directions** to the same places. A minimal cover is the shortest set of directions that still gets you everywhere you could get before. You cut three kinds of waste: directions that bundle several destinations (split them), directions that start from more places than needed (trim the starting set), and directions you could already follow by combining others (delete them). After each cut you check one thing: can I still reach every place I could reach before? Closure is that check.",
+   "steps": [
+    "**Equivalence is the goal.** Two FD sets F and G are **equivalent** when every FD of F follows from G and every FD of G follows from F. Equivalent sets allow exactly the same table states. Every cut below must keep equivalence, and each is checked with a closure.",
+    "**Split right sides.** Replace `X → AB` by `X → A` and `X → B`. Decomposition and union make this safe. Single-attribute right sides let the later tests remove one attribute's worth of rule at a time. Remove exact duplicates.",
+    "**Trim left sides.** In `XB → A`, attribute B is **extraneous** if `X → A` already follows from the current set, that is, A ∈ `X+` computed with the **full current** F. Then replace `XB → A` by `X → A`. Test every attribute of every multi-attribute left side.",
+    "**Delete redundant FDs.** `X → A` is **redundant** if A ∈ `X+` computed with all the **other** FDs. Remove it and move on, testing the next FD against the reduced set. Do the left-side trimming before this step: trimming can make an FD redundant that was not before.",
+    "**Order changes the answer, not the meaning.** Testing FDs in a different order can remove different ones and even leave a different number of FDs. Every result is a valid minimal cover, because each is equivalent to F and nothing in it can be removed. Exams accept any correct one if each step is justified.",
+    "**Recombine for synthesis.** For 3NF synthesis, group FDs with the same left side back together: `A → B`, `A → D` becomes `A → BD`. Each group becomes one table. The cover is now as small as the meaning allows, so the schema is too."
+   ],
+   "examples": [
+    {
+     "title": "A short cover in three moves",
+     "level": "basic",
+     "problem": "F = { `AB → C`, `A → D`, `D → C`, `A → C` }. Find a minimal cover.",
+     "solution": "1. **Right sides** are single already.\n2. **Left sides.** `AB → C`: is B extraneous? `A+` under F: {A} → D (A → D) → C (D → C or A → C) = {A, C, D}. C is in it, so B is extraneous: replace by `A → C`, a duplicate of an existing FD. Is A extraneous instead? `B+` = {B}, no. Set now: `A → D`, `D → C`, `A → C`.\n3. **Redundant FDs.** `A → D`: `A+` without it = {A, C}, no D: keep. `D → C`: `D+` without it = {D}: keep. `A → C`: `A+` without it = {A, D, C}: C present, **remove**.\n\nMinimal cover: **{ `A → D`, `D → C` }**. Check: `A+` = {A, C, D} and `AB+` = {A, B, C, D} under both sets, so nothing was lost."
+    },
+    {
+     "title": "Full algorithm in code",
+     "level": "exam",
+     "problem": "F = { `A → BC`, `B → C`, `A → B`, `AB → C`, `AC → D` }. Compute a minimal cover by hand, then confirm with a program that also checks equivalence.",
+     "solution": "1. **Split:** `A → B`, `A → C`, `B → C`, `A → B` (duplicate, dropped), `AB → C`, `AC → D`.\n2. **Trim left sides** (closures under the current set):\n   - `AB → C`: `A+` = {A, B, C, D} contains C, so B is extraneous: becomes `A → C` (duplicate). A is extraneous too, since `B+` = {B, C}; the program happens to drop A, giving the duplicate `B → C`. Either way the FD merges into one already present.\n   - `AC → D`: `A+` contains D, so C is extraneous: becomes `A → D`.\n   Set: `A → B`, `A → C`, `B → C`, `A → D`.\n3. **Remove redundant FDs**, in order:\n   - `A → B`: `A+` from the others = {A, C, D}: keep.\n   - `A → C`: from `A → B`, `B → C`, `A → D`: {A, B, C, D}: **remove**.\n   - `B → C`: from `A → B`, `A → D`: `B+` = {B}: keep.\n   - `A → D`: from `A → B`, `B → C`: {A, B, C}: keep.\n\nCover: **{ `A → B`, `B → C`, `A → D` }**. The program repeats the algorithm and compares the closure of every attribute subset under F and under the cover.",
+     "code": {
+      "lang": "python",
+      "src": "from itertools import combinations\n\ndef closure(x, fds):\n    r = set(x)\n    while True:\n        add = {a for l, a in fds if set(l) <= r} - r\n        if not add:\n            return r\n        r |= add\n\nF = [('A', 'BC'), ('B', 'C'), ('A', 'B'), ('AB', 'C'), ('AC', 'D')]\ng = []\nfor l, rt in F:                      # 1. split right sides\n    for a in rt:\n        if (l, a) not in g:\n            g.append((l, a))\nfor i, (l, a) in enumerate(g):       # 2. trim left sides\n    for b in l:\n        if len(l) > 1 and a in closure(l.replace(b, ''), g):\n            l = l.replace(b, '')\n    g[i] = (l, a)\ng = list(dict.fromkeys(g))\nfor fd in list(g):                   # 3. drop redundant FDs\n    rest = [f for f in g if f != fd]\n    if fd[1] in closure(fd[0], rest):\n        g = rest\nprint('cover:', ', '.join(f'{l}->{a}' for l, a in g))\nsubsets = [''.join(s) for k in range(1, 5) for s in combinations('ABCD', k)]\nfull = [(l, a) for l, rt in F for a in rt]\nprint('equivalent:', all(closure(s, full) == closure(s, g) for s in subsets))",
+      "output": "cover: A->B, B->C, A->D\nequivalent: True"
+     }
+    },
+    {
+     "title": "Two minimal covers of different sizes",
+     "level": "tricky",
+     "problem": "F = { `A → B`, `B → A`, `B → C`, `A → C`, `C → A` }. Show that removing FDs in two different orders gives two minimal covers with different numbers of FDs.",
+     "solution": "**Order 1: test `A → C` first.** From the others, `A+` = {A, B} (A → B) → C (B → C): redundant, remove. Next `B → A`: from the rest, `B+` = {B, C} (B → C) → A (C → A): redundant, remove. Remaining { `A → B`, `B → C`, `C → A` }: removing any one breaks the cycle, so nothing else goes. **3 FDs.**\n\n**Order 2: test `B → C` first.** `B+` from the others = {B, A} → C (A → C): remove. Now { `A → B`, `B → A`, `A → C`, `C → A` }. `A → B`: `A+` from the rest = {A, C}: keep. `B → A`: `B+` = {B}: keep. `A → C`: `A+` = {A, B}: keep. `C → A`: `C+` = {C}: keep. **4 FDs.**\n\nBoth sets are equivalent to F (A, B and C each determine all three) and neither contains a removable FD, so both are minimal covers. \"Minimal\" means nothing more can be removed, not \"fewest possible FDs\"; finding the smallest cover is a much harder problem."
+    }
+   ],
+   "exam_angle": "Examiners give a set of four to six FDs and ask for **a canonical cover**, or offer four candidate sets and ask which is a minimal cover of F. Show three labelled stages: split, trim left sides, remove redundant FDs, with the closure that justifies each change. Traps: trimming a left attribute by computing the closure under the **reduced** set instead of the full current set; removing two FDs at once when each is implied only by the other; and reporting a cover with `A → BC` still combined. For multiple-choice, test each option for equivalence (closures of each left side both ways) and for removability. Have ready: minimal covers are not unique.",
+   "practice": [
+    {
+     "q": "F = { `A → B`, `B → C`, `A → C` }. Give a minimal cover.",
+     "hint": "One FD is a chain of the other two.",
+     "solution": "Right sides are single, left sides single. `A → C`: `A+` from the others = {A, B, C}, redundant. `A → B` and `B → C` are each needed. Cover: **{ `A → B`, `B → C` }**."
+    },
+    {
+     "q": "F = { `AB → C`, `A → B` }. Is B extraneous in `AB → C`?",
+     "hint": "Compute A+ using the full F.",
+     "solution": "`A+` under F: {A} → B (A → B) → C (AB → C now fires). C ∈ `A+`, so **B is extraneous**: replace with `A → C`. Cover: { `A → B`, `A → C` }. Note that `A+` must use the full F, including `AB → C` itself."
+    },
+    {
+     "q": "F = { `A → BC`, `B → C`, `A → B`, `AB → C` }. Give a minimal cover.",
+     "hint": "Split, then trim, then delete.",
+     "solution": "Split: `A → B`, `A → C`, `B → C`, `AB → C`. Trim: in `AB → C`, `A+` = {A, B, C}, so B extraneous, giving `A → C` (duplicate). Delete: `A → C` follows from `A → B`, `B → C`. Cover: **{ `A → B`, `B → C` }**."
+    },
+    {
+     "q": "Are F = { `A → B`, `B → C` } and G = { `A → B`, `A → C`, `B → C` } equivalent? Is G minimal?",
+     "hint": "Check each FD of one set against the other.",
+     "solution": "Every FD of F is in G. For G's `A → C`: under F, `A+` = {A, B, C}, so it follows. **Equivalent.** G is **not** minimal, because `A → C` is redundant in G. F is a minimal cover of both."
+    }
+   ],
+   "interview": [
+    {
+     "level": "intermediate",
+     "q": "What is a canonical cover, and why would a schema designer bother computing one?",
+     "a": "It is a smallest-form equivalent of an FD set: single attributes on the right, no extraneous attributes on the left, and no FD implied by the others. Designers use it because 3NF synthesis creates one table per left side of the cover; redundant FDs would create redundant tables or composite keys that are wider than necessary. It also shrinks the set of constraints you must enforce. A caveat: it is not unique, so two people can get different but equally valid covers, and therefore slightly different schemas."
+    },
+    {
+     "level": "basic",
+     "q": "When is an attribute on the left side of a functional dependency extraneous?",
+     "a": "In `XB → A`, B is extraneous if `X → A` already follows from the FDs, which I test by computing `X+` with the full current FD set and checking that A is in it. For example, with `A → B` and `AB → C`, the closure of A reaches B and then C, so B is extraneous and the rule becomes `A → C`. Removing it matters because a wider left side states a weaker rule than the business actually has, and it produces wider keys in the decomposition."
+    },
+    {
+     "level": "senior",
+     "q": "Two engineers derive different minimal covers from the same FDs. Who is right?",
+     "a": "Possibly both. A minimal cover is defined by equivalence and irreducibility, not uniqueness, and the order in which FDs are tested decides which redundant ones are removed. I would verify each by checking equivalence with the original set, closure of each left side under the other set, and that no FD in either can be dropped. If both pass, pick the one whose resulting tables best match how the business talks about its data, since that will be easier to explain and maintain."
+    }
+   ],
+   "remember": [
+    "Minimal cover: single right sides, no extraneous left attributes, no redundant FDs.",
+    "Trim left sides before deleting redundant FDs.",
+    "Every cut is justified by a closure test.",
+    "Minimal covers are not unique, and may differ in size."
+   ]
+  },
+  "first-normal-form": {
+   "first_principles": "Before relational databases, records often held **repeating groups**: a customer record with slots for five phone numbers, or a field holding a list. Programs that read them had to know the layout and loop over the slots. The relational model replaced navigation with queries over sets of rows, and queries need each cell to hold **one value** of a known type. That requirement is **first normal form**. Without it, `WHERE`, joins, indexes, foreign keys and `COUNT` stop working on the packed data, and every query has to parse strings. The cost is more rows: a student with five courses becomes five rows instead of one, which feels wasteful until you need to ask \"who takes OS?\"",
+   "intuition": "Imagine a **grid where each cell holds one card**. A query is a machine that can read one card at a time and compare it with a value. If someone tapes three cards into one cell, the machine reads the tape as a single odd card that matches nothing. If someone adds extra columns for card two and card three, the machine has to be told to check three places, and a fourth card has nowhere to go. 1NF says: one card per cell, and as many rows as you need.",
+   "steps": [
+    "**One value per cell.** A cell holds a single value from its column's domain: one course, not `'DB, OS'`. Searching, constraining and joining all assume this. An empty list is then zero rows, not an empty string.",
+    "**No repeating columns.** `course1, course2, course3` is a list in disguise. It caps the list at three, wastes space with NULLs when it is shorter, and forces every query to check all three columns. Turn the list into rows.",
+    "**Every row identifiable.** A relation is a **set** of rows, so no two rows may be identical, and there must be a key. After unpacking a list, the key usually grows: `student` alone no longer identifies a row, `{student, course}` does.",
+    "**Atomic means atomic for your queries.** A date has year, month and day, yet it is one value because the database treats it as one and offers functions on it. An address in one column is fine if you never filter by city. The question is whether you ever need to reach **inside** the value.",
+    "**The unpacking recipe.** Create a child table with the parent's key plus one column for the list item; insert one row per item; drop the packed column. The child table's key is the parent key plus the item.",
+    "**Deliberate exceptions.** JSON and array columns break 1NF on purpose for data that is stored and returned whole, such as settings blobs. Once you start filtering, joining or constraining by an element, move it back into rows."
+   ],
+   "examples": [
+    {
+     "title": "Unpacking repeating columns",
+     "level": "basic",
+     "problem": "`Contact(name, phone1, phone2, phone3)` holds Ann (111, 222, NULL) and Bo (333, NULL, NULL). Convert it to 1NF and count how many rows the new table holds.",
+     "solution": "1. The list is spread over three columns, so create `Phone(name, phone)` with key `{name, phone}`.\n2. Insert one row per non-NULL phone: Ann has 2, Bo has 1.\n3. Total **3** rows; the six NULL-or-value slots become three real facts.\n\nThe SQL uses `UNION ALL` to read each slot column and keeps non-NULL values. A fourth phone now needs a row, not a schema change.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE contact(name TEXT PRIMARY KEY, phone1 TEXT, phone2 TEXT, phone3 TEXT);\nINSERT INTO contact VALUES ('Ann','111','222',NULL),('Bo','333',NULL,NULL);\nCREATE TABLE phone(name TEXT, phone TEXT, PRIMARY KEY(name, phone));\nINSERT INTO phone\n  SELECT name, phone1 FROM contact WHERE phone1 IS NOT NULL\n  UNION ALL SELECT name, phone2 FROM contact WHERE phone2 IS NOT NULL\n  UNION ALL SELECT name, phone3 FROM contact WHERE phone3 IS NOT NULL;\nSELECT name, phone FROM phone ORDER BY name, phone;\nSELECT COUNT(*) FROM phone;",
+      "output": "Ann|111\nAnn|222\nBo|333\n3"
+     }
+    },
+    {
+     "title": "What a packed column costs a query",
+     "level": "exam",
+     "problem": "Count courses per student in `bad(student, courses)` holding ('Ann', 'DB,OS'), ('Bo', 'DB'), ('Cy', 'DOS') and in the 1NF table `good(student, course)`.",
+     "solution": "In `bad`, the only way to count is string arithmetic: number of commas plus one, `LENGTH(courses) - LENGTH(REPLACE(courses, ',', '')) + 1`. For 'DB,OS': length 5, without the comma 4, so 5 - 4 + 1 = **2**. It works only while the separator is consistent; a stray space or empty string breaks it (an empty string would count as 1).\n\nIn `good`, `COUNT(*) ... GROUP BY student` gives the answer directly: Ann 2, Bo 1, Cy 1. Both queries print the same numbers here, but only the second can be trusted, indexed and joined.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE bad(student TEXT, courses TEXT);\nINSERT INTO bad VALUES ('Ann','DB,OS'),('Bo','DB'),('Cy','DOS');\nSELECT student, LENGTH(courses) - LENGTH(REPLACE(courses, ',', '')) + 1 FROM bad ORDER BY student;\nSELECT '--';\nCREATE TABLE good(student TEXT, course TEXT, PRIMARY KEY(student, course));\nINSERT INTO good VALUES ('Ann','DB'),('Ann','OS'),('Bo','DB'),('Cy','DOS');\nSELECT student, COUNT(*) FROM good GROUP BY student ORDER BY student;",
+      "output": "Ann|2\nBo|1\nCy|1\n--\nAnn|2\nBo|1\nCy|1"
+     }
+    },
+    {
+     "title": "Atomic or not? Four columns judged",
+     "level": "tricky",
+     "problem": "Decide whether each column breaks 1NF for a shop that filters customers by city and by tag: (a) `birth_date DATE`, (b) `full_address TEXT`, (c) `tags TEXT` holding 'vip,newsletter', (d) `name TEXT` holding 'Ana Ruiz'.",
+     "solution": "(a) **Atomic.** A date is one value of the date type; the database extracts parts with functions.\n(b) **Not atomic for this shop.** It filters by city, so the city must be reachable without parsing. Split out `city` (and usually street and postcode).\n(c) **Not atomic.** It is a list; filtering by tag needs `LIKE '%vip%'`, which also matches 'vipclub'. Move to `CustomerTag(customer_id, tag)`.\n(d) **Atomic unless used otherwise.** If the shop never sorts or searches by surname, one name column is fine; if it does, split it.\n\nThe trap is (a) and (d): 1NF does not mean \"split everything into the smallest possible pieces\". It depends on what the queries need."
+    }
+   ],
+   "exam_angle": "Most questions show a small table and ask **which design violates 1NF**: look for comma lists, numbered columns (`phone1`, `phone2`) or a cell holding a nested table. Another form asks you to **convert to 1NF** and state the new key; remember that the key grows to include the list item. Traps: calling a date or a single full name a violation, and forgetting that the unpacked table needs a key. Conceptual questions ask what 1NF gives you: every value addressable by table, key and column. Have ready: 1NF = atomic values, no repeating groups, a key; all higher normal forms assume it.",
+   "practice": [
+    {
+     "q": "`Order(order_id, items)` stores items as 'pen;book;ink'. Convert to 1NF and give the key.",
+     "hint": "One row per item.",
+     "solution": "`OrderItem(order_id, item)` with one row per item, key **`{order_id, item}`**. If an item can appear twice in one order, add a quantity column or a line number to the key: `{order_id, line_no}`."
+    },
+    {
+     "q": "Is `Employee(emp_id, skill1, skill2)` in 1NF? Why or why not?",
+     "hint": "What happens with a third skill?",
+     "solution": "**No.** `skill1, skill2` is a repeating group: a third skill needs a schema change, searching a skill needs two conditions, and NULLs fill unused slots. Fix: `EmployeeSkill(emp_id, skill)`, key `{emp_id, skill}`."
+    },
+    {
+     "q": "A cell holds 'Ann, Bo' and you query `WHERE names LIKE '%Bo%'`. Name two ways this goes wrong.",
+     "hint": "Think about substrings and separators.",
+     "solution": "1. **False matches:** 'Bob' and 'Bonnie' also match '%Bo%'. 2. **No index use:** a leading `%` prevents an ordinary index from helping, so every row is scanned. Also, the separator ', ' versus ',' makes counts and exact matches fragile."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What does first normal form require?",
+     "a": "Every column holds a single value from its domain, there are no repeating groups such as `phone1`, `phone2`, `phone3`, and each row is uniquely identifiable by a key. The point is that every fact can be reached by table, key and column, so `WHERE`, joins, indexes and foreign keys work on it. A comma-separated list in a cell breaks it. Atomicity depends on use: a date or a full name can be atomic if you never query parts of it."
+    },
+    {
+     "level": "intermediate",
+     "q": "Your team wants to store user tags in a JSON array column. What do you say?",
+     "a": "It depends on how tags are used. If they are stored and shown whole, a JSON array is fine and saves a join. If we filter by tag, count users per tag, or need tag names to be consistent, a `user_tag(user_id, tag)` table is better: it can be indexed, it can reference a `tag` table, and the queries are plain SQL. Many engines can index inside JSON, but the integrity side, such as preventing misspelled tags, is still weaker. I would start relational for anything queried and keep JSON for opaque attributes."
+    },
+    {
+     "level": "senior",
+     "q": "A legacy table has columns `addr_line1` to `addr_line4`. Is that a 1NF violation you would fix?",
+     "a": "Not necessarily. Address lines are positional parts of one address, not a list of independent items: line 2 means something different from line 1, and there is a fixed upper bound set by postal formats. That is closer to a composite attribute than a repeating group. I would fix it only if queries need structure the lines do not give, such as filtering by city or postcode, in which case I would add those as proper columns. Spending effort on a refactor with no query benefit is poor value."
+    }
+   ],
+   "remember": [
+    "1NF: one value per cell, no repeating groups, a key for every row.",
+    "Lists become rows in a child table keyed by parent key plus item.",
+    "Atomic depends on whether queries need to reach inside the value.",
+    "Every higher normal form assumes 1NF."
+   ]
+  },
+  "second-normal-form": {
+   "first_principles": "Once lists are unpacked into rows (1NF), keys often become **composite**: `{order_id, product_id}`, `{student, course}`. Some columns then describe the whole pair, like the quantity ordered, but others describe only one half, like the product's name. Those half-facts repeat on every row that mentions that half, which brings back every anomaly. **Second normal form** is the rule that catches exactly this: no non-key column may depend on only part of a key. It exists because unpacking lists into rows is the commonest way redundancy is created in the first place. The cost is one more table per half-key fact, joined back on read.",
+   "intuition": "Hold the composite key as **two hands**. A full-dependency column needs both hands to pick it up: the quantity on an order line needs both order and product. A partially dependent column can be picked up with **one hand**: the product's name needs only the product. Anything one hand can lift on its own belongs in that hand's own table, where the hand alone is the key. 2NF asks of every non-key column: can one hand lift it?",
+   "steps": [
+    "**Find the candidate keys.** Use closures. If every candidate key is a single attribute, the table is automatically in 2NF (given 1NF), because there is no part of a key to depend on. Only composite keys need the rest of this test.",
+    "**Separate prime from non-prime.** A **prime** attribute belongs to some candidate key; the others are **non-prime**. 2NF only talks about non-prime attributes. A prime attribute depending on part of a key is not a 2NF violation (BCNF handles that case).",
+    "**Full versus partial dependency.** A non-prime attribute A is **fully** dependent on key K if `K → A` and no proper subset of K determines A. It is **partially** dependent if some proper subset already determines it. Test each subset's closure.",
+    "**Decompose on the partial key.** For each part P of a key that determines non-prime attributes, create a table `(P, everything P determines)`, keyed by P. Remove those attributes from the original. Keep P in the original so the join can rebuild the rows.",
+    "**Check the result.** The split is lossless because the shared attribute P is the key of the new table. Each new table should now have only full dependencies on its own key. Any remaining chain between non-key attributes is a 3NF matter, next topic."
+   ],
+   "examples": [
+    {
+     "title": "A grades table with two partial dependencies",
+     "level": "basic",
+     "problem": "`Grade(student_id, course_id, grade, student_name, course_title)`, key `{student_id, course_id}`. FDs: `student_id → student_name`, `course_id → course_title`, `student_id course_id → grade`. Decompose to 2NF and show the course title is then stored once.",
+     "solution": "1. Key: `{student_id, course_id}`. Non-prime: grade, student_name, course_title.\n2. `grade` needs both parts: **full**. `student_name` needs only student_id: **partial**. `course_title` needs only course_id: **partial**.\n3. Decompose: `Student(student_id, student_name)`, `Course(course_id, course_title)`, `Grade(student_id, course_id, grade)`.\n\nIn the wide table, course C1's title appears once per student taking it: 3 times for 3 students. After the split it appears **once**. The SQL counts the copies before and after.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE wide(student_id INT, course_id TEXT, grade TEXT, student_name TEXT, course_title TEXT, PRIMARY KEY(student_id, course_id));\nINSERT INTO wide VALUES (1,'C1','A','Ann','Databases'),(2,'C1','B','Bo','Databases'),(3,'C1','A','Cy','Databases'),(1,'C2','B','Ann','Networks');\nSELECT 'copies of C1 title in wide:', COUNT(*) FROM wide WHERE course_id = 'C1';\nCREATE TABLE course AS SELECT DISTINCT course_id, course_title FROM wide;\nCREATE TABLE student AS SELECT DISTINCT student_id, student_name FROM wide;\nCREATE TABLE grade AS SELECT student_id, course_id, grade FROM wide;\nSELECT 'copies of C1 title in course:', COUNT(*) FROM course WHERE course_id = 'C1';\nSELECT g.student_id, s.student_name, c.course_title, g.grade FROM grade g JOIN student s USING (student_id) JOIN course c USING (course_id) ORDER BY 1, 3;",
+      "output": "copies of C1 title in wide:|3\ncopies of C1 title in course:|1\n1|Ann|Databases|A\n1|Ann|Networks|B\n2|Bo|Databases|B\n3|Cy|Databases|A"
+     }
+    },
+    {
+     "title": "Symbolic 2NF test",
+     "level": "exam",
+     "problem": "R(A, B, C, D, E) with F = { `AB → C`, `B → D`, `D → E` }. Find the key, state whether R is in 2NF, and decompose if not.",
+     "solution": "1. **Key.** A and B are on no right side. `AB+` = {A, B} → C → D → E = all. Key **{A, B}**; prime: A, B; non-prime: C, D, E.\n2. **Partial dependencies.** `B+` = {B, D, E}. So D and E depend on B alone: **partial**. `A+` = {A}: nothing. C needs AB: full.\n3. Not in 2NF. Decompose on B: R1(**B**, D, E) with key B, and R2(**A, B**, C) with key AB.\n4. R1 still contains `D → E` with D not a key of R1. That is a **transitive** dependency, allowed by 2NF and removed in 3NF by splitting R1 into (B, D) and (D, E).\n\nExaminers often stop at step 3 and ask \"what normal form is R1 in?\": the answer is 2NF but not 3NF."
+    },
+    {
+     "title": "A partial dependency that is not a 2NF violation",
+     "level": "tricky",
+     "problem": "R(A, B, C) with F = { `AB → C`, `C → B` }. Here C determines B, and B is part of the key AB. Is R in 2NF?",
+     "solution": "1. **Keys.** A is on no right side. `A+` = {A}. `AB+` = {A, B, C}: key. `AC+` = {A, C} → B: key. Candidate keys **{A, B}** and **{A, C}**.\n2. **Prime attributes:** A, B, C, all three. There are **no non-prime attributes**.\n3. 2NF forbids partial dependencies of **non-prime** attributes only. With none, R is in 2NF (and in 3NF too).\n\n`C → B` looks like a fact about part of something, but B is prime, so 2NF and 3NF ignore it. It does violate **BCNF**, since C is not a superkey. The trap is checking only the first key you find, AB, and treating C as non-prime."
+    }
+   ],
+   "exam_angle": "Typical forms: \"Which FD causes R to violate 2NF?\" with four FDs offered: pick the one whose left side is a **proper part of a candidate key** and whose right side is **non-prime**. \"Decompose into 2NF\": split off each partial key with what it determines. \"Is a table with a single-column key in 2NF?\": yes, if it is in 1NF. Traps: an FD like `C → D` where C is not part of any key (that is 3NF's business, not 2NF's), and a right side that is prime (not a violation). Have ready: 2NF = 1NF + no non-prime attribute partially dependent on any candidate key.",
+   "practice": [
+    {
+     "q": "`Rental(car_id, date, customer, car_model)`, key `{car_id, date}`, with `car_id → car_model`. Is it in 2NF?",
+     "hint": "Is car_model non-prime? Does part of the key determine it?",
+     "solution": "**No.** car_model is non-prime and depends on car_id, a proper part of the key. Decompose: `Car(car_id, car_model)` and `Rental(car_id, date, customer)`."
+    },
+    {
+     "q": "`Employee(emp_id, dept, dept_head)`, key `emp_id`, with `dept → dept_head`. Is it in 2NF?",
+     "hint": "Can a single-attribute key have a proper part?",
+     "solution": "**Yes.** The key is a single attribute, so no partial dependency is possible. `dept → dept_head` is a transitive dependency, a **3NF** violation, not a 2NF one."
+    },
+    {
+     "q": "R(A, B, C, D), F = { `AB → D`, `A → C` }. Find the key and decompose into 2NF.",
+     "hint": "A and B are on no right side.",
+     "solution": "Key `AB` (`AB+` = ABCD). `A → C` with C non-prime and A a proper part of the key: partial. Decompose: **R1(A, C)** key A, **R2(A, B, D)** key AB. Both are in 2NF (and 3NF)."
+    },
+    {
+     "q": "R(A, B, C, D, E), F = { `AB → E`, `A → C`, `C → D` }. Decompose into 2NF. Is the result in 3NF?",
+     "hint": "A+ reaches two non-prime attributes.",
+     "solution": "Key AB. `A+` = {A, C, D}: C and D depend on A alone, so partial. 2NF: **R1(A, C, D)** key A; **R2(A, B, E)** key AB. R1 has `C → D` with C not a key of R1: a transitive dependency, so R1 is **not in 3NF**; split it into (A, C) and (C, D) for 3NF."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Explain second normal form with an example.",
+     "a": "A table is in 2NF when it is in 1NF and no non-key column depends on only part of a composite key. In `OrderLine(order_id, product_id, qty, product_name)` with key `{order_id, product_id}`, `qty` needs both parts but `product_name` needs only `product_id`, so the name is copied onto every line for that product. The fix is a `Product(product_id, product_name)` table and keeping only `qty` on the order line. Tables with a single-column key are automatically in 2NF."
+    },
+    {
+     "level": "intermediate",
+     "q": "If most real tables use a surrogate id as the primary key, is 2NF still relevant?",
+     "a": "Yes, because 2NF is about **candidate** keys, not the declared primary key. Adding an `id` column to `OrderLine` does not stop `{order_id, product_id}` being a candidate key, and `product_name` still depends on part of it. The surrogate key hides the problem from a naive check but the redundancy remains. I look at the natural uniqueness rules of the table, which should be declared as unique constraints anyway, and test non-key columns against those."
+    },
+    {
+     "level": "senior",
+     "q": "Why is 2NF rarely discussed on its own in practice?",
+     "a": "Because designers who work from FDs usually go straight to 3NF or BCNF, which imply 2NF, and synthesis algorithms produce 3NF directly. 2NF is mostly a teaching step: it isolates the redundancy that composite keys create. It is still a useful lens in reviews, though: whenever a table has a composite natural key, I ask of each non-key column whether one half of the key alone fixes it. That question catches most of the redundancy in junction tables, which is where these problems actually appear."
+    }
+   ],
+   "remember": [
+    "2NF: no non-prime attribute depends on part of a candidate key.",
+    "Only composite keys can cause a 2NF violation.",
+    "Prime attributes are exempt; that gap is BCNF's job.",
+    "Fix by moving the partial key and its facts into their own table."
+   ]
+  },
+  "third-normal-form": {
+   "first_principles": "2NF removes facts about part of a key, but a table with a single-column key can still repeat facts: `Orders(order_id, customer_id, customer_city)` stores the city once per order because the city is a fact about the **customer**, reached through a non-key column. Codd defined **third normal form** in 1971 to forbid such chains. It became the everyday target for a strong reason: there is an algorithm (synthesis) that takes any relation and its FDs and produces 3NF tables that are always lossless and always keep every FD checkable in a single table. No stronger form offers both guarantees. The cost is the usual one: more tables and joins, plus a small leftover redundancy in rare cases that BCNF would remove.",
+   "intuition": "Picture the key as the **trunk** of a tree and every non-key column as a leaf. In 3NF every leaf grows straight from the trunk. A transitive dependency is a leaf growing from **another leaf**: city hangs off customer_id, which hangs off the trunk. Leaves on leaves are copied every time their parent leaf repeats. The fix is to replant the inner branch as its own tree, with customer_id as its trunk. The one exception: a leaf that is itself part of another trunk (a prime attribute) may hang anywhere.",
+   "steps": [
+    "**Transitive dependency.** In R with key K, if `K → X`, `X → A`, X does not determine K, and A is not in X, then A depends on K **through** X. When X is not a key, A's value is copied once per K that shares X.",
+    "**The working rule.** Every non-key attribute must depend on the key, the whole key (2NF) and nothing but the key (3NF). Concretely: no non-prime attribute may be determined by a set that is not a superkey.",
+    "**The exact definition.** R is in 3NF if, for every non-trivial FD `X → A` that holds in R, **either** X is a superkey **or** A is prime (part of some candidate key). Checking this on each FD of a minimal cover is enough, as long as it is applied to all FDs that hold in R.",
+    "**Decompose by synthesis.** Compute a minimal cover. For each left side X, make a table of X plus everything X determines in the cover. If no table contains a candidate key of R, add one table that is just a key. Drop any table whose attributes sit inside another table.",
+    "**Why synthesis is safe.** Each FD of the cover lives whole in its table, so every FD is enforceable by that table's key: **dependency preserving**. The table holding a candidate key ties the rest together so the join returns exactly R: **lossless**.",
+    "**Spot the escape clause.** The prime-attribute exception lets an FD like `tutor → course` survive when course is part of a candidate key. That is the only gap between 3NF and BCNF, and it appears only with overlapping composite keys."
+   ],
+   "examples": [
+    {
+     "title": "A transitive chain removed",
+     "level": "basic",
+     "problem": "`Emp(emp_id, name, dept_id, dept_city)`, key `emp_id`, with `emp_id → name, dept_id` and `dept_id → dept_city`. Show the 3NF violation and the decomposition.",
+     "solution": "1. `dept_id → dept_city`: is dept_id a superkey? `dept_id+` = {dept_id, dept_city}: no. Is dept_city prime? The only key is emp_id: no. **Violation.**\n2. The chain: emp_id → dept_id → dept_city.\n3. Decompose: `Emp(emp_id, name, dept_id)` and `Dept(dept_id, dept_city)`.\n4. Check: `dept_id` is the key of Dept, so the join is lossless; both FDs sit in one table each, so both are preserved.\n\nWith 50 employees in department D1, the wide table stores D1's city 50 times; the 3NF design stores it once."
+    },
+    {
+     "title": "3NF synthesis, start to finish",
+     "level": "exam",
+     "problem": "R(A, B, C, D, E) with F = { `A → B`, `B → C`, `AD → E` }. Find the key, list the 3NF violations, and synthesise a 3NF schema. Confirm with a program.",
+     "solution": "1. **Key.** A and D are on no right side; `AD+` = {A, D} → B → C → E = all. Key **{A, D}**; prime A, D.\n2. **Check each FD.** `A → B`: A not a superkey, B not prime: **violation**. `B → C`: B not a superkey, C not prime: **violation**. `AD → E`: AD is a key: fine.\n3. **Minimal cover.** Right sides single. `AD → E`: `A+` = {A, B, C}, `D+` = {D}: no extraneous attribute. No FD is redundant. Cover = F.\n4. **Synthesis.** One table per left side: R1(A, B), R2(B, C), R3(A, D, E).\n5. **Key check.** R3 contains {A, D}, a candidate key, so no extra table is needed.\n\nResult: **(A, B), (B, C), (A, D, E)**. The program checks each FD of F against the definition and prints the synthesised tables.",
+     "code": {
+      "lang": "python",
+      "src": "from itertools import combinations\nR = 'ABCDE'\nF = [('A', 'B'), ('B', 'C'), ('AD', 'E')]\n\ndef closure(x):\n    r = set(x)\n    while True:\n        add = {a for l, rt in F if set(l) <= r for a in rt} - r\n        if not add:\n            return r\n        r |= add\n\nsupers = [set(s) for k in range(1, 6) for s in combinations(R, k) if closure(s) == set(R)]\nkeys = [s for s in supers if not any(o < s for o in supers)]\nprime = set().union(*keys)\nprint('keys:', [''.join(sorted(k)) for k in keys])\nfor l, a in F:\n    ok = closure(l) == set(R) or a in prime\n    print(f'{l} -> {a}:', '3NF ok' if ok else 'violates 3NF')\ntables = {}\nfor l, a in F:\n    tables.setdefault(l, set(l)).add(a)\nif not any(k <= t for t in tables.values() for k in keys):\n    tables['key'] = keys[0]\nprint('3NF tables:', [''.join(sorted(t)) for t in tables.values()])",
+      "output": "keys: ['AD']\nA -> B: violates 3NF\nB -> C: violates 3NF\nAD -> E: 3NF ok\n3NF tables: ['AB', 'BC', 'ADE']"
+     }
+    },
+    {
+     "title": "A chain through a candidate key is not transitive",
+     "level": "tricky",
+     "problem": "`Student(id, email, name)` with `id → email`, `email → id`, `email → name`. A student says: \"id → email → name is a transitive dependency, so this violates 3NF.\" Are they right?",
+     "solution": "1. **Keys.** `id+` = {id, email, name}: key. `email+` = {email, id, name}: key. Two candidate keys, **{id}** and **{email}**.\n2. Check `email → name`: is email a superkey? **Yes**. The first clause of the definition is satisfied.\n3. So there is no violation, and the table is in 3NF (and BCNF).\n\nThe definition of a transitive dependency requires the middle attribute **not** to determine the key. Email determines id, so the chain is just two keys pointing at the same row. Nothing is copied: each email appears in exactly one row. The trap is spotting an arrow chain without first computing all candidate keys."
+    }
+   ],
+   "exam_angle": "The staples: \"Is R in 3NF? If not, decompose\" with three to five FDs; \"which FD violates 3NF?\"; and \"what is the highest normal form of R?\". Method: find **all** candidate keys, mark prime attributes, then test every FD with the two clauses. For decomposition, use synthesis from a minimal cover and remember the extra key table. Traps: missing a second candidate key (which makes an attribute prime and removes a violation); calling an FD into a candidate key transitive; and forgetting the key table, which makes the decomposition lossy. Have ready: 3NF decomposition is always both lossless and dependency preserving.",
+   "practice": [
+    {
+     "q": "`Book(isbn, publisher_id, publisher_name)`, key isbn, `publisher_id → publisher_name`. 3NF? Decompose if not.",
+     "hint": "Is publisher_id a superkey?",
+     "solution": "publisher_id is not a superkey and publisher_name is not prime: **violation**. Decompose: `Book(isbn, publisher_id)` and `Publisher(publisher_id, publisher_name)`."
+    },
+    {
+     "q": "R(A, B, C), F = { `A → B`, `B → C` }. Highest normal form?",
+     "hint": "Key A; check B → C.",
+     "solution": "Key A (single), so 2NF holds. `B → C`: B is not a superkey, C not prime: violates 3NF. Highest form: **2NF**. 3NF decomposition: (A, B), (B, C)."
+    },
+    {
+     "q": "R(A, B, C, D), F = { `AB → C`, `C → D` }. Synthesise a 3NF schema.",
+     "hint": "Find the key first.",
+     "solution": "Key AB (`AB+` = ABCD). `C → D`: violation. Cover = F. Tables: **(A, B, C)** from AB → C and **(C, D)** from C → D. (A, B, C) contains the key AB, so no extra table."
+    },
+    {
+     "q": "R(A, B, C, D), F = { `A → B`, `C → D` }. Synthesise a 3NF schema. Why is an extra table needed?",
+     "hint": "Does any FD table contain the key?",
+     "solution": "Key: A and C are on no right side; `AC+` = ABCD, key **AC**. Tables from the cover: (A, B) and (C, D). Neither contains {A, C}, so add **(A, C)**. Without it the join of (A, B) and (C, D) shares no attribute: a cross product, which is lossy. Final: (A, B), (C, D), (A, C)."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is a transitive dependency and how does 3NF remove it?",
+     "a": "It is when a non-key column depends on another non-key column instead of directly on the key: in `Orders(order_id, customer_id, customer_city)`, the city depends on customer_id, which depends on order_id. The city is then repeated for every order of that customer. 3NF says no non-key column may be determined by something that is not a key, so you move `customer_city` into `Customer(customer_id, customer_city)`. Each customer's city is then stored once and changed in one row."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why do many teams treat 3NF as the default stopping point?",
+     "a": "Because 3NF has a guarantee nothing stronger has: any relation can be decomposed into 3NF tables that are both **lossless** and **dependency preserving**, so every business rule is still enforceable by a key in a single table. BCNF removes slightly more redundancy but can split a rule across tables, which then needs a trigger. In most real schemas, 3NF tables are already in BCNF anyway, since the difference only arises with overlapping composite keys. So 3NF gives nearly all the benefit with no enforcement cost."
+    },
+    {
+     "level": "senior",
+     "q": "Walk me through how you would check a 15-column table for 3NF.",
+     "a": "First, gather the FDs from the domain owners, not from the data. Then compute a minimal cover and all candidate keys from closures, starting from columns that appear on no right side. Mark prime columns. For each FD in the cover, check that its left side is a superkey or its right side is prime. Each failure names a table to split off. Finally, I would confirm declared constraints match: every candidate key should have a unique constraint. The caveat is that the analysis is only as good as the FD list, so ambiguous rules get resolved with the business first."
+    }
+   ],
+   "remember": [
+    "Key, whole key, nothing but the key.",
+    "3NF: for every `X → A`, X is a superkey or A is prime.",
+    "Synthesis from a minimal cover is always lossless and dependency preserving.",
+    "Add a key table if no synthesised table contains a candidate key."
+   ]
+  },
+  "bcnf": {
+   "first_principles": "3NF leaves one door open: a determinant that is not a key may still determine an attribute, as long as that attribute is part of some candidate key. In tables with overlapping composite keys this door lets redundancy back in: each tutor's single course is copied onto every student of that tutor. Boyce and Codd tightened the rule in 1974: **every** determinant must be a superkey. That form, BCNF, removes all redundancy that functional dependencies can explain. The cost is real and specific: some relations cannot be decomposed into BCNF without splitting an FD across two tables, so a business rule that a key used to enforce now needs a trigger or application check.",
+   "intuition": "BCNF is a **one-sentence test** that needs no notion of prime attributes: look at every arrow; its tail must be a key. If any arrow starts from something that is not a key, the facts that arrow carries are being copied. 3NF lets an arrow start from a non-key if it points at a key's member, like a security guard who checks everyone except people wearing staff badges. BCNF checks everyone. Strictness has a price: sometimes enforcing it means a rule ends up split across two rooms.",
+   "steps": [
+    "**Definition.** R is in BCNF if, for every non-trivial FD `X → Y` that holds in R, X is a superkey of R. No exceptions. Every BCNF relation is in 3NF; the converse fails only when a determinant is not a key and its target is prime.",
+    "**Test.** For each FD of the given set, compute the closure of its left side. If the closure is all of R, fine. If any non-trivial FD has a left side whose closure is not R, R is not in BCNF, and that FD is a **violating FD**.",
+    "**Decompose on a violation.** For violating `X → Y`, replace R by R1 = `X+` (X and everything it determines) and R2 = X ∪ (R − `X+`). X is the key of R1, so the split is lossless.",
+    "**Project FDs and repeat.** The FDs that hold in R1 and R2 are the **projections** of F: those `Z → W` with Z and W inside the table, derived by closure over the full F. Test each new table again and repeat until every table passes.",
+    "**Check what was lost.** After decomposing, check each original FD: are all its attributes in one table? If not, it is no longer enforced by a key. The Tutoring rule `student course → tutor` is the classic loss.",
+    "**Every two-attribute relation is in BCNF.** With attributes {A, B}, the only possible non-trivial FDs are `A → B` and `B → A`, and either one makes its left side a key. That is why BCNF decomposition always terminates."
+   ],
+   "examples": [
+    {
+     "title": "The smallest 3NF-but-not-BCNF relation",
+     "level": "basic",
+     "problem": "R(A, B, C) with F = { `AB → C`, `C → B` }. Show it is in 3NF but not BCNF, decompose to BCNF, and name the FD that is lost.",
+     "solution": "1. **Keys.** `AB+` = ABC and `AC+` = {A, C} → B = ABC. Keys **AB** and **AC**; all attributes are prime.\n2. **3NF:** `AB → C` has a key on the left. `C → B`: C is not a superkey (`C+` = {B, C}), but B is prime. 3NF allows it.\n3. **BCNF:** `C → B` has a non-superkey left side: **violation**.\n4. **Decompose** on `C → B`: R1 = `C+` = (C, B), key C; R2 = (A, C), key AC. Both have two attributes, so both are in BCNF.\n5. **Lost FD:** `AB → C` needs A, B and C together; A is only in R2 and B only in R1. **Not preserved.** This is the Tutoring example with A = student, B = course, C = tutor."
+    },
+    {
+     "title": "BCNF decomposition by program",
+     "level": "exam",
+     "problem": "R(A, B, C, D, E) with F = { `A → B`, `B → C`, `AD → E` }. Decompose into BCNF, projecting FDs at each step.",
+     "solution": "1. Key AD. `A → B`: `A+` = {A, B, C} ≠ R: **violation**. Split: R1 = `A+` = (A, B, C), R2 = (A, D, E).\n2. **R1(A, B, C).** Projected FDs: `A → B`, `A → C`, `B → C`. `A+` within R1 = ABC: fine. `B+` = {B, C}: not a key of R1: **violation**. Split R1: (B, C) and (A, B).\n3. **R2(A, D, E).** Projected FDs: `AD → E`. AD is the key of R2: fine. (`A → B` does not project here since B is absent.)\n4. Result: **(A, B), (A, D, E), (B, C)**.\n5. Preservation: `A → B` in (A, B), `B → C` in (B, C), `AD → E` in (A, D, E). All preserved here; this decomposition matches the 3NF synthesis from the previous topic.\n\nThe program implements the algorithm, projecting FDs by computing closures of every subset of each table.",
+     "code": {
+      "lang": "python",
+      "src": "from itertools import combinations\nF = [('A', 'B'), ('B', 'C'), ('AD', 'E')]\n\ndef closure(x):\n    r = set(x)\n    while True:\n        add = {a for l, rt in F if set(l) <= r for a in rt} - r\n        if not add:\n            return r\n        r |= add\n\ndef violation(t):\n    for k in range(1, len(t)):\n        for x in combinations(sorted(t), k):\n            c = closure(x) & t\n            if c != set(x) and c != t:\n                return set(x), c\n    return None\n\ndef bcnf(t):\n    v = violation(t)\n    if not v:\n        return [t]\n    x, c = v\n    print('split', ''.join(sorted(t)), 'on', ''.join(sorted(x)), '->', ''.join(sorted(c - x)))\n    return bcnf(c) + bcnf(x | (t - c))\n\nresult = bcnf(set('ABCDE'))\nprint('BCNF tables:', sorted(''.join(sorted(t)) for t in result))",
+      "output": "split ABCDE on A -> BC\nsplit ABC on B -> C\nBCNF tables: ['AB', 'ADE', 'BC']"
+     }
+    },
+    {
+     "title": "Why two attributes are always enough",
+     "level": "tricky",
+     "problem": "Prove that any relation with exactly two attributes is in BCNF, whatever its FDs. Then explain why this guarantees BCNF decomposition always finishes.",
+     "solution": "Let R(A, B). Possible non-trivial FDs: `A → B`, `B → A` (and `A → AB` and so on, which reduce to these).\n\n- If `A → B` holds, `A+` = {A, B} = R, so A is a superkey. The FD's left side is a superkey: allowed.\n- If `B → A` holds, likewise B is a superkey.\n- If neither holds, there are no non-trivial FDs, and the key is {A, B}.\n\nIn every case each non-trivial FD has a superkey on its left: **BCNF**.\n\nTermination: each split on a violating `X → Y` produces two tables, each **strictly smaller** than the one split (R1 lacks something outside `X+`, R2 lacks `Y − X`). Table sizes cannot shrink below two attributes forever, and two-attribute tables never split, so the recursion ends."
+    }
+   ],
+   "exam_angle": "Expect \"Is R in BCNF?\", \"What is the highest normal form?\" and \"Decompose into BCNF; is it dependency preserving?\". Method: compute all keys, test every FD's left side for superkey-ness, split on a violation using `X+`, project FDs, repeat. The examiners' favourite trap is a relation in 3NF but not BCNF (overlapping composite keys, FD into a prime attribute), and the follow-up \"which FD is lost?\". Another trap: testing only the given FDs of a sub-table and missing projected ones such as `A → C` derived by transitivity. Have ready: BCNF decomposition is always lossless, but not always dependency preserving.",
+   "practice": [
+    {
+     "q": "R(A, B, C), F = { `A → B`, `B → C` }. Is R in BCNF?",
+     "hint": "Is B a superkey?",
+     "solution": "Key A. `B → C`: `B+` = {B, C} ≠ R: **not BCNF** (also not 3NF). Decompose: (B, C) and (A, B). Both FDs preserved."
+    },
+    {
+     "q": "`Booking(room, time, guest)` with `room time → guest` and `guest time → room`. Keys? BCNF?",
+     "hint": "Compute closures of both left sides.",
+     "solution": "`{room, time}+` = all, `{guest, time}+` = all. Two candidate keys, and both FDs have a key on the left: **BCNF**."
+    },
+    {
+     "q": "R(A, B, C, D), F = { `AB → C`, `C → A` }. Highest normal form? Decompose into BCNF and say which FD is lost.",
+     "hint": "Find keys; D is on no right side.",
+     "solution": "B and D are on no right side. `BD+` = BD. `ABD+` = ABCD: key. `BCD+` = BCD + A: key. Keys ABD and BCD; prime A, B, C, D (all). No partial dependency on a non-prime (none exist): **3NF**. `AB → C` and `C → A`: AB and C are not superkeys: **not BCNF**. Split on `C → A`: (C, A) and (B, C, D). Check (B, C, D): projected FDs have no non-trivial ones with a non-key left side (`BCD` is its key): BCNF. **Lost:** `AB → C` (A and B no longer together with C)."
+    },
+    {
+     "q": "Can a relation have no non-trivial FDs and fail BCNF?",
+     "hint": "Look at the definition.",
+     "solution": "**No.** BCNF only restricts non-trivial FDs; with none, the whole schema is the key and every FD is trivial. Such a table can still be redundant through a **multivalued** dependency, which is 4NF's subject."
+    }
+   ],
+   "interview": [
+    {
+     "level": "intermediate",
+     "q": "What's the difference between 3NF and BCNF, with an example where they differ?",
+     "a": "BCNF requires every determinant to be a superkey. 3NF also allows a non-superkey determinant if the attribute it determines is part of some candidate key. They differ only with overlapping composite keys. Example: `Tutoring(student, course, tutor)` where each tutor teaches one course and each student has one tutor per course. Keys are `{student, course}` and `{student, tutor}`. `tutor → course` breaks BCNF because tutor is not a key, but course is prime, so 3NF accepts it. The redundancy: every student of a tutor repeats that tutor's course."
+    },
+    {
+     "level": "senior",
+     "q": "You decomposed a table to BCNF and lost a functional dependency. How do you enforce it now?",
+     "a": "Options, roughly in order of preference: keep a 3NF design instead if the redundancy is tolerable, since it keeps the rule as a key; add a trigger or a deferred check that joins the tables on insert and update and rejects a violation; use a materialized or indexed view over the join with a unique constraint, where the engine supports it; or enforce it in application code with a test. Whatever I choose, I document it, because a rule that lives outside the table definitions is the first thing to be broken by a later change."
+    },
+    {
+     "level": "basic",
+     "q": "What does BCNF require, in one line?",
+     "a": "For every non-trivial functional dependency `X → Y` that holds in the table, X must be a superkey. In plain words: any set of columns that determines another column must identify the row. If a non-key column such as `tutor` determines `course`, then each tutor's course is repeated on every row for that tutor, and BCNF tells you to split it into its own table keyed by tutor. Every relation with only two attributes is automatically in BCNF."
+    }
+   ],
+   "remember": [
+    "BCNF: every non-trivial determinant is a superkey.",
+    "3NF ≠ BCNF only with overlapping composite keys and an FD into a prime attribute.",
+    "Split on a violation `X → Y` into `X+` and X ∪ (R − `X+`).",
+    "BCNF is always lossless, not always dependency preserving."
+   ]
+  },
+  "lossless-decomposition": {
+   "first_principles": "Every normal form is reached by splitting tables, and a split is only useful if you can get the original back. If the join of the pieces produces rows that never existed, queries over the new schema answer questions about a world that is not yours, and nothing tells you which rows are fake. So we need a test that guarantees reversibility **before** we split, from the FDs alone, not from today's data. Heath's theorem (1971) gave it for two-way splits: the common attributes must determine one side. For splits into many tables, the **chase** algorithm decides it. The cost of a lossless split is small: keep a key of one piece in the other, which is exactly what a foreign key does.",
+   "intuition": "Think of the shared columns as **glue**. When you rejoin, every row on the left looks for partners on the right with the same glue value. If the glue is a key of the right side, each left row finds **at most one** partner: the one it came from, so nothing new appears. If the glue repeats on both sides, every left row with that value pairs with every right row with that value, a small cross product, and the extra pairs are the spurious tuples. Lossless means: the glue is unique on at least one side.",
+   "steps": [
+    "**Recombining always gives a superset.** Project R onto R1 and R2 and join them back. Every original row reappears, because its two halves agree on the shared columns. So the join can never lose a row; the only failure is **extra** rows, called **spurious tuples**.",
+    "**Spurious tuples come from repeated glue.** If two different rows share the same values in R1 ∩ R2, their halves can cross-pair. With k matching rows on one side and m on the other, one glue value yields k × m joined rows where only some were real.",
+    "**Heath's test for two tables.** The split of R into R1 and R2 is lossless for every legal instance if and only if `R1 ∩ R2 → R1` or `R1 ∩ R2 → R2` follows from F. Compute the closure of the shared attributes and check whether it covers one side.",
+    "**Why the test works.** If `R1 ∩ R2 → R2`, each glue value has exactly one R2 row. An R1 row therefore pairs only with the R2 values it originally had. No cross pairs, no spurious rows.",
+    "**More than two tables: the chase.** Build one row per table: the symbol `a` under that table's attributes, a distinct `b` elsewhere. Repeatedly apply each FD: when two rows agree on its left side, make their right side symbols equal, preferring `a`. If some row becomes all `a`, the decomposition is lossless.",
+    "**Lossless is required; the instance cannot certify it.** A particular set of rows may rejoin perfectly by luck. Only the FD test guarantees it for every future instance. Normalization algorithms (BCNF splitting, 3NF synthesis with a key table) are designed so every step passes this test."
+   ],
+   "examples": [
+    {
+     "title": "Heath's test on two splits of one table",
+     "level": "basic",
+     "problem": "R(A, B, C) with F = { `A → B` }. Test (i) R1(A, B), R2(A, C) and (ii) R1(A, B), R2(B, C).",
+     "solution": "(i) Shared: {A}. `A+` = {A, B}, which covers R1(A, B). **Lossless.** Each A value has one B, so every (A, C) row finds exactly its own B.\n\n(ii) Shared: {B}. `B+` = {B}, which covers neither (A, B) nor (B, C). **Lossy** in general. Instance (1, x, p), (2, x, q): R1 = {(1, x), (2, x)}, R2 = {(x, p), (x, q)}. Joining on B = x gives 2 × 2 = **4** rows: (1, x, p), (1, x, q), (2, x, p), (2, x, q). Two of them, (1, x, q) and (2, x, p), are spurious."
+    },
+    {
+     "title": "The chase on a three-way split",
+     "level": "exam",
+     "problem": "R(A, B, C, D) with F = { `A → B`, `C → D` }. Is { AB, CD } lossless? Is { AB, CD, AC }? Use the chase, and confirm by program.",
+     "solution": "**{ AB, CD }.** Rows: (a, a, b, b) and (b, b, a, a). The rows agree on neither A nor C, so no FD fires. No row is all `a`: **lossy**. Indeed AB and CD share no attribute; the join is a cross product.\n\n**{ AB, CD, AC }.** Rows:\n\n| table | A | B | C | D |\n|---|---|---|---|---|\n| AB | a | a | b | b |\n| CD | b | b | a | a |\n| AC | a | b | a | b |\n\n1. `A → B`: rows AB and AC agree on A = a, so their B values merge to `a`. Row AC becomes (a, a, a, b).\n2. `C → D`: rows CD and AC agree on C = a, so their D values merge to `a`. Row AC becomes (a, a, a, a).\n\nAll `a`: **lossless**. The table AC is the candidate key {A, C}, which is exactly the key table that 3NF synthesis adds. The program prints the final rows; `b` symbols keep their row index and column.",
+     "code": {
+      "lang": "python",
+      "src": "F = [('A', 'B'), ('C', 'D')]\nR = 'ABCD'\n\ndef lossless(parts):\n    rows = [{c: ('a' if c in p else f'b{i}{c}') for c in R} for i, p in enumerate(parts)]\n    changed = True\n    while changed:\n        changed = False\n        for left, right in F:\n            for r1 in rows:\n                for r2 in rows:\n                    if r1 is not r2 and all(r1[c] == r2[c] for c in left):\n                        for c in right:\n                            if r1[c] != r2[c]:\n                                keep = 'a' if 'a' in (r1[c], r2[c]) else min(r1[c], r2[c])\n                                old = {r1[c], r2[c]}\n                                for r in rows:\n                                    if r[c] in old:\n                                        r[c] = keep\n                                changed = True\n    return any(all(v == 'a' for v in r.values()) for r in rows), rows\n\nfor parts in (['AB', 'CD'], ['AB', 'CD', 'AC']):\n    ok, rows = lossless(parts)\n    print(parts, 'lossless' if ok else 'lossy')\n    for r in rows:\n        print('  ', ' '.join(r[c].ljust(3) for c in R))\n",
+      "output": "['AB', 'CD'] lossy\n   a   a   b0C b0D\n   b1A b1B a   a\n['AB', 'CD', 'AC'] lossless\n   a   a   b0C b0D\n   b1A b1B a   a\n   a   a   a   a"
+     }
+    },
+    {
+     "title": "A lossy split that looks fine on today's data",
+     "level": "tricky",
+     "problem": "`R(emp, dept, project)` with `emp → dept` is split into R1(emp, project) and R2(dept, project). On the current rows the join returns exactly the original. Is the split acceptable?",
+     "solution": "1. Shared attribute: project. `project+` = {project}: it determines neither side. **Lossy by Heath's test**.\n2. The current data has each project in only one department, so the join happens to return the right 2 rows.\n3. Add one legal row: Cy of Sales also works on P1. Now project P1 has two departments, and joining on P1 pairs Ann (IT) with Sales: the join returns **5** rows for 3 real ones, with spurious (Ann, Sales, P1) and (Cy, IT, P1).\n\nNo rule forbids the new row, so the design must not rely on it never happening. The safe split is on the FD: (emp, dept) and (emp, project), sharing emp, which is the key of (emp, dept).",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE r(emp TEXT, dept TEXT, project TEXT);\nINSERT INTO r VALUES ('Ann','IT','P1'),('Bo','Sales','P2');\nSELECT COUNT(*) FROM (SELECT DISTINCT emp, project FROM r) JOIN (SELECT DISTINCT dept, project FROM r) USING (project);\nINSERT INTO r VALUES ('Cy','Sales','P1');\nSELECT COUNT(*) FROM (SELECT DISTINCT emp, project FROM r) JOIN (SELECT DISTINCT dept, project FROM r) USING (project);\nSELECT emp, dept, project FROM (SELECT DISTINCT emp, project FROM r) JOIN (SELECT DISTINCT dept, project FROM r) USING (project) EXCEPT SELECT emp, dept, project FROM r ORDER BY 1;",
+      "output": "2\n5\nAnn|Sales|P1\nCy|IT|P1"
+     }
+    }
+   ],
+   "exam_angle": "The common forms: \"R with F is decomposed into R1 and R2: lossless?\" (compute the closure of R1 ∩ R2 and see if it covers a side); \"how many tuples does the join produce?\" on a given instance (count glue matches, k × m per value); and three-way splits tested with the chase table. Traps: answering from the instance instead of the FDs, believing lossy means rows go missing, and accepting a split whose pieces share **no** attribute at all (a cross product, always lossy unless one side has one row). Have ready: `R1 ∩ R2 → R1` or `R1 ∩ R2 → R2`.",
+   "practice": [
+    {
+     "q": "R(A, B, C, D), F = { `A → BC` }. Is the split (A, B, C) and (A, D) lossless?",
+     "hint": "Closure of the shared attribute.",
+     "solution": "Shared: A. `A+` = {A, B, C}, which covers (A, B, C). **Lossless.**"
+    },
+    {
+     "q": "R(A, B, C) holds (1, x, p), (2, x, q), (3, x, r). It is split into (A, B) and (B, C). How many rows does the join produce, and how many are spurious?",
+     "hint": "All rows share B = x.",
+     "solution": "Each side has 3 rows with B = x, so the join gives 3 × 3 = **9** rows; 3 are real, **6 are spurious**."
+    },
+    {
+     "q": "R(A, B, C, D, E), F = { `A → C`, `B → D`, `AB → E` }. Is { AC, BD, ABE } lossless?",
+     "hint": "Chase, or check whether one table holds a key.",
+     "solution": "Key: `AB+` = ABCDE. Chase: row ABE = (a, a, b, b, a). `A → C` with row AC (a, b, a, b, b): agree on A, so C becomes `a`. `B → D` with row BD (b, a, b, a, b): agree on B, so D becomes `a`. Row ABE is now all `a`: **lossless**."
+    },
+    {
+     "q": "Why does a decomposition into tables that share no attribute fail almost always?",
+     "hint": "What does a join with no common column compute?",
+     "solution": "With no shared attributes, the natural join is a **cross product**: |R1| × |R2| rows. It equals R only if R itself was a cross product of its projections, which no FD can guarantee unless one side always has a single row. So the split is lossy, and the fix is to include a key of one piece in the other."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is a lossless-join decomposition and how do you test it?",
+     "a": "Splitting a table into pieces is lossless if joining the pieces back gives exactly the original rows, never extra ones. For a two-way split the test is that the shared columns must be a key of at least one piece, formally `R1 ∩ R2 → R1` or `→ R2` under the FDs. If the shared column repeats on both sides, the join pairs every matching row with every other, producing spurious rows. In practice: the column you split on must become the primary key of one table and a foreign key in the other."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why is 'lossy' a confusing name, given that no original rows disappear?",
+     "a": "Because the information lost is **which rows were real**. The join always returns every original row plus possibly some spurious ones, and nothing distinguishes them. A table that says both 'Ann works on P1 in IT' and 'Ann works on P1 in Sales' has lost the fact of where Ann actually works, even though more rows are present. That is why the test focuses on preventing extra rows, and why you cannot check it by counting rows after one test load."
+    },
+    {
+     "level": "senior",
+     "q": "How would you check that a proposed split of a large production table is lossless before migrating?",
+     "a": "First the theory: confirm from agreed FDs that the shared columns are a key of one side, and declare that key as a unique constraint on the new table so the database guarantees it. Then the data: before migration, run a query that finds violations, grouping by the shared columns and counting distinct values of the other side; any hit means the FD is false in practice or dirty data exists. After a trial migration, compare row counts and an `EXCEPT` of the rejoined result against the original in both directions. Theory guards the future; the queries guard the data you have."
+    }
+   ],
+   "remember": [
+    "Lossless: the join gives back exactly R, no spurious rows.",
+    "Two-way test: the shared attributes determine one whole side.",
+    "Lossy means extra false rows, not missing rows.",
+    "Use the chase for three or more pieces; the data alone cannot prove losslessness."
+   ]
+  },
+  "dependency-preservation": {
+   "first_principles": "A database enforces rules cheaply only when a rule can be checked inside **one** table, by a key or unique constraint, at the moment a row is written. After a decomposition, an FD whose attributes are scattered over several tables can only be checked by joining them on every insert, which is slow and usually skipped. The rule then silently stops being enforced. **Dependency preservation** is the property that every original FD can still be checked table by table, directly or by implication. It matters because losslessness protects what you can *read* back, while preservation protects what you can *write*. The cost of insisting on it is that BCNF sometimes has to be relaxed to 3NF.",
+   "intuition": "Picture each table as a **room with its own guard**. A guard can check only rules whose words are all written on papers inside that room. A decomposition preserves dependencies when the guards, each checking their own room's rules, together still catch every bad write that the original single guard would have caught. A rule can be covered even if no single room holds all its words, provided rules the guards do check chain together to imply it. If no chain exists, a bad write slips between rooms.",
+   "steps": [
+    "**Projected FDs.** For a piece Ri, `F_i` is the set of FDs from `F+` whose attributes all lie in Ri. These are the rules Ri's own constraints can enforce. They include derived FDs, not just the listed ones.",
+    "**Definition.** A decomposition preserves dependencies if the union F1 ∪ F2 ∪ ... ∪ Fn implies every FD of F; equivalently its closure equals `F+`. Then checking each table locally is enough to guarantee every original rule.",
+    "**The quick check.** If all attributes of an FD lie inside one table, it is preserved. This catches most cases and is what you do first. Failing it does not prove loss: the FD might still follow from preserved ones.",
+    "**The exact test, without computing F+.** For `X → Y`: set result = X. Repeat over each table Ri: result = result ∪ ((result ∩ Ri)+ ∩ Ri), with the closure under F. Stop when nothing changes. The FD is preserved iff Y ⊆ result. Each step only uses facts a single table can check.",
+    "**Lossless and preserving are independent.** A split can be lossless and lose an FD (BCNF on Tutoring) or preserve every FD and be lossy (AB and BC with no key table, where the pieces share nothing useful). A good decomposition needs both.",
+    "**What to do with a lost FD.** Choose 3NF synthesis instead, which always preserves; or keep the BCNF split and enforce the lost rule with a trigger, a check that joins the tables, or a unique index on a materialized join. Write down where the rule now lives."
+   ],
+   "examples": [
+    {
+     "title": "Lossless but rules lost",
+     "level": "basic",
+     "problem": "R(A, B, C, D) with F = { `A → B`, `B → C`, `C → D` } is split into (A, B), (A, C), (A, D). Is the split lossless? Which FDs are preserved?",
+     "solution": "**Lossless:** every piece contains A, and `A+` = ABCD, so A is a key of each piece. Joining on A rebuilds R exactly.\n\n**Preservation, quick check:** `A → B` lies in (A, B): preserved. `B → C`: B and C are never together. `C → D`: C and D never together.\n\n**Exact test for `B → C`:** result = {B}. (A, B): ({B}+ ∩ AB) = {B, C, D} ∩ AB = {B}. (A, C) and (A, D): {B} ∩ piece is empty, closure of nothing adds nothing. No change: C is not reached. **Lost.** Similarly `C → D` is lost.\n\nConsequence: rows (a1, b, c1, ...) and (a2, b, c2, ...) can be inserted into different tables with no local violation, breaking `B → C`. The 3NF design (A, B), (B, C), (C, D) keeps all three."
+    },
+    {
+     "title": "The exact test in code, including two surprises",
+     "level": "exam",
+     "problem": "Run the exact preservation test on three cases: (1) F = { `A → B`, `B → C`, `A → C` } split into AB, BC; (2) F = { `A → B`, `B → C`, `C → A` } split into AB, BC; (3) the previous example.",
+     "solution": "**Case 1.** `A → C` spans tables, but result = {A} → via AB: `A+` ∩ AB = {A, B} → via BC: `B+` ∩ BC = {B, C}. C reached: **preserved**, because it follows from `A → B` and `B → C`, both local.\n\n**Case 2.** `C → A` spans tables. result = {C} → via AB: nothing (C not in AB) → via BC: `C+` ∩ BC = {B, C} (since `C+` = ABC) → next round via AB: `B+` ∩ AB = {A, B}. A reached: **preserved**. The projections include `B → A` and `C → B`, derived FDs that the quick check never sees.\n\n**Case 3** matches the previous example: `B → C` and `C → D` are lost.\n\nThe program prints, for each FD, whether it sits inside one table and whether it is preserved.",
+     "code": {
+      "lang": "python",
+      "src": "def closure(x, fds):\n    r = set(x)\n    while True:\n        add = {a for l, rt in fds if set(l) <= r for a in rt} - r\n        if not add:\n            return r\n        r |= add\n\ndef preserved(fd, parts, fds):\n    left, right = fd\n    result = set(left)\n    while True:\n        new = set(result)\n        for p in parts:\n            new |= closure(result & set(p), fds) & set(p)\n        if new == result:\n            return set(right) <= result\n        result = new\n\ncases = [\n    ([('A', 'B'), ('B', 'C'), ('A', 'C')], ['AB', 'BC']),\n    ([('A', 'B'), ('B', 'C'), ('C', 'A')], ['AB', 'BC']),\n    ([('A', 'B'), ('B', 'C'), ('C', 'D')], ['AB', 'AC', 'AD']),\n]\nfor fds, parts in cases:\n    for fd in fds:\n        inside = any(set(fd[0] + fd[1]) <= set(p) for p in parts)\n        print(parts, f'{fd[0]}->{fd[1]}', 'inside one table' if inside else 'spans tables',\n              'preserved' if preserved(fd, parts, fds) else 'LOST')\n",
+      "output": "['AB', 'BC'] A->B inside one table preserved\n['AB', 'BC'] B->C inside one table preserved\n['AB', 'BC'] A->C spans tables preserved\n['AB', 'BC'] A->B inside one table preserved\n['AB', 'BC'] B->C inside one table preserved\n['AB', 'BC'] C->A spans tables preserved\n['AB', 'AC', 'AD'] A->B inside one table preserved\n['AB', 'AC', 'AD'] B->C spans tables LOST\n['AB', 'AC', 'AD'] C->D spans tables LOST"
+     }
+    },
+    {
+     "title": "Tutoring: choose between BCNF and preservation",
+     "level": "tricky",
+     "problem": "`Tutoring(student, course, tutor)` with `tutor → course` and `student course → tutor`. Show that **no** BCNF decomposition preserves `student course → tutor`.",
+     "solution": "1. Keys: {student, course} and {student, tutor}. `tutor → course` violates BCNF (tutor is not a superkey).\n2. Any BCNF decomposition must remove that violation, so no table may contain tutor and course **together with** student, because in (student, course, tutor) tutor is not a key. So some table holding tutor and course leaves out student, and the full triple is never in one table.\n3. To preserve `student course → tutor` by implication instead, a chain of projected FDs would need to reach tutor from {student, course}. Projections onto (tutor, course) give `tutor → course` only; onto (student, tutor) give nothing non-trivial. Neither starts from course or student to reach tutor.\n4. Hence **every** BCNF decomposition loses it. The choice is: keep the 3NF table (one FD's redundancy, every rule enforced by a key) or go to BCNF and add a trigger."
+    }
+   ],
+   "exam_angle": "Questions ask \"is this decomposition dependency preserving?\", often paired with \"is it lossless?\" so that you must answer both separately. Start with the quick check on each FD; for any FD that spans tables, run the closure-based test before declaring it lost. Classic traps: declaring `C → A` lost in the cyclic AB/BC case where it is preserved by implication; assuming BCNF preserves dependencies; and confusing the two properties. A comparison table appears often: 3NF synthesis is always lossless and preserving; BCNF is always lossless, not always preserving. Have ready: preserved iff `(F1 ∪ ... ∪ Fn)+ = F+`.",
+   "practice": [
+    {
+     "q": "R(A, B, C), F = { `A → B`, `B → C` }, split into (A, B) and (B, C). Preserving?",
+     "hint": "Are both FDs inside one table?",
+     "solution": "`A → B` in (A, B), `B → C` in (B, C): both inside a table, so **preserved**. It is also lossless (B is the key of (B, C))."
+    },
+    {
+     "q": "R(A, B, C), F = { `A → B`, `B → C` }, split into (A, B) and (A, C). Preserving?",
+     "hint": "Run the exact test on B → C.",
+     "solution": "`A → B` preserved. `B → C`: result = {B}; (A, B): `B+` ∩ AB = {B}; (A, C): {B} ∩ AC = ∅. No progress: **lost**. The split is lossless (A is a key) but not preserving."
+    },
+    {
+     "q": "R(A, B, C, D), F = { `AB → C`, `C → D`, `D → A` }, split into (A, B, C) and (C, D) and (D, A). Which FDs are preserved?",
+     "hint": "Each FD's attributes: are they in one piece?",
+     "solution": "`AB → C` in (A, B, C); `C → D` in (C, D); `D → A` in (D, A). All three inside a table: **all preserved**."
+    },
+    {
+     "q": "Can a decomposition be dependency preserving but lossy? Give an example.",
+     "hint": "Split so that each FD stays inside, but drop the key.",
+     "solution": "**Yes.** R(A, B, C, D), F = { `A → B`, `C → D` }, split into (A, B) and (C, D). Each FD lies in one table: preserved. The tables share no attribute, so the join is a cross product: **lossy**. Adding (A, C), the key, makes it lossless."
+    }
+   ],
+   "interview": [
+    {
+     "level": "intermediate",
+     "q": "What does it mean for a decomposition to be dependency preserving, and why should a developer care?",
+     "a": "It means every functional dependency of the original table can still be checked within individual tables, directly or by implication from rules that are. Developers care because the database enforces rules cheaply only through keys and unique constraints on a single table. If a rule like 'one tutor per student per course' spans two tables, nothing stops a bad insert unless you write a trigger or application check that joins them. Lost dependencies are where silent data corruption enters a normalized schema."
+    },
+    {
+     "level": "basic",
+     "q": "Is every lossless decomposition dependency preserving?",
+     "a": "No, the two properties are independent. Splitting `R(A, B, C)` with `A → B` and `B → C` into `(A, B)` and `(A, C)` is lossless, because A is a key of both, but `B → C` is lost: B and C never sit in one table and nothing local implies the rule. The reverse can happen too: a split that keeps every FD inside some table but shares no key is lossy. A good decomposition needs both, which 3NF synthesis always delivers."
+    },
+    {
+     "level": "senior",
+     "q": "When would you accept a decomposition that loses a dependency?",
+     "a": "When the redundancy it removes is costly and the lost rule is easy to protect another way. Example: a high-write table where the 3NF version repeats a value across many rows, and the lost rule changes rarely and can be enforced by a trigger or a periodic validation query. I would accept it only with the enforcement in place and documented, and with a test that tries to insert a violating pair. If the rule is critical and enforcement would be complex, I keep the 3NF design and accept the small redundancy."
+    }
+   ],
+   "remember": [
+    "Preserving: every FD checkable in single tables, directly or by implication.",
+    "Quick check: an FD inside one table is preserved; spanning ones need the closure test.",
+    "Lossless and preserving are independent properties.",
+    "3NF synthesis guarantees both; BCNF guarantees only losslessness."
+   ]
+  },
+  "mvd-4nf": {
+   "first_principles": "Functional dependencies say \"one value\". Some redundancy comes from \"a **set** of values\" instead: a person has a set of phones and, independently, a set of languages. Put both in one table and the only honest way to record \"no connection between them\" is to store every combination, so each phone is repeated once per language. No FD is violated, so BCNF sees nothing wrong. Fagin defined the **multivalued dependency** and **fourth normal form** in 1977 to name and remove exactly this. The cost: MVDs are harder to spot than FDs, because they are about independence of lists, and getting one wrong (splitting lists that were actually linked) loses real information.",
+   "intuition": "Picture a **grid**. For one name, put phones down the side and languages across the top. If the two lists are independent, the table must fill **every cell** of the grid: 2 phones and 3 languages mean 6 rows. That is what an MVD promises: for a given X, the Y values and the rest combine like a full grid. Storing the two edges of the grid (the phone list and the language list) is enough to rebuild every cell, which is why the split is lossless and why the grid itself is redundant.",
+   "steps": [
+    "**Definition.** `X ↠ Y` holds in R if, whenever two rows t1 and t2 agree on X, the row with X, t1's Y values and t2's values for the rest (R − X − Y) is also in R. Swapping the Y parts of two rows with the same X never produces a row that is missing.",
+    "**Complement rule.** If `X ↠ Y` holds, then `X ↠ R − X − Y` holds too, because the swap rule treats Y and the rest symmetrically. In Person, `name ↠ phone` and `name ↠ language` come as a pair: say one, and the other follows.",
+    "**Every FD is an MVD.** If `X → Y`, each X has a single Y, so swapping Y between rows with the same X changes nothing. The converse fails: `name ↠ phone` holds while `name → phone` does not.",
+    "**Trivial MVDs.** `X ↠ Y` is trivial if Y ⊆ X or X ∪ Y is all of R. A trivial MVD holds in every table and causes no redundancy. In R(name, phone), `name ↠ phone` is trivial.",
+    "**Fagin's theorem.** R splits losslessly into (X ∪ Y) and (X ∪ (R − Y)) if and only if `X ↠ Y` holds. MVDs are exactly the conditions under which a two-way split is lossless, which generalises Heath's FD test.",
+    "**4NF.** R is in 4NF if, for every non-trivial MVD `X ↠ Y`, X is a superkey. Decompose on a violating MVD into (X, Y) and (X, rest), and repeat. Every 4NF relation is in BCNF, since every FD is an MVD."
+   ],
+   "examples": [
+    {
+     "title": "Teachers and books of a course",
+     "level": "basic",
+     "problem": "A course has teachers and recommended books, independently: DB has teachers Rao, Lim and Kay and books B1 and B2. How many rows does `CTB(course, teacher, book)` need, and how many after the 4NF split? Then add a fourth teacher.",
+     "solution": "1. Independence means every teacher pairs with every book: 3 × 2 = **6** rows in CTB.\n2. MVDs: `course ↠ teacher` and `course ↠ book`. Key of CTB: all three attributes (no FDs), so course is not a superkey: **4NF violation**.\n3. Split: `CT(course, teacher)` with 3 rows, `CB(course, book)` with 2 rows: **5** rows.\n4. A fourth teacher: CTB needs 2 new rows (one per book); CT needs **1**. CTB grows to 8 rows, the split to 6.\n\nThe SQL builds the grid as a cross join and counts.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE ct(course TEXT, teacher TEXT);\nCREATE TABLE cb(course TEXT, book TEXT);\nINSERT INTO ct VALUES ('DB','Rao'),('DB','Lim'),('DB','Kay');\nINSERT INTO cb VALUES ('DB','B1'),('DB','B2');\nSELECT 'grid rows', COUNT(*) FROM ct JOIN cb USING (course);\nSELECT 'split rows', (SELECT COUNT(*) FROM ct) + (SELECT COUNT(*) FROM cb);\nINSERT INTO ct VALUES ('DB','Moe');\nSELECT 'grid rows', COUNT(*) FROM ct JOIN cb USING (course);\nSELECT 'split rows', (SELECT COUNT(*) FROM ct) + (SELECT COUNT(*) FROM cb);",
+      "output": "grid rows|6\nsplit rows|5\ngrid rows|8\nsplit rows|6"
+     }
+    },
+    {
+     "title": "Testing an MVD on an instance",
+     "level": "exam",
+     "problem": "On `Person(name, phone, language)` with Ann's four combinations, check `name ↠ phone` with the swap rule. Then delete (Ann, 555-2, French) and check again.",
+     "solution": "**Full table.** Take any two Ann rows, for example (555-1, English) and (555-2, French). Swap rule: the row with t1's phone and t2's language, (Ann, 555-1, French), must exist: it does. All 16 ordered pairs pass: **holds**.\n\n**After deletion.** Take t1 = (Ann, 555-2, English) and t2 = (Ann, 555-1, French). Required row: (Ann, 555-2, French), which was deleted: **violated**. The table now claims 555-2 is only for English, which is a real link between phone and language.\n\nThis is the update anomaly of MVDs: forgetting one row of the grid changes the meaning. The program applies the swap rule to every ordered pair, in sorted order, and prints the first missing row it finds.",
+     "code": {
+      "lang": "python",
+      "src": "from itertools import product\nrows = [('Ann', '555-1', 'English'), ('Ann', '555-1', 'French'),\n        ('Ann', '555-2', 'English'), ('Ann', '555-2', 'French')]\n\ndef mvd_holds(rows):\n    # name ->> phone: for any two rows with the same name, the swapped row must exist\n    for (n1, p1, l1), (n2, p2, l2) in product(rows, rows):\n        if n1 == n2 and (n1, p1, l2) not in rows:\n            return False, (n1, p1, l2)\n    return True, None\n\nprint('full table:', mvd_holds(rows))\nsmaller = [r for r in rows if r != ('Ann', '555-2', 'French')]\nprint('one row removed:', mvd_holds(smaller))\n",
+      "output": "full table: (True, None)\none row removed: (False, ('Ann', '555-2', 'French'))"
+     }
+    },
+    {
+     "title": "When the lists are not independent",
+     "level": "tricky",
+     "problem": "A support desk stores `Line(name, phone, language)`: phone 555-1 is answered in English only, 555-2 in French only. A designer splits it into (name, phone) and (name, language) \"for 4NF\". What happens?",
+     "solution": "1. Real rows: (Desk, 555-1, English), (Desk, 555-2, French). Two rows.\n2. The swap rule: t1 = 555-1 row, t2 = 555-2 row gives (Desk, 555-1, French), which is **not** in the table. So `name ↠ phone` does **not** hold. Phone and language are linked.\n3. Split anyway: (Desk, 555-1), (Desk, 555-2) and (Desk, English), (Desk, French). Join on name: **4** rows, two of them false (555-1 in French, 555-2 in English).\n\nThe table is already in 4NF: its only key is all three columns and there is no non-trivial MVD. 4NF splits are correct **only** when the business confirms independence. Here, the right extra table, if any, is `Phone(phone, language)` with the FD `phone → language`."
+    }
+   ],
+   "exam_angle": "Exams test recognition and definitions. \"Which normal form does this table violate?\" with two independent lists: 4NF, and the trap answer is BCNF, which it satisfies. \"Which MVDs hold?\" on a small instance: apply the swap rule. True/false items: every FD is an MVD (true); every MVD is an FD (false); `X ↠ Y` implies `X ↠ R − X − Y` (true). You may be asked for the 4NF decomposition and its row counts. The trap examiners set is a table whose lists look independent but are linked, as in the support desk. Have ready: Fagin's theorem, split (XY) and (X, rest) is lossless iff `X ↠ Y`.",
+   "practice": [
+    {
+     "q": "`Emp(emp, skill, hobby)`: skills and hobbies are independent. Emp E1 has 3 skills and 4 hobbies. Rows in Emp, and rows after the 4NF split?",
+     "hint": "Grid versus edges.",
+     "solution": "Grid: 3 × 4 = **12** rows. Split: `EmpSkill` 3 rows + `EmpHobby` 4 rows = **7**. MVDs `emp ↠ skill`, `emp ↠ hobby`; emp is not a superkey of Emp, so 4NF is violated."
+    },
+    {
+     "q": "In R(A, B, C), is `A ↠ BC` trivial?",
+     "hint": "Check whether X ∪ Y covers R.",
+     "solution": "A ∪ BC = ABC = R, so **trivial**. It holds in every instance and causes no redundancy."
+    },
+    {
+     "q": "Instance of R(A, B, C): (1, x, p), (1, y, q). Does `A ↠ B` hold? What single row would make it hold?",
+     "hint": "Swap B between the two rows.",
+     "solution": "Swap rule on t1 = (1, x, p), t2 = (1, y, q) requires (1, x, q); on t1 = (1, y, q), t2 = (1, x, p) requires (1, y, p). Neither exists: **does not hold**. One row is not enough; you need **both** (1, x, q) and (1, y, p), which completes the 2 × 2 grid."
+    },
+    {
+     "q": "Prove that every 4NF relation is in BCNF.",
+     "hint": "Every FD is an MVD.",
+     "solution": "Suppose R is in 4NF and `X → Y` is a non-trivial FD. Then `X ↠ Y` holds. If the MVD is non-trivial, 4NF makes X a superkey. If the MVD is trivial, either Y ⊆ X (then the FD is trivial, contradiction) or X ∪ Y = R, and then `X → Y` gives `X → R`, so X is a superkey. Either way X is a superkey: **BCNF**."
+    }
+   ],
+   "interview": [
+    {
+     "level": "intermediate",
+     "q": "What is a multivalued dependency, and how is it different from a functional dependency?",
+     "a": "An FD `X → Y` says each X has one Y. An MVD `X ↠ Y` says each X has a **set** of Y values that is independent of the other columns. Example: a person's phones and languages; given the name, the phone set does not depend on the language. In one table this forces every phone-language combination to be stored. Every FD is an MVD, but not the other way round. The practical test is the swap rule: swapping Y between two rows with the same X must give a row that already exists."
+    },
+    {
+     "level": "basic",
+     "q": "Can a table be in BCNF and still be redundant? Give an example.",
+     "a": "Yes. `CourseTeacherBook(course, teacher, book)` where teachers and books of a course are independent has no non-trivial functional dependencies at all, so its key is all three columns and it is in BCNF. Yet with 3 teachers and 2 books it stores 6 rows, and adding a book means adding one row per teacher. The redundancy comes from a multivalued dependency, and 4NF fixes it with two tables: course-teacher and course-book."
+    },
+    {
+     "level": "senior",
+     "q": "How would you spot a 4NF problem in a real schema without formal analysis?",
+     "a": "I look for tables whose key is all or most of their columns and that link one entity to two or more different many-valued things, such as a user's roles and regions, or a product's tags and categories. Then I ask the owner whether the combinations themselves mean anything: is this region tied to this role? If not, the table is storing a cross product and should be two junction tables. If the combinations do mean something, for example roles granted per region, the table is right as it is, and splitting it would invent permissions."
+    }
+   ],
+   "remember": [
+    "`X ↠ Y`: for each X, the Y set is independent of the rest.",
+    "Every FD is an MVD; not every MVD is an FD.",
+    "4NF: every non-trivial MVD has a superkey on the left.",
+    "Split only lists that are truly independent; linked lists must stay together."
+   ]
+  },
+  "jd-5nf": {
+   "first_principles": "FDs justify two-way splits, and MVDs justify two-way splits of independent lists. Some tables are redundant in a way no two-way split can fix: a three-way relationship whose rows follow from three pairwise facts. Any split into two pieces creates false rows, so 4NF sees nothing wrong, yet the table repeats information that three small tables would hold once. The **join dependency** names the condition that a table equals the join of several projections, and **fifth normal form** (Fagin, 1979) requires that every such dependency come from the keys. It closes the theory: a 5NF table cannot be losslessly split any further. The cost is that JDs come from subtle business rules, and they are rarely worth acting on.",
+   "intuition": "Think of a **triangle**. Each side is a pairwise fact: supplier supplies part, part is used by project, supplier works with project. A three-way row is a triangle with all three sides present. If the business rule says \"whenever all three sides exist, the triangle exists\", then storing the sides is enough, because the triangles can be rebuilt by joining them. Store only two sides and you get triangles with a missing side, which are false. A JD is the promise that the sides determine the triangles.",
+   "steps": [
+    "**Join dependency.** `*(R1, R2, ..., Rn)` holds on R if, in every legal instance, R equals the natural join of its projections onto R1, ..., Rn. The pieces must together cover all attributes of R.",
+    "**MVDs are two-piece JDs.** `X ↠ Y` holds exactly when `*(XY, X(R − Y))` holds. FDs are a special case of MVDs. So FD ⊂ MVD ⊂ JD, and 5NF ⊂ 4NF ⊂ BCNF.",
+    "**Trivial and key-implied JDs.** A JD is trivial if one Ri is all of R. A JD is **implied by the candidate keys** if splitting along keys guarantees it; for example, if A is a key of R(A, B, C), then `*(AB, AC)` holds automatically.",
+    "**5NF.** R is in 5NF (project-join normal form) if every JD that holds on R is implied by its candidate keys. A table with a non-trivial JD not implied by keys has redundancy that only an n-way split removes.",
+    "**The cyclic rule.** The standard source of a three-way JD is a rule of the form: if (s, p) and (p, j) and (s, j) all hold, then (s, p, j) holds. Under that rule, `*(SP, PJ, SJ)` holds, and the table should be replaced by the three pair tables.",
+    "**Check with data, decide with rules.** Joining the three projections of an instance and comparing with the original catches violations. But only the business rule can establish the JD, and without the rule the three-way table is already in 5NF and must stay whole."
+   ],
+   "examples": [
+    {
+     "title": "A three-way join that rebuilds the table",
+     "level": "basic",
+     "problem": "`Sells(agent, company, product)` follows the cyclic rule. Rows: (A1, C1, P1), (A1, C1, P2), (A1, C2, P2), (A2, C1, P2). Show that the three pair projections rebuild exactly these 4 rows, and that any two of them alone do not.",
+     "solution": "Projections: AC = {A1C1, A1C2, A2C1}; CP = {C1P1, C1P2, C2P2}; AP = {A1P1, A1P2, A2P2}.\n\n1. AC ⋈ CP on company: A1C1 pairs with P1, P2; A1C2 with P2; A2C1 with P1, P2. **5** rows, including (A2, C1, P1).\n2. Join with AP on (agent, product): A2P1 is not in AP, so (A2, C1, P1) drops out. **4** rows: exactly the original.\n\nTwo projections produce the false row (A2, C1, P1); all three remove it. The SQL counts each join.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE sells(agent TEXT, company TEXT, product TEXT);\nINSERT INTO sells VALUES ('A1','C1','P1'),('A1','C1','P2'),('A1','C2','P2'),('A2','C1','P2');\nCREATE TABLE ac AS SELECT DISTINCT agent, company FROM sells;\nCREATE TABLE cp AS SELECT DISTINCT company, product FROM sells;\nCREATE TABLE ap AS SELECT DISTINCT agent, product FROM sells;\nSELECT 'original', COUNT(*) FROM sells;\nSELECT 'ac join cp', COUNT(*) FROM ac JOIN cp USING (company);\nSELECT 'all three', COUNT(*) FROM ac JOIN cp USING (company) JOIN ap USING (agent, product);\nSELECT agent, company, product FROM ac JOIN cp USING (company) EXCEPT SELECT * FROM sells;",
+      "output": "original|4\nac join cp|5\nall three|4\nA2|C1|P1"
+     }
+    },
+    {
+     "title": "An instance that breaks the rule",
+     "level": "exam",
+     "problem": "The same rule is claimed for an instance with only 3 rows: (A1, C1, P1), (A1, C2, P2), (A2, C1, P2). Rebuild it from its three projections. Does the JD hold? What does the cyclic rule say about the instance?",
+     "solution": "Projections: AC = {A1C1, A1C2, A2C1}; CP = {C1P1, C2P2, C1P2}; AP = {A1P1, A1P2, A2P2}.\n\n1. AC ⋈ CP: A1C1 with P1 and P2, A1C2 with P2, A2C1 with P1 and P2: 5 rows.\n2. Filter by AP: (A1, C1, P1) yes; (A1, C1, P2): A1P2 is in AP, **yes**; (A1, C2, P2) yes; (A2, C1, P1): A2P1 no; (A2, C1, P2) yes. **4** rows.\n3. The extra row is (A1, C1, P2), not in the instance: the three-way join gives a spurious tuple, so `*(AC, CP, AP)` **fails** on this instance.\n\nUnder the cyclic rule this instance is illegal: A1 represents C1, C1 makes P2, A1 sells P2, so (A1, C1, P2) **must** be a row. Either the row is missing (data error) or the rule is false. Only the business owner can say which.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE sells(agent TEXT, company TEXT, product TEXT);\nINSERT INTO sells VALUES ('A1','C1','P1'),('A1','C2','P2'),('A2','C1','P2');\nCREATE TABLE ac AS SELECT DISTINCT agent, company FROM sells;\nCREATE TABLE cp AS SELECT DISTINCT company, product FROM sells;\nCREATE TABLE ap AS SELECT DISTINCT agent, product FROM sells;\nSELECT COUNT(*) FROM ac JOIN cp USING (company) JOIN ap USING (agent, product);\nSELECT agent, company, product FROM ac JOIN cp USING (company) JOIN ap USING (agent, product) EXCEPT SELECT * FROM sells;",
+      "output": "4\nA1|C1|P2"
+     }
+    },
+    {
+     "title": "The insertion behaviour that reveals a JD",
+     "level": "tricky",
+     "problem": "Under the cyclic rule, the table holds (A1, C1, P2) and (A2, C1, P1). A new row (A1, C2, P1) is inserted. Which other rows does the rule force, and how many inserts does the 5NF design need?",
+     "solution": "Pairs after the insert: AC = {A1C1, A2C1, A1C2}; CP = {C1P2, C1P1, C2P1}; AP = {A1P2, A2P1, A1P1}.\n\nNow check each triangle the rule could close:\n- (A1, C1, P1): A1C1 yes, C1P1 yes, A1P1 yes (new). **Forced.**\n- (A2, C2, P1): A2C2 no. Not forced.\n- (A1, C2, P2): C2P2 no. Not forced.\n- (A2, C1, P2): A2P2 no. Not forced.\n\nSo one logical fact (A1 sells P1 of C2) forces **two** rows into the three-way table: (A1, C2, P1) and (A1, C1, P1). Forgetting the second breaks the rule. In the 5NF design the new fact is just the pairs A1C2, C2P1 and A1P1, and the join produces both triangles automatically. Hidden inserts like this are the anomaly 5NF removes."
+    }
+   ],
+   "exam_angle": "5NF appears mostly as definitions and recognition. Expect: \"a JD with two components is an MVD\" (true); \"5NF is also called PJNF\" (true); \"which normal form deals with join dependencies?\"; and a supplier-part-project table with the cyclic rule, asking when the three-way split is valid. Some papers give an instance and ask how many rows the join of two or three projections returns. Traps: assuming any three-attribute all-key table must be split, and joining only two projections. Have ready: split into three pair tables only if the cyclic business rule holds; otherwise the table is already 5NF.",
+   "practice": [
+    {
+     "q": "Is every relation in 5NF also in 4NF?",
+     "hint": "Relate MVDs to JDs.",
+     "solution": "**Yes.** An MVD is a JD with two components. In 5NF every JD, so every MVD, is implied by keys, which rules out non-trivial MVDs with non-superkey left sides. Hence 4NF."
+    },
+    {
+     "q": "R(A, B, C) has key A. Does `*(AB, AC)` hold? Is it implied by the key?",
+     "hint": "A → BC.",
+     "solution": "Since A is a key, `A → B` and `A ↠ B`, so splitting into AB and AC is lossless: the JD **holds** and is **implied by the key**. It does not stop R being in 5NF."
+    },
+    {
+     "q": "`Supply(s, p, j)` has rows (S1, P1, J1), (S1, P2, J2). With no cyclic rule, should it be split into SP, PJ, SJ?",
+     "hint": "Join the projections and compare.",
+     "solution": "SP = {S1P1, S1P2}, PJ = {P1J1, P2J2}, SJ = {S1J1, S1J2}. SP ⋈ PJ = {S1P1J1, S1P2J2}, and both survive SJ: here the join happens to equal the table. But with no rule, a future legal instance could break it, so the JD is not a constraint. **Do not split**; the table is in 5NF."
+    },
+    {
+     "q": "Under the cyclic rule, a table holds (S1, P1, J2) and (S2, P1, J1). Inserting (S1, P2, J1)? Which rows are forced?",
+     "hint": "List the three pair sets, then test each triple.",
+     "solution": "Pairs: SP = {S1P1, S2P1, S1P2}; PJ = {P1J2, P1J1, P2J1}; SJ = {S1J2, S2J1, S1J1}. Test (S1, P1, J1): S1P1, P1J1, S1J1 all present: **forced**. Others such as (S2, P1, J2) need S2J2 (absent). So one extra row, **(S1, P1, J1)**, is forced."
+    }
+   ],
+   "interview": [
+    {
+     "level": "intermediate",
+     "q": "What is fifth normal form, and have you ever needed it?",
+     "a": "5NF, or project-join normal form, requires that every join dependency on a table be implied by its candidate keys, so the table cannot be split into smaller projections and rebuilt without loss. It addresses three-way relationships that follow from three pairwise facts under a cyclic business rule. In practice it is rare: most three-way junction tables record genuine three-way facts, and splitting them would invent rows. I would apply it only when the business explicitly confirms the cyclic rule, and I would explain the risk of joining only two of the pieces."
+    },
+    {
+     "level": "senior",
+     "q": "A three-way junction table links users, projects and roles. Someone proposes splitting it into three pair tables. How do you decide?",
+     "a": "I ask whether the pairs imply the triple. If a user on a project, a role available on that project, and a user who holds that role somewhere always mean the user has that role on that project, the triple is derivable and the split removes redundancy. Usually that is false: a user can be an admin on one project and a viewer on another, and the triple is real information. I would test the proposal on production data by joining the three projections and comparing with the table; extra rows prove the split is wrong."
+    },
+    {
+     "level": "basic",
+     "q": "How does a join dependency relate to a multivalued dependency?",
+     "a": "A join dependency says a table equals the join of several of its projections. A multivalued dependency `X ↠ Y` is exactly the join dependency with two pieces, (X, Y) and (X, the rest). So JDs generalise MVDs, which in turn generalise FDs. The new case JDs add is three or more pieces, where every two-way split is lossy but a three-way split is lossless, which is the situation 5NF deals with."
+    }
+   ],
+   "remember": [
+    "A JD says R equals the join of its projections; an MVD is a two-piece JD.",
+    "5NF: every JD is implied by the candidate keys.",
+    "Split a three-way table only if the cyclic business rule truly holds.",
+    "Joining only two of three pieces produces false rows."
+   ]
+  },
+  "denormalization": {
+   "first_principles": "Normalization optimises for **correct writes**: each fact once, every rule enforceable. Reads pay: answering \"show the order list with customer names and totals\" needs joins and aggregations, and at scale those costs repeat thousands of times a second. When measurement shows a hot read path dominated by joins or recomputation, designers deliberately store a copy or a precomputed value. That is **denormalization**. It is not the absence of design; it is a decision made **after** normalizing, with the redundancy named and a mechanism to keep it in sync. Its cost is exactly what normalization prevented: extra write work, extra code, and the risk of copies disagreeing when that code misses a case.",
+   "intuition": "A normalized schema is a **library**: each fact on one shelf, and you walk between shelves to answer a question. Denormalization is a **photocopy pinned by the door** for the question everyone asks. It saves the walk, but every time the original page changes, someone must replace the copy. The design question is never \"are copies bad?\", it is \"who replaces the copy, when, and what happens if they forget?\" If you can answer all three, the copy is a tool; if not, it is a future anomaly.",
+   "steps": [
+    "**Normalize first.** Start from a 3NF or BCNF design. It is the reference truth: every copy you add later is defined as a function of it, which tells you exactly how to rebuild the copy if it drifts.",
+    "**Measure the hot path.** Find the specific queries that are slow or frequent: query logs, execution plans, latency percentiles. Check cheaper fixes first: an index, a better query, a cache in front of the database.",
+    "**Pick the technique.** Copy a column (customer name on order), store a derived value (order total, comment count), keep a summary table or materialized view (daily sales per store), or merge one-to-one tables. Prefer the one with the fewest write paths to maintain.",
+    "**Build the sync mechanism.** Triggers on every write event (insert, update, delete), application code in one shared function, or a scheduled refresh if staleness is allowed. Decide whether the copy must be exactly current or may lag.",
+    "**Detect and repair drift.** Write a reconciliation query that recomputes the copy from the source and lists mismatches. Run it on a schedule. A copy without a checker will be wrong eventually and nobody will notice.",
+    "**Document it.** Record in the schema notes which column is a copy, its source, the sync mechanism and the checker. The next developer must know the column is not a fact to be edited directly."
+   ],
+   "examples": [
+    {
+     "title": "A stored count and the missing trigger",
+     "level": "basic",
+     "problem": "`post.comment_count` is maintained by INSERT and DELETE triggers on `comment`. A moderator moves one comment to another post with UPDATE. What happens, and how do you detect and fix it?",
+     "solution": "1. Post 1 gets 2 comments, post 2 gets 1: counts 2 and 1, matching the source.\n2. The UPDATE moves a comment from post 1 to post 2. No UPDATE trigger exists, so the counts stay 2 and 1, while the truth is 1 and 2. **Drift.**\n3. The reconciliation query recomputes from `comment` and lists mismatching posts: both posts appear.\n4. Fix: an UPDATE trigger that subtracts from OLD.post_id and adds to NEW.post_id, plus a one-off repair from the reconciliation query.\n\nThe program shows the drift and the check output.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE post(id INTEGER PRIMARY KEY, comment_count INTEGER DEFAULT 0);\nCREATE TABLE comment(id INTEGER PRIMARY KEY, post_id INTEGER);\nCREATE TRIGGER c_add AFTER INSERT ON comment BEGIN UPDATE post SET comment_count = comment_count + 1 WHERE id = NEW.post_id; END;\nCREATE TRIGGER c_del AFTER DELETE ON comment BEGIN UPDATE post SET comment_count = comment_count - 1 WHERE id = OLD.post_id; END;\nINSERT INTO post(id) VALUES (1), (2);\nINSERT INTO comment(post_id) VALUES (1), (1), (2);\nSELECT id, comment_count FROM post ORDER BY id;\nUPDATE comment SET post_id = 2 WHERE id = 1;\nSELECT p.id, p.comment_count, COUNT(c.id) FROM post p LEFT JOIN comment c ON c.post_id = p.id GROUP BY p.id HAVING p.comment_count <> COUNT(c.id) ORDER BY p.id;",
+      "output": "1|2\n2|1\n1|2|1\n2|1|2"
+     }
+    },
+    {
+     "title": "Pricing the trade-off with numbers",
+     "level": "exam",
+     "problem": "A dashboard shows order totals 50 000 times a day. Each order has 20 lines on average, and 2 000 orders are written per day, each line inserted once. Compare row reads per day for computing totals on read versus keeping a stored total updated by a trigger per line insert.",
+     "solution": "**Compute on read:** each view sums 20 lines: 50 000 × 20 = **1 000 000** line rows read per day.\n\n**Stored total:** each view reads 1 order row: **50 000** reads. Writes add work: 2 000 orders × 20 lines = **40 000** trigger updates of the order row.\n\nTotal row touches: 1 000 000 versus 50 000 + 40 000 = **90 000**, about 11 times fewer. The read-to-write ratio drives this: 50 000 reads against 2 000 orders is 25 reads per order. If each order were read only once (2 000 views), computing on read costs 2 000 × 20 = 40 000 line reads, while the stored total costs 2 000 + 40 000 = 42 000 touches: slightly **worse**, plus the sync code. Denormalization pays only when reads outnumber writes.\n\nThe program reproduces the arithmetic.",
+     "code": {
+      "lang": "python",
+      "src": "views, lines, orders = 50_000, 20, 2_000\non_read = views * lines\nstored = views + orders * lines\nprint('compute on read:', on_read)\nprint('stored total   :', stored, f'({views} reads + {orders * lines} trigger updates)')\nprint('ratio          :', round(on_read / stored, 1))\nviews = orders\nprint('if read once   :', views * lines, 'vs', views + orders * lines)",
+      "output": "compute on read: 1000000\nstored total   : 90000 (50000 reads + 40000 trigger updates)\nratio          : 11.1\nif read once   : 40000 vs 42000"
+     }
+    },
+    {
+     "title": "A copy that is not denormalization",
+     "level": "tricky",
+     "problem": "An invoice stores `customer_name` and `billing_address` although both exist in `Customer`. A reviewer flags it as denormalized and wants the columns removed. Should they be?",
+     "solution": "Ask what fact each column states. `Customer.billing_address` is **the current address**. `Invoice.billing_address` is **the address the invoice was issued to**, a historical fact fixed at issue time, determined by `invoice_id`. They are different facts with different FDs:\n\n- `customer_id → current_address` (changes over time)\n- `invoice_id → billed_address` (never changes)\n\nIf the invoice joined to Customer instead, an address change would rewrite every past invoice, which is wrong for legal and audit reasons. So the columns are **normalized**, not a copy, and must stay. The tell: a true denormalized copy must change when its source changes; a historical snapshot must not. Naming the column `billed_address` makes the difference visible."
+    }
+   ],
+   "exam_angle": "Questions are mostly judgement: \"which situation justifies denormalization?\" (a measured, read-heavy hot path, not \"just in case\"); \"name two risks\" (update anomalies, sync code, drift); \"name techniques\" (copied columns, derived columns, summary tables, materialized views). Some ask for the cost comparison with numbers, as in the dashboard example. The trap answers: \"higher normal forms are always faster\" (false, joins cost) and \"denormalization means skipping normalization\" (false, it is done after). Have ready: normalize, measure, denormalize the hot spot, document the copy and its sync.",
+   "practice": [
+    {
+     "q": "Name the cheaper fixes to try before denormalizing a slow join.",
+     "hint": "Think indexes and queries.",
+     "solution": "An **index** on the join and filter columns; rewriting the **query** (select fewer columns, filter earlier); checking the execution plan; a **cache** in front of the database for repeated identical reads. Denormalize only if these do not meet the target."
+    },
+    {
+     "q": "A product page reads `avg_rating` 1 000 000 times a day; 5 000 reviews are written a day. Should the average be stored? What must the sync handle?",
+     "hint": "Read-to-write ratio, and the events that change an average.",
+     "solution": "200 reads per write: storing is justified. Store `rating_sum` and `rating_count` (so updates are O(1)) and compute avg = sum / count. Sync must handle review **insert**, **delete** and **rating update**, and a reconciliation job that recomputes from reviews."
+    },
+    {
+     "q": "An order table copies `customer_email` for fast listing. The customer changes email. What must happen, and what if the sync fails?",
+     "hint": "Is it a copy or a snapshot?",
+     "solution": "If the column means the **current** email, every order row of that customer must be updated (by trigger or job); if the sync fails, listings show stale emails and any process emailing from orders contacts the old address. The reconciliation query `orders JOIN customer WHERE order.email <> customer.email` finds them. If the column means the email at order time, it is a snapshot and must not change."
+    },
+    {
+     "q": "With 10 000 reads and 10 000 writes per day of an order total (20 lines per order on average, one line inserted per write), is a stored total worth it?",
+     "hint": "Count row touches both ways.",
+     "solution": "On read: 10 000 × 20 = 200 000 line reads. Stored: 10 000 reads + 10 000 trigger updates = 20 000 touches. Still 10 times fewer, because each read would scan 20 lines while each write costs one update. It is worth it **if** the sync code is reliable; the arithmetic favours it, the risk is the code."
+    }
+   ],
+   "interview": [
+    {
+     "level": "intermediate",
+     "q": "When would you denormalize a schema, and how do you keep it correct?",
+     "a": "Only after measuring a specific hot read path that indexes and query changes cannot fix, typically a read-heavy query with expensive joins or aggregates. I pick the narrowest change, such as a stored total or a summary table, and maintain it in one place: triggers on every write event, or a single application function, or a scheduled refresh if staleness is acceptable. I add a reconciliation query that recomputes from the source and alerts on mismatches, and document the column as derived. The copy is a cache with a contract, not a new source of truth."
+    },
+    {
+     "level": "senior",
+     "q": "Materialized view versus a hand-maintained summary table: how do you choose?",
+     "a": "A materialized view is declared as a query, so its meaning cannot drift from the source, and the engine refreshes it; the cost is refresh timing, since many engines refresh fully or on a schedule, so data can be stale and refreshes can be heavy. A hand-maintained table with triggers can be exactly current and incremental, but every write path must be covered and each trigger adds write latency. I prefer materialized views when minutes of staleness are acceptable, and incremental tables when the number must be current, with a reconciliation check either way."
+    },
+    {
+     "level": "basic",
+     "q": "Does a higher normal form make queries faster?",
+     "a": "Not necessarily. Higher normal forms reduce redundancy, which makes writes simpler and safer, but they usually split data into more tables, so reads need more joins. Whether that is slow depends on table sizes, indexes and the query pattern. Many normalized schemas perform well with proper indexes. When a measured hot path is too slow, targeted denormalization, such as a stored total, trades extra write work for faster reads. Normal forms are about correctness; performance is a separate measurement."
+    }
+   ],
+   "remember": [
+    "Normalize first, measure, then denormalize the specific hot spot.",
+    "Every copy needs an owner, a sync mechanism and a drift check.",
+    "Normal forms protect writes; denormalization buys reads with write cost.",
+    "A historical snapshot is a different fact, not a denormalized copy."
+   ]
+  }
+ }
+}

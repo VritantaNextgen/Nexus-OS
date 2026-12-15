@@ -8,7 +8,7 @@
    #projects     data/projects.json, with a persisted checklist per milestone (also #projects-<island>)
    The chosen track and pace, solved problems and ticked tasks live in S.path (00-core.js). */
 let PATHIX=null,SHEETS=null,SHEETWAIT=null,SHELF=null,SHELFWAIT=null;
-const IV={tab:'coding',skill:'',diff:'',open:new Set(),apt:{},play:null,playId:null};let PJD='';
+const IV={tab:'coding',skill:'',diff:'',pat:'',sec:'',n:30,an:40,focus:null,open:new Set(),apt:{},play:null,playId:null,judge:null};let PJD='';
 const PLV=['Foundations','Core','Advanced'];
 const PLVS=['How programs, data and machines work underneath.','The subjects every engineer is examined on.','Where the pieces combine into secure, large systems.'];
 const PTRACK={
@@ -69,14 +69,14 @@ function pathSteps(track){
     if(track!=='placement'&&id==='swe.design')PSTUDIO.slice(2).forEach(m=>studio(m,lv,id))});
   if(track==='placement'){
     steps.push({k:'iv',id:'iv:all',lv:2,anchor:null,title:'Interview shelf: concepts, aptitude and behavioural',d:'swe',qs:[],min:360});
-    steps.push({k:'exam',id:'exam',lv:2,anchor:null,title:'Sit a timed mock exam',d:'swe',min:150})}
-  steps.forEach(s=>{s.href=s.k==='skill'?'#skill-'+slugOf(s.id):s.k==='lab'?'#lab-'+(s.algos.find(a=>!S.lab[a])||s.algos[0]):s.k==='studio'?'#design-'+(s.ids.find(i=>S.design.read[i]!==1)||s.ids[0]):s.k==='iv'?(s.skill?'#interview-'+slugOf(s.skill):'#interview'):'#journal'});
+    steps.push({k:'exam',id:'exam',lv:2,anchor:null,title:'Tests: sit a placement mock test',d:'swe',min:150})}
+  steps.forEach(s=>{s.href=s.k==='skill'?'#skill-'+slugOf(s.id):s.k==='lab'?'#lab-'+(s.algos.find(a=>!S.lab[a])||s.algos[0]):s.k==='studio'?'#design-'+(s.ids.find(i=>S.design.read[i]!==1)||s.ids[0]):s.k==='iv'?(s.skill?'#interview-'+slugOf(s.skill):'#interview'):'#tests-placement'});
   return steps}
 function stepProg(s){
   if(s.k==='lab')return[s.algos.filter(a=>S.lab[a]).length,s.algos.length];
   if(s.k==='studio')return[s.ids.filter(i=>S.design.read[i]===1).length,s.ids.length];
   if(s.k==='iv')return[s.qs.filter(q=>S.path.solved[q.id]).length,s.qs.length];
-  if(s.k==='exam')return[Object.values(S.exams).some(x=>x&&x.total)?1:0,1];
+  if(s.k==='exam')return[Object.values(S.exams).some(x=>x&&x.total)||Object.keys(S.tests||{}).some(k=>/^pl-/.test(k))?1:0,1];
   return[level(s.id),4]}
 function stepState(s){
   if(s.k==='skill'){const lv=level(s.id);if(lv>=4)return'mastered';if(locked(s.id))return'locked';if(lv>=2&&S.lessons[s.id])return'done';return lv>0||S.lessons[s.id]||(S.guide[s.id]||[]).length?'progress':'ready'}
@@ -109,7 +109,7 @@ function renderPath(){
 <div class="sheet pcfg"><h2 class="ph2">Your goal</h2><div class="ptracks" role="group" aria-label="Goal">${Object.entries(PTRACK).map(([k,t])=>`<button type="button" class="ptrack" data-ptrack="${k}" aria-pressed="${P.track===k}"><b>${esc(t.t)}</b><span>${esc(t.s)}</span></button>`).join('')}</div>
 <h2 class="ph2">Your pace</h2><div class="pills ppace" role="group" aria-label="Pace">${[8,16,24].map(w=>`<button type="button" class="pill" data-pweeks="${w}" aria-pressed="${W===w}">${w} weeks<small>${phrs(tot/w)}/wk</small></button>`).join('')}</div></div></div>
 <nav class="plvls" aria-label="Levels">${[0,1,2].map(l=>lvFirst[l]<0?'':`<a class="plv" href="#pl-${l}" data-pjump="pl-${l}"><b>Level ${l+1}: ${PLV[l]}</b><span>${steps.filter(s=>s.lv===l).length} steps · ${steps.filter(s=>s.lv===l&&(s.st==='done'||s.st==='mastered')).length} done</span></a>`).join('')}${wkNow>=0?`<a class="plv" href="#pw-${wkNow+1}" data-pjump="pw-${wkNow+1}"><b>This week</b><span>Week ${wkNow+1}</span></a>`:''}</nav>
-<div class="pshelf"><a class="sheet pshelfc" href="#sheet-${esc(next?next.d:'prog')}"><b>Revision sheets</b><span>One printable page per island: formulas, every topic's summary and key terms.</span></a><a class="sheet pshelfc" href="#interview"><b>Interview shelf</b><span>Coding problems with hints and worked approaches, concept questions, aptitude and behavioural.</span></a><a class="sheet pshelfc" href="#projects"><b>Projects</b><span>Build something real on each island, milestone by milestone, with a checklist.</span></a></div>
+<div class="pshelf"><a class="sheet pshelfc" href="#sheet-${esc(next?next.d:'prog')}"><b>Revision sheets</b><span>One printable page per island: formulas, every topic's summary and key terms.</span></a><a class="sheet pshelfc" href="#interview"><b>Interview shelf</b><span>Coding problems with hints and worked approaches, concept questions, aptitude and behavioural.</span></a><a class="sheet pshelfc" href="#tests"><b>Tests</b><span>Placement mocks, a sectional mock per island, a test per skill and timed coding rounds.</span></a><a class="sheet pshelfc" href="#projects"><b>Projects</b><span>Build something real on each island, milestone by milestone, with a checklist.</span></a></div>
 <h2 class="ph2 pwh">The plan, week by week</h2><ol class="pweeks">${weeks}</ol>`;
 }
 $('#pathBody')?.addEventListener('click',e=>{
@@ -157,7 +157,8 @@ function ivCard(q){
 <div class="ivp">${ivmd(q.prompt)}</div>
 ${parr(q.examples).length?`<div class="ivx">${parr(q.examples).map((x,i)=>`<div><p class="ivl">Example ${i+1}</p><pre class="gcode"><code>Input:  ${esc(x&&x.in)}\nOutput: ${esc(x&&x.out)}</code></pre></div>`).join('')}</div>`:''}
 ${parr(q.hints).map((h,i)=>`<details class="ivhint"><summary>Hint ${i+1}</summary>${ivmd(h)}</details>`).join('')}
-<div class="acts"><button type="button" class="btn sm${open?' ghost':''}" data-ivshow aria-expanded="${open}" aria-controls="ivs-${esc(q.id)}">${open?'Hide the approach':'Show approach'}</button><button type="button" class="btn sm ghost" data-ivsolved aria-pressed="${solved}">${solved?'✓ Solved':'Mark solved'}</button></div>
+<div class="acts"><button type="button" class="btn sm${open?' ghost':''}" data-ivshow aria-expanded="${open}" aria-controls="ivs-${esc(q.id)}">${open?'Hide the approach':'Show approach'}</button><button type="button" class="btn sm ghost" data-ivsolved aria-pressed="${solved}">${solved?'✓ Solved':'Mark solved'}</button>${q.ntests>0?`<button type="button" class="btn sm ghost" data-ivsolve aria-expanded="${!!(IV.judge&&IV.judge.id===q.id)}">Solve here</button>`:''}</div>
+<div class="ivjudge"></div>
 <div class="ivsol" id="ivs-${esc(q.id)}"${open?'':' hidden'}>${open?`<h4>Approach</h4>${ivmd(q.approach||'')}
 ${code?`<h4>Solution</h4><pre class="gcode" data-lang="${esc(CODELANG[String(code.lang||'').toLowerCase()]||code.lang||'')}"><code>${esc(code.src)}</code></pre>`:''}
 ${q.complexity?`<p class="ivcx"><b>Complexity:</b> ${mdInline(q.complexity)}</p>`:''}
@@ -168,33 +169,60 @@ function ivPanel(){
   if(!SHELF)return'<p class="empty">Unfolding the shelf…</p>';if(!v)return'<p class="empty">The interview shelf is still being written. The study path, revision sheets and every skill room work without it.</p>';
   const skillSel=list=>{const ids=[...new Set(list.map(q=>q.skill).filter(id=>NODE[id]))].sort((a,b)=>PATHORD.pos[a]-PATHORD.pos[b]);
     return`<label class="ivsel"><span>Skill</span><select data-ivskill><option value="">All skills (${list.length})</option>${ids.map(id=>`<option value="${id}"${IV.skill===id?' selected':''}>${esc(NODE[id].s)} (${list.filter(q=>q.skill===id).length})</option>`).join('')}</select></label>`};
-  if(IV.tab==='coding'){const all=ivCoding(),qs=all.filter(q=>(!IV.skill||q.skill===IV.skill)&&(!IV.diff||q.difficulty===IV.diff)),sv=qs.filter(q=>S.path.solved[q.id]===1).length;
-    return`<div class="ivf">${skillSel(all)}<div class="pills" role="group" aria-label="Difficulty">${[['','All'],['easy','Easy'],['medium','Medium'],['hard','Hard']].map(([k,l])=>`<button type="button" class="pill" data-ivdiff="${k}" aria-pressed="${IV.diff===k}">${l}</button>`).join('')}</div></div>
-<p class="ivcount" aria-live="polite"><b>${sv}</b> of ${qs.length} solved${IV.skill||IV.diff?' in this filter':''}. Try each one on paper first; open a hint only when you are stuck.</p>${qs.length?qs.map(ivCard).join(''):'<p class="empty">No coding problems match this filter.</p>'}`}
+  if(IV.tab==='coding'){const all=ivCoding(),qs=all.filter(q=>(!IV.skill||q.skill===IV.skill)&&(!IV.diff||q.difficulty===IV.diff)&&(!IV.pat||q.pattern===IV.pat)),sv=qs.filter(q=>S.path.solved[q.id]===1).length;
+    const pats=[...new Set(all.map(q=>q.pattern).filter(x=>typeof x==='string'&&x))].sort();
+    if(IV.focus){const k=qs.findIndex(q=>q.id===IV.focus);if(k>=IV.n)IV.n=k+1}
+    const more=qs.length-IV.n;
+    return`<div class="ivf">${skillSel(all)}${pats.length?`<label class="ivsel"><span>Pattern</span><select data-ivpat><option value="">All patterns (${all.length})</option>${pats.map(x=>`<option value="${esc(x)}"${IV.pat===x?' selected':''}>${esc(x.replace(/-/g,' '))} (${all.filter(q=>q.pattern===x).length})</option>`).join('')}</select></label>`:''}<div class="pills" role="group" aria-label="Difficulty">${[['','All'],['easy','Easy'],['medium','Medium'],['hard','Hard']].map(([k,l])=>`<button type="button" class="pill" data-ivdiff="${k}" aria-pressed="${IV.diff===k}">${l}</button>`).join('')}</div></div>
+<p class="ivcount" aria-live="polite"><b>${sv}</b> of ${qs.length} solved${IV.skill||IV.diff||IV.pat?' in this filter':''}. Try each one on paper first; open a hint only when you are stuck. <i>Solve here</i> runs your code against hidden tests.</p>${qs.length?qs.slice(0,IV.n).map(ivCard).join(''):'<p class="empty">No coding problems match this filter.</p>'}${more>0?`<div class="acts ivmore"><button type="button" class="btn ghost" data-ivmore="n">Show ${Math.min(30,more)} more (${more} left)</button></div>`:''}`}
   if(IV.tab==='concept'){const all=parr(v.concept).filter(c=>c&&c.q&&c.a),qs=all.filter(c=>!IV.skill||c.skill===IV.skill);
     return`<div class="ivf">${skillSel(all)}</div>${qs.length?`<div class="ivlist">${qs.map(c=>{const n=NODE[c.skill];return`<details class="sheet ivq" style="--dc:${n?DOM[n.d].color:'var(--line)'}"><summary><span>${mdInline(c.q)}</span>${n?`<small>${esc(n.s)}</small>`:''}</summary><div class="iva">${ivmd(c.a)}</div></details>`}).join('')}</div>`:'<p class="empty">No concept questions for this skill yet.</p>'}`}
-  if(IV.tab==='aptitude'){const qs=parr(v.aptitude).filter(a=>a&&a.id&&a.q&&parr(a.options).length>=2);
-    return qs.length?`<p class="ivcount">Choose an answer to see the working.</p><div class="ivlist">${qs.map(a=>{const pick=IV.apt[a.id];return`<div class="sheet ivapt"><p class="ivl">${esc(a.topic||'Aptitude')}</p><div class="ivp">${ivmd(a.q)}</div><div class="ivopts" role="group" aria-label="Answers">${parr(a.options).map((o,i)=>`<button type="button" class="ivo${pick!=null?(i===a.answer?' right':i===pick?' wrong':''):''}" data-ivapt="${esc(a.id)}" data-i="${i}"${pick!=null?' disabled':''}><b>${'ABCDEF'[i]}</b> ${mdInline(o)}</button>`).join('')}</div>${pick!=null?`<p class="ivwhy" role="status"><b>${pick===a.answer?'Right.':'Not quite.'}</b> ${mdInline(a.why||'')}</p>`:''}</div>`}).join('')}</div>`:'<p class="empty">No aptitude questions yet.</p>'}
+  if(IV.tab==='aptitude'){
+    if(typeof testsLoad==='function'&&!TS&&!TSFAIL){testsLoad().catch(()=>{}).then(()=>{if(ROUTE==='interview'&&IV.tab==='aptitude')ivPanelOnly()});return'<p class="empty">Unfolding the aptitude questions…</p>'}
+    const all=ivApt(),vis=all.filter(a=>!aptHeld(a.id)),hid=all.filter(a=>(!IV.sec||a.section===IV.sec)&&aptHeld(a.id)).length,P=(v.passages&&typeof v.passages==='object'&&v.passages)||{};
+    const qs=vis.filter(a=>!IV.sec||a.section===IV.sec),groups=[],gi={};
+    qs.forEach(a=>{const pid=a.passage_id&&P[a.passage_id]?a.passage_id:null;if(pid){if(gi[pid]==null){gi[pid]=groups.length;groups.push({pid,items:[]})}groups[gi[pid]].items.push(a)}else groups.push({items:[a]})});
+    let shown=0;const page=[];for(const g of groups){if(shown>=IV.an)break;page.push(g);shown+=g.items.length}
+    const card=a=>{const pick=IV.apt[a.id];return`<div class="sheet ivapt"><p class="ivl">${esc(String(a.topic||'Aptitude').replace(/-/g,' '))}${a.difficulty?` · ${esc(a.difficulty)}`:''}</p><div class="ivp">${ivmd(a.q)}</div><div class="ivopts" role="group" aria-label="Answers">${parr(a.options).map((o,i)=>`<button type="button" class="ivo${pick!=null?(i===a.answer?' right':i===pick?' wrong':''):''}" data-ivapt="${esc(a.id)}" data-i="${i}"${pick!=null?' disabled':''}><b>${'ABCDEF'[i]}</b> ${mdInline(o)}</button>`).join('')}</div>${pick!=null?`<div class="ivwhy" role="status"><b>${pick===a.answer?'Right.':'Not quite.'}</b> ${ivmd(a.why||'')}</div>`:''}</div>`};
+    const secN=k=>vis.filter(a=>!k||a.section===k).length;
+    return`<div class="ivf"><div class="pills" role="group" aria-label="Section">${[['','All'],['quant','Quantitative'],['logical','Logical'],['verbal','Verbal']].map(([k,l])=>`<button type="button" class="pill" data-ivsec="${k}" aria-pressed="${IV.sec===k}">${l} <small>${secN(k)}</small></button>`).join('')}</div></div>
+<p class="ivcount">${qs.length} question${qs.length===1?'':'s'}. Choose an answer to see the working.${hid?` ${hid} more sit in placement mock papers you have not sat yet: each opens here once you sit its paper in <a href="#tests-placement">Tests</a>.`:''}</p>
+${page.length?`<div class="ivlist">${page.map(g=>g.pid?`<section class="sheet ivpass" aria-label="Reading passage"><details open><summary>Passage <small>${g.items.length} question${g.items.length===1?'':'s'}</small></summary><div class="ivp">${ivmd(P[g.pid])}</div></details>${g.items.map(card).join('')}</section>`:card(g.items[0])).join('')}</div>`:`<p class="empty">${IV.sec==='verbal'&&hid?'Every verbal question is in a placement mock paper right now: sit one in Tests and its questions open here.':'No aptitude questions here yet.'}</p>`}${qs.length>shown?`<div class="acts ivmore"><button type="button" class="btn ghost" data-ivmore="an">Show more (${qs.length-shown} left)</button></div>`:''}`}
   const qs=parr(v.behavioural).filter(b=>b&&b.q);
   return qs.length?`<p class="ivcount">Write your own answer first, from a real project or team, then compare it with the outline.</p><div class="ivlist">${qs.map(b=>`<details class="sheet ivq"><summary><span>${mdInline(b.q)}</span></summary><div class="iva">${ivmd(b.how||'')}</div></details>`).join('')}</div>`:'<p class="empty">No behavioural questions yet.</p>'}
 function renderInterview(){
-  const host=$('#ivBody');if(!host)return;if(IV.play){IV.play.destroy();IV.play=null;IV.playId=null}
-  const v=ivData(),cnt={coding:ivCoding().length,concept:parr(v&&v.concept).length,aptitude:parr(v&&v.aptitude).length,behavioural:parr(v&&v.behavioural).length};
-  host.innerHTML=`<div class="rtabs ivtabs" role="tablist" aria-label="Kind of question">${[['coding','Coding'],['concept','Concepts'],['aptitude','Aptitude'],['behavioural','Behavioural']].map(([k,l])=>`<button type="button" role="tab" id="ivt-${k}" aria-controls="ivPanel" aria-selected="${IV.tab===k}" tabindex="${IV.tab===k?0:-1}" data-ivtab="${k}">${l}${cnt[k]?`<span class="cnt">${cnt[k]}</span>`:''}</button>`).join('')}</div><div id="ivPanel" role="tabpanel" aria-labelledby="ivt-${IV.tab}">${ivPanel()}</div>`;
-  if(!SHELF&&SHELF!==false)loadShelf().catch(()=>{}).then(()=>{if(ROUTE==='interview')renderInterview()})}
-function ivPanelOnly(){const p=$('#ivPanel');if(!p)return;if(IV.play){IV.play.destroy();IV.play=null;IV.playId=null}p.innerHTML=ivPanel()}
-function ivRedrawCard(id,focusSel){const el=document.getElementById('ivc-'+id),q=ivCoding().find(x=>x.id===id);if(!el||!q)return;if(IV.playId===id&&IV.play){IV.play.destroy();IV.play=null;IV.playId=null}el.outerHTML=ivCard(q);if(focusSel)document.getElementById('ivc-'+id)?.querySelector(focusSel)?.focus()}
+  const host=$('#ivBody');if(!host)return;if(IV.play){IV.play.destroy();IV.play=null;IV.playId=null}ivJudgeOff();
+  const v=ivData(),cnt={coding:ivCoding().length,concept:parr(v&&v.concept).length,aptitude:ivApt().filter(a=>!(typeof aptHeld==='function'&&aptHeld(a.id))).length,behavioural:parr(v&&v.behavioural).length};
+  host.innerHTML=`${typeof miShelfLink==='function'?miShelfLink():''}<div class="rtabs ivtabs" role="tablist" aria-label="Kind of question">${[['coding','Coding'],['concept','Concepts'],['aptitude','Aptitude'],['behavioural','Behavioural']].map(([k,l])=>`<button type="button" role="tab" id="ivt-${k}" aria-controls="ivPanel" aria-selected="${IV.tab===k}" tabindex="${IV.tab===k?0:-1}" data-ivtab="${k}">${l}${cnt[k]?`<span class="cnt">${cnt[k]}</span>`:''}</button>`).join('')}</div><div id="ivPanel" role="tabpanel" aria-labelledby="ivt-${IV.tab}">${ivPanel()}</div>`;
+  if(!SHELF&&SHELF!==false)loadShelf().catch(()=>{}).then(()=>{if(ROUTE==='interview')renderInterview()});ivFocus()}
+function ivPanelOnly(){const p=$('#ivPanel');if(!p)return;if(IV.play){IV.play.destroy();IV.play=null;IV.playId=null}ivJudgeOff();p.innerHTML=ivPanel();ivFocus()}
+/* aptitude: interview.json's items plus data/aptitude/*.json, each with its section (bundled by tools/build.py) */
+const ivApt=()=>parr(ivData()&&ivData().aptitude).filter(a=>a&&a.id&&a.q&&parr(a.options).length>=2).map(a=>a.section?a:{...a,section:'quant'});
+function ivJudgeOff(){if(IV.judge){IV.judge.panel.destroy();IV.judge=null}}
+function ivFocus(){if(!IV.focus||IV.tab!=='coding')return;const el=document.getElementById('ivc-'+IV.focus);if(!el)return;IV.focus=null;setTimeout(()=>{el.scrollIntoView({behavior:REDUCED?'auto':'smooth',block:'start'});el.querySelector('h3')?.setAttribute('tabindex','-1');el.querySelector('h3')?.focus({preventScroll:true})},80)}
+function ivSolve(id,card){const q=ivCoding().find(x=>x.id===id);if(!q)return;const on=IV.judge&&IV.judge.id===id;ivJudgeOff();
+  card.querySelectorAll('[data-ivsolve]').forEach(b=>b.setAttribute('aria-expanded',String(!on)));if(on)return;
+  const host=card.querySelector('.ivjudge'),key='cp:'+id,saved=S.code[key]||(S.code[key]={});
+  IV.judge={id,panel:judgePanel(host,q,{saved,lang:saved.js&&!saved.py?'js':'py',onSave:()=>{if(!Object.keys(saved).length)delete S.code[key];else S.code[key]=saved;save()},
+    onRes:(kind,res)=>{if(kind!=='sub'||res.stage!=='ok'||!res.results.length||!res.results.every(r=>r&&r.s==='pass'))return;S.cnt.runs++;if(S.path.solved[id]!==1){S.path.solved[id]=1;toast(`Solved: ${q.title}. Every hidden test passes.`)}save();
+      const c=document.getElementById('ivc-'+id);if(c){c.classList.add('solved');const b=c.querySelector('[data-ivsolved]');if(b){b.textContent='✓ Solved';b.setAttribute('aria-pressed','true')}if(!c.querySelector('.donepill'))c.querySelector('.ivm')?.insertAdjacentHTML('beforeend','<span class="donepill">Solved</span>')}}})};
+  host.scrollIntoView({block:'nearest',behavior:REDUCED?'auto':'smooth'})}
+function ivRedrawCard(id,focusSel){const el=document.getElementById('ivc-'+id),q=ivCoding().find(x=>x.id===id);if(!el||!q)return;if(IV.playId===id&&IV.play){IV.play.destroy();IV.play=null;IV.playId=null}if(IV.judge&&IV.judge.id===id)ivJudgeOff();el.outerHTML=ivCard(q);if(focusSel)document.getElementById('ivc-'+id)?.querySelector(focusSel)?.focus()}
 $('#ivBody')?.addEventListener('click',e=>{
   const t=e.target.closest('[data-ivtab]');if(t){IV.tab=t.dataset.ivtab;renderInterview();$('#ivt-'+IV.tab)?.focus();return}
-  const df=e.target.closest('[data-ivdiff]');if(df){IV.diff=df.dataset.ivdiff;ivPanelOnly();$(`[data-ivdiff="${IV.diff}"]`)?.focus();return}
+  const df=e.target.closest('[data-ivdiff]');if(df){IV.diff=df.dataset.ivdiff;IV.n=30;ivPanelOnly();$(`[data-ivdiff="${IV.diff}"]`)?.focus();return}
   const ap=e.target.closest('[data-ivapt]');if(ap){IV.apt[ap.dataset.ivapt]=+ap.dataset.i;ivPanelOnly();return}
+  const sp=e.target.closest('[data-ivsec]');if(sp){IV.sec=sp.dataset.ivsec;IV.an=40;ivPanelOnly();$(`[data-ivsec="${IV.sec}"]`)?.focus();return}
+  const mo=e.target.closest('[data-ivmore]');if(mo){const k=mo.dataset.ivmore;IV[k]+=k==='n'?30:40;ivPanelOnly();return}
+  if(e.target.closest('[data-ivsolve]')){const card=e.target.closest('[data-ivid]');if(card)ivSolve(card.dataset.ivid,card);return}
   const card=e.target.closest('[data-ivid]');if(!card)return;const id=card.dataset.ivid;
   if(e.target.closest('[data-ivshow]')){IV.open.has(id)?IV.open.delete(id):IV.open.add(id);ivRedrawCard(id,'[data-ivshow]');return}
   if(e.target.closest('[data-ivsolved]')){if(S.path.solved[id])delete S.path.solved[id];else S.path.solved[id]=1;save();ivRedrawCard(id,'[data-ivsolved]');const c=$('.ivcount b');if(c){const all=[...document.querySelectorAll('#ivPanel .ivc')];c.textContent=all.filter(x=>S.path.solved[x.dataset.ivid]===1).length}return}
   if(e.target.closest('[data-ivrun]')){const q=ivCoding().find(x=>x.id===id);if(!q||!q.code)return;const lang=IVLANG[String(q.code.lang||'').toLowerCase()],host=card.querySelector('.ivplay');
     if(IV.play){IV.play.destroy();IV.play=null}IV.playId=id;host.innerHTML='<p class="empty">Loading the playground…</p>';
     loadPlay(lang).then(()=>{if(!host.isConnected)return;IV.play=NXPlay.mount(host,{snippet:{title:'Solution: '+q.title,lang,code:q.code.src},saved:{},onSave:()=>{},onRun:(l,ok)=>{if(ok){S.cnt.runs++;save()}}});host.scrollIntoView({block:'nearest',behavior:REDUCED?'auto':'smooth'})}).catch(()=>{if(host.isConnected)host.innerHTML='<p class="empty">The playground didn’t load. Check your connection, then reload.</p>'});return}});
-$('#ivBody')?.addEventListener('change',e=>{const s=e.target.closest('[data-ivskill]');if(s){IV.skill=NODE[s.value]?s.value:'';ivPanelOnly();$('[data-ivskill]')?.focus()}});
+$('#ivBody')?.addEventListener('change',e=>{const s=e.target.closest('[data-ivskill]');if(s){IV.skill=NODE[s.value]?s.value:'';IV.n=30;ivPanelOnly();$('[data-ivskill]')?.focus()}
+  const pt=e.target.closest('[data-ivpat]');if(pt){IV.pat=pt.value;IV.n=30;ivPanelOnly();$('[data-ivpat]')?.focus()}});
 $('#ivBody')?.addEventListener('keydown',e=>{const t=e.target.closest('[data-ivtab]');if(!t||(e.key!=='ArrowRight'&&e.key!=='ArrowLeft'))return;e.preventDefault();const ks=['coding','concept','aptitude','behavioural'],i=ks.indexOf(IV.tab);IV.tab=ks[(i+(e.key==='ArrowRight'?1:3))%4];renderInterview();$('#ivt-'+IV.tab)?.focus()});
 
 /* ---------- projects ---------- */
@@ -226,7 +254,7 @@ function pathParse(h){let m;
   if((m=/^sheet-([a-z]+)$/.exec(h))&&DOM[m[1]])return{v:'sheet',d:m[1]};
   return null}
 function pathRoute(r){
-  if(r.v!=='interview'&&IV.play){IV.play.destroy();IV.play=null;IV.playId=null}
+  if(r.v!=='interview'&&IV.play){IV.play.destroy();IV.play=null;IV.playId=null}if(r.v!=='interview')ivJudgeOff();
   if(r.v==='path')renderPath();
   if(r.v==='sheet')renderSheet(r.d);
   if(r.v==='interview'){IV.skill=r.id||'';if(r.id)IV.tab='coding';renderInterview()}
@@ -240,7 +268,7 @@ function pathPalItems(items){
   ivCoding().forEach(q=>{const n=NODE[q.skill];items.push({k:'Interview',t:q.title,s:`${q.difficulty||'coding'} problem${n?' · '+n.s:''}`,r:n?'interview-'+slugOf(q.skill):'interview',c:n?DOM[n.d].color:undefined})});
   pjAll().forEach(p=>{const d=DOM[p.domain];items.push({k:'Project',t:p.title,s:String(p.summary||'').replace(/[*_`]/g,''),r:d?'projects-'+d.id:'projects',c:d?d.color:undefined})})}
 function pathRoomInner(id){const n=NODE[id],d=DOM[n.d],k=PATHORD.pos[id],iv=ivFor(id),pj=pjAll().filter(p=>parr(p.skills).includes(id)||p.domain===n.d);
-  return`<h4>Study further</h4><div class="skl"><a class="chip" href="#path"><span class="pk">Path</span>Step ${k+1} of ${N.length} · ${PLV[PATHORD.lv[id]]}</a><a class="chip" href="#sheet-${n.d}"><span class="pk">Sheet</span>Revision sheet: ${esc(d.name)}</a>${iv.length?`<a class="chip" href="#interview-${slugOf(id)}"><span class="pk">Interview</span>${iv.length} interview problem${iv.length>1?'s':''}</a>`:''}${pj.length?`<a class="chip" href="#projects-${n.d}"><span class="pk">Build</span>${pj.length} project${pj.length>1?'s':''}</a>`:''}</div>`}
+  return`<h4>Study further</h4><div class="skl"><a class="chip" href="#path"><span class="pk">Path</span>Step ${k+1} of ${N.length} · ${PLV[PATHORD.lv[id]]}</a><a class="chip" href="#sheet-${n.d}"><span class="pk">Sheet</span>Revision sheet: ${esc(d.name)}</a>${typeof miRoomChip==='function'?miRoomChip(id):''}${iv.length?`<a class="chip" href="#interview-${slugOf(id)}"><span class="pk">Interview</span>${iv.length} interview problem${iv.length>1?'s':''}</a>`:''}${pj.length?`<a class="chip" href="#projects-${n.d}"><span class="pk">Build</span>${pj.length} project${pj.length>1?'s':''}</a>`:''}</div>`}
 function pathSkillLinks(id){if(!NODE[id])return'';
   if(!SHELF&&SHELF!==false)loadShelf().catch(()=>{}).then(()=>{const el=$('#pathRoom');if(el&&el.dataset.id===id)el.innerHTML=pathRoomInner(id)});
   return`<div class="proom" id="pathRoom" data-id="${id}">${pathRoomInner(id)}</div>`}
