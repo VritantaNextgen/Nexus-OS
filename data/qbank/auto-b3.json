@@ -1,0 +1,985 @@
+[
+ {
+  "id": "auto-b3-001",
+  "domain": "auto",
+  "subtopic": "auto.scripting",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In bash, how do single quotes and double quotes around a string differ?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "They behave identically, as the two quote styles do in Python, so the choice is a matter of style",
+   "Single quotes keep every character literal; double quotes still expand $variables and $(commands)",
+   "Single quotes expand $variables but not $(commands), while double quotes expand both of them",
+   "Double quotes keep every character literal, while single quotes allow $variables to expand"
+  ],
+  "correct_index": 1,
+  "explanation": "Inside single quotes nothing is special, so '$HOME' stays as typed; inside double quotes parameter expansion, command substitution and arithmetic still happen, while word splitting and globbing do not. This differs from Python, where both quote styles produce the same kind of string. Mixing up the two is a common source of variables that never expand, or that expand when they should not.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-002",
+  "domain": "auto",
+  "subtopic": "auto.scripting",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print?",
+  "code_snippet": "a=10\nb=9\n[[ $a < $b ]] && echo \"A: yes\" || echo \"A: no\"\n[[ $a -lt $b ]] && echo \"B: yes\" || echo \"B: no\"\n(( a < b )) && echo \"C: yes\" || echo \"C: no\"\n",
+  "code_lang": "bash",
+  "options": [
+   "A: no, B: no, C: no",
+   "A: yes, B: yes, C: no",
+   "A: yes, B: no, C: no",
+   "A: no, B: yes, C: yes"
+  ],
+  "correct_index": 2,
+  "explanation": "Inside [[ ]], < compares strings in sort order, and '10' sorts before '9' because '1' comes before '9', so test A is true. -lt inside [[ ]] and < inside (( )) compare integers, where 10 is not less than 9. Use numeric operators whenever the values are numbers.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "A: yes\nB: no\nC: no\n"
+  }
+ },
+ {
+  "id": "auto-b3-003",
+  "domain": "auto",
+  "subtopic": "auto.scripting",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print?",
+  "code_snippet": "printf 'b\\na\\nc\\n' > names.txt\nsort names.txt > names.txt\nwc -l < names.txt\n",
+  "code_lang": "bash",
+  "options": [
+   "3",
+   "0",
+   "1",
+   "An error, because sort refuses to overwrite its own input file"
+  ],
+  "correct_index": 1,
+  "explanation": "The shell sets up the > redirection before starting sort, and that truncates names.txt to zero bytes, so sort reads an empty file and writes nothing. wc therefore counts 0 lines. Write to a temporary file and rename it, or use sort -o names.txt names.txt, which reads all input before writing.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "0\n"
+  }
+ },
+ {
+  "id": "auto-b3-004",
+  "domain": "auto",
+  "subtopic": "auto.scripting",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This script works for most of the month, but on the 8th and the 9th it fails with: value too great for base (error token is \"08\"). What is the root cause and fix?",
+  "code_snippet": "#!/bin/bash\nday=$(date +%d)\nnext=$((day + 1))\necho \"next day: $next\"\n",
+  "code_lang": "bash",
+  "options": [
+   "date returns text, and $(( )) cannot do arithmetic on text until the variable is declared with -i",
+   "The value keeps a trailing newline from $( ), which breaks the arithmetic for two-digit days",
+   "A leading 0 makes bash read the number as octal, where 8 and 9 are invalid; use 10#$day",
+   "date fails on some days of the month and returns an error message instead of a number"
+  ],
+  "correct_index": 2,
+  "explanation": "In shell arithmetic a number starting with 0 is octal, so 01 to 07 happen to work while 08 and 09 are invalid digits. Forcing base ten with 10#$day, or asking date for an unpadded day with %-d, fixes it. Command substitution strips trailing newlines, and arithmetic expansion accepts numeric strings without any declaration.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-005",
+  "domain": "auto",
+  "subtopic": "auto.scripting",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A typo in this cleanup script (the variable is assigned as BUILDDIR but used as BUILD_DIR) made it try to delete everything under /. What is the root cause and the best safeguard?",
+  "code_snippet": "#!/bin/bash\nBUILDDIR=/srv/ci/build\nrm -rf \"$BUILD_DIR\"/*\n",
+  "code_lang": "bash",
+  "options": [
+   "Quoting \"$BUILD_DIR\" turns it into /, so the variable must be left unquoted in rm commands",
+   "rm resolves paths from the root directory, so the path must begin with ./ to stay local",
+   "Script variables are invisible to rm, so BUILD_DIR must be exported before rm can read it",
+   "The misspelt name is unset and expands to nothing, giving /*; use set -u or ${BUILD_DIR:?}"
+  ],
+  "correct_index": 3,
+  "explanation": "An unset variable silently expands to an empty string, so \"$BUILD_DIR\"/* becomes /*. set -u makes any unset variable a fatal error, and ${BUILD_DIR:?} aborts with a message when it is unset or empty, which turns a typo into a harmless failure. The shell expands variables before rm runs, so exporting and quoting are not the issue.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-006",
+  "domain": "auto",
+  "subtopic": "auto.scripting",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A deployment script hard-codes a database host and password, and a slightly edited copy of it lives on each of three servers. Which design is best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Keep the copies but base64-encode the password so that it is no longer readable as plain text",
+   "Commit one copy per server into version control so that the differences are at least tracked",
+   "One script, with host settings from the environment or a config file and secrets from a vault",
+   "Have the script prompt for the password on every run so that nothing secret is stored anywhere"
+  ],
+  "correct_index": 2,
+  "explanation": "Separating code from configuration means one tested script runs everywhere, with per-host values supplied at run time and secrets fetched from a secret store. Base64 is an encoding, not protection, per-server copies keep diverging, and an interactive prompt breaks scheduled and unattended runs.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-007",
+  "domain": "auto",
+  "subtopic": "auto.regex",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In Python's re module, what does the re.MULTILINE flag change?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "^ and $ also match at the start and end of each line, not only of the whole string",
+   "The dot also matches newline characters, so that a pattern can run across line breaks",
+   "The pattern may be spread over several lines of source code, with comments inside",
+   "findall returns one separate list of matches for each line of the input text"
+  ],
+  "correct_index": 0,
+  "explanation": "Without MULTILINE, ^ and $ anchor to the whole string (with $ also allowed before a final newline); with it they anchor at every line. Letting the dot match newlines is re.DOTALL, and whitespace with comments in the pattern is re.VERBOSE. findall always returns a single list.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-008",
+  "domain": "auto",
+  "subtopic": "auto.regex",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "A password rule is written as ^(?=.*\\d)(?=.*[A-Z]).{12,}$. What do the (?=...) parts do?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "They capture the first digit and the first capital letter so they can be reused later",
+   "They require a digit and then a capital letter to appear in that order in the text",
+   "They check that a digit and a capital letter occur somewhere, without consuming text",
+   "They make the digit and the capital letter optional, so the length rule is what counts"
+  ],
+  "correct_index": 2,
+  "explanation": "A lookahead tests whether its pattern could match from the current position and then gives the position back, so several conditions can be checked from the start in any order. After both checks, .{12,} still matches the whole string to enforce the length. Lookaheads do not capture, impose no order between each other, and are not optional.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-009",
+  "domain": "auto",
+  "subtopic": "auto.regex",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print?",
+  "code_snippet": "import re\n\ntext = \"the the report is is ready ready.\"\nprint(re.sub(r\"\\b(\\w+) \\1\\b\", r\"\\1\", text))\n",
+  "code_lang": "python",
+  "options": [
+   "the report is ready.",
+   "the report is is ready ready.",
+   "the report is ready ready.",
+   "the the report is is ready ready."
+  ],
+  "correct_index": 0,
+  "explanation": "\\b(\\w+) \\1\\b matches a word, a space and the same word again, and \\1 in the replacement keeps one copy. re.sub replaces every non-overlapping match, not just the first, and \\b matches between 'y' and the final period, so the last pair is fixed as well.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "the report is ready.\n"
+  }
+ },
+ {
+  "id": "auto-b3-010",
+  "domain": "auto",
+  "subtopic": "auto.regex",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print? (The two output lines are shown as 'first and second'.)",
+  "code_snippet": "printf 'ERROR a ERROR b\\nok\\nERROR c\\n' > app.log\ngrep -c 'ERROR' app.log\ngrep -o 'ERROR' app.log | wc -l\n",
+  "code_lang": "bash",
+  "options": [
+   "3 and 3",
+   "2 and 2",
+   "3 and 2",
+   "2 and 3"
+  ],
+  "correct_index": 3,
+  "explanation": "grep -c counts matching lines, and two of the three lines contain ERROR. grep -o prints each match on its own line, so the first line contributes two and wc -l counts 3. Use -c for 'how many lines' and -o with wc -l for 'how many occurrences'.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "2\n3\n"
+  }
+ },
+ {
+  "id": "auto-b3-011",
+  "domain": "auto",
+  "subtopic": "auto.regex",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This validator accepted 10a0b0c1 as an IPv4 address. What is the root cause and fix?",
+  "code_snippet": "import re\n\nip = re.compile(r\"^\\d{1,3}.\\d{1,3}.\\d{1,3}.\\d{1,3}$\")\nfor s in [\"10.0.0.1\", \"10a0b0c1\", \"1.2.3\"]:\n    print(s, bool(ip.match(s)))\n",
+  "code_lang": "python",
+  "options": [
+   "\\d also matches the letters a to f, because it accepts hexadecimal digits by default",
+   "An unescaped . matches any character; escape each dot as \\. and range-check the numbers",
+   "match() ignores the $ anchor, so only fullmatch() can reject the letters between the digits",
+   "{1,3} lets each group repeat up to three times, which absorbs the letters in between"
+  ],
+  "correct_index": 1,
+  "explanation": "Outside a character class the dot means 'any character', so a, b and c satisfy it. Escaping it as \\. requires a literal dot, and since \\d{1,3} also allows 999, each octet still needs a numeric range check (or a library such as ipaddress). \\d does not match a to f, match() honours $, and {1,3} applies to the digits only.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-012",
+  "domain": "auto",
+  "subtopic": "auto.regex",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This filter should keep only lines that start with ERROR: or WARN:, but it also keeps 'INFO: user WARN: ignored'. What is the root cause and fix?",
+  "code_snippet": "import re\n\nlines = [\"ERROR: disk\", \"WARN: slow\", \"INFO: user WARN: ignored\", \"INFO: ERRORS=0\"]\npat = re.compile(r\"^ERROR|WARN:\")\nprint([line for line in lines if pat.search(line)])\n",
+  "code_lang": "python",
+  "options": [
+   "The colon is a special character that must be escaped, otherwise it matches any letter",
+   "Inside a pattern ^ means 'not', so it excludes ERROR lines and lets the others through",
+   "| has the lowest precedence, so ^ binds only to ERROR; group it as ^(?:ERROR|WARN):",
+   "Alternation tries the right-hand side first, so WARN: wins and ^ERROR is skipped"
+  ],
+  "correct_index": 2,
+  "explanation": "Alternation splits the entire pattern, so ^ERROR|WARN: means 'ERROR at the start' or 'WARN: anywhere', and search finds WARN: in the middle of the INFO line. A non-capturing group puts both alternatives under the anchor. ^ means 'not' only as the first character inside [ ], the colon is literal, and alternatives are tried left to right.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-013",
+  "domain": "auto",
+  "subtopic": "auto.regex",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A sign-up form validates e-mail addresses with a 400-character regex. It still rejects some valid addresses and accepts many that cannot receive mail. Which approach is best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Extend the regex until it covers the full address grammar from the mail standards",
+   "Accept only addresses at a fixed list of well-known mail providers and reject the rest",
+   "Add a second regex that checks the domain against a list of known top-level domains",
+   "Run a light check, such as one @ with text on each side, then send a confirmation link"
+  ],
+  "correct_index": 3,
+  "explanation": "Whether an address can receive mail is not a property of its syntax, so no pattern can answer it; only a delivered confirmation proves the address works and belongs to the user. A light check catches typos without rejecting unusual but valid addresses. A fuller grammar is unreadable and still cannot prove deliverability, and provider or domain lists exclude real users.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-014",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In Python, what is a naive datetime?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A datetime without tzinfo, so it is not a single instant until a zone is assumed",
+   "A datetime in UTC, which is the zone Python assumes whenever no other zone is given",
+   "A datetime stored without seconds, which is precise to the minute only",
+   "A datetime parsed from text, as opposed to one constructed directly in code"
+  ],
+  "correct_index": 0,
+  "explanation": "A naive datetime has no time zone attached, so 09:00 could be any of many instants depending on where it is read. Comparing or converting naive values silently assumes a zone (often the server's local zone), which is a common source of off-by-hours bugs. Python does not assume UTC for naive values, and naivety has nothing to do with precision or how the value was created.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-015",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "New York moved its clocks forward one hour at 02:00 on 10 March 2024. What does this script print? (The two output lines are shown as 'first and second'.)",
+  "code_snippet": "from datetime import datetime, timedelta\nfrom zoneinfo import ZoneInfo\n\nny = ZoneInfo(\"America/New_York\")\nstart = datetime(2024, 3, 9, 12, 0, tzinfo=ny)\nlater = start + timedelta(hours=24)\nprint(later.isoformat())\nprint(later.astimezone(ZoneInfo(\"UTC\")) - start.astimezone(ZoneInfo(\"UTC\")))\n",
+  "code_lang": "python",
+  "options": [
+   "2024-03-10T13:00:00-04:00 and 1 day, 0:00:00",
+   "2024-03-10T12:00:00-05:00 and 1 day, 0:00:00",
+   "2024-03-10T12:00:00-04:00 and 23:00:00",
+   "2024-03-10T11:00:00-04:00 and 23:00:00"
+  ],
+  "correct_index": 2,
+  "explanation": "Adding a timedelta to an aware datetime in Python is wall-clock arithmetic: the local time moves to 12:00 the next day and the offset is recomputed as -04:00. Because a clock hour was skipped, only 23 real hours separate the two instants, which the UTC subtraction reveals. For an exact elapsed duration, convert to UTC, add, then convert back.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "2024-03-10T12:00:00-04:00\n23:00:00\n"
+  }
+ },
+ {
+  "id": "auto-b3-016",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this query return? (Columns are shown separated by spaces.)",
+  "code_snippet": "CREATE TABLE signups (email TEXT);\nINSERT INTO signups VALUES ('Ana@x.com'), ('ana@x.com '), ('bo@y.com'), (NULL), ('');\n\nSELECT COUNT(*), COUNT(email), COUNT(DISTINCT email), COUNT(DISTINCT LOWER(TRIM(email)))\nFROM signups;\n",
+  "code_lang": "sql",
+  "options": [
+   "5 4 4 3",
+   "5 5 4 2",
+   "4 4 4 3",
+   "5 4 3 2"
+  ],
+  "correct_index": 0,
+  "explanation": "COUNT(*) counts all 5 rows, COUNT(email) skips only the NULL (the empty string is a value), and COUNT(DISTINCT email) sees four different raw strings. After LOWER(TRIM()) the two Ana variants merge, leaving 'ana@x.com', 'bo@y.com' and ''. Normalising before deduplicating is what makes the last count meaningful.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "5|4|4|3"
+  }
+ },
+ {
+  "id": "auto-b3-017",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A partner sends dates as day/month/year. This loader turned 03/04/2024 into 4 March and then crashed on 25/04/2024. What is the root cause and fix?",
+  "code_snippet": "from datetime import datetime\n\nfor raw in [\"03/04/2024\", \"25/04/2024\"]:\n    print(datetime.strptime(raw, \"%m/%d/%Y\").date())\n",
+  "code_lang": "python",
+  "options": [
+   "strptime infers the field order from the first row, so the rows must be sorted by day before parsing",
+   "%Y expects a two-digit year, so the four-digit year shifts the day value into the month field",
+   "strptime cannot parse slashes, so the dates need converting to dashes before they are parsed",
+   "The format assumes month first, but the partner writes day first; parse with %d/%m/%Y"
+  ],
+  "correct_index": 3,
+  "explanation": "%m/%d/%Y reads the first number as the month, so 03/04 becomes 4 March and 25 is rejected as a month. The format must follow the sender's convention, and a data contract that requires ISO 8601 (2024-04-03) removes the ambiguity. strptime never guesses, %Y is the four-digit year, and slashes in the format match slashes in the text.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-018",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Invoice amounts must be rounded half up, yet this code turns a price of 2.675 into 2.67. What is the root cause and fix?",
+  "code_snippet": "from decimal import Decimal, ROUND_HALF_UP\n\nprice = 2.675\nprint(Decimal(price).quantize(Decimal(\"0.01\"), rounding=ROUND_HALF_UP))\n",
+  "code_lang": "python",
+  "options": [
+   "ROUND_HALF_UP rounds halves to the nearest even digit, so ROUND_CEILING is the mode to use",
+   "quantize keeps only two significant digits in total, so the amount loses its final digit",
+   "Decimal ignores the rounding argument unless a context with a precision of 2 is set first",
+   "The float 2.675 is really 2.67499..., and Decimal copies it exactly; build it from \"2.675\""
+  ],
+  "correct_index": 3,
+  "explanation": "2.675 has no exact binary form, so the float holds 2.674999999..., and Decimal(float) preserves that value faithfully. Constructing the Decimal from the string '2.675' gives the exact amount, which then rounds half up to 2.68. ROUND_HALF_UP is not banker's rounding, CEILING would round every fraction up, and quantize sets decimal places, not significant digits.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-019",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A job reads a 40 GB CSV file with readlines() into a list, transforms each row and writes the result. It now runs out of memory, and the file grows by about 30% a year. Which redesign is best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Move the job to a server with twice the memory, which covers the next two years of growth",
+   "Convert the CSV file to JSON first, since JSON text is parsed more efficiently than CSV text",
+   "Stream the file row by row or in fixed-size chunks and write each result as it is produced",
+   "Split the file into two halves by hand each month and run the job once on each half"
+  ],
+  "correct_index": 2,
+  "explanation": "Streaming keeps memory proportional to one row or chunk, not to the file, so the job keeps working however large the input grows. More memory only postpones the failure, JSON is larger and no easier to stream than CSV, and manual splitting adds a human step that will eventually be forgotten.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-020",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "How does a spreadsheet application store a date such as 15 March 2024 in a cell?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "As the text typed into the cell, which date functions parse again on every recalculation",
+   "As three hidden values for day, month and year that are joined together for display",
+   "As the number of seconds since 1 January 1970, shown in a readable form by the cell",
+   "As a serial number of days from a fixed start date, shown as a date by the cell format"
+  ],
+  "correct_index": 3,
+  "explanation": "Spreadsheet dates are day counts with a date format applied, which is why subtracting two dates gives a number of days and adding 7 moves a week. Changing the format to General reveals the underlying number. Seconds since 1970 is the Unix convention, and a value that stays text cannot take part in date arithmetic at all.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-021",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Cells A2:A5 hold the IDs 101, 102, 103 and 104, and B2:B5 hold the names Ana, Bo, Cy and Di. What does =INDEX(B2:B5, MATCH(103, A2:A5, 0)) return?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Di",
+   "Cy",
+   "3",
+   "#N/A, because MATCH needs the IDs sorted"
+  ],
+  "correct_index": 1,
+  "explanation": "MATCH with 0 is an exact match and returns the position inside the searched range, 3, not the sheet row 4. INDEX then takes the third cell of B2:B5, which is Cy. Exact match works on unsorted data, and the formula returns the name rather than the position.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-022",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "C2 contains =SUM(B$2:B2) and is filled down to C6. B2:B6 hold 5, 3, 0, 7 and 2. What formula and value does C5 show?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "=SUM(B5:B5), showing 7",
+   "=SUM(B$2:B2), showing 5",
+   "=SUM(B$2:B$5), showing 15",
+   "=SUM(B$2:B5), showing 15"
+  ],
+  "correct_index": 3,
+  "explanation": "The anchored start B$2 keeps its row while the relative end B2 moves down with each row, so C5 sums B2:B5 = 5 + 3 + 0 + 7 = 15. This half-anchored range is the standard running-total pattern. Letting both ends move gives only the current cell, anchoring nothing repeats the first row's formula, and B$5 is not what filling down produces from B2.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-023",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A user selected only column B (Amount) of a customer table and sorted it from largest to smallest. Now the amounts no longer belong to the customers in column A. What is the root cause and fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Sorting rounds the amounts to whole numbers, which reorders them; restore the cell format and sort again",
+   "Sorting one column reorders it on its own; undo, then sort the whole table by the Amount column",
+   "Column A was not filtered, so the sort skipped it; apply a filter to column A and sort column B again",
+   "Descending sorts work only on text, so the amounts must be converted to text before sorting again"
+  ],
+  "correct_index": 1,
+  "explanation": "A row is a record only as long as its cells move together, and sorting a lone column breaks that link. Undo the sort, then sort the full range (or a defined table) using Amount as the key, and keep a unique ID column so damage like this is detectable. Sorting does not change values, and numeric columns sort fine in either direction.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-024",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Revenue is computed as quantity times =IFERROR(VLOOKUP(A2, Rates!A:B, 2, FALSE), 0). After new products launched, monthly revenue fell sharply although sales grew. What is the root cause and fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "IFERROR rounds every lookup result down to an integer, so the rates column needs whole numbers",
+   "The lookup range is too large to search in full, so limit it to Rates!A1:B100 to speed it up",
+   "Exact matching fails when product codes are new, so switch the lookup to approximate matching",
+   "New codes are missing from Rates, and IFERROR silently prices them at 0; show and count misses"
+  ],
+  "correct_index": 3,
+  "explanation": "IFERROR converts every error, including a genuine 'not found', into a plausible-looking zero, so missing rates vanish into the total. Letting misses show as a clear marker, counting them, and adding the new codes to Rates fixes both the data and the blind spot. Approximate matching would return some other product's rate, and IFERROR does not round values.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-025",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "Twelve people edit a shared 200,000-row workbook that serves as the company's order system. Edits conflict, recalculation is slow and there is no record of who changed what. Which design is best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Move orders into a database behind an entry form; spreadsheets read from it for analysis",
+   "Split the workbook into twelve copies, one per editor, and merge them manually each week",
+   "Turn off automatic calculation so that each editor's changes are saved more quickly",
+   "Password-protect the sheets and give the password only to the six most senior editors"
+  ],
+  "correct_index": 0,
+  "explanation": "Concurrent writes, validation, access control and an audit trail are database features, not spreadsheet ones. Spreadsheets remain excellent for analysis, so they read from the database instead of being the system of record. Copies create merge conflicts, manual calculation hides wrong numbers, and a shared password neither prevents conflicts nor records who changed what.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-026",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A pricing workbook has a tax rate of 0.2 typed directly into 3,000 formulas, and the rate changes next quarter. Which design is best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Use find-and-replace to swap every 0.2 for the new rate when the change takes effect",
+   "Add a column holding the rate on every row so that each formula can reference its own copy",
+   "Keep two copies of the workbook, one for each rate, and switch files on the change date",
+   "Put the rate in one labelled input cell or named range and reference it absolutely"
+  ],
+  "correct_index": 3,
+  "explanation": "A single input cell is one place to change and documents the assumption, and absolute or named references keep every formula pointing at it when copied. Find-and-replace also hits unrelated values of 0.2, a per-row copy multiplies the places that can disagree, and two workbooks double maintenance.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-027",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "What does digitally signing a macro project let an organisation do?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Encrypt the macro code so that no user can open and read it in the editor",
+   "Guarantee that the signed code contains no bugs and no malicious instructions at all",
+   "Verify who published the code and that it is unchanged, so only trusted signers run",
+   "Make the signed macro run faster, because the application skips its safety checks"
+  ],
+  "correct_index": 2,
+  "explanation": "A signature binds the code to the publisher's certificate and breaks if the code is modified, so policy can allow macros from approved signers and block everything else. It says nothing about the quality or intent of the code, it does not hide the code, and it has no effect on speed.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-028",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Why do macro authors refer to a named range such as TaxRate rather than the fixed address Sheet2!C7?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Named ranges are calculated faster, because the application caches each of their values",
+   "Fixed addresses stop working once the file is saved in a newer file format",
+   "A named range makes its cells read-only, so no user can overwrite the input",
+   "The name follows the cells when rows or columns are inserted and states the intent"
+  ],
+  "correct_index": 3,
+  "explanation": "A name is a reference that the application keeps up to date as the layout changes, while a hard-coded address in macro code still points at C7 after someone inserts a row above it. The name also documents what the cell means. Names do not make cells faster or read-only, and addresses keep working across file formats.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-029",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This script fills letters from a template. What does it print? (Lines are shown separated by ' | '.)",
+  "code_snippet": "from string import Template\n\nletter = Template(\"Dear $name, your balance of $amount is due on $date.\")\nrows = [{\"name\": \"Ana\", \"amount\": \"120.50\"},\n        {\"name\": \"Bo\", \"amount\": \"7\", \"date\": \"1 May\"}]\nfor r in rows:\n    print(letter.safe_substitute(r))\n",
+  "code_lang": "python",
+  "options": [
+   "Dear Ana, your balance of 120.50 is due on $date. | Dear Bo, your balance of 7 is due on 1 May.",
+   "KeyError: 'date', raised on the first row before any letter is printed",
+   "Dear Ana, your balance of 120.50 is due on . | Dear Bo, your balance of 7 is due on 1 May.",
+   "Dear Ana, your balance of 120.50 is due on None. | Dear Bo, your balance of 7 is due on 1 May."
+  ],
+  "correct_index": 0,
+  "explanation": "safe_substitute fills the placeholders it has values for and leaves any missing one, here $date, in the text unchanged. substitute() would raise KeyError instead, and neither method inserts an empty string or None. Leaving the placeholder visible is useful in a merge, because a check for a leftover $ catches incomplete records before they are sent.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "Dear Ana, your balance of 120.50 is due on $date.\nDear Bo, your balance of 7 is due on 1 May.\n"
+  }
+ },
+ {
+  "id": "auto-b3-030",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A macro opens C:\\Users\\ana\\Desktop\\rates.xlsx to refresh prices. It works for Ana but fails with 'file not found' for everyone else. What is the root cause and fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The path is specific to Ana's profile; resolve the file relative to the workbook or from a setting",
+   "Other users lack the macro editor, so the macro must be re-recorded on each of their machines first",
+   "The rates file is locked while Ana has it open, so the other users must wait until she closes it",
+   "File paths in macros are case-sensitive, so other users must type the path in the same case"
+  ],
+  "correct_index": 0,
+  "explanation": "The path names Ana's profile and desktop, which exist only on her machine. Resolving the file relative to the workbook's own folder, or reading the location from a shared setting, makes the macro portable. A lock would give a different error, recorded and written macros run alike, and desktop file systems on such machines are usually case-insensitive.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-031",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A report generator writes formulas such as =SUM(B2:B40) into a spreadsheet file with a file-format library. A second script reads that file with the same library in values-only mode and gets empty values for every formula cell. What is the root cause and fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The formulas use relative references, which the library cannot resolve until they are made absolute",
+   "Values-only mode skips any cell that has a number format, so the cells must be set to General",
+   "The library stores formulas but does not calculate them; write computed values or recalculate first",
+   "The second script needs write access to the file, because reading formulas has to update the cells"
+  ],
+  "correct_index": 2,
+  "explanation": "A file holds a formula plus, optionally, the last result a spreadsheet engine cached when it saved. A library that only writes the formula leaves no cached result, so values-only reading finds nothing. Compute the values in code and write them, or open and recalculate the file with a calculation engine before reading.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-032",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "Each month an analyst downloads CSV exports from a supplier portal by clicking through its web pages, merges them with the ledger and builds pivot tables, which takes a day. The portal offers a documented export API. Which automation is best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Record the mouse clicks on the portal's pages with a UI automation tool and replay them monthly",
+   "Leave the task manual, because a job that runs only once a month never repays automation work",
+   "Pull the data through the export API and build the workbook with a version-controlled script",
+   "Ask the supplier to e-mail the exports so the analyst skips the portal and does the rest by hand"
+  ],
+  "correct_index": 2,
+  "explanation": "An API gives a stable, documented contract, while recorded clicks break whenever the page layout changes. A script under version control makes the merge and pivots repeatable and reviewable. A day a month is twelve days a year, so even a monthly task can repay automation quickly, and changing the delivery channel leaves the manual work in place.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-033",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "A pivot table has Region in rows, Quarter in columns and Sum of Amount in values. Which SQL query computes the same numbers?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "SELECT region, quarter, SUM(amount) FROM sales GROUP BY region, quarter",
+   "SELECT region, quarter, amount FROM sales ORDER BY region, quarter, amount",
+   "SELECT region, SUM(quarter), SUM(amount) FROM sales GROUP BY region",
+   "SELECT amount, COUNT(*) FROM sales GROUP BY amount ORDER BY amount"
+  ],
+  "correct_index": 0,
+  "explanation": "A pivot is a GROUP BY over the row and column fields with an aggregate in the values area, then laid out as a grid. Listing raw rows sorted by region aggregates nothing, summing the quarter labels is meaningless, and grouping by amount answers a different question.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-034",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this query return for avg3, from day 1 to day 5?",
+  "code_snippet": "CREATE TABLE daily (day INTEGER, visits INTEGER);\nINSERT INTO daily VALUES (1, 10), (2, 20), (3, 30), (4, 70), (5, 50);\n\nSELECT day,\n       AVG(visits) OVER (ORDER BY day ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS avg3\nFROM daily\nORDER BY day;\n",
+  "code_lang": "sql",
+  "options": [
+   "NULL, NULL, 20.0, 40.0, 50.0",
+   "10.0, 15.0, 20.0, 40.0, 50.0",
+   "10.0, 30.0, 60.0, 120.0, 150.0",
+   "15.0, 20.0, 40.0, 50.0, 60.0"
+  ],
+  "correct_index": 1,
+  "explanation": "ROWS BETWEEN 2 PRECEDING AND CURRENT ROW averages up to three rows ending at the current one, and at the start it simply uses the rows that exist: 10, then (10 + 20) / 2 = 15. Day 4 averages 20, 30 and 70 to 40. The frame does not produce NULL for short windows, and AVG divides by the row count rather than summing.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "1|10.0\n2|15.0\n3|20.0\n4|40.0\n5|50.0"
+  }
+ },
+ {
+  "id": "auto-b3-035",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Store A converted 30 of 100 visitors (30%) and store B converted 10 of 20 visitors (50%). What is the combined conversion rate of the two stores?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "40%, the average of the two store rates",
+   "33.3%, which is 40 of 120 visitors",
+   "50%, the higher of the two store rates",
+   "30%, the rate of the larger store"
+  ],
+  "correct_index": 1,
+  "explanation": "Rates must be combined from their underlying counts: 40 conversions out of 120 visitors is 33.3%. Averaging the two percentages gives each store equal weight although A had five times the traffic. Taking either store's rate ignores the other store entirely.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-036",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "The monthly report lists Apr, Aug, Dec, Feb and Jan, in that order. What is the root cause and fix?",
+  "code_snippet": "from collections import Counter\nfrom datetime import date\n\nsales = [date(2024, 1, 5), date(2024, 2, 9), date(2024, 4, 2),\n         date(2024, 8, 30), date(2024, 12, 1)]\nby_month = Counter(d.strftime(\"%b\") for d in sales)\nfor month in sorted(by_month):\n    print(month, by_month[month])\n",
+  "code_lang": "python",
+  "options": [
+   "Counter returns its keys in random order, so the months must be read through most_common()",
+   "sorted() orders month names as text; group and sort by (year, month) and format names last",
+   "strftime(\"%b\") follows the locale, which reorders the months into the system's language",
+   "The dates must be sorted before counting, otherwise Counter forgets their calendar order"
+  ],
+  "correct_index": 1,
+  "explanation": "Once a date is turned into a label such as 'Apr', sorting compares letters, so April comes first and January last. Keep a sortable key such as (year, month) or the date itself, sort by it, and format the label only for display. Counter preserves insertion order, and sorting the dates first would not help because sorted() still compares the names.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-037",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "The report should list every product with its 2024 quantity, showing 0 where nothing sold, but only Bolt appears. What is the root cause and fix?",
+  "code_snippet": "CREATE TABLE products (id INTEGER, name TEXT);\nCREATE TABLE sales (product_id INTEGER, year INTEGER, qty INTEGER);\nINSERT INTO products VALUES (1, 'Bolt'), (2, 'Nut'), (3, 'Gear');\nINSERT INTO sales VALUES (1, 2024, 5), (2, 2023, 4);\n\nSELECT p.name, COALESCE(SUM(s.qty), 0) AS qty_2024\nFROM products p LEFT JOIN sales s ON s.product_id = p.id\nWHERE s.year = 2024\nGROUP BY p.name\nORDER BY p.name;\n",
+  "code_lang": "sql",
+  "options": [
+   "The WHERE test on s.year drops the rows the LEFT JOIN padded with NULLs; move it into ON",
+   "COALESCE runs before the join, so the zeros are lost; apply it in an outer query instead",
+   "LEFT JOIN keeps only rows that match on both sides, so the query needs a FULL OUTER JOIN",
+   "GROUP BY p.name merges products with no sales, so the query must also group by s.year"
+  ],
+  "correct_index": 0,
+  "explanation": "For Nut and Gear the left join produces rows with NULL in every sales column, and WHERE s.year = 2024 is not true for NULL, so those rows are filtered out after the join. Putting the year test in the ON clause restricts which sales rows match while still keeping every product. COALESCE runs on the aggregated result, and a left join already keeps unmatched left rows.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-038",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "Three dashboards show three different numbers for 'active customers', because each team wrote its own query with its own rules. Which fix is best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Show the largest of the three numbers everywhere, since it is the most optimistic reading",
+   "Define the metric once in a shared, version-controlled view that every dashboard queries",
+   "Add a footnote to each dashboard that explains how that team chose to count customers",
+   "Publish the average of the three numbers as the official figure until the teams agree"
+  ],
+  "correct_index": 1,
+  "explanation": "Conflicting numbers come from conflicting definitions, so the definition itself must have a single owner and a single implementation that all reports reuse. Footnotes document the disagreement without removing it, and picking or averaging numbers produces a figure that matches none of the actual rules.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-039",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "What does a debugger breakpoint let you do that adding print statements does not?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Pause the program and inspect any variable or the call stack at that moment",
+   "Fix the faulty line automatically once execution reaches the breakpoint",
+   "Record every earlier state of the program so that you can replay it backwards",
+   "Run the code faster, because the debugger skips the unchanged lines"
+  ],
+  "correct_index": 0,
+  "explanation": "A breakpoint stops execution at a chosen point so you can examine any value, walk the stack and step onwards, without deciding in advance what to print and rerunning. Print statements show only what you guessed to print. Ordinary breakpoints neither fix code nor record history, and debugging usually slows execution.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-040",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print?",
+  "code_snippet": "total = 0.0\nfor _ in range(10):\n    total += 0.1\nprint(total == 1.0, round(total, 2) == 1.0, abs(total - 1.0) < 1e-9)\n",
+  "code_lang": "python",
+  "options": [
+   "True True True",
+   "False True True",
+   "False False True",
+   "False True False"
+  ],
+  "correct_index": 1,
+  "explanation": "0.1 has no exact binary representation, so ten additions give 0.9999999999999999 and the exact comparison fails. Rounding to two places gives 1.0, and the difference is far below 1e-9, so both tolerant checks succeed. Compare floats with a tolerance (math.isclose) or use decimal arithmetic for money.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "False True True\n"
+  }
+ },
+ {
+  "id": "auto-b3-041",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print? (Lines are shown separated by ' | '.)",
+  "code_snippet": "set -e\ntrap 'echo \"failed at line $LINENO: $BASH_COMMAND\"' ERR\necho start\ngrep -q needle <<< \"haystack\"\necho done\n",
+  "code_lang": "bash",
+  "options": [
+   "start | done",
+   "start | failed at line 4: grep -q needle <<< \"haystack\"",
+   "start | failed at line 4: grep -q needle <<< \"haystack\" | done",
+   "start | failed at line 2: grep -q needle <<< \"haystack\""
+  ],
+  "correct_index": 1,
+  "explanation": "grep -q returns 1 because 'needle' is not in the input, the ERR trap runs and prints the failing line number and command, and set -e then stops the script before 'done'. $LINENO inside the trap reports the line of the failing command, not the line where the trap was defined. An ERR trap like this is a cheap way to locate failures in long scripts.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "start\nfailed at line 4: grep -q needle <<< \"haystack\"\n"
+  }
+ },
+ {
+  "id": "auto-b3-042",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "An export pages through 10 rows in pages of 3 and loses the last row; with 9 rows it loses the whole last page. What is the root cause and fix?",
+  "code_snippet": "def pages(total, size):\n    return [(start, min(start + size, total)) for start in range(0, total - size, size)]\n\n\nprint(pages(10, 3))\nprint(pages(9, 3))\n",
+  "code_lang": "python",
+  "options": [
+   "min() clips the last page to the total, which drops its final row; remove the min() call",
+   "Integer division rounds the page count down, so compute the count with math.ceil instead",
+   "Slices leave out their end index, so every page has to end at start + size + 1 instead",
+   "range stops before total - size, so the last page is skipped; use range(0, total, size)"
+  ],
+  "correct_index": 3,
+  "explanation": "range(0, total - size, size) stops too early: for 10 rows it yields 0, 3 and 6, so the page starting at 9 never exists, and for 9 rows it yields only 0 and 3. Iterating up to total produces every start offset, and min() correctly trims the final short page. No division is involved, and half-open ranges are already right.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-043",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "After a routine redeploy, a report job fails on the server with an error inside a third-party library, while the same commit passes on every developer laptop. Dependencies are listed by name only, without versions. What is the most likely root cause and fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The server's operating system is older, so the job has to run on a newer distribution",
+   "Developer laptops cache compiled code, so their results are stale and the server is right",
+   "Each install resolves the newest library versions; pin them with a lock file and rebuild",
+   "The library behaves randomly under load, so the job should retry until the error clears"
+  ],
+  "correct_index": 2,
+  "explanation": "Unpinned dependencies mean each environment gets whatever version was current when it was built, so the redeploy picked up a newer release that the laptops never installed. A lock file plus a reproducible build gives every machine the same versions, and the upgrade can then be made deliberately. 'Works on my machine' only shows that the environments differ.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-044",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A bulk-update script will change 80,000 customer records in production. Which design best limits the damage a bug could do?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Add a dry run, test on a sample, and log old and new values so changes can be reverted",
+   "Run it late at night so that fewer people are using the system if something goes wrong",
+   "Run it twice in a row so that the second pass corrects anything the first pass missed",
+   "Disable logging during the run so that the update finishes sooner and holds locks briefly"
+  ],
+  "correct_index": 0,
+  "explanation": "A dry run shows exactly what would change before anything does, a small sample limits the blast radius of a surprise, and before-and-after logging makes a bad change reversible. Running at night does not prevent damage, a second pass repeats the same bug, and dropping logs removes the evidence needed to recover.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-045",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "What does the cron schedule */15 9-17 * * 1-5 mean?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Every 15 minutes from 09:00 to 17:45, Monday to Friday",
+   "Every 15 minutes from 09:00 up to 17:00 exactly, on weekdays",
+   "At 09:15 and again at 17:15 on each weekday from Monday to Friday",
+   "Every 15 hours between the 9th and the 17th day of each month"
+  ],
+  "correct_index": 0,
+  "explanation": "*/15 in the minute field means minutes 0, 15, 30 and 45, and 9-17 in the hour field includes every minute of hour 17, so the last run is 17:45. 1-5 in the fifth field is Monday to Friday. The step applies to minutes, not hours, and day-of-month is the third field, not the second.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-046",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "A daily job last succeeded for 2024-02-27 and today is 2024-03-02. This catch-up code lists the days that still need a run. What does it print?",
+  "code_snippet": "from datetime import date, timedelta\n\nlast_success = date(2024, 2, 27)\ntoday = date(2024, 3, 2)\nmissed = []\nd = last_success + timedelta(days=1)\nwhile d < today:\n    missed.append(d.isoformat())\n    d += timedelta(days=1)\nprint(len(missed), missed[0], missed[-1])\n",
+  "code_lang": "python",
+  "options": [
+   "2 2024-02-28 2024-03-01",
+   "4 2024-02-28 2024-03-02",
+   "3 2024-02-28 2024-03-01",
+   "3 2024-02-27 2024-02-29"
+  ],
+  "correct_index": 2,
+  "explanation": "2024 is a leap year, so the missed days are 28 February, 29 February and 1 March: three days. The loop starts the day after the last success and stops before today, which is still in progress. Hand-rolled day counting that forgets 29 February gives two days.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "3 2024-02-28 2024-03-01\n"
+  }
+ },
+ {
+  "id": "auto-b3-047",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A job makes one attempt plus up to 4 retries. Each attempt times out after 60 s, and the wait before each retry starts at 30 s, doubles every time and is capped at 120 s. In the worst case, how long can one run take?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "12.5 minutes",
+   "5.5 minutes",
+   "9.5 minutes",
+   "10.5 minutes"
+  ],
+  "correct_index": 3,
+  "explanation": "Five attempts of 60 s take 300 s, and the four waits are 30, 60, 120 and 120 s (the last one capped), 330 s in total, so the worst case is 630 s, or 10.5 minutes. Without the cap the last wait would be 240 s and the total 12.5 minutes, and counting only the waits gives 5.5 minutes. Budgets like this decide how often a job may be scheduled without overlapping.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-048",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Run by hand from /srv/app this job works, but under cron it fails with './config.sh: No such file or directory'. What is the root cause and fix?",
+  "code_snippet": "#!/bin/bash\n# crontab: 0 2 * * * /srv/app/export.sh\nsource ./config.sh\npython3 export.py > output/daily.csv\n",
+  "code_lang": "bash",
+  "options": [
+   "cron runs jobs with /bin/sh, which has no source command, so the script must use a dot instead",
+   "cron starts jobs in the user's home directory; cd to the script's folder or use absolute paths",
+   "config.sh lacks execute permission, which cron requires before a file may be sourced by a job",
+   "cron cannot read files in /srv, so config.sh has to be copied into the user's crontab directory"
+  ],
+  "correct_index": 1,
+  "explanation": "Relative paths resolve against the current directory, and cron starts jobs in the owner's home directory, not where the script lives. Adding cd \"$(dirname \"$0\")\" || exit 1 at the top, or using absolute paths, makes the job independent of where it is started. The shebang selects bash here, sourcing does not need execute permission, and cron can read any file its user can.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-049",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A consumer takes payment messages from a queue that guarantees at-least-once delivery and charges each customer. Duplicate charges occasionally happen. Which design is best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Acknowledge each message before charging, so the queue never delivers the same message twice",
+   "Switch the queue's setting to exactly-once delivery and remove the duplicate handling code",
+   "Sleep for a few seconds before acknowledging, so that the queue has time to remove duplicates",
+   "Make charging idempotent with a unique key per payment, recorded atomically with the charge"
+  ],
+  "correct_index": 3,
+  "explanation": "With at-least-once delivery, duplicates are normal: a consumer can crash after charging but before acknowledging. Storing the payment's unique key with the charge in one transaction lets a redelivered message be recognised and skipped. Acknowledging first turns duplicates into lost payments, sleeping changes nothing, and end-to-end exactly-once still requires an idempotent consumer.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b3-050",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A daily job works out which day to process from the system clock ('yesterday'). After a three-day outage, rerunning it can only ever process the most recent day. Which design is best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Pass each run the logical date it processes from the scheduler, so any day can be rerun",
+   "Set the server clock back one day at a time and rerun the job once for each missed day",
+   "Schedule the job exactly at midnight so that 'yesterday' is always computed correctly",
+   "Keep a separate copy of the script for each missed date with that date written into it"
+  ],
+  "correct_index": 0,
+  "explanation": "When a run's date comes from the clock, the job cannot be told to process any other day, so backfills and reruns are impossible. A logical date (partition) supplied by the scheduler makes every run reproducible and lets missed days be replayed in order. Changing the clock breaks everything else on the server, midnight scheduling does not help after an outage, and per-date copies are unmaintainable.",
+  "remediation_sim_id": "macro-factory"
+ }
+]

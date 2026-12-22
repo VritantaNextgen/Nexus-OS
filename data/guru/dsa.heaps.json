@@ -1,0 +1,758 @@
+{
+ "skill": "dsa.heaps",
+ "topics": {
+  "priority-queue-adt": {
+   "first_principles": "Programs constantly face a pile of pending work where arrival order is the wrong order. A printer spooler, a\nhospital triage desk, a network router with urgent control packets, a simulation that must process \"the next\nevent in time\": each needs to take out the **most important** item, not the oldest. Before the idea had a name,\npeople wrote a fresh scan of the whole pile every time (\"find the best, remove it\"), which costs work\nproportional to the pile for every removal. The **priority queue** separates the question *what do I need?*\n(add, take the best, look at the best) from *how is it built?* That separation lets you swap a slow build for a\nfast one without touching the program that uses it. The price is that you give up everything else: a priority\nqueue does not promise sorted iteration, fast search or arrival order for ties.",
+   "intuition": "Picture a bag with a window on top. You can drop items into the bag, and through the window you always see\nexactly one item: the current champion (smallest key in a min-queue). You can lift the champion out, and a new\nchampion appears in the window. You cannot see or reach anything else inside the bag. That is the whole\ncontract. How the bag arranges itself inside is a private matter: it might keep a messy pile and search it,\nkeep a sorted shelf, or keep a heap. Users of the bag only ever talk to the window.",
+   "steps": [
+    "**Name the operations.** A priority queue holds pairs *(priority, item)*. It offers `push(item, priority)`,\n`pop()` which removes and returns the item with the best priority, `peek()` which returns it without\nremoving, and usually `size()` / `is_empty()`. \"Best\" is a choice you fix once: smallest number first\n(**min-priority queue**) or largest first (**max-priority queue**).",
+    "**Separate interface from implementation.** An **abstract data type** (ADT) is a promise about behaviour,\nnot a layout in memory. The same ADT can be built from an unsorted list, a sorted array, a balanced search\ntree or a binary heap. Code that only calls `push` and `pop` keeps working when you change the build.",
+    "**Price the simple builds.** Unsorted list: `push` appends in O(1), but `pop` must scan all n items to find\nthe best, O(n). Sorted array: `pop` takes the end in O(1), but `push` must shift up to n items to keep the\norder, O(n). Each build is fast at one operation and slow at the other.",
+    "**Ask what the workload mixes.** If you push everything first and pop once, an unsorted list is fine. If you\npush once and pop many times, sort once. Real schedulers interleave thousands of pushes and pops, and then\nany O(n) operation, repeated n times, becomes O(n²) in total.",
+    "**Meet the balanced build.** A **binary heap** keeps only enough order to find the best item: each parent\nbeats its children. Both `push` and `pop` cost O(log n), and `peek` is O(1). For n = 1,000,000, log₂ n is\nabout 20, so each operation touches about 20 levels instead of up to a million slots.",
+    "**Decide the tie rule explicitly.** When two items share a priority, the ADT says nothing about which comes\nfirst. If arrival order matters, add a sequence number as a second key: `(priority, counter, item)`. The\ncounter also stops the comparison from ever reaching the item itself, which may not be comparable."
+   ],
+   "examples": [
+    {
+     "title": "Triage desk with a tie-breaker",
+     "level": "basic",
+     "problem": "Patients arrive as (severity, name), lower severity number = more urgent: (2, \"Ravi\"), (1, \"Mei\"),\n(2, \"Ana\"), (3, \"Tom\"), (1, \"Joe\"). Patients with equal severity must be seen in arrival order. Show the\norder of treatment.",
+     "solution": "Give each arrival a counter so the key is (severity, arrival, name):\n\n| arrival | key |\n|---|---|\n| 0 | (2, 0, Ravi) |\n| 1 | (1, 1, Mei) |\n| 2 | (2, 2, Ana) |\n| 3 | (3, 3, Tom) |\n| 4 | (1, 4, Joe) |\n\nTuples compare left to right. Severity 1 comes first; between Mei (arrival 1) and Joe (arrival 4), Mei\nwins. Then severity 2: Ravi (0) before Ana (2). Then Tom. Order: **Mei, Joe, Ravi, Ana, Tom**. Without the\ncounter, the heap would compare names on a tie and put Ana before Ravi, which is alphabetical, not fair.",
+     "code": {
+      "lang": "python",
+      "src": "import heapq\nfrom itertools import count\n\narrivals = [(2, \"Ravi\"), (1, \"Mei\"), (2, \"Ana\"), (3, \"Tom\"), (1, \"Joe\")]\nseq = count()\nq = []\nfor sev, name in arrivals:\n    heapq.heappush(q, (sev, next(seq), name))\nprint(\"next up:\", q[0][2])\norder = []\nwhile q:\n    sev, _, name = heapq.heappop(q)\n    order.append(f\"{name}({sev})\")\nprint(\" \".join(order))\n",
+      "output": "next up: Mei\nMei(1) Joe(1) Ravi(2) Ana(2) Tom(3)"
+     }
+    },
+    {
+     "title": "Choosing a build from the workload",
+     "level": "exam",
+     "problem": "A job scheduler pushes n = 1,000,000 jobs and then pops all of them. Estimate the basic steps for (a) an\nunsorted list, (b) a sorted array with insertion in random order, (c) a binary heap. Which wins, and by how\nmuch?",
+     "solution": "(a) **Unsorted list.** Pushes: 1 step each, 10⁶ in total. Pops: the first scans 10⁶ items, the next\n10⁶ − 1, and so on: n(n + 1)/2 = 10⁶ × (10⁶ + 1)/2 ≈ **5.0 × 10¹¹** steps.\n\n(b) **Sorted array.** A random insert shifts on average half of the current size. Summing size/2 over\nsizes 0 to n gives about n²/4 = **2.5 × 10¹¹** shifts. Pops from the end are 1 step each.\n\n(c) **Heap.** Each push and pop is at most about log₂ n ≈ 19.9 levels. 2 × 10⁶ × 19.9 ≈ **4.0 × 10⁷**.\n\nThe heap wins by a factor of roughly 2.5 × 10¹¹ / 4.0 × 10⁷ ≈ **6,000** over the better list. The script\nbelow recomputes the three estimates.",
+     "code": {
+      "lang": "python",
+      "src": "import math\nn = 10**6\nunsorted = n + n * (n + 1) // 2\nsorted_arr = n * n // 4 + n\nheap = 2 * n * math.log2(n)\nprint(f\"unsorted {unsorted:.2e}\")\nprint(f\"sorted   {sorted_arr:.2e}\")\nprint(f\"heap     {heap:.2e}\")\nprint(f\"ratio    {sorted_arr / heap:.0f}\")\n",
+      "output": "unsorted 5.00e+11\nsorted   2.50e+11\nheap     3.99e+07\nratio    6271"
+     }
+    },
+    {
+     "title": "When the items themselves cannot be compared",
+     "level": "tricky",
+     "problem": "A programmer stores `(priority, task)` where `task` is a dictionary. It works in tests, then crashes in\nproduction with a `TypeError`. Explain the crash and fix it.",
+     "solution": "Tuples compare element by element. When two priorities differ, Python never looks at the second element,\nso tests with distinct priorities pass. The first time two tasks share a priority, the heap compares the\ndictionaries, and dictionaries do not support `<`, so the push raises `TypeError`.\n\nFix: put a unique, comparable counter between priority and item, `(priority, seq, task)`. Because `seq`\nnever repeats, the comparison always stops before it reaches `task`. The program below shows both.",
+     "code": {
+      "lang": "python",
+      "src": "import heapq\nq = []\nheapq.heappush(q, (1, {\"id\": \"a\"}))\ntry:\n    heapq.heappush(q, (1, {\"id\": \"b\"}))\nexcept TypeError as e:\n    print(\"crash:\", type(e).__name__)\nq = []\nfor seq, task in enumerate([{\"id\": \"a\"}, {\"id\": \"b\"}]):\n    heapq.heappush(q, (1, seq, task))\nprint(\"fixed:\", [heapq.heappop(q)[2][\"id\"] for _ in range(2)])\n",
+      "output": "crash: TypeError\nfixed: ['a', 'b']"
+     }
+    }
+   ],
+   "exam_angle": "Questions on this topic are usually one of three shapes. **Cost tables:** fill in push, pop and peek for an\nunsorted list, sorted array, balanced tree and heap. **Pick the structure:** a scenario (\"always serve the\nearliest deadline\", \"simulation of future events\") and four options, where the trap is choosing a FIFO queue or\na stack because the word \"queue\" appears. **ADT versus implementation:** a statement such as \"a priority queue\nis a heap\" to mark true or false (false: the heap is one implementation). Examiners also like the claim that\nequal priorities leave in arrival order; a plain binary heap makes no such promise. The one fact to have ready:\nwith a binary heap, push and pop are O(log n) and peek is O(1).",
+   "practice": [
+    {
+     "q": "Which operation is O(n) for an unsorted-list priority queue, and why?",
+     "hint": "Where is the best item?",
+     "solution": "`pop` (and `peek`, unless you cache the best). The best item can be anywhere, so you must look at all n\nitems to be sure you found it. `push` is O(1) because you append without caring about order."
+    },
+    {
+     "q": "Items are pushed with priorities 5, 1, 4, 1, 3 (in that order) into a min-priority queue that breaks ties\nby arrival. List the pop order as (priority, arrival index).",
+     "hint": "Attach arrival 0..4 and sort by (priority, arrival).",
+     "solution": "Keys: (5,0), (1,1), (4,2), (1,3), (3,4). Sorted: (1,1), (1,3), (3,4), (4,2), (5,0). Pop order:\n**(1,1), (1,3), (3,4), (4,2), (5,0)**."
+    },
+    {
+     "q": "A workload does 10 pushes and then 1,000,000 peeks, with no pops. Which build is best: unsorted list,\nsorted array, or heap? Justify with costs.",
+     "hint": "Peek dominates.",
+     "solution": "Peeks dominate, so any build with O(1) peek works; pushes are only 10. A sorted array (10 shifts at most\nper push, about 50 steps in total) and a heap (about 4 steps per push) both give O(1) peek. An unsorted list\ngives O(n) peek unless you cache the minimum. Heap or sorted array, about 10⁶ steps in total; the choice\nbetween them does not matter at this size."
+    },
+    {
+     "q": "You need a max-priority queue but your library only offers a min-heap of numbers. Give two ways to get\none, and the trap in each.",
+     "hint": "Flip the comparison.",
+     "solution": "1. **Negate keys:** push `-priority`, and negate again when you pop. Trap: forgetting to negate back, or\n   using it on values that are not numbers.\n2. **Wrap items** in a class whose `<` returns the opposite comparison. Trap: every comparison now runs\n   your Python method, which is slower, and you must define it consistently."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is a priority queue, and how is it different from a regular queue?",
+     "a": "A priority queue is an abstract data type that lets you insert items with a priority and always remove the\none with the best priority, while a regular queue removes the oldest item. The difference is the rule for\n*which* item leaves. For example, a scheduler with jobs of priority 3, 1, 2 runs job 1 first even if it\narrived last. The usual build is a binary heap with O(log n) insert and remove. One caveat: equal\npriorities have no defined order unless you add a tie-breaker such as an arrival counter."
+    },
+    {
+     "level": "intermediate",
+     "q": "You could implement a priority queue with a sorted array. Why do most libraries use a heap instead?",
+     "a": "Because a heap balances the two costs. A sorted array gives O(1) removal of the best item but O(n) insertion,\nsince up to n items shift to keep order. A heap gives O(log n) for both. In a workload that interleaves n\ninserts and n removals, that is O(n log n) against O(n²): for a million operations, roughly 4 × 10⁷ steps\nagainst 2.5 × 10¹¹. The sorted array wins only if almost all operations are reads of the best item, or if\nyou also need ordered iteration, where a balanced search tree is the better fit."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do you make a heap-based priority queue return equal-priority items in arrival order?",
+     "a": "Add a monotonically increasing sequence number as the second part of the key: `(priority, seq, item)`. A\nheap is not stable, so without it, ties come out in an order that depends on the swap history. The counter\ngives every key a unique total order, which also prevents the comparison from ever reaching the item, so\nitems need not be comparable. For example, two jobs of priority 1 pushed as seq 7 and seq 9 always leave as\n7 then 9. The cost is a few bytes per entry and one integer comparison."
+    },
+    {
+     "level": "senior",
+     "q": "Which priority-queue implementation would you choose for a discrete-event simulator with millions of future events?",
+     "a": "I would start with a binary heap keyed by event time plus a sequence number: O(log n) insert and pop, compact\nin an array, and cache-friendly. If profiling shows the queue dominates, I would consider the event pattern.\nWhen most new events are scheduled a short, bounded time ahead, a calendar queue or a bucketed timing wheel\ngives close to O(1) per event. If events are often cancelled, I need either an indexed heap or lazy deletion\nwith a cancelled flag. The caveat is that the fancier structures depend on the time distribution; a heap has\nno such assumption."
+    }
+   ],
+   "remember": [
+    "A priority queue is a promise (push, pop the best, peek); a heap is one way to keep it.",
+    "Unsorted list: O(1) push, O(n) pop. Sorted array: O(n) push, O(1) pop. Heap: O(log n) both.",
+    "Ties have no order unless you add one: use (priority, counter, item).",
+    "For a million items a heap touches about 20 levels per operation."
+   ]
+  },
+  "tree-in-array": {
+   "first_principles": "Pointer-based trees pay a hidden tax. Every node carries one or two pointers (8 bytes each on a 64-bit machine)\nthat can be bigger than the value it stores, and nodes allocated one at a time scatter across memory, so walking\nfrom parent to child is often a cache miss. For most trees nothing better exists, because their shape is\nirregular. But a **complete** binary tree has a shape fixed entirely by its size: given n, you know exactly where\nevery node is. Once the shape is predictable, the pointers are redundant information. Storing the nodes level by\nlevel in an array throws the pointers away and replaces them with arithmetic. The cost is rigidity: you may only\ngrow and shrink at the end, and a tree with gaps cannot use the trick.",
+   "intuition": "Read the tree like a page of text: the root is the first word, then the next line left to right, then the next.\nEach line is twice as long as the one above. Line d starts at slot 2^d − 1: lines start at slots 0, 1, 3, 7, 15.\nA node's two children sit at the matching place on the next line, which is why \"double and add one\" finds the left\nchild. Going up halves the position. So the array is not a list that happens to hold a tree; it is the tree's\nbreadth-first reading, frozen.",
+   "steps": [
+    "**Define complete.** A binary tree is **complete** when every level is full except possibly the last, and the\nlast level is filled from the left with no gaps. A complete tree with n nodes has exactly one possible shape,\nso its shape needs no storage.",
+    "**Number the nodes breadth-first.** Visit the root, then level 1 left to right, then level 2, and give each\nnode the next slot number, starting from 0. Level d holds slots 2^d − 1 to 2^(d+1) − 2. For example level 2\nholds slots 3 to 6.",
+    "**Derive the child formula.** Slot i has i nodes before it. Each of those earlier nodes, plus the root offset,\nhas already claimed its two children, so the children of i land at **2i + 1** and **2i + 2**. Check: slot 1's\nchildren are 3 and 4; slot 2's are 5 and 6.",
+    "**Invert it for the parent.** If c = 2i + 1 or c = 2i + 2, then i = (c − 1) // 2 with floor division. Check:\n(3 − 1) // 2 = 1 and (4 − 1) // 2 = 1. In a **1-based** layout the formulas become 2i, 2i + 1 and i // 2,\nbecause the + 1 and − 1 offsets disappear.",
+    "**Locate leaves and depth.** In an n-node array, slots n // 2 to n − 1 are leaves and slots 0 to n // 2 − 1 have\nat least one child. The height (edges on the longest root-to-leaf path) is ⌊log₂ n⌋: 7 nodes give height 2,\n8 nodes give height 3.",
+    "**Grow and shrink only at the end.** Appending to slot n keeps the tree complete; removing slot n − 1 also\nkeeps it complete. Any other insert or delete would open a gap and break every index after it, which is why\nheap operations always add at the end and remove from the end."
+   ],
+   "examples": [
+    {
+     "title": "Navigate a 10-node array",
+     "level": "basic",
+     "problem": "The array `[50, 30, 40, 10, 20, 35, 5, 1, 8, 15]` stores a complete tree (0-based). Find the children of slot\n3, the parent of slot 9, the leaves, and the height.",
+     "solution": "- Children of slot 3: 2·3 + 1 = 7 and 2·3 + 2 = 8, values **1 and 8**.\n- Parent of slot 9: (9 − 1) // 2 = 4, value **20**. Slot 4's children would be 9 and 10; slot 10 does not\n  exist (n = 10), so 20 has one child.\n- Leaves: slots n // 2 = 5 through 9, values **35, 5, 1, 8, 15**.\n- Height: ⌊log₂ 10⌋ = 3 (levels 0, 1, 2, 3).",
+     "code": {
+      "lang": "python",
+      "src": "import math\na = [50, 30, 40, 10, 20, 35, 5, 1, 8, 15]\nn = len(a)\nprint(\"children of 3:\", [a[c] for c in (7, 8) if c < n])\nprint(\"parent of 9:\", a[(9 - 1) // 2])\nprint(\"leaves:\", a[n // 2:])\nprint(\"height:\", math.floor(math.log2(n)))\n",
+      "output": "children of 3: [1, 8]\nparent of 9: 20\nleaves: [35, 5, 1, 8, 15]\nheight: 3"
+     }
+    },
+    {
+     "title": "Converting between 0-based and 1-based layouts",
+     "level": "exam",
+     "problem": "A textbook uses a 1-based heap where the parent of node k is k // 2. In a 0-based program, what is the\nparent of slot 12, and which 1-based node is that? Show that the two formulas agree.",
+     "solution": "0-based parent of 12: (12 − 1) // 2 = 11 // 2 = **5**.\n\nTranslate: 0-based slot i is 1-based node i + 1. So slot 12 is node 13, and 13 // 2 = **6**, which is node 6,\nthat is 0-based slot 5. Both say the same element.\n\nIn general, with k = i + 1: k // 2 − 1 = (i + 1) // 2 − 1 = (i − 1) // 2 for i ≥ 1. The script checks the\nidentity for every i from 1 to 1,000.",
+     "code": {
+      "lang": "python",
+      "src": "ok = all((i - 1) // 2 == (i + 1) // 2 - 1 for i in range(1, 1001))\nprint(\"parent formulas agree:\", ok)\nprint(\"slot 12 -> parent\", (12 - 1) // 2, \"| node 13 -> parent\", 13 // 2)\n",
+      "output": "parent formulas agree: True\nslot 12 -> parent 5 | node 13 -> parent 6"
+     }
+    },
+    {
+     "title": "What a gap costs",
+     "level": "tricky",
+     "problem": "A binary search tree with keys inserted in order 1, 2, 3, 4 (each new key goes right) is stored \"level by\nlevel\" in an array, leaving empty slots for missing nodes. How many slots are needed, and what does that\nsay about arrays for non-complete trees?",
+     "solution": "The tree is a right-leaning chain: 1 at the root, 2 its right child, 3 the right child of 2, 4 the right\nchild of 3. Using right-child = 2i + 2 from slot 0: 1 → slot 0, 2 → slot 2, 3 → slot 6, 4 → slot 14. The\narray needs **15 slots for 4 values**.\n\nA chain of h + 1 nodes needs 2^(h+1) − 1 slots, so 20 keys in a chain would need over a million slots. The\narray layout only pays off when the tree is complete; for arbitrary shapes, pointers are cheaper.",
+     "code": {
+      "lang": "python",
+      "src": "slot = 0\nfor key in [1, 2, 3, 4]:\n    print(key, \"-> slot\", slot)\n    slot = 2 * slot + 2\nprint(\"slots for a 20-key chain:\", 2 ** 20 - 1)\n",
+      "output": "1 -> slot 0\n2 -> slot 2\n3 -> slot 6\n4 -> slot 14\nslots for a 20-key chain: 1048575"
+     }
+    }
+   ],
+   "exam_angle": "Expect index arithmetic. Typical questions: \"in a 0-based array, which slot holds the parent of slot 17?\"\n(answer 8), \"which are the children of slot i?\", \"how many leaves does a 100-node heap have?\" (50, slots 50 to\n99), or \"what is the height of a complete tree with 1,000 nodes?\" (⌊log₂ 1000⌋ = 9). The classic trap is mixing\nthe 1-based formulas (2i, 2i + 1, i // 2) with a 0-based array, so read which convention the question uses before\nyou compute. A second trap: claiming any binary tree can be stored this way without waste. The one fact to have\nready: children 2i + 1 and 2i + 2, parent (i − 1) // 2, leaves from n // 2.",
+   "practice": [
+    {
+     "q": "0-based array of 20 nodes. Give the parent of slot 19 and the children of slot 9.",
+     "hint": "Use (i − 1) // 2 and 2i + 1, 2i + 2.",
+     "solution": "Parent of 19: (19 − 1) // 2 = **9**. Children of 9: 19 and 20; slot 20 does not exist (n = 20), so slot 9 has\n**one child, slot 19**."
+    },
+    {
+     "q": "How many leaves and how many internal nodes does a complete tree of 13 nodes have?",
+     "hint": "Leaves start at n // 2.",
+     "solution": "Leaves are slots 13 // 2 = 6 through 12: **7 leaves**. Internal nodes are slots 0 to 5: **6 internal**.\nCheck: 7 + 6 = 13."
+    },
+    {
+     "q": "What is the depth (level number) of slot 25, counting the root as level 0?",
+     "hint": "Level d covers slots 2^d − 1 to 2^(d+1) − 2.",
+     "solution": "Level 4 covers slots 15 to 30, so slot 25 is on **level 4**. Formula: ⌊log₂(25 + 1)⌋ = ⌊4.70⌋ = 4."
+    },
+    {
+     "q": "A d-ary heap stores each node's d children consecutively. Derive the 0-based child and parent formulas,\nand check them for d = 3, slot 2.",
+     "hint": "Generalise 2i + 1.",
+     "solution": "Each earlier node has used d child slots, so the children of i are **d·i + 1 to d·i + d**, and the parent of\nc is **(c − 1) // d**. For d = 3, slot 2: children 7, 8, 9; parent of 7 is (7 − 1) // 3 = 2, of 9 is\n8 // 3 = 2. Correct."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How do you store a binary heap in an array, and how do you find a node's children and parent?",
+     "a": "Store the nodes level by level, left to right, starting at index 0. Then the children of index i are at\n2i + 1 and 2i + 2, and the parent is at (i − 1) // 2. This works because a heap is a complete tree, so there\nare no gaps and the shape is fixed by the size. For example, in a 10-element array, index 3 has children 7\nand 8 and parent 1. The caveat is that 1-based layouts use 2i, 2i + 1 and i // 2, so you must not mix them."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why is an array-backed heap usually faster in practice than a pointer-based one with the same complexity?",
+     "a": "Because of memory layout, not big-O. The array has no per-node pointers, so it uses less memory, and nodes\nnear the top sit in a few contiguous cache lines that stay hot. Moving to a child is one multiply and add,\nwith no pointer to load first. A pointer-based tree allocates nodes separately, so each step can be a cache\nmiss of around 100 ns against about 1 ns for a hit. The trade-off is that the array requires a complete\ntree and growth at the end, which may mean occasional resizing."
+    },
+    {
+     "level": "senior",
+     "q": "Would you use a 4-ary heap instead of a binary heap? What changes?",
+     "a": "Often yes for large heaps. A 4-ary heap has height log₄ n, half that of a binary heap, so sift up does half\nthe swaps, which helps workloads with many inserts or decrease-key operations. Sift down must compare four\nchildren per level instead of two, so extract-min does more comparisons per level, though the four children\nare adjacent and often in one cache line. Indexes become 4i + 1 to 4i + 4 and parent (i − 1) // 4. The\nright d depends on the insert-to-extract ratio, so I would benchmark rather than assume."
+    }
+   ],
+   "remember": [
+    "Complete tree: full levels, last level filled from the left, no gaps.",
+    "0-based: children 2i + 1 and 2i + 2, parent (i − 1) // 2.",
+    "Leaves are slots n // 2 to n − 1; height is ⌊log₂ n⌋.",
+    "Grow and shrink only at the end, or the indexes break."
+   ]
+  },
+  "heap-property": {
+   "first_principles": "To pull the smallest item out of a collection quickly, you need the smallest item to be somewhere you can find in\nO(1). Full sorting achieves that, but it over-delivers: it also fixes the relative order of the 500th and 501st\nitems, which nobody asked about, and every insert must respect all of that order, costing O(n). The **heap\nproperty** is the minimum amount of order that still puts the extreme at a known place. It only constrains each\nparent against its own children. That weaker promise is what makes repair cheap: a broken heap can be fixed by\nwalking a single root-to-leaf path. The cost is that almost every other question (find 7, list in order, find the\nlargest in a min-heap) gets no help from the structure at all.",
+   "intuition": "Think of a company org chart where the rule is only \"every manager is senior to the people who report directly to\nthem\". The CEO is then the most senior person, because seniority climbs along every chain to the top. But the rule\nsays nothing about two people in different departments: a junior manager in sales may be more senior than a\ndirector in engineering. Reading the chart floor by floor gives a jumble, yet the top is always right. A min-heap is\nthat chart with \"smaller\" in place of \"senior\".",
+   "steps": [
+    "**State the rule.** A **min-heap** is a complete binary tree (stored as an array) in which every node is less\nthan or equal to each of its children: `a[(i − 1) // 2] <= a[i]` for every slot i ≥ 1. A **max-heap** flips the\ncomparison to ≥.",
+    "**Chain the rule to the root.** Follow any path upward from a node: each step goes to a value that is no larger.\nSo every node is ≥ all its ancestors, and the root is ≤ every node. That is why the minimum sits in slot 0 with\nno searching.",
+    "**See what the rule does not say.** Siblings, cousins and nodes on different branches are unordered. The\narray `[1, 9, 2, 10, 11, 3, 4]` is a valid min-heap: 9 sits in slot 1 while 2, 3, 4 sit later. A heap is a\n**partial order**, not a sorted list.",
+    "**Locate the k-th smallest.** The k-th smallest value has at most k − 1 smaller values, and all its ancestors\nmust be smaller, so it lies at depth ≤ k − 1. The second smallest is a child of the root (slot 1 or 2); the\nthird smallest is in slots 1 to 6. The largest of a min-heap must be a **leaf**, in slots n // 2 to n − 1.",
+    "**Accept what is slow.** Searching for an arbitrary value is O(n): the rule only prunes a subtree when its root\nis already bigger than the target, which may happen rarely. Finding the maximum of a min-heap scans about n / 2\nleaves.",
+    "**Choose the direction.** Use a min-heap when you want the smallest next (shortest distance, earliest deadline)\nand a max-heap when you want the largest next (highest score). With a min-heap-only library, store negated keys\nto get max-heap behaviour."
+   ],
+   "examples": [
+    {
+     "title": "Is it a heap? Find the first violation",
+     "level": "basic",
+     "problem": "Check whether each array is a min-heap: A = `[3, 5, 4, 9, 6, 8, 7]`, B = `[3, 5, 4, 9, 4, 8, 7]`. If not,\nname the parent-child pair that breaks the rule.",
+     "solution": "Check every slot i ≥ 1 against its parent (i − 1) // 2.\n\nA: slot 1 (5) ≥ 3, slot 2 (4) ≥ 3, slot 3 (9) ≥ 5, slot 4 (6) ≥ 5, slot 5 (8) ≥ 4, slot 6 (7) ≥ 4. **Valid.**\n\nB: slot 4 holds 4, its parent slot 1 holds 5, and 5 > 4. **Not a heap**; the violation is parent slot 1 (5)\nover child slot 4 (4). Note that B has a repeated value: duplicates are fine, the rule is ≤.",
+     "code": {
+      "lang": "python",
+      "src": "def first_violation(a):\n    for i in range(1, len(a)):\n        p = (i - 1) // 2\n        if a[p] > a[i]:\n            return (p, a[p], i, a[i])\n    return None\n\nprint(first_violation([3, 5, 4, 9, 6, 8, 7]))\nprint(first_violation([3, 5, 4, 9, 4, 8, 7]))\n",
+      "output": "None\n(1, 5, 4, 4)"
+     }
+    },
+    {
+     "title": "Where can the third smallest hide?",
+     "level": "exam",
+     "problem": "A min-heap holds the 31 distinct values 0 to 30. Which slots could hold the value 2 (the third smallest)?\nWhich slots could hold 30?",
+     "solution": "Value 2 has only two smaller values, 0 and 1. All its ancestors must be smaller than it, so it has at most\ntwo ancestors: depth 1 or 2. It cannot be the root (0 is there). Depth 1 is slots 1-2, depth 2 is slots 3-6,\nso **slots 1 to 6**.\n\nValue 30 is larger than everything, so it can have no children (a child would have to be larger): it is a\n**leaf**, one of slots 31 // 2 = 15 through 30.\n\nThe script builds 20,000 random heaps and records where 2 lands; it only ever appears in slots 1 to 6.",
+     "code": {
+      "lang": "python",
+      "src": "import heapq, random\nrandom.seed(3)\nseen2, seen30 = set(), set()\nfor _ in range(20000):\n    a = random.sample(range(31), 31)\n    heapq.heapify(a)\n    seen2.add(a.index(2))\n    seen30.add(a.index(30))\nprint(\"2 seen in slots\", sorted(seen2))\nprint(\"30 seen in slots\", min(seen30), \"to\", max(seen30))\n",
+      "output": "2 seen in slots [1, 2, 3, 4, 5, 6]\n30 seen in slots 15 to 30"
+     }
+    },
+    {
+     "title": "How many different heaps hold the same values?",
+     "level": "tricky",
+     "problem": "How many different arrays are valid min-heaps of the values 1 to 7? What does the answer say about using a\nheap as a \"canonical\" form of a set?",
+     "solution": "The root must be 1. The remaining 6 values split into a left subtree of 3 and a right subtree of 3: choose\nwhich 3 go left, C(6, 3) = 20 ways. Each 3-node subtree must put its smallest at the top and the other two\nin either order: 2 ways each. Total: 20 × 2 × 2 = **80**.\n\nSo the same set has 80 valid heap layouts out of 7! = 5,040 permutations. Two heaps holding identical values\nneed not be equal arrays, so you cannot compare sets by comparing heap arrays. The script counts by brute\nforce.",
+     "code": {
+      "lang": "python",
+      "src": "from itertools import permutations\ndef is_min_heap(a):\n    return all(a[(i - 1) // 2] <= a[i] for i in range(1, len(a)))\nperms = list(permutations(range(1, 8)))\nprint(sum(is_min_heap(p) for p in perms), \"of\", len(perms))\n",
+      "output": "80 of 5040"
+     }
+    }
+   ],
+   "exam_angle": "Three question forms dominate. **Validity:** \"which of these arrays is a max-heap?\", solved by checking each\nparent against its children with the index formulas. **Location:** \"in a min-heap of n distinct values, where can\nthe maximum be?\" (a leaf, slots n // 2 to n − 1) or \"where can the second smallest be?\" (slot 1 or 2). **Cost:**\n\"time to find the minimum / the maximum / an arbitrary key in a min-heap\" (O(1), O(n), O(n)). The favourite trap\nis a sorted-looking distractor: candidates assume a heap array is sorted, or that a sorted array is not a heap (an\nascending array always is a min-heap). Have ready: the rule is parent ≤ children, nothing about siblings.",
+   "practice": [
+    {
+     "q": "Is `[10, 8, 9, 4, 7, 9, 2]` a max-heap? Check every parent.",
+     "hint": "Parent of i is (i − 1) // 2.",
+     "solution": "Slot 0 (10) ≥ 8 and 9. Slot 1 (8) ≥ slots 3, 4 (4, 7). Slot 2 (9) ≥ slots 5, 6 (9, 2). Every check holds\n(9 ≥ 9 is allowed). **Yes, a max-heap.**"
+    },
+    {
+     "q": "Is every array sorted in ascending order a min-heap? Is every min-heap sorted?",
+     "hint": "Compare a slot with its parent's position.",
+     "solution": "Ascending → heap: **yes**. The parent of i is at (i − 1) // 2 < i, so in a sorted array it holds a value\n≤ a[i]. Heap → sorted: **no**; `[1, 3, 2]` is a min-heap but not sorted."
+    },
+    {
+     "q": "In a max-heap of 100 distinct values, which slots can hold the minimum? How many comparisons are needed to find it?",
+     "hint": "The minimum cannot have children.",
+     "solution": "It must be a leaf: slots **50 to 99**, 50 candidates. Finding the smallest of 50 values takes **49\ncomparisons**. No better is possible in general, because the heap says nothing about how leaves compare."
+    },
+    {
+     "q": "Write a recursive check `is_heap(a, i)` that returns whether the subtree rooted at slot i is a min-heap, and\nstate its cost.",
+     "hint": "Check the node against its children, then recurse.",
+     "solution": "```python\ndef is_heap(a, i=0):\n    for c in (2 * i + 1, 2 * i + 2):\n        if c < len(a) and (a[c] < a[i] or not is_heap(a, c)):\n            return False\n    return True\n```\nEach slot is visited once with at most two comparisons, so the cost is **O(n)**; recursion depth is the\nheight, O(log n)."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What exactly is the heap property, and what does it not guarantee?",
+     "a": "In a min-heap every parent is less than or equal to its children; a max-heap flips that. Chained up any path,\nit puts the minimum at the root, so peek is O(1). It does not order siblings or different branches, so the\narray is not sorted and an arbitrary search is O(n). For example `[1, 9, 2, 10, 11, 3, 4]` is a valid\nmin-heap even though 9 precedes 2. The only \"free\" facts beyond the root are local: the second smallest is one\nof the root's children, and the maximum is a leaf."
+    },
+    {
+     "level": "intermediate",
+     "q": "How would you find the maximum element in a min-heap, and how fast can it be?",
+     "a": "Scan only the leaves, slots n // 2 to n − 1, because the maximum cannot have a child larger than itself.\nThat halves the work but it is still O(n): about n / 2 − 1 comparisons. Nothing faster exists from the\nheap alone, because the heap property says nothing about how leaves compare with each other. If you need\nboth ends often, use a min-max heap or a double-ended structure such as a balanced search tree, which give\nboth extremes in O(log n) or better at the cost of more complex code."
+    },
+    {
+     "level": "senior",
+     "q": "Why do heaps use a partial order instead of keeping data sorted, and when would that be the wrong choice?",
+     "a": "A partial order is the cheapest invariant that still exposes the extreme. Keeping only parent-child\nrelationships means any change disturbs at most one root-to-leaf path, so repair is O(log n), and a heap can\nbe built in O(n). Full sorting needs O(n) per insert in an array. It is the wrong choice when you need more\nthan the extreme: range queries, ordered iteration, k-th element by rank, or deletion of arbitrary keys by\nvalue. There a balanced search tree or a skip list costs a bit more per operation but answers those queries."
+    }
+   ],
+   "remember": [
+    "Heap property: every parent ≤ its children (min-heap); siblings are unordered.",
+    "The minimum is at slot 0; the second smallest is in slot 1 or 2.",
+    "The maximum of a min-heap is a leaf, so finding it is O(n).",
+    "An ascending array is always a min-heap; a min-heap is rarely sorted."
+   ]
+  },
+  "sift-up-down": {
+   "first_principles": "A heap is only useful if it stays a heap while you change it. Every insert and every removal disturbs the order\nin exactly one place: a new value lands at the bottom, or a stray value lands at the top. Rebuilding the whole\nheap after each change would cost O(n) and throw away the advantage over a sorted array. The insight behind\n**sift up** and **sift down** is that the damage is local: only the values on one root-to-leaf path can be out of\nplace, and that path has about log₂ n nodes. Walking that one path with swaps restores the heap property\neverywhere. The cost is O(log n) swaps and comparisons, paid on every push and pop.",
+   "intuition": "Think of a bubble in water and a stone. A newly inserted small value is a bubble at the bottom of the tank: it\nrises, trading places with whatever sits above it, until what is above it is lighter. A large value dropped at the\ntop after a pop is a stone: it sinks, and at each level it trades places with the **lighter** of the two values\nbeneath it, because only that one can safely become the parent of the other. Neither ever wanders sideways; each\nmoves along one vertical line.",
+   "steps": [
+    "**Insert keeps the shape first.** Append the new value at slot n, the only place that keeps the tree complete.\nThe shape is now right, and the heap property can only be broken between the new value and its ancestors.",
+    "**Sift up repairs the path.** Let i be the new slot. While i > 0 and `a[i] < a[parent(i)]`, swap them and set\ni = parent(i). Each swap moves the value one level up and leaves the old parent in a spot where it is still\nsmaller than its new children, because it was smaller than all of them before.",
+    "**Extract keeps the shape too.** The answer is `a[0]`. Removing the root directly would leave a hole, so move\nthe last element `a[n − 1]` into slot 0 and shrink the array by one. The shape is complete again; only the new\nroot may be too large.",
+    "**Sift down picks the better child.** At slot i, find the smaller child (min-heap). If it is smaller than\n`a[i]`, swap and continue from that child; otherwise stop. Choosing the smaller child matters: it becomes the\nparent of its sibling, and it is ≤ that sibling, so the rule holds at that level.",
+    "**Count the work.** Height is ⌊log₂ n⌋. Sift up does at most one comparison per level. Sift down does at most\ntwo per level (compare the children, then compare the winner with the node). For n = 1,023 that is at most 9\ncomparisons to insert and 18 to extract.",
+    "**Reuse the two moves.** Sift up also serves **decrease-key** (a value became smaller), and sift down serves\n**increase-key** and **replace-top** (pop and push in one step, used by `heapreplace`). Deleting an arbitrary\nslot moves the last element there and runs whichever of the two is needed."
+   ],
+   "examples": [
+    {
+     "title": "Push and pop on a max-heap",
+     "level": "basic",
+     "problem": "Max-heap `[90, 70, 80, 30, 60, 50, 40]`. Insert 85, then extract the maximum. Show the array after each swap.",
+     "solution": "**Insert 85.** Append: `[90, 70, 80, 30, 60, 50, 40, 85]`, 85 in slot 7.\n- Parent of 7 is slot 3 (30). 85 > 30, swap: `[90, 70, 80, 85, 60, 50, 40, 30]`.\n- Parent of 3 is slot 1 (70). 85 > 70, swap: `[90, 85, 80, 70, 60, 50, 40, 30]`.\n- Parent of 1 is slot 0 (90). 85 < 90, stop.\n\n**Extract max.** Answer 90. Move the last (30) to the root: `[30, 85, 80, 70, 60, 50, 40]`.\n- Children of 0: 85, 80. Larger is 85 > 30, swap: `[85, 30, 80, 70, 60, 50, 40]`.\n- Children of 1: slots 3, 4 = 70, 60. Larger is 70 > 30, swap: `[85, 70, 80, 30, 60, 50, 40]`.\n- Children of 3 would be slots 7, 8, which do not exist. Stop.",
+     "code": {
+      "lang": "python",
+      "src": "def push(h, x):\n    h.append(x)\n    i = len(h) - 1\n    while i > 0 and h[i] > h[(i - 1) // 2]:\n        p = (i - 1) // 2\n        h[i], h[p] = h[p], h[i]\n        i = p\n\ndef pop(h):\n    top = h[0]\n    h[0] = h[-1]\n    h.pop()\n    i = 0\n    while True:\n        b = i\n        for c in (2 * i + 1, 2 * i + 2):\n            if c < len(h) and h[c] > h[b]:\n                b = c\n        if b == i:\n            return top\n        h[i], h[b] = h[b], h[i]\n        i = b\n\nh = [90, 70, 80, 30, 60, 50, 40]\npush(h, 85)\nprint(h)\nprint(pop(h), h)\n",
+      "output": "[90, 85, 80, 70, 60, 50, 40, 30]\n90 [85, 70, 80, 30, 60, 50, 40]"
+     }
+    },
+    {
+     "title": "Worst-case comparisons",
+     "level": "exam",
+     "problem": "A min-heap holds 1,023 values. What is the largest number of key comparisons that one extract-min can need?\nUse the counting rule \"compare the two children, then compare the smaller child with the node\".",
+     "solution": "After removing the root, 1,022 values remain; the height is ⌊log₂ 1022⌋ = **9**. The moved value can sink at\nmost 9 levels, and each level costs 2 comparisons: **18**.\n\nA heap that forces it: the sorted array 0..1022 (sorted arrays are min-heaps). Popping 0 moves 1022, the\nlargest, to the root, and it sinks along slots 0 → 1 → 3 → 7 → … → 511, a full 9 levels. The script counts.",
+     "code": {
+      "lang": "python",
+      "src": "def pop_count(h):\n    top, h[0] = h[0], h[-1]\n    h.pop()\n    i, cmp = 0, 0\n    while True:\n        l, r = 2 * i + 1, 2 * i + 2\n        if l >= len(h):\n            break\n        c = l\n        if r < len(h):\n            cmp += 1\n            if h[r] < h[l]:\n                c = r\n        cmp += 1\n        if h[c] >= h[i]:\n            break\n        h[i], h[c] = h[c], h[i]\n        i = c\n    return top, cmp, i\n\nh = list(range(1023))\nprint(pop_count(h))\n",
+      "output": "(0, 18, 511)"
+     }
+    },
+    {
+     "title": "The wrong-child bug",
+     "level": "tricky",
+     "problem": "Min-heap `[1, 3, 2, 9, 4, 8, 5]`. A buggy pop swaps with the **left** child whenever the left child is\nsmaller, without comparing to the right child. Trace the correct and the buggy pop.",
+     "solution": "Remove 1; move 5 to the root: `[5, 3, 2, 9, 4, 8]`.\n\n**Correct:** children 3 and 2; smaller is 2 (slot 2); 2 < 5, swap: `[2, 3, 5, 9, 4, 8]`. Slot 2's child is\nslot 5 (8) > 5, stop. Valid heap.\n\n**Buggy:** left child 3 < 5, swap: `[3, 5, 2, 9, 4, 8]`. At slot 1, left child 9 is not smaller, but the\nbuggy rule never looks right, so it stops. Now the root 3 sits above 2: **broken**. The next pop returns 3\nwhile 2 is still in the heap. The bug passes tests whenever the left child happens to be the smaller one.",
+     "code": {
+      "lang": "python",
+      "src": "def is_heap(a):\n    return all(a[(i - 1) // 2] <= a[i] for i in range(1, len(a)))\n\ndef pop(h, buggy):\n    top, h[0] = h[0], h[-1]\n    h.pop()\n    i = 0\n    while True:\n        l, r = 2 * i + 1, 2 * i + 2\n        c = l\n        if not buggy and r < len(h) and h[r] < h[l]:\n            c = r\n        if c >= len(h) or h[c] >= h[i]:\n            return top\n        h[i], h[c] = h[c], h[i]\n        i = c\n\nfor buggy in (False, True):\n    h = [1, 3, 2, 9, 4, 8, 5]\n    pop(h, buggy)\n    print(\"buggy\" if buggy else \"correct\", h, is_heap(h))\n",
+      "output": "correct [2, 3, 5, 9, 4, 8] True\nbuggy [3, 5, 2, 9, 4, 8] False"
+     }
+    }
+   ],
+   "exam_angle": "The standard question gives a heap array and asks for the array after one or more inserts and deletes; a single\nwrong swap ruins every later line, so write the array after each swap. Other forms: \"maximum swaps for an insert\ninto a heap of n items\" (⌊log₂ n⌋), \"worst-case comparisons for delete-min\" (about 2⌊log₂ n⌋), and \"after deleting\nthe root, which element moves to the top first?\" (the last element, not the smaller child). Traps: swapping with\nthe wrong child in sift down, mixing min- and max-heap direction mid-question, and forgetting that the array\nshrinks before sift down starts. The one fact: both operations walk one path, so O(log n).",
+   "practice": [
+    {
+     "q": "Insert 1 into min-heap `[3, 5, 4, 9, 6, 8, 7]`. Give the final array and the number of swaps.",
+     "hint": "1 lands in slot 7.",
+     "solution": "Append: slot 7. Parent slot 3 (9): swap → `[3, 5, 4, 1, 6, 8, 7, 9]`. Parent slot 1 (5): swap →\n`[3, 1, 4, 5, 6, 8, 7, 9]`. Parent slot 0 (3): swap → `[1, 3, 4, 5, 6, 8, 7, 9]`. **3 swaps.**"
+    },
+    {
+     "q": "Extract-min twice from `[2, 4, 3, 8, 5, 7, 6]`. Give the array after each pop.",
+     "hint": "Move the last element to the root, then sink with the smaller child.",
+     "solution": "Pop 2: move 6 to root `[6, 4, 3, 8, 5, 7]`; smaller child 3 → `[3, 4, 6, 8, 5, 7]`; slot 2 child slot 5 (7)\n> 6, stop. Result **`[3, 4, 6, 8, 5, 7]`**.\n\nPop 3: move 7 to root `[7, 4, 6, 8, 5]`; smaller child 4 → `[4, 7, 6, 8, 5]`; slot 1 children 8, 5, smaller\n5 < 7 → `[4, 5, 6, 8, 7]`. Result **`[4, 5, 6, 8, 7]`**."
+    },
+    {
+     "q": "Why can sift up stop at the first parent that is not larger, without checking higher ancestors?",
+     "hint": "The rest of the path was already ordered.",
+     "solution": "Before the insert the array was a heap, so the ancestors along the path were already in non-decreasing order\nfrom the root down. If the new value x is ≥ its current parent p, then x is ≥ every ancestor above p too\n(they are ≤ p). No higher pair can be broken."
+    },
+    {
+     "q": "Delete the element at slot 4 (not the root) from min-heap `[1, 5, 2, 6, 7, 3, 4]`. Which repair is needed,\nand what is the result?",
+     "hint": "The moved value may need to go up or down.",
+     "solution": "Move the last value (4) into slot 4 and shrink: `[1, 5, 2, 6, 4, 3]`. Slot 4's parent is slot 1 (5) and\n4 < 5, so **sift up**: swap → `[1, 4, 2, 6, 5, 3]`. Parent of slot 1 is slot 0 (1) ≤ 4, stop. Result\n`[1, 4, 2, 6, 5, 3]`. In general you check both directions; at most one of them moves."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Walk me through inserting into a min-heap and removing its minimum, with complexities.",
+     "a": "Insert appends at the end, then sifts up: while the value is smaller than its parent, swap them. Remove-min\nsaves the root, moves the last element to the root, shrinks the array, then sifts down: swap with the smaller\nchild while that child is smaller. Each walk follows one root-to-leaf path of height ⌊log₂ n⌋, so both are\nO(log n); for a million items that is about 20 levels. Peek is O(1). Edge case: popping an empty heap must\nbe checked before reading slot 0."
+    },
+    {
+     "level": "intermediate",
+     "q": "In sift down, why must you swap with the smaller child in a min-heap?",
+     "a": "Because the child that moves up becomes the parent of its sibling. If the smaller child moves up, it is ≤ its\nsibling, so the heap property holds at that level. If the larger child moved up, it would sit above a smaller\nsibling and the heap would be broken without any later step fixing it. For example, with children 3 and 2\nunder a 5, promoting 3 leaves 3 above 2. The bug is easy to miss because tests pass whenever the left child\nhappens to be smaller."
+    },
+    {
+     "level": "intermediate",
+     "q": "What does heapreplace (pop then push in one step) save compared to a pop followed by a push?",
+     "a": "It saves one full path walk. Pop-then-push moves the last element to the top and sifts it down, then appends\nthe new value and sifts it up: two O(log n) walks. Replace writes the new value straight into slot 0 and\nsifts it down once. In a top-k loop over a million values that roughly halves the heap work. The semantic\ndifference: replace returns the old top even if the new value is smaller; push-then-pop (pushpop) would\nreturn the new value instead, which is what a bounded top-k filter usually wants."
+    },
+    {
+     "level": "senior",
+     "q": "How would you support deleting an arbitrary element from a binary heap?",
+     "a": "First you need its position, which a plain heap does not have; finding it is an O(n) scan, so keep a\nposition map from item to slot, updated on every swap. Then move the last element into that slot, shrink\nthe array, and repair: if the moved value is smaller than its parent, sift up; otherwise sift down. Only one\ndirection can apply, so it is O(log n). The alternative is lazy deletion: mark the item dead and skip it\nwhen it reaches the top, which is simpler but lets dead entries take memory until they surface."
+    }
+   ],
+   "remember": [
+    "Insert: append, then sift up while smaller than the parent.",
+    "Extract: take the root, move the last element up, then sift down.",
+    "Sift down swaps with the smaller child (min-heap), never the first one found.",
+    "Each walk is one path: at most ⌊log₂ n⌋ swaps, so O(log n)."
+   ]
+  },
+  "build-heap": {
+   "first_principles": "Many tasks start with a whole array in hand and need it as a heap: heap sort, selecting the k smallest, seeding a\nscheduler with a backlog of jobs. The obvious method is n separate inserts, each O(log n), for O(n log n) in total.\nThat is the same cost as sorting, which feels wasteful, because a heap is far less ordered than a sorted list. The\nbottom-up method shows that the feeling is right: by repairing small subtrees first and larger ones later, the\ntotal work is **O(n)**. The idea is to make the many nodes near the bottom do almost nothing and leave the long\nwalks to the few nodes near the top. The cost is only that it needs all the data up front; for items arriving one\nat a time, inserts are still the way.",
+   "intuition": "Picture building a tournament ladder from many small leagues. You first settle each tiny league of three players\n(a parent and two children), then merge pairs of settled leagues under a new leader, and the newcomer only has to\nfind their level inside an already-ordered group. Most players live in tiny leagues and are settled almost for\nfree; only the final leader may have to fall the whole height. Contrast this with insertion, where every newcomer\narrives at the bottom of a tall ladder and may climb all of it.",
+   "steps": [
+    "**Start from the array as it is.** Any array already has a complete-tree shape. Only the heap property is\nmissing. Every leaf (slots n // 2 to n − 1) is a one-node heap, so half the work is done before you begin.",
+    "**Fix subtrees from the bottom.** Loop i from n // 2 − 1 down to 0 and run sift down at slot i. When you reach\ni, both of its child subtrees have larger indexes, so they were fixed earlier: they are heaps. A single sift\ndown then makes the subtree at i a heap.",
+    "**Bound one sift down by height.** A node at height h (h edges above the deepest leaf below it) can move at\nmost h levels. Leaves have h = 0, their parents h = 1, and the root h = ⌊log₂ n⌋.",
+    "**Count nodes per height.** About n / 2 nodes have height 0, n / 4 height 1, n / 8 height 2: in general about\nn / 2^(h+1) at height h. Total work ≤ Σ h · n / 2^(h+1) = n · (1/4 + 2/8 + 3/16 + …) = n · 1. So build-heap\ndoes **at most about n swaps** and about 2n comparisons: O(n).",
+    "**Check with an exact case.** In a perfect tree of n = 2^(k) − 1 nodes the sum of heights is n − k. For n =\n15 (k = 4) that is 11; for n = 1,023 (k = 10) it is 1,013. No build can do more swaps than that.",
+    "**Compare with inserts.** Inserting n items one by one can make each newcomer climb to the root. For a\ndescending input into a min-heap, item i climbs ⌊log₂(i + 1)⌋ levels; for n = 1,023 that totals 8,194 swaps,\nabout 8 times the bottom-up bound. Same heap property, opposite distribution of work."
+   ],
+   "examples": [
+    {
+     "title": "Bottom-up trace on nine values",
+     "level": "basic",
+     "problem": "Build a min-heap from `[9, 4, 7, 1, 8, 2, 6, 3, 5]` with the bottom-up method. Show each sift down.",
+     "solution": "n = 9, so start at slot 9 // 2 − 1 = 3 and go down to 0.\n\n| slot (value) | children | action | array after |\n|---|---|---|---|\n| 3 (1) | 3, 5 | none, 1 is smaller | 9 4 7 1 8 2 6 3 5 |\n| 2 (7) | 2, 6 | swap with 2 (slot 5) | 9 4 2 1 8 7 6 3 5 |\n| 1 (4) | 1, 8 | swap with 1 (slot 3); then 4 vs 3, 5: swap with 3 (slot 7) | 9 1 2 3 8 7 6 4 5 |\n| 0 (9) | 1, 2 | swap with 1; then vs 3, 8: swap with 3; then vs 4, 5: swap with 4 | 1 3 2 4 8 7 6 9 5 |\n\nResult `[1, 3, 2, 4, 8, 7, 6, 9, 5]` with 6 swaps in total.",
+     "code": {
+      "lang": "python",
+      "src": "def sift_down(a, i, n):\n    swaps = 0\n    while True:\n        s = i\n        for c in (2 * i + 1, 2 * i + 2):\n            if c < n and a[c] < a[s]:\n                s = c\n        if s == i:\n            return swaps\n        a[i], a[s] = a[s], a[i]\n        swaps += 1\n        i = s\n\na = [9, 4, 7, 1, 8, 2, 6, 3, 5]\ntotal = 0\nfor i in range(len(a) // 2 - 1, -1, -1):\n    total += sift_down(a, i, len(a))\nprint(a, \"swaps:\", total)\n",
+      "output": "[1, 3, 2, 4, 8, 7, 6, 9, 5] swaps: 6"
+     }
+    },
+    {
+     "title": "Bottom-up against one-by-one on the worst input",
+     "level": "exam",
+     "problem": "For a min-heap of n = 1,023 values given in descending order, compare the swaps made by (a) 1,023 inserts\nand (b) bottom-up build-heap. Explain the gap.",
+     "solution": "(a) Each new value is the smallest so far, so it climbs all the way to the root: the value inserted into slot\ni climbs ⌊log₂(i + 1)⌋ levels. Summing for i = 1 to 1,022 gives **8,194** swaps.\n\n(b) Bottom-up: each node sinks to the bottom, so the swaps equal the sum of heights, n − log₂(n + 1) =\n1,023 − 10 = **1,013**.\n\nThe ratio is about 8. Inserts make the ~512 bottom nodes each climb 9 levels; bottom-up makes those same\nnodes do nothing and gives the long walks to the few top nodes.",
+     "code": {
+      "lang": "python",
+      "src": "import math\n\ndef sift_down(a, i, n):\n    s = 0\n    while True:\n        m = i\n        for c in (2 * i + 1, 2 * i + 2):\n            if c < n and a[c] < a[m]:\n                m = c\n        if m == i:\n            return s\n        a[i], a[m] = a[m], a[i]\n        s += 1\n        i = m\n\ndef sift_up(a, i):\n    s = 0\n    while i and a[i] < a[(i - 1) // 2]:\n        p = (i - 1) // 2\n        a[i], a[p] = a[p], a[i]\n        s += 1\n        i = p\n    return s\n\nn = 1023\ndata = list(range(n - 1, -1, -1))\nh, ins = [], 0\nfor x in data:\n    h.append(x)\n    ins += sift_up(h, len(h) - 1)\nb = data[:]\nbu = sum(sift_down(b, i, n) for i in range(n // 2 - 1, -1, -1))\nprint(\"inserts:\", ins, \"bottom-up:\", bu, \"n - log2(n+1):\", n - int(math.log2(n + 1)))\n",
+      "output": "inserts: 8194 bottom-up: 1013 n - log2(n+1): 1013"
+     }
+    },
+    {
+     "title": "Why the loop must run backwards",
+     "level": "tricky",
+     "problem": "A student runs the sift-down loop forwards, i = 0 up to n // 2 − 1, on `[5, 4, 3, 2, 1]`. Show that the\nresult is not a heap.",
+     "solution": "Forwards: slot 0 (5), children 4 and 3 → swap with 3: `[3, 4, 5, 2, 1]`; slot 2 (5) has no children, stop.\nSlot 1 (4), children 2 and 1 → swap with 1: `[3, 1, 5, 2, 4]`. Loop ends.\n\nRoot 3 is above 1: **not a heap**. Sifting down slot 0 first was useless because its subtrees were not yet\nheaps; the 1 was still buried. Backwards: slot 1 first gives `[5, 1, 3, 2, 4]`, then slot 0: 5 swaps with 1,\nthen with 2: `[1, 2, 3, 5, 4]`, a valid heap.",
+     "code": {
+      "lang": "python",
+      "src": "def sift_down(a, i, n):\n    while True:\n        s = i\n        for c in (2 * i + 1, 2 * i + 2):\n            if c < n and a[c] < a[s]:\n                s = c\n        if s == i:\n            return\n        a[i], a[s] = a[s], a[i]\n        i = s\n\ndef is_heap(a):\n    return all(a[(i - 1) // 2] <= a[i] for i in range(1, len(a)))\n\nfor name, order in ((\"forwards\", range(0, 2)), (\"backwards\", range(1, -1, -1))):\n    a = [5, 4, 3, 2, 1]\n    for i in order:\n        sift_down(a, i, len(a))\n    print(name, a, is_heap(a))\n",
+      "output": "forwards [3, 1, 5, 2, 4] False\nbackwards [1, 2, 3, 5, 4] True"
+     }
+    }
+   ],
+   "exam_angle": "Two families of questions. **Trace:** \"build a max-heap from this array using the bottom-up method; give the\narray\" (start at n // 2 − 1, go backwards, and check each sift down fully, not just one swap). **Complexity:**\n\"what is the time to build a heap of n elements?\" with options O(log n), O(n), O(n log n), O(n²): the trap is\nO(n log n), reasoned from \"n sift downs of O(log n) each\", which is an upper bound but not tight. A stronger\nquestion asks why: expect to show the sum Σ h / 2^(h+1) converges, or the sum-of-heights figure n − log₂(n + 1)\nfor a perfect tree. Also asked: heap sort's total, O(n) build plus O(n log n) extractions.",
+   "practice": [
+    {
+     "q": "Build a max-heap bottom-up from `[1, 2, 3, 4, 5, 6, 7]`. Give the final array.",
+     "hint": "Start at slot 2.",
+     "solution": "Slot 2 (3), children 6, 7 → swap with 7: `[1, 2, 7, 4, 5, 6, 3]`. Slot 1 (2), children 4, 5 → swap with 5:\n`[1, 5, 7, 4, 2, 6, 3]`. Slot 0 (1), children 5, 7 → swap with 7: `[7, 5, 1, 4, 2, 6, 3]`; slot 2 (1),\nchildren 6, 3 → swap with 6: **`[7, 5, 6, 4, 2, 1, 3]`**."
+    },
+    {
+     "q": "Which slot does bottom-up build start at for n = 100, and how many slots does it visit?",
+     "hint": "Leaves are skipped.",
+     "solution": "Start at 100 // 2 − 1 = **49**, then 48, … 0: **50 slots**. Slots 50 to 99 are leaves."
+    },
+    {
+     "q": "What is the maximum number of swaps bottom-up build can make on 31 values?",
+     "hint": "Sum of heights in a perfect tree.",
+     "solution": "A perfect tree with 31 nodes has heights: 16 leaves × 0, 8 × 1, 4 × 2, 2 × 3, 1 × 4 = 0 + 8 + 8 + 6 + 4 =\n**26**. Check with n − log₂(n + 1) = 31 − 5 = 26."
+    },
+    {
+     "q": "Heap sort builds a max-heap and then repeatedly swaps the root with the last slot and sifts down. What is\nthe total complexity, and which phase dominates?",
+     "hint": "Build is linear.",
+     "solution": "Build: O(n). Then n − 1 extractions, each a sift down over a heap of shrinking size, O(log n) each:\nO(n log n). Total **O(n log n)**, dominated by the extraction phase. The O(n) build does not change the\nbig-O of heap sort, but it does make \"k smallest\" cost O(n + k log n)."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How do you turn an unsorted array into a heap, and how long does it take?",
+     "a": "Run sift down on every non-leaf slot, from n // 2 − 1 back to 0. Each sift down can assume both child\nsubtrees are already heaps, because they were processed first. It takes O(n), not O(n log n), because most\nnodes are near the bottom and can only move a short distance: half the nodes do no work and a quarter move at\nmost one level. For 1,023 values the worst case is 1,013 swaps. Inserting the values one at a time would also\nwork but costs O(n log n)."
+    },
+    {
+     "level": "intermediate",
+     "q": "Prove that bottom-up heap construction is linear.",
+     "a": "A node at height h does at most h swaps. In a complete tree about n / 2^(h+1) nodes have height h. So the\ntotal is at most Σ h · n / 2^(h+1) = (n / 2) · Σ h / 2^h. The series Σ h / 2^h converges to 2, so the bound\nis n. For a perfect tree the exact sum of heights is n − log₂(n + 1): 26 for 31 nodes. The intuition is that\nwork per node is proportional to height, and heights are small for almost everyone."
+    },
+    {
+     "level": "senior",
+     "q": "If build-heap is O(n), why is heap sort still O(n log n), and how does it compare with quicksort in practice?",
+     "a": "Because the extraction phase does n sift downs from the root over a heap that is still large, each about\nlog₂ n levels, so it is Θ(n log n); the cheap build does not help there. Heap sort has an O(n log n) worst\ncase and O(1) extra memory, which quicksort lacks. In practice it is usually slower than a good quicksort\nbecause sift down jumps between distant indexes, causing cache misses, and it is not stable. That is why\nhybrid sorts use heap sort as a fallback when quicksort recursion gets too deep."
+    }
+   ],
+   "remember": [
+    "Bottom-up build: sift down from n // 2 − 1 back to 0.",
+    "Go backwards so each node's subtrees are already heaps.",
+    "Work is the sum of heights, at most about n: build-heap is O(n).",
+    "Inserting one by one is O(n log n); the difference is where the work sits."
+   ]
+  },
+  "top-k-median": {
+   "first_principles": "Many questions about data ask only about its edges: the ten most-searched terms today, the 99th-percentile\nlatency, the median price. Sorting everything answers them, but it costs O(n log n) time and O(n) memory, and for\na stream that never ends you cannot sort at all. What you really need is to keep **just the candidates** and\ndiscard the rest as soon as they can no longer matter. A small heap is the right container for that: its root is\nexactly the candidate most likely to be evicted. The cost is O(log k) per item and only k items of memory, with\nthe restriction that you must decide k in advance.",
+   "intuition": "For top-k, picture a nightclub with k seats and a bouncer who only watches the **weakest** person seated. A new\narrival who beats that weakest person takes their seat; anyone else is turned away at the door. The bouncer's view\nis the root of a min-heap. For the median, picture a see-saw: the smaller half of the numbers piled on the left,\nthe larger half on the right, with the two heaviest-in-the-middle values (the roots) touching at the pivot. Keep\nthe sides balanced and the middle is always in reach.",
+   "steps": [
+    "**Top-k: keep a min-heap of size k.** For each value x: if the heap has fewer than k items, push x. Otherwise,\nif x > root, replace the root with x (one sift down). After all values, the heap holds the k largest and the\nroot is the **k-th largest**.",
+    "**Why a min-heap for the largest.** The decision for each new value is \"does it beat the weakest survivor?\",\nand the weakest survivor of the k largest is their minimum. A max-heap would put the strongest on top, which\nnever needs to be evicted. Mirror the rule for k smallest: a max-heap of size k.",
+    "**Cost it.** Each value costs at most one O(log k) replace, so n values cost O(n log k) time and O(k) memory.\nFor n = 10⁹ and k = 10, log₂ 10 ≈ 3.3, against log₂ 10⁹ ≈ 30 for a full sort that also needs all 10⁹\nvalues in memory.",
+    "**Median: split into two halves.** Keep `low`, a max-heap of the smaller half, and `high`, a min-heap of the\nlarger half. Invariants: every value in `low` ≤ every value in `high`, and `len(low)` is `len(high)` or one\nmore.",
+    "**Insert while keeping the invariants.** Push x into `low`, then move the root of `low` into `high` (this\nsends the largest of the low side across, fixing order). If `high` is now bigger, move its root back to `low`.\nThree heap operations, O(log n).",
+    "**Read the median in O(1).** If `low` is bigger, the median is its root. If the sizes are equal, it is the\naverage of the two roots. The same two-heap idea gives any fixed percentile: size the halves 90 : 10 to track\nthe 90th percentile."
+   ],
+   "examples": [
+    {
+     "title": "Third largest with a three-seat heap",
+     "level": "basic",
+     "problem": "Find the 3rd largest of `[7, 2, 9, 4, 11, 5, 8]` with a min-heap of size 3. Show the heap after each value.",
+     "solution": "| value | action | heap (array) |\n|---|---|---|\n| 7 | push | [7] |\n| 2 | push | [2, 7] |\n| 9 | push | [2, 7, 9] |\n| 4 | 4 > 2, replace root | [4, 7, 9] |\n| 11 | 11 > 4, replace; 11 sinks below 7 | [7, 11, 9] |\n| 5 | 5 < 7, skip | [7, 11, 9] |\n| 8 | 8 > 7, replace; 8 < 9 and < 11, stays | [8, 11, 9] |\n\nThe root is **8**. Check: sorted descending 11, 9, 8, so the 3rd largest is 8.",
+     "code": {
+      "lang": "python",
+      "src": "import heapq\nh = []\nfor x in [7, 2, 9, 4, 11, 5, 8]:\n    if len(h) < 3:\n        heapq.heappush(h, x)\n    elif x > h[0]:\n        heapq.heapreplace(h, x)\n    print(x, h)\nprint(\"3rd largest:\", h[0])\n",
+      "output": "7 [7]\n2 [2, 7]\n9 [2, 7, 9]\n4 [4, 7, 9]\n11 [7, 11, 9]\n5 [7, 11, 9]\n8 [8, 11, 9]\n3rd largest: 8"
+     }
+    },
+    {
+     "title": "Running median of a stream",
+     "level": "exam",
+     "problem": "Numbers arrive: 5, 15, 1, 3, 8, 7. Give the contents of `low` and `high` and the median after each arrival.",
+     "solution": "| after | low (max-heap) | high (min-heap) | median |\n|---|---|---|---|\n| 5 | 5 | | 5 |\n| 15 | 5 | 15 | (5 + 15)/2 = 10 |\n| 1 | 1, 5 | 15 | 5 |\n| 3 | 1, 3 | 5, 15 | (3 + 5)/2 = 4 |\n| 8 | 1, 3, 5 | 8, 15 | 5 |\n| 7 | 1, 3, 5 | 7, 8, 15 | (5 + 7)/2 = 6 |\n\nCheck the last row: sorted 1, 3, 5, 7, 8, 15; the middle two are 5 and 7, median 6. Note step 4: pushing 3\ninto `low` sends 5 (the low-side maximum) across to `high`.",
+     "code": {
+      "lang": "python",
+      "src": "import heapq\nlow, high = [], []\nfor x in [5, 15, 1, 3, 8, 7]:\n    heapq.heappush(low, -x)\n    heapq.heappush(high, -heapq.heappop(low))\n    if len(high) > len(low):\n        heapq.heappush(low, -heapq.heappop(high))\n    m = -low[0] if len(low) > len(high) else (-low[0] + high[0]) / 2\n    print(x, sorted(-v for v in low), sorted(high), m)\n",
+      "output": "5 [5] [] 5\n15 [5] [15] 10.0\n1 [1, 5] [15] 5\n3 [1, 3] [5, 15] 4.0\n8 [1, 3, 5] [8, 15] 5\n7 [1, 3, 5] [7, 8, 15] 6.0"
+     }
+    },
+    {
+     "title": "k closest points needs the other heap",
+     "level": "tricky",
+     "problem": "Find the 2 points closest to the origin among (1, 3), (−2, 2), (5, 8), (0, 1), (3, −1), keeping only 2 in\nmemory. Which heap do you use?",
+     "solution": "\"Closest\" means smallest distance, so the survivors are the 2 smallest distances and the one to evict is the\n**largest** of them: use a **max-heap** of size 2 (in a min-heap library, store −d²). Squared distances avoid\nsquare roots and keep the same order: 10, 8, 89, 1, 10.\n\n- (1,3) d²=10: push. (−2,2) d²=8: push. Survivors {10, 8}, worst 10.\n- (5,8) d²=89 > 10: skip.\n- (0,1) d²=1 < 10: replace → {8, 1}, worst 8.\n- (3,−1) d²=10 > 8: skip.\n\nAnswer: **(0, 1) and (−2, 2)**.",
+     "code": {
+      "lang": "python",
+      "src": "import heapq\nh = []\nfor x, y in [(1, 3), (-2, 2), (5, 8), (0, 1), (3, -1)]:\n    d = x * x + y * y\n    if len(h) < 2:\n        heapq.heappush(h, (-d, x, y))\n    elif d < -h[0][0]:\n        heapq.heapreplace(h, (-d, x, y))\nprint(sorted((-d, (x, y)) for d, x, y in h))\n",
+      "output": "[(1, (0, 1)), (8, (-2, 2))]"
+     }
+    }
+   ],
+   "exam_angle": "Expect scenario questions: \"find the 100 largest of a billion values with limited memory\" (min-heap of size 100,\nO(n log k)), \"k-th largest element\" (min-heap of size k, or quickselect in O(n) average), and \"median of a data\nstream\" (two heaps, O(log n) insert, O(1) query). Traces of the two-heap median appear as tables to fill. The\nclassic trap is the direction: candidates pick a max-heap for the k largest because the word \"largest\" appears.\nA second trap is complexity: O(n log k), not O(n log n) and not O(k log n). Have ready: keep the weakest\nsurvivor on top.",
+   "practice": [
+    {
+     "q": "Find the 2nd smallest of `[6, 3, 8, 1, 9, 2]` with a heap of size 2. Which heap, and what is the answer?",
+     "hint": "Evict the largest survivor.",
+     "solution": "Max-heap of size 2. 6, 3 → {6, 3}, top 6. 8 > 6 skip. 1 < 6 → replace → {3, 1}, top 3. 9 skip. 2 < 3 →\nreplace → {2, 1}, top 2. The **2nd smallest is 2**."
+    },
+    {
+     "q": "Running median of 2, 9, 4, 4. Give the median after each value.",
+     "hint": "Odd count: root of low.",
+     "solution": "After 2: 2. After 9: (2 + 9)/2 = 5.5. After 4: sorted 2, 4, 9 → 4. After 4: sorted 2, 4, 4, 9 → (4 + 4)/2 =\n**4**. Duplicates are fine because the order invariant uses ≤."
+    },
+    {
+     "q": "For n = 10⁸ values and k = 1,000, compare the comparisons of the size-k heap method with a full sort\n(use n log₂ n and n log₂ k as estimates).",
+     "hint": "log₂ 1000 ≈ 10, log₂ 10⁸ ≈ 26.6.",
+     "solution": "Heap: 10⁸ × 9.97 ≈ **1.0 × 10⁹**. Sort: 10⁸ × 26.6 ≈ **2.7 × 10⁹**. The heap is about 2.7 times cheaper in\nthe worst case, and far cheaper in practice because most values fail the \"beats the root\" test after one\ncomparison. Memory: 1,000 items against 10⁸."
+    },
+    {
+     "q": "Design a structure that reports the 90th percentile of a stream at any time. State the invariants and the\ncost per insert.",
+     "hint": "Unequal halves.",
+     "solution": "Two heaps: `low` (max-heap) with the smallest 90% and `high` (min-heap) with the top 10%. Invariants: every\nvalue in `low` ≤ every value in `high`; `len(high) = ⌊n / 10⌋` (rebalance by moving one root after each\ninsert). The 90th percentile is the root of `low`. Insert: O(log n); query: O(1). Memory is O(n), so for huge\nstreams an approximate sketch is used instead."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How do you find the k-th largest element in an array with a heap, and what is the complexity?",
+     "a": "Keep a min-heap of at most k elements. Push the first k values; then for each remaining value, if it is\nlarger than the root, replace the root. At the end the root is the k-th largest. It costs O(n log k) time\nand O(k) memory: for a million values and k = 10, about 3.3 heap levels per value. Using a min-heap is the\nkey point: the root is the weakest of the current top k, the one to evict. Quickselect is O(n) on average\nbut needs all data in memory and can modify the array."
+    },
+    {
+     "level": "intermediate",
+     "q": "Design a data structure that supports adding numbers and returning the median at any time.",
+     "a": "Two heaps: a max-heap for the lower half and a min-heap for the upper half, with every lower value ≤ every\nupper value and the lower heap equal in size or one larger. To add, push into the lower heap, move its root\nto the upper heap, and if the upper heap is now larger, move its root back. The median is the lower root, or\nthe average of both roots for an even count. Add is O(log n), median is O(1). After 1, 3, 5, 7 the roots are 3\nand 5, so the median is 4. Memory is O(n)."
+    },
+    {
+     "level": "senior",
+     "q": "You need the top 100 search terms by count from a stream of billions of queries across many servers. How?",
+     "a": "Split it into counting and selecting. Each server counts terms in a hash map for the time window, then keeps\na min-heap of size 100 over its own counts, O(m log 100) for m distinct terms. A coordinator merges the\nservers' counts and runs the same size-100 heap. The caveat is correctness: a term that is 101st everywhere\nlocally could be first globally, so exact answers need full counts merged by term. If memory for distinct\nterms is the limit, an approximate frequency sketch with a heap of candidates trades a small error for\nbounded memory."
+    }
+   ],
+   "remember": [
+    "k largest: min-heap of size k; the root is the k-th largest.",
+    "k smallest: max-heap of size k. Keep the weakest survivor on top.",
+    "Top-k from a stream costs O(n log k) time and O(k) memory.",
+    "Running median: max-heap low half, min-heap high half, sizes within one."
+   ]
+  },
+  "merge-k-sorted-lists": {
+   "first_principles": "Sorted data arrives in pieces all the time: log files from many servers, each in time order; sorted runs written\nto disk by a sort that cannot fit in memory; posting lists in a search index. Concatenating and re-sorting throws\naway the order each piece already has and costs O(N log N). Merging two sorted lists is easy (compare the two\nfronts), but with k lists, comparing all k fronts for every output item costs O(k) per item, O(Nk) in total,\nwhich hurts when k is in the hundreds. The heap answers the one question asked at every step, \"which front is\nsmallest?\", in O(log k). The cost is a heap of k entries and the bookkeeping of where each entry came from.",
+   "intuition": "Picture k checkout queues of people already sorted by ticket number, and one usher who must call people in\nglobal ticket order. The usher never looks deep into any queue: the next person overall must be at the **front**\nof some queue. So the usher only watches the k fronts, calls the smallest, and the person behind them steps up\nto become that queue's new front. A min-heap is the usher's memory of those k fronts.",
+   "steps": [
+    "**Observe where the minimum is.** Each list is sorted, so its smallest remaining item is its front. The smallest\nremaining item overall is therefore the smallest of the k fronts. Nothing behind a front can beat it.",
+    "**Seed the heap with the fronts.** Push `(value, list_id, position)` for the first item of every non-empty list.\n`list_id` and `position` tell you where to refill from; they also break ties between equal values.",
+    "**Pop, emit, refill.** Pop the smallest entry, append its value to the output, and if its list has a next item,\npush that item. The heap again holds exactly one front per non-exhausted list, so the invariant is restored.",
+    "**Cost it.** The heap never holds more than k entries. Each of the N items is pushed once and popped once, so\nthe total is **O(N log k)** time and O(k) extra memory. For k = 2 this is the ordinary merge of merge sort.",
+    "**Compare the alternatives.** Merging lists one after another into a growing result re-copies early items many\ntimes: about N·k / 2 work for equal lists. Merging in pairs, like a tournament (k/2 merges, then k/4, …), is\nalso O(N log k) and needs no heap, but it creates intermediate lists. The heap version streams the output.",
+    "**Apply it to external sorting.** To sort data larger than memory: read memory-sized chunks, sort each, and\nwrite them as sorted **runs**. Then k-way merge the runs with a heap, reading each run through a small buffer.\nTwo passes over the data sort it, as long as k buffers fit in memory."
+   ],
+   "examples": [
+    {
+     "title": "Merging three lists, step by step",
+     "level": "basic",
+     "problem": "Merge A = [2, 6, 9], B = [1, 7], C = [3, 4, 10]. Show what is popped and pushed at each step.",
+     "solution": "Seed: (2, A), (1, B), (3, C).\n\n| pop | push (refill) | heap after |\n|---|---|---|\n| 1 from B | 7 from B | (2,A) (3,C) (7,B) |\n| 2 from A | 6 from A | (3,C) (6,A) (7,B) |\n| 3 from C | 4 from C | (4,C) (6,A) (7,B) |\n| 4 from C | 10 from C | (6,A) (7,B) (10,C) |\n| 6 from A | 9 from A | (7,B) (9,A) (10,C) |\n| 7 from B | none, B done | (9,A) (10,C) |\n| 9 from A | none | (10,C) |\n| 10 from C | none | empty |\n\nOutput: **1, 2, 3, 4, 6, 7, 9, 10**. The heap never held more than 3 entries.",
+     "code": {
+      "lang": "python",
+      "src": "import heapq\nlists = {\"A\": [2, 6, 9], \"B\": [1, 7], \"C\": [3, 4, 10]}\nh = [(l[0], name, 0) for name, l in lists.items() if l]\nheapq.heapify(h)\nout = []\nwhile h:\n    v, name, j = heapq.heappop(h)\n    out.append(v)\n    if j + 1 < len(lists[name]):\n        heapq.heappush(h, (lists[name][j + 1], name, j + 1))\nprint(out)\n",
+      "output": "[1, 2, 3, 4, 6, 7, 9, 10]"
+     }
+    },
+    {
+     "title": "Which merge strategy is cheapest?",
+     "level": "exam",
+     "problem": "k = 100 sorted lists hold N = 1,000,000 items in total, 10,000 each. Estimate the work for (a) concatenate and\nsort, (b) merge the lists one after another into a growing result, (c) heap-based k-way merge.",
+     "solution": "(a) N log₂ N = 10⁶ × 19.93 ≈ **2.0 × 10⁷** comparisons.\n\n(b) The i-th merge copies the result so far (i × 10⁴ items) plus the new list. Summing for i = 2 to 100 gives\nabout N·k / 2 = 10⁶ × 100 / 2 = **5.0 × 10⁷** item moves.\n\n(c) N log₂ k = 10⁶ × 6.64 ≈ **6.6 × 10⁶** heap levels.\n\nThe heap is about 3 times cheaper than sorting and 7.5 times cheaper than sequential merging, and it uses only\n100 heap entries of extra memory.",
+     "code": {
+      "lang": "python",
+      "src": "import math\nN, k = 10**6, 100\nprint(f\"sort      {N * math.log2(N):.2e}\")\nprint(f\"one-by-one {N * k / 2:.2e}\")\nprint(f\"heap      {N * math.log2(k):.2e}\")\n",
+      "output": "sort      1.99e+07\none-by-one 5.00e+07\nheap      6.64e+06"
+     }
+    },
+    {
+     "title": "A miniature external sort",
+     "level": "tricky",
+     "problem": "Memory holds only 5 numbers. Sort these 20 numbers: 41, 19, 50, 83, 6, 9, 68, 12, 46, 74, 7, 64, 27, 4, 11,\n55, 53, 8, 30, 70. Show the runs and the merge.",
+     "solution": "**Pass 1, make runs.** Read 5 at a time, sort in memory, write out:\n\n- run 1: 6, 19, 41, 50, 83\n- run 2: 9, 12, 46, 68, 74\n- run 3: 4, 7, 11, 27, 64\n- run 4: 8, 30, 53, 55, 70\n\n**Pass 2, merge.** A heap of 4 fronts (6, 9, 4, 8) pops 4 first, refills 7 from run 3, and so on. The output\nis 4, 6, 7, 8, 9, 11, 12, 19, 27, 30, 41, 46, 50, 53, 55, 64, 68, 70, 74, 83.\n\nThe subtle point: the merge needs only 4 entries in the heap (plus small read buffers), not the 20 items, so\nthe same plan sorts a disk file many times larger than memory in two passes.",
+     "code": {
+      "lang": "python",
+      "src": "import heapq\ndata = [41, 19, 50, 83, 6, 9, 68, 12, 46, 74, 7, 64, 27, 4, 11, 55, 53, 8, 30, 70]\nruns = [sorted(data[i:i + 5]) for i in range(0, len(data), 5)]\nfor r in runs:\n    print(\"run\", r)\nprint(\"merged\", list(heapq.merge(*runs)))\n",
+      "output": "run [6, 19, 41, 50, 83]\nrun [9, 12, 46, 68, 74]\nrun [4, 7, 11, 27, 64]\nrun [8, 30, 53, 55, 70]\nmerged [4, 6, 7, 8, 9, 11, 12, 19, 27, 30, 41, 46, 50, 53, 55, 64, 68, 70, 74, 83]"
+     }
+    }
+   ],
+   "exam_angle": "Questions ask for the complexity of merging k sorted lists of N total items (O(N log k)), contrast it with the\nnaive \"merge one by one\" (O(Nk)) and \"concatenate and sort\" (O(N log N)), or trace the heap's contents for small\nlists. External-sorting questions give a file size and memory size and ask for the number of runs and passes:\na 10 GB file with 1 GB of memory gives 10 runs, merged in one pass if 10 buffers fit. The trap is writing\nO(N log N) or O(k log k), or seeding the heap with every item. Have ready: one entry per list, refill from the\nlist you popped.",
+   "practice": [
+    {
+     "q": "Merge [5, 8], [1, 9, 12], [3]. What is the largest the heap ever gets, and what is the output?",
+     "hint": "One entry per non-empty list.",
+     "solution": "Seed (5), (1), (3): size **3**, the maximum. Pop 1, push 9; pop 3, list empty; pop 5, push 8; pop 8; pop 9,\npush 12; pop 12. Output **1, 3, 5, 8, 9, 12**."
+    },
+    {
+     "q": "k = 8 lists of 1,000 items each. How many heap operations does the merge perform in total?",
+     "hint": "Every item is pushed once and popped once.",
+     "solution": "N = 8,000 items. Pushes: 8,000 (8 seeds plus 7,992 refills). Pops: 8,000. **16,000 operations**, each on a\nheap of at most 8 entries, about 3 levels."
+    },
+    {
+     "q": "A 40 GB file must be sorted with 4 GB of memory. How many runs does pass 1 create, and can one merge pass\nfinish the job if each run needs a 100 MB read buffer?",
+     "hint": "Count the buffers.",
+     "solution": "Runs: 40 / 4 = **10 runs** of 4 GB. The merge needs 10 buffers × 100 MB = 1 GB plus an output buffer, which\nfits in 4 GB, so **one merge pass** suffices. Total: read and write the data twice."
+    },
+    {
+     "q": "Why does the heap entry need the list index and position, not just the value?",
+     "hint": "What must happen after a pop?",
+     "solution": "After popping a value you must push the **next item from the same list**. The value alone does not say\nwhich list it came from or where to continue, especially when values repeat. The index also breaks ties\ndeterministically, so the heap never has to compare the payloads."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How do you merge k sorted lists efficiently?",
+     "a": "Use a min-heap holding the current front of each list as (value, list index, position). Pop the smallest,\nappend it to the output, and push the next item from that same list. The heap holds at most k entries, so each\nstep costs O(log k) and the whole merge costs O(N log k) for N total items, with O(k) extra memory. For\n100 lists of a million items in total, that is about 6.6 million heap levels against about 20 million\ncomparisons for a full re-sort. Pairwise tournament merging has the same bound without a heap."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why is merging the lists one after another worse than the heap approach?",
+     "a": "Because early items get copied again in every later merge. Merging list 2 into list 1, then list 3 into the\nresult, and so on makes the i-th merge touch all items merged so far. With k equal lists of N / k items, the\ntotal is about N·k / 2: for k = 100 and N = 10⁶ that is 5 × 10⁷ moves against 6.6 × 10⁶ for the heap.\nPairwise tournament merging fixes it too, at O(N log k), because each item takes part in only log₂ k merges."
+    },
+    {
+     "level": "senior",
+     "q": "How would you sort a dataset ten times larger than memory?",
+     "a": "External merge sort. Pass 1 reads memory-sized chunks, sorts each in memory and writes sorted runs, giving\nabout ten runs here. Pass 2 does a k-way merge with a min-heap over the run fronts, reading each run through a\nlarge sequential buffer so the disk sees long reads, not random seeks. If too many runs exist for their buffers\nto fit, merge in several passes or create longer runs with replacement selection, which on random input\naverages runs about twice the memory size. The cost is dominated by I/O: two reads and two writes of the data."
+    }
+   ],
+   "remember": [
+    "The next smallest item is always the front of some list.",
+    "Heap of k fronts as (value, list, position); pop, emit, refill from the same list.",
+    "Merging k sorted lists costs O(N log k) time and O(k) memory.",
+    "External sort: sorted runs, then a k-way heap merge."
+   ]
+  },
+  "decrease-key-indexed-pq": {
+   "first_principles": "Some algorithms keep discovering that an item already waiting in the queue deserves a **better** priority.\nDijkstra's shortest-path search finds a shorter route to a vertex it has not settled yet; Prim's spanning-tree\nalgorithm finds a cheaper edge to a vertex outside the tree; a scheduler bumps a job's urgency. A plain heap can\nonly find its root quickly; to change an arbitrary item it must first **find** it, an O(n) scan. That turns\nDijkstra into O(V·E) work instead of O(E log V). The fix is to remember where every item lives. The cost is a\nsecond structure (a position map) that must be updated on every single swap, and code that is easier to get wrong.",
+   "intuition": "Picture a hotel where guests keep swapping rooms as their status changes. A heap alone is a hotel with no front\ndesk register: to find a guest you knock on every door. An **indexed** priority queue keeps a register at the desk\nthat says which room each guest is in, and every time two guests swap rooms the register is updated. Then \"give\nguest C a better status\" means: look up C's room, change the status, and let C move up toward the penthouse.",
+   "steps": [
+    "**Define the operation.** `decrease_key(item, new_priority)` lowers the priority number of an item already in a\nmin-queue. A smaller key can only break the heap property **upward**, with its parent, so the repair is a sift\nup from the item's slot: O(log n), once the slot is known.",
+    "**Add a position map.** Keep `pos[item] = slot`. Wherever the heap code swaps two slots, it also updates `pos`\nfor both items. Push sets `pos[item] = n` before sifting; pop deletes the removed item's entry.",
+    "**Run decrease-key.** `i = pos[item]` in O(1), write the new key at slot i, sift up. Each swap during the sift\nupdates `pos`. Total O(log n). The same map enables **increase-key** (sift down) and **delete by item** (move the\nlast element into the slot, then sift whichever way is needed).",
+    "**Know the lazy alternative.** Skip the map. When an item improves, push a second entry with the better key.\nWhen popping, if the item was already processed (or the entry's key is worse than the recorded best), discard\nthe entry and pop again. The heap may hold up to one entry per improvement, so in Dijkstra up to E entries.",
+    "**Compare costs in Dijkstra.** Indexed binary heap: O((V + E) log V). Lazy deletion: O(E log E), which is the\nsame order because log E ≤ 2 log V. A Fibonacci heap makes decrease-key O(1) amortised for O(E + V log V),\nbetter on paper for dense graphs but usually slower in practice because of large constants and poor locality."
+   ],
+   "examples": [
+    {
+     "title": "Position map through a decrease-key",
+     "level": "basic",
+     "problem": "Push (5, A), (7, B), (9, C), (3, D) into an indexed min-heap, then decrease C to 1. Show the array and the\nposition map after each change.",
+     "solution": "- Push A, B, C: `[(5,A), (7,B), (9,C)]`, pos A:0 B:1 C:2.\n- Push D at slot 3. Parent slot 1 (7,B): 3 < 7, swap → `[(5,A), (3,D), (9,C), (7,B)]`, pos D:1 B:3. Parent\n  slot 0 (5,A): swap → `[(3,D), (5,A), (9,C), (7,B)]`, pos D:0 A:1.\n- Decrease C: pos[C] = 2, write (1,C). Parent slot 0 (3,D): 1 < 3, swap → `[(1,C), (5,A), (3,D), (7,B)]`,\n  pos C:0 D:2.\n\nFinal pos: **A:1, B:3, C:0, D:2**. Every entry still points at the right slot.",
+     "code": {
+      "lang": "python",
+      "src": "class IndexedMinHeap:\n    def __init__(self):\n        self.a, self.pos = [], {}\n    def _swap(self, i, j):\n        a = self.a\n        a[i], a[j] = a[j], a[i]\n        self.pos[a[i][1]], self.pos[a[j][1]] = i, j\n    def _up(self, i):\n        while i and self.a[i][0] < self.a[(i - 1) // 2][0]:\n            self._swap(i, (i - 1) // 2)\n            i = (i - 1) // 2\n    def push(self, key, name):\n        self.a.append((key, name))\n        self.pos[name] = len(self.a) - 1\n        self._up(len(self.a) - 1)\n    def decrease_key(self, name, key):\n        i = self.pos[name]\n        assert key <= self.a[i][0]\n        self.a[i] = (key, name)\n        self._up(i)\n\nq = IndexedMinHeap()\nfor k, n in [(5, \"A\"), (7, \"B\"), (9, \"C\"), (3, \"D\")]:\n    q.push(k, n)\nprint(q.a, dict(sorted(q.pos.items())))\nq.decrease_key(\"C\", 1)\nprint(q.a, dict(sorted(q.pos.items())))\n",
+      "output": "[(3, 'D'), (5, 'A'), (9, 'C'), (7, 'B')] {'A': 1, 'B': 3, 'C': 2, 'D': 0}\n[(1, 'C'), (5, 'A'), (3, 'D'), (7, 'B')] {'A': 1, 'B': 3, 'C': 0, 'D': 2}"
+     }
+    },
+    {
+     "title": "Dijkstra with lazy deletion",
+     "level": "exam",
+     "problem": "Graph edges: S→A 4, S→B 1, B→A 2, B→C 5, A→C 1. Run Dijkstra from S with a lazy heap. List every pop, every\npush, and the stale entries that get skipped.",
+     "solution": "| pop | action | pushes |\n|---|---|---|\n| (0, S) | settle S | (4, A), (1, B) |\n| (1, B) | settle B; A: 1 + 2 = 3 < 4; C: 1 + 5 = 6 | (3, A), (6, C) |\n| (3, A) | settle A; C: 3 + 1 = 4 < 6 | (4, C) |\n| (4, A) | **stale**, A settled: skip | |\n| (4, C) | settle C | |\n| (6, C) | **stale**: skip | |\n\nDistances: S 0, B 1, A 3, C 4. Two stale entries were skipped; an indexed heap would have changed (4, A) to\n(3, A) and (6, C) to (4, C) in place and popped only four times.",
+     "code": {
+      "lang": "python",
+      "src": "import heapq\ng = {\"S\": [(\"A\", 4), (\"B\", 1)], \"B\": [(\"A\", 2), (\"C\", 5)], \"A\": [(\"C\", 1)], \"C\": []}\ndist, done, pq = {\"S\": 0}, set(), [(0, \"S\")]\nwhile pq:\n    d, u = heapq.heappop(pq)\n    if u in done:\n        print(\"skip\", d, u)\n        continue\n    done.add(u)\n    print(\"settle\", d, u)\n    for v, w in g[u]:\n        if d + w < dist.get(v, float(\"inf\")):\n            dist[v] = d + w\n            heapq.heappush(pq, (d + w, v))\nprint(dict(sorted(dist.items())))\n",
+      "output": "settle 0 S\nsettle 1 B\nsettle 3 A\nskip 4 A\nsettle 4 C\nskip 6 C\n{'A': 3, 'B': 1, 'C': 4, 'S': 0}"
+     }
+    },
+    {
+     "title": "Does a faster decrease-key pay off?",
+     "level": "tricky",
+     "problem": "For a graph with V = 100,000 vertices and E = 1,000,000 edges, compare the bounds for Dijkstra with a binary\nheap, O((V + E) log₂ V), lazy deletion, O(E log₂ E), and a Fibonacci heap, O(E + V log₂ V).",
+     "solution": "log₂ V ≈ 16.6, log₂ E ≈ 19.9.\n\n- Binary (indexed): 1.1 × 10⁶ × 16.6 ≈ **1.83 × 10⁷**.\n- Lazy: 10⁶ × 19.9 ≈ **1.99 × 10⁷**, within 10% of the indexed heap.\n- Fibonacci: 10⁶ + 10⁵ × 16.6 ≈ **2.66 × 10⁶**, about 7 times smaller.\n\nThe trap: these count abstract steps. A Fibonacci heap's operations have large constants and pointer-chasing\ncache misses, so on real machines binary heaps (indexed or lazy) usually win at this size. Bounds guide; only\nmeasurement decides.",
+     "code": {
+      "lang": "python",
+      "src": "import math\nV, E = 10**5, 10**6\nprint(f\"binary    {(V + E) * math.log2(V):.3e}\")\nprint(f\"lazy      {E * math.log2(E):.3e}\")\nprint(f\"fibonacci {E + V * math.log2(V):.3e}\")\n",
+      "output": "binary    1.827e+07\nlazy      1.993e+07\nfibonacci 2.661e+06"
+     }
+    }
+   ],
+   "exam_angle": "Typical questions: \"why can a plain binary heap not support decrease-key in O(log n)?\" (finding the item is\nO(n)); \"which direction does decrease-key sift in a min-heap?\" (up); \"what is Dijkstra's running time with a binary\nheap / Fibonacci heap?\" (O((V + E) log V) / O(E + V log V)); and traces of Dijkstra's queue contents. The trap\nexaminers set is direction: decreasing a key in a **max**-heap moves it **down**, and increasing a key in a\nmin-heap also sifts down. Another trap: claiming lazy deletion changes the big-O; it does not, because log E\nis O(log V). Have ready: position map plus sift up.",
+   "practice": [
+    {
+     "q": "In a min-heap, a key at slot 4 is changed from 10 to 30. Which repair is needed?",
+     "hint": "Bigger keys sink in a min-heap.",
+     "solution": "The key **increased**, so it can only violate the rule with its children: **sift down** from slot 4. Sift up\ncannot be needed, because 30 is still ≥ its parent, which was ≤ 10."
+    },
+    {
+     "q": "An indexed heap is `[(2,P), (6,Q), (4,R)]` with pos P:0 Q:1 R:2. Decrease Q to 1. Give the array and\npositions.",
+     "hint": "Slot 1's parent is slot 0.",
+     "solution": "Write (1,Q) at slot 1; parent slot 0 holds 2 > 1, swap: `[(1,Q), (2,P), (4,R)]`. Positions **Q:0, P:1, R:2**."
+    },
+    {
+     "q": "In lazy Dijkstra, how do you recognise a stale entry if you do not keep a `done` set?",
+     "hint": "Compare with the best known distance.",
+     "solution": "Compare the popped key with the recorded best: if `d > dist[u]`, a better entry for u was pushed later and\nalready processed (or will be), so the entry is stale; skip it. This works because `dist[u]` only ever\ndecreases."
+    },
+    {
+     "q": "Prove that the lazy heap in Dijkstra never holds more than E + 1 entries.",
+     "hint": "What causes a push?",
+     "solution": "The source is pushed once. Every other push happens when an edge (u, v) is relaxed successfully, and each edge\nis relaxed at most once, when u is settled (settled vertices are never processed again). So pushes ≤ 1 + E,\nand the heap size never exceeds the number of pushes."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is decrease-key and why does Dijkstra's algorithm need it?",
+     "a": "Decrease-key lowers the priority of an item already in a min-priority queue and repairs the heap by sifting\nit up. Dijkstra needs it because when it settles a vertex it may find a shorter path to a neighbour that is\nstill waiting in the queue, and that neighbour must move forward. With an indexed binary heap it costs\nO(log V), giving O((V + E) log V) overall. Many libraries lack it, so a common substitute is pushing a second,\nbetter entry and skipping stale ones when popped."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do you implement decrease-key on an array-based binary heap?",
+     "a": "Keep a position map from item to slot, updated in every swap, in push, and in pop. Decrease-key looks up the\nslot in O(1), writes the smaller key, and sifts up, so it is O(log n). The common bug is a swap helper that\nforgets to update one of the two entries, after which a later lookup modifies the wrong slot and silently\ncorrupts the heap. I would add a debug check that `a[pos[x]]` holds x for every x after each operation in\ntests."
+    },
+    {
+     "level": "senior",
+     "q": "Indexed heap or lazy deletion for Dijkstra on a large road network: which would you choose and why?",
+     "a": "Usually lazy deletion with a plain binary heap, then measure. Both are O(E log V) in big-O. Lazy is simpler,\nhas no position-map writes on every swap, and road graphs are sparse (E is a small multiple of V), so the extra\nduplicate entries are modest. An indexed heap wins when memory is tight or when vertices are improved many\ntimes, since it keeps the heap at most V entries. At road-network scale the bigger gains come from\nalgorithmic changes such as goal-directed search or precomputed shortcuts, not from the queue."
+    }
+   ],
+   "remember": [
+    "Decrease-key in a min-heap = write the smaller key, then sift up.",
+    "An indexed heap keeps pos[item] = slot and updates it on every swap.",
+    "Lazy deletion: push a better duplicate, skip stale entries on pop.",
+    "Dijkstra with a binary heap is O((V + E) log V) either way."
+   ]
+  }
+ }
+}

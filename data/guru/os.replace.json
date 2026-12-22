@@ -1,0 +1,697 @@
+{
+ "skill": "os.replace",
+ "topics": {
+  "faults-and-victims": {
+   "first_principles": "Early machines ran a program only if the whole of it fitted in RAM. Programmers who needed more split their code by hand into **overlays** and wrote the loading logic themselves: slow to write and easy to break.\n\n**Demand paging** removed that burden. The OS loads a page only when the program first touches it, so a program can be far larger than RAM and still run. The price is that RAM eventually fills up. From then on, every new page needs an old one thrown out, and the choice is not free: a RAM access costs about 100 ns, while reading a page from disk costs milliseconds, tens of thousands of times more.\n\nSo a policy is needed for one decision, repeated millions of times: **which page leaves?** A good choice keeps the pages the program is about to use. A bad choice causes another fault almost at once.",
+   "intuition": "Picture RAM as a row of parking bays and pages as cars. A car that is parked can be reached instantly. A car that is not parked must be fetched from a distant lot, which takes ages, and while it comes the driver (the program) waits.\n\nWhen every bay is full and a new car arrives, someone's car has to be towed back to the distant lot. Tow the car whose owner is about to return, and you pay the long fetch again in a moment. Tow the one nobody will want for hours, and you pay nothing more.\n\nEvery replacement policy is just a different guess about **whose owner returns last**.",
+   "steps": [
+    "**Pages and frames.** Virtual memory cuts a program's address space into fixed-size **pages** (often 4 KiB). Physical RAM is cut into **frames** of the same size. A **page table** records which frame, if any, holds each page. Only pages sitting in a frame can be read or written at RAM speed.",
+    "**The fault.** When the CPU translates an address whose page-table entry says \"not present\", it raises a **page fault**, a trap into the kernel. The kernel checks that the address is legal (if not, the program gets a segmentation fault), finds the page on disk and schedules a read. The program is blocked while the read runs, and the CPU runs something else.",
+    "**Free frame or victim.** If a frame is free, the page goes there. If not, the kernel runs its **replacement policy** to choose a **victim**. If the victim is **dirty** (modified since it was loaded), it must be written back to disk before its frame is reused; a clean victim can be dropped at once because disk already holds an identical copy.",
+    "**Finishing the fault.** Once the new page is in its frame, the kernel updates the page table (present bit set, frame number filled in), marks the victim's entry not present and restarts the faulting instruction. The program never sees any of this; it only runs slower.",
+    "**Measuring the damage.** With page-fault rate **p**, memory access time **m** and fault service time **s**, the **effective access time** is `EAT = (1 - p) x m + p x s`. Because s is around 80,000 times m, even a tiny p dominates. This formula is why a fault count is the score every policy is judged by.",
+    "**Three kinds of fault.** **Compulsory** (cold) faults are first touches and happen under any policy. **Capacity** faults happen because the pages in use do not fit in the frames available. **Conflict-like** faults come from a poor victim choice: the page was evicted and then needed again. A better policy can only reduce the last kind."
+   ],
+   "examples": [
+    {
+     "title": "Counting compulsory faults",
+     "level": "basic",
+     "problem": "A program touches pages `1 2 1 3 2 4 1` with 4 frames, all empty at the start. How many page faults happen, and which are compulsory?",
+     "solution": "Walk the string and note the first touch of each page:\n\n| Touch | In RAM before? | Result |\n|---|---|---|\n| 1 | no | fault (first touch) |\n| 2 | no | fault (first touch) |\n| 1 | yes | hit |\n| 3 | no | fault (first touch) |\n| 2 | yes | hit |\n| 4 | no | fault (first touch) |\n| 1 | yes | hit |\n\nThere are 4 distinct pages and 4 frames, so RAM never fills and no victim is ever chosen. **4 faults, all compulsory.** Any policy gives the same answer here, because policy only matters once a victim is needed."
+    },
+    {
+     "title": "Effective access time with a fault rate",
+     "level": "exam",
+     "problem": "Memory access takes 100 ns. Servicing a page fault takes 8 ms. (a) What is the effective access time if 1 access in 1,000 faults? (b) What fault rate keeps the slowdown under 10 percent?",
+     "solution": "Convert to one unit: 8 ms = 8,000,000 ns.\n\n**(a)** `EAT = (1 - 0.001) x 100 + 0.001 x 8,000,000 = 99.9 + 8,000 = 8,099.9 ns`. Memory now behaves about **81 times slower** than RAM, although 99.9 percent of accesses are hits.\n\n**(b)** A 10 percent slowdown means EAT of at most 110 ns:\n\n`110 >= (1 - p) x 100 + p x 8,000,000`\n`110 >= 100 + p x 7,999,900`\n`p <= 10 / 7,999,900 = 0.00000125`\n\nThat is **at most about 1 fault per 800,000 accesses**. The program below recomputes both answers.",
+     "code": {
+      "lang": "python",
+      "src": "m = 100            # memory access, ns\ns = 8_000_000      # fault service, ns\np = 1 / 1000\neat = (1 - p) * m + p * s\nprint(\"EAT ns:\", round(eat, 1), \"slowdown:\", round(eat / m, 1))\np_max = 10 / (s - m)\nprint(\"max fault rate:\", f\"{p_max:.3g}\", \"= 1 in\", round(1 / p_max))\n",
+      "output": "EAT ns: 8099.9 slowdown: 81.0\nmax fault rate: 1.25e-06 = 1 in 799990"
+     }
+    },
+    {
+     "title": "When the victim is dirty",
+     "level": "tricky",
+     "problem": "Each disk transfer of a page takes 8 ms. 30 percent of victims are dirty. The fault rate is 1 in 100,000 and RAM access is 100 ns. What is the average fault service time and the effective access time?",
+     "solution": "A clean victim costs one read: 8 ms. A dirty victim costs a write-back and then a read: 16 ms.\n\nAverage service time: `0.7 x 8 + 0.3 x 16 = 5.6 + 4.8 = 10.4 ms` = 10,400,000 ns.\n\n`EAT = (1 - 0.00001) x 100 + 0.00001 x 10,400,000 = 99.999 + 104 = 203.999 ns`, about **204 ns**, roughly double plain RAM.\n\nThe trap is to forget the write-back. With only reads (8 ms) the answer would be about 180 ns, which understates the cost by about 12 percent. This is why real policies prefer clean victims when they can.",
+     "code": {
+      "lang": "python",
+      "src": "io_ms = 8\ndirty = 0.30\nservice_ms = (1 - dirty) * io_ms + dirty * 2 * io_ms\np = 1 / 100_000\neat = (1 - p) * 100 + p * service_ms * 1_000_000\nprint(\"service ms:\", round(service_ms, 2))\nprint(\"EAT ns:\", round(eat, 3))\n",
+      "output": "service ms: 10.4\nEAT ns: 203.999"
+     }
+    }
+   ],
+   "exam_angle": "Questions come in three forms. **Count the faults** for a reference string and frame count, where the classic slip is forgetting that the first touch of every page faults. **Compute effective access time** from a fault rate, where the trap is mixing nanoseconds and milliseconds (convert everything to ns first) or ignoring the extra write for dirty victims. **Explain the sequence of a fault**: trap, check validity, find a frame or a victim, write back if dirty, read, update the page table, restart the instruction.\n\nHave this ready: `EAT = (1 - p) x m + p x s`, and that a fault is a normal, recoverable event, not an error. A segmentation fault is the different case where the address is not legal at all.",
+   "practice": [
+    {
+     "q": "Pages `5 5 5 6 6 7` are touched with 2 frames, empty at first. How many faults?",
+     "hint": "Repeated touches of a loaded page are hits.",
+     "solution": "5 faults (first touch), 5 and 5 hit, 6 faults, 6 hits, 7 faults and evicts something. Total **3 faults**, all on first touches. With 2 frames a victim is needed only at the touch of 7."
+    },
+    {
+     "q": "Memory access is 200 ns and fault service is 10 ms. With a fault rate of 1 in 10,000, what is the effective access time?",
+     "hint": "Convert 10 ms to ns before multiplying.",
+     "solution": "10 ms = 10,000,000 ns. `EAT = 0.9999 x 200 + 0.0001 x 10,000,000 = 199.98 + 1,000 = 1,199.98 ns`, about **1.2 microseconds**, six times slower than RAM."
+    },
+    {
+     "q": "List the steps the OS takes from the moment a program touches a non-resident page until the program continues.",
+     "hint": "Trap, validity, frame, write-back, read, table, restart.",
+     "solution": "1. The MMU finds the present bit clear and traps to the kernel. 2. The kernel checks the address is legal; if not, it signals the program. 3. It picks a free frame, or runs the policy to choose a victim. 4. If the victim is dirty, it writes it to disk. 5. It reads the needed page into the frame, blocking the program meanwhile. 6. It updates both page-table entries. 7. It restarts the faulting instruction."
+    },
+    {
+     "q": "With m = 100 ns and s = 5 ms, what is the largest fault rate that keeps EAT under 150 ns?",
+     "hint": "Solve 150 >= 100 + p x (s - m).",
+     "solution": "s = 5,000,000 ns. `150 >= 100 + p x 4,999,900`, so `p <= 50 / 4,999,900 = 0.0000100002`. About **1 fault per 100,000 accesses** is the limit."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What happens, step by step, when a process touches a page that is not in RAM?",
+     "a": "The hardware raises a page fault and traps into the kernel. The kernel first checks the address is valid for the process; if not, the process gets a segmentation fault. If it is valid, the kernel finds a free frame or picks a victim with its replacement policy, writes the victim back if it is dirty, reads the page from disk or swap, updates the page table and restarts the instruction. The process sleeps during the I/O, so the CPU runs other work. The caveat: a minor fault, where the page is already in RAM (say in the file cache) and only needs mapping, costs microseconds rather than milliseconds."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why does a fault rate of one in a thousand make memory roughly eighty times slower?",
+     "a": "Because the cost of a fault is so lopsided. With 100 ns RAM and 8 ms fault service, the effective access time is `0.999 x 100 + 0.001 x 8,000,000`, about 8,100 ns. The single slow access in a thousand contributes 8,000 of those nanoseconds. That is why systems aim for fault rates in the one-in-a-million range. The caveat is that this assumes a disk; with a fast SSD, service time drops to tens or hundreds of microseconds, so the penalty shrinks but is still large compared with RAM."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why would a kernel prefer to evict a clean page over a dirty one?",
+     "a": "A clean page has an identical copy on disk, so its frame can be reused at once. A dirty page must be written back first, which roughly doubles the cost of that fault and adds write traffic. So, other things equal, evicting clean pages lowers average fault service time. Kernels also run background writeback so that dirty pages become clean before they are chosen. The caveat is that preferring clean pages too strongly can evict useful read-only pages, such as program code, while stale dirty data lingers."
+    },
+    {
+     "level": "senior",
+     "q": "How would you tell whether a slow service is suffering from page faults, and of which kind?",
+     "a": "I would separate minor faults (page in RAM, just not mapped) from major faults (disk I/O needed). Per-process counters show both, and `vmstat` shows system-wide swap-in and swap-out. A high major-fault rate with swap activity means memory pressure: the working set does not fit. Many minor faults usually point to something else, such as memory-mapped files or fresh allocations being touched. I would then compare resident size with the memory limit or cgroup limit. The caveat is that some major faults are normal at start-up; the signal is a sustained rate during steady load."
+    }
+   ],
+   "remember": [
+    "A page fault is normal: trap, find a frame or victim, read the page, restart the instruction.",
+    "No policy avoids compulsory faults: every first touch faults.",
+    "EAT = (1 - p) x m + p x s, and s is so large that p must be tiny.",
+    "A dirty victim costs a write-back before the read."
+   ]
+  },
+  "fifo-replacement": {
+   "first_principles": "The first replacement rule anyone reaches for is the one that needs no information about use at all: **throw out whatever has been here longest**. It needs only a queue of frames in load order. Nothing has to be recorded on a hit, which matters because hits happen on almost every instruction and any bookkeeping there would slow the whole machine.\n\nThat cheapness is why FIFO appeared first and why it is still taught: it is the baseline every smarter rule is compared against. Its cost is quality. FIFO assumes that old pages are useless pages, and that is often false. The page loaded first is frequently the program's main loop or a hot table, used constantly. FIFO will evict it anyway, take a fault the next moment, and reload it at the back of the queue.",
+   "intuition": "Think of a row of seats on a bus where the rule is \"when the bus is full, the person who boarded earliest gets off\". It does not matter that this person is the driver's navigator and is needed at every junction; they boarded first, so they leave first.\n\nFIFO watches only the **boarding time**. It never notices who is busy. On a hit, nothing moves. That single fact, nothing moves on a hit, is what separates FIFO from LRU, and it is the source of both its speed and its mistakes.",
+   "steps": [
+    "**State.** Keep the resident pages in a queue ordered by load time: the front holds the oldest page and the back holds the newest. In a trace table, write the frames oldest on the left so the next victim is always the leftmost entry.",
+    "**Hit.** If the touched page is already in the queue, it is a hit and **nothing changes**. The page keeps its old position, even if it was loaded long ago.",
+    "**Fault with a free frame.** If the page is missing and fewer than n frames are used, append it to the back. This is a compulsory or capacity fault; no victim is needed.",
+    "**Fault with full frames.** If the page is missing and all n frames are used, remove the page at the **front** (the victim), then append the new page at the back. Note which page was evicted in your trace; examiners often ask for the frame contents at a given step as well as the total.",
+    "**Cost and weakness.** Each operation is O(1) with a circular buffer. But the policy ignores use, so a page that is touched every few steps is still evicted when it reaches the front. FIFO also lacks the stack property, which allows Belady's anomaly, studied later in this chapter."
+   ],
+   "examples": [
+    {
+     "title": "A short FIFO trace",
+     "level": "basic",
+     "problem": "Trace FIFO on `1 3 0 3 5 6 3` with 3 frames. Give the frames after each touch and the total faults.",
+     "solution": "Oldest on the left:\n\n| Touch | Frames | Result |\n|---|---|---|\n| 1 | 1 | fault |\n| 3 | 1 3 | fault |\n| 0 | 1 3 0 | fault |\n| 3 | 1 3 0 | hit (no move) |\n| 5 | 3 0 5 | fault, 1 evicted |\n| 6 | 0 5 6 | fault, 3 evicted |\n| 3 | 5 6 3 | fault, 0 evicted |\n\n**6 faults in 7 touches.** Page 3 was hit at touch 4, yet FIFO evicted it two touches later because it was the oldest. LRU would have kept it."
+    },
+    {
+     "title": "The 20-touch string with 3 and 4 frames",
+     "level": "exam",
+     "problem": "Count FIFO faults for `7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1` with 3 frames and with 4 frames.",
+     "solution": "With 3 frames, the first 12 touches match the guide's trace: 10 faults, frames `2 3 0` (oldest left). Continue:\n\n| Touch | Frames | Result |\n|---|---|---|\n| 2 | 2 3 0 | hit |\n| 1 | 3 0 1 | fault, 2 evicted |\n| 2 | 0 1 2 | fault, 3 evicted |\n| 0 | 0 1 2 | hit |\n| 1 | 0 1 2 | hit |\n| 7 | 1 2 7 | fault, 0 evicted |\n| 0 | 2 7 0 | fault, 1 evicted |\n| 1 | 7 0 1 | fault, 2 evicted |\n\n10 + 5 = **15 faults** with 3 frames. With 4 frames the simulation gives **10 faults**. The program checks both.",
+     "code": {
+      "lang": "python",
+      "src": "from collections import deque\n\ndef fifo(refs, n):\n    q, faults = deque(), 0\n    for p in refs:\n        if p not in q:\n            faults += 1\n            if len(q) == n:\n                q.popleft()\n            q.append(p)\n    return faults\n\nrefs = [7, 0, 1, 2, 0, 3, 0, 4, 2, 3, 0, 3, 2, 1, 2, 0, 1, 7, 0, 1]\nprint(\"3 frames:\", fifo(refs, 3))\nprint(\"4 frames:\", fifo(refs, 4))\n",
+      "output": "3 frames: 15\n4 frames: 10"
+     }
+    },
+    {
+     "title": "The bug that turns FIFO into LRU",
+     "level": "tricky",
+     "problem": "A student's FIFO moves a page to the back of the queue on every hit. On the 20-touch string with 3 frames, does that change the count?",
+     "solution": "Yes. Moving a page to the back on a hit means the front is always the page **least recently used**, not the one loaded first. That is LRU, not FIFO.\n\nCorrect FIFO gives 15 faults; the buggy version gives 12, the LRU count. The bug looks like an improvement, which is exactly why it survives in homework: the numbers get better, but the algorithm is no longer the one asked for. In an exam the answer would be marked wrong.",
+     "code": {
+      "lang": "python",
+      "src": "def run(refs, n, move_on_hit):\n    q, faults = [], 0\n    for p in refs:\n        if p in q:\n            if move_on_hit:\n                q.remove(p)\n                q.append(p)\n            continue\n        faults += 1\n        if len(q) == n:\n            q.pop(0)\n        q.append(p)\n    return faults\n\nrefs = [7, 0, 1, 2, 0, 3, 0, 4, 2, 3, 0, 3, 2, 1, 2, 0, 1, 7, 0, 1]\nprint(\"FIFO:\", run(refs, 3, False))\nprint(\"buggy FIFO:\", run(refs, 3, True))\n",
+      "output": "FIFO: 15\nbuggy FIFO: 12"
+     }
+    }
+   ],
+   "exam_angle": "The standard question gives a reference string and a frame count and asks for the number of faults, sometimes the frame contents after a given touch, and sometimes the hit ratio (hits divided by touches). The common trap is moving a page on a hit; FIFO never does. A second trap is a string where adding a frame raises the FIFO count, which is Belady's anomaly and is tested on its own.\n\nShow a full table: touch, frames (oldest first), fault or hit, victim. Partial credit depends on it. Have ready: FIFO evicts by **arrival**, is O(1) per operation, and can evict a heavily used page.",
+   "practice": [
+    {
+     "q": "FIFO, 2 frames, string `1 2 1 3 1`. How many faults?",
+     "hint": "A hit does not refresh page 1.",
+     "solution": "1 F [1]; 2 F [1 2]; 1 hit; 3 F evict 1 -> [2 3]; 1 F evict 2 -> [3 1]. **4 faults.**"
+    },
+    {
+     "q": "FIFO, 3 frames, string `4 3 2 1 4 3 5 4 3 2 1 5`. Count the faults.",
+     "hint": "Keep the queue oldest-first and never reorder on a hit.",
+     "solution": "4 F, 3 F, 2 F [4 3 2]; 1 F evict 4 [3 2 1]; 4 F evict 3 [2 1 4]; 3 F evict 2 [1 4 3]; 5 F evict 1 [4 3 5]; 4 hit; 3 hit; 2 F evict 4 [3 5 2]; 1 F evict 3 [5 2 1]; 5 hit. **9 faults.**"
+    },
+    {
+     "q": "For the string in the previous problem, what is the hit ratio with FIFO and 3 frames?",
+     "hint": "Hits divided by touches.",
+     "solution": "12 touches, 9 faults, so 3 hits. Hit ratio = 3 / 12 = **0.25**."
+    },
+    {
+     "q": "Give a string of length 6 over pages {1, 2, 3} where FIFO with 2 frames evicts the page that is used next on every eviction.",
+     "hint": "Cycle through three pages in order.",
+     "solution": "`1 2 3 1 2 3`. Frames: 1, then 1 2, then 3 evicts 1 (needed next) -> [2 3]; 1 evicts 2 (needed next) -> [3 1]; 2 evicts 3 -> [1 2]; 3 evicts 1 -> [2 3]. Every touch faults: **6 faults**, and each victim is the very next page touched."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How does FIFO page replacement choose a victim, and what does it do on a hit?",
+     "a": "FIFO evicts the page that was loaded earliest, using a queue in load order. On a hit it does nothing, so a page's position depends only on when it arrived. That makes it cheap: O(1) per fault and zero work per hit. The weakness is that it ignores use. A page loaded at start-up and touched constantly, such as a hot loop, will still be evicted when it reaches the front, and will fault straight back in. It is mostly a baseline today."
+    },
+    {
+     "level": "intermediate",
+     "q": "If FIFO is so poor, why does the idea still appear inside real memory managers?",
+     "a": "Because its cost is unbeatable and it becomes good once you add a little information. Second-chance and clock are FIFO plus one reference bit: a page that was used since the last pass gets skipped instead of evicted. That gets most of the benefit of LRU at nearly FIFO's cost. FIFO-like queues also appear as one stage in multi-queue caches, where new pages enter a probation FIFO and only pages hit again are promoted. The caveat: pure FIFO, without any use signal, is rarely used for page replacement."
+    },
+    {
+     "level": "senior",
+     "q": "Explain why updating a FIFO queue on a hit changes the algorithm into a different one.",
+     "a": "If every hit moves the page to the back, the queue is ordered by last use instead of by load time, and the front is the least recently used page. That is exactly LRU. On the 20-touch textbook string with 3 frames, true FIFO gives 15 faults and the modified version gives 12, the LRU count. The point an interviewer listens for is that the policy is defined by what it records on a hit: nothing for FIFO, a timestamp or reordering for LRU, one bit for clock."
+    }
+   ],
+   "remember": [
+    "FIFO evicts the page that arrived first, never the one used least.",
+    "A FIFO hit changes nothing; moving the page would make it LRU.",
+    "FIFO costs O(1) per fault and nothing per hit.",
+    "FIFO can evict a hot page, and it can show Belady's anomaly."
+   ]
+  },
+  "optimal-replacement": {
+   "first_principles": "Once there were several replacement rules, people needed to know how good each one was. Comparing them only with each other says nothing about how far all of them are from perfect. In 1966 Laszlo Belady described the rule that is provably the best possible: evict the page whose **next use is farthest in the future**. It is called **Optimal**, **OPT** or **MIN**.\n\nIt cannot run in a live kernel, because the kernel cannot see future references. But a recorded reference string can be replayed offline, and then OPT gives the **lower bound** on faults for that string and frame count. If LRU makes 12 faults and OPT makes 9, the most any policy could save is 3. That number tells designers whether a smarter policy is worth building.",
+   "intuition": "Imagine packing a small backpack for a long hike when you hold the full itinerary. When the bag is full and you need to fit something new, you take out the item you will not need until the latest point in the trip, or never. Taking out anything needed sooner just means unpacking it again earlier.\n\nOptimal is that rule. It replaces **the page that can wait longest**. Every other policy is a guess at this answer without the itinerary.",
+   "steps": [
+    "**The rule.** On a fault with all frames full, look ahead in the reference string from the current position. For each resident page find its next use. Evict the page whose next use is farthest away. A page never used again counts as infinitely far and is the best victim.",
+    "**Ties.** If two or more pages are never used again, any of them can go; the fault count is the same, though the frame contents may differ. A common convention is to evict the earliest-loaded one, as the guide does, so that answers can be compared.",
+    "**Why it is optimal (sketch).** Suppose a policy evicts page X when OPT would evict Y, where Y's next use is later. Swapping the choice to Y cannot add a fault before X's next use, and at Y's next use we fault at most once, which the other policy also pays when X returns first. Repeating this exchange turns any policy into OPT without adding faults.",
+    "**Stack property.** With n + 1 frames, OPT always keeps a superset of what it keeps with n frames. So adding frames never adds faults, and OPT cannot show Belady's anomaly.",
+    "**How it is used.** Record a trace from a real workload, replay it through OPT and through the candidate policy, and compare. The gap is the room for improvement. OPT also appears in caches beyond paging: CPU caches, database buffer pools and web caches are all judged against it."
+   ],
+   "examples": [
+    {
+     "title": "OPT on Belady's string",
+     "level": "basic",
+     "problem": "Trace Optimal on `1 2 3 4 1 2 5 1 2 3 4 5` with 3 frames.",
+     "solution": "| Touch | Frames | Next uses (at fault) | Result |\n|---|---|---|---|\n| 1 2 3 | 1 2 3 | | 3 faults |\n| 4 | 1 2 4 | 1 at 5, 2 at 6, 3 at 10 | fault, evict 3 |\n| 1 2 | 1 2 4 | | hits |\n| 5 | 1 2 5 | 1 at 8, 2 at 9, 4 at 11 | fault, evict 4 |\n| 1 2 | 1 2 5 | | hits |\n| 3 | 2 5 3 | 1 never, 2 never, 5 at 12 | fault, evict 1 (tie, loaded first) |\n| 4 | 5 3 4 | 2 never, 5 at 12, 3 never | fault, evict 2 (tie, loaded first) |\n| 5 | 5 3 4 | | hit |\n\nPositions are counted from 1. **7 faults**, against 9 for FIFO on the same string."
+    },
+    {
+     "title": "OPT on the 20-touch string",
+     "level": "exam",
+     "problem": "Count OPT faults for `7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1` with 3 frames, and compare with FIFO and LRU.",
+     "solution": "Evict-earliest-loaded on ties. Frames listed in load order:\n\n| Touch | Frames | Next uses of candidates | Result |\n|---|---|---|---|\n| 7 0 1 | 7 0 1 | | 3 faults |\n| 2 | 0 1 2 | 7 at 18, 0 at 5, 1 at 14 | fault, evict 7 |\n| 0 | 0 1 2 | | hit |\n| 3 | 0 2 3 | 0 at 7, 1 at 14, 2 at 9 | fault, evict 1 |\n| 0 | 0 2 3 | | hit |\n| 4 | 2 3 4 | 0 at 11, 2 at 9, 3 at 10 | fault, evict 0 |\n| 2 3 | 2 3 4 | | hits |\n| 0 | 2 3 0 | 2 at 13, 3 at 12, 4 never | fault, evict 4 |\n| 3 2 | 2 3 0 | | hits |\n| 1 | 2 0 1 | 2 at 15, 3 never, 0 at 16 | fault, evict 3 |\n| 2 0 1 | 2 0 1 | | hits |\n| 7 | 0 1 7 | 2 never, 0 at 19, 1 at 20 | fault, evict 2 |\n| 0 1 | 0 1 7 | | hits |\n\nPositions count from 1. **9 faults**, against 12 for LRU and 15 for FIFO. Note the 0 at touch 11: the guide's 12-touch string ended there, so pages 2 and 4 were both \"never used\" in that version; here page 2 returns at 13, so 4 is the victim. Look-ahead depends on the whole string.",
+     "code": {
+      "lang": "python",
+      "src": "def opt(refs, n):\n    frames, faults = [], 0\n    for i, p in enumerate(refs):\n        if p in frames:\n            continue\n        faults += 1\n        if len(frames) == n:\n            later = refs[i + 1:]\n            def next_use(q):\n                return later.index(q) if q in later else len(refs)\n            frames.remove(max(frames, key=next_use))\n        frames.append(p)\n    return faults\n\nrefs = [7, 0, 1, 2, 0, 3, 0, 4, 2, 3, 0, 3, 2, 1, 2, 0, 1, 7, 0, 1]\nprint(\"OPT 3 frames:\", opt(refs, 3))\nprint(\"OPT 4 frames:\", opt(refs, 4))\n",
+      "output": "OPT 3 frames: 9\nOPT 4 frames: 8"
+     }
+    },
+    {
+     "title": "Does the tie rule change the count?",
+     "level": "tricky",
+     "problem": "When several resident pages are never used again, does it matter which one OPT evicts? Test both tie rules on two strings.",
+     "solution": "Evicting any page that is never used again cannot cause a future fault, because that page is never asked for. So the count is the same whichever of them goes; only the frame contents differ.\n\nThe program evicts the first-loaded tied page in one run and the last-loaded in the other. Both give 9 on the 20-touch string and 7 on Belady's string. When an exam asks for frame contents at a step, state your tie rule; when it asks only for the count, the rule does not matter.",
+     "code": {
+      "lang": "python",
+      "src": "def opt(refs, n, last_tie=False):\n    frames, faults = [], 0\n    for i, p in enumerate(refs):\n        if p in frames:\n            continue\n        faults += 1\n        if len(frames) == n:\n            later = refs[i + 1:]\n            far = lambda q: later.index(q) if q in later else len(refs)\n            pool = frames[::-1] if last_tie else frames\n            frames.remove(max(pool, key=far))\n        frames.append(p)\n    return faults\n\na = [7, 0, 1, 2, 0, 3, 0, 4, 2, 3, 0, 3, 2, 1, 2, 0, 1, 7, 0, 1]\nb = [1, 2, 3, 4, 1, 2, 5, 1, 2, 3, 4, 5]\nfor refs in (a, b):\n    print(opt(refs, 3), opt(refs, 3, last_tie=True))\n",
+      "output": "9 9\n7 7"
+     }
+    }
+   ],
+   "exam_angle": "Expect three forms. **Trace OPT** on a string and count faults, usually alongside FIFO and LRU so you can rank them; OPT must come out lowest, which is a free self-check. **Explain why OPT cannot be implemented** (it needs future references). **State its use** as a benchmark for other policies.\n\nThe trap is a look-ahead error: scanning back instead of forward, or forgetting that a page never used again is the best victim. Write the next-use position under each candidate at every fault. Have ready: OPT gives the minimum faults, has the stack property, and so never shows Belady's anomaly.",
+   "practice": [
+    {
+     "q": "OPT, 3 frames, string `1 2 3 4 1 2`. How many faults?",
+     "hint": "At the touch of 4, which page is never used again?",
+     "solution": "1, 2, 3 fault. 4: next uses 1 at 5, 2 at 6, 3 never, so evict 3. 1 and 2 hit. **4 faults.**"
+    },
+    {
+     "q": "OPT, 2 frames, string `1 2 3 1 2 3`. Count faults and compare with FIFO.",
+     "hint": "At each fault, keep the page needed soonest.",
+     "solution": "1 F, 2 F. 3: next uses 1 at 4, 2 at 5: evict 2 -> [1 3]. 1 hit. 2: next uses 1 never, 3 at 6: evict 1 -> [3 2]. 3 hit. **4 faults.** FIFO faults on all 6 touches."
+    },
+    {
+     "q": "OPT, 3 frames, string `2 3 2 1 5 2 4 5 3 2 5 2`. Count faults.",
+     "hint": "Write the next-use index for each candidate.",
+     "solution": "2 F, 3 F, 2 hit, 1 F [2 3 1]. 5 F: next uses 2 at 6, 3 at 9, 1 never: evict 1 [2 3 5]. 2 hit. 4 F: 2 at 10, 3 at 9, 5 at 8: evict 2 [3 5 4]. 5 hit. 3 hit. 2 F: 3 never, 5 at 11, 4 never: evict 3 (tie, loaded first) [5 4 2]. 5 hit, 2 hit. **6 faults.**"
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the optimal page replacement algorithm and why can no kernel run it?",
+     "a": "It evicts the page whose next use is farthest in the future, or never. For a given reference string and number of frames it produces the fewest faults possible. A kernel cannot run it because it would need to know the future sequence of memory accesses, which depends on input and timing. It is used offline: record a trace, replay it through OPT to get a lower bound, and compare real policies against that bound. On the textbook 20-touch string with 3 frames, OPT makes 9 faults, LRU 12 and FIFO 15."
+    },
+    {
+     "level": "intermediate",
+     "q": "If you had a trace from production, how would you use Belady's optimal to evaluate a new cache policy?",
+     "a": "I would replay the trace through three simulators: the current policy, the candidate and OPT, at several cache sizes. OPT gives the best achievable miss count at each size, so the useful number is how much of the gap between current and OPT the candidate closes, not the raw improvement. If the current policy is already within a few percent of OPT, a new policy is not worth its complexity. The caveat is that a trace captures one workload; I would test several traces, and I would include the policy's own run-time cost, which OPT ignores."
+    },
+    {
+     "level": "senior",
+     "q": "Why is OPT immune to Belady's anomaly?",
+     "a": "Because it has the stack property: the set of pages OPT holds with n frames is always a subset of the set it holds with n + 1 frames at the same point in the string. With one more frame it keeps everything it kept before plus the page it would otherwise have evicted. So any hit with n frames is also a hit with n + 1, and the fault count cannot rise. FIFO lacks this inclusion, which is why its count can rise when frames are added. LRU shares the property, ranked by recency rather than next use."
+    }
+   ],
+   "remember": [
+    "OPT evicts the page used farthest in the future, or never again.",
+    "OPT is a yardstick, not a real policy: it needs the future.",
+    "No policy can beat OPT's fault count on the same string and frames.",
+    "Ties among never-used pages do not change the count."
+   ]
+  },
+  "lru-replacement": {
+   "first_principles": "Optimal needs the future, which no kernel has. But programs show **locality of reference**: code runs in loops, data is used in clusters, and a page touched a moment ago is likely to be touched again soon. That turns the past into a usable forecast.\n\n**LRU** (least recently used) is the result: evict the page whose last use is oldest, betting that it is also the page whose next use is farthest. On many real workloads it comes close to Optimal.\n\nThe cost lies in the bookkeeping. LRU must record **every** access, not only faults, because each access changes the ranking. A CPU makes billions of memory accesses per second; updating a list or a timestamp on each one in software is impossible. That is why exact LRU is the ideal kernels approximate rather than the algorithm they run.",
+   "intuition": "Optimal looks through the windscreen at the road ahead; LRU looks in the rear-view mirror and assumes the road behind is a good guide to the road ahead. On a winding mountain road (a program changing phase) the mirror misleads for a while, but on most stretches it works.\n\nAnother picture: a stack of plates where each plate you use goes back on top. The bottom plate is the one unused longest. LRU always clears the bottom plate.",
+   "steps": [
+    "**State.** Keep resident pages ordered by the time of their last use, not their load time. In a trace, write the least recently used page on the left and the most recently used on the right, so the next victim is always the leftmost entry.",
+    "**Hit.** Move the touched page to the right end, because it is now the most recently used. This is exactly the step FIFO leaves out, and forgetting it is the most common error in hand traces: the table quietly becomes a FIFO trace.",
+    "**Fault.** If a frame is free, put the page at the right end. Otherwise evict the leftmost page (least recently used) and put the new page at the right end.",
+    "**Implementation ideas.** Exact LRU can be built with a counter (stamp each page with a clock value on every access and evict the smallest stamp) or with a doubly linked list plus a hash map (move to front on access, O(1)). Both need work on every access, which is why hardware approximations such as the reference bit exist.",
+    "**Stack property.** The n most recently used pages are always among the n + 1 most recently used. So LRU with more frames holds a superset, adding frames never adds faults, and LRU cannot show Belady's anomaly.",
+    "**Where it fails.** A loop over k pages with fewer than k frames makes LRU fault on every touch, because the page it evicts is always the one the loop needs next. Sequential scans also flush useful pages. Real systems add scan resistance (for example, two lists: inactive and active) to cope."
+   ],
+   "examples": [
+    {
+     "title": "A short LRU trace",
+     "level": "basic",
+     "problem": "Trace LRU on `1 2 3 1 4 5` with 3 frames.",
+     "solution": "Least recent on the left:\n\n| Touch | Frames | Result |\n|---|---|---|\n| 1 | 1 | fault |\n| 2 | 1 2 | fault |\n| 3 | 1 2 3 | fault |\n| 1 | 2 3 1 | hit, 1 moves right |\n| 4 | 3 1 4 | fault, 2 evicted |\n| 5 | 1 4 5 | fault, 3 evicted |\n\n**5 faults.** FIFO would evict 1 at touch 4 because 1 was loaded first; LRU keeps it because it was just used."
+    },
+    {
+     "title": "LRU at several frame counts",
+     "level": "exam",
+     "problem": "For `7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1`, count LRU faults with 3 and 4 frames, and confirm that more frames never gives more faults from 1 to 7 frames.",
+     "solution": "The first 12 touches with 3 frames give 9 faults (the guide's table), frames `2 0 3` (least recent left). Continue:\n\n| Touch | Frames | Result |\n|---|---|---|\n| 2 | 0 3 2 | hit |\n| 1 | 3 2 1 | fault, 0 evicted |\n| 2 | 3 1 2 | hit |\n| 0 | 1 2 0 | fault, 3 evicted |\n| 1 | 2 0 1 | hit |\n| 7 | 0 1 7 | fault, 2 evicted |\n| 0 | 1 7 0 | hit |\n| 1 | 7 0 1 | hit |\n\n9 + 3 = **12 faults** with 3 frames. The program gives **8** with 4 frames and a falling or flat sequence across all sizes, which is the stack property at work.",
+     "code": {
+      "lang": "python",
+      "src": "from collections import OrderedDict\n\ndef lru(refs, n):\n    frames, faults = OrderedDict(), 0\n    for p in refs:\n        if p in frames:\n            frames.move_to_end(p)\n        else:\n            faults += 1\n            if len(frames) == n:\n                frames.popitem(last=False)\n            frames[p] = True\n    return faults\n\nrefs = [7, 0, 1, 2, 0, 3, 0, 4, 2, 3, 0, 3, 2, 1, 2, 0, 1, 7, 0, 1]\ncounts = [lru(refs, n) for n in range(1, 8)]\nprint(\"faults by frames 1..7:\", counts)\nprint(\"never rises:\", all(a >= b for a, b in zip(counts, counts[1:])))\n",
+      "output": "faults by frames 1..7: [20, 17, 12, 8, 7, 6, 6]\nnever rises: True"
+     }
+    },
+    {
+     "title": "The loop that defeats LRU",
+     "level": "tricky",
+     "problem": "A program loops over pages 1 to 4 three times (12 touches) with 3 frames. Count faults under LRU and under MRU (evict the most recently used page).",
+     "solution": "With LRU, after 1 2 3 the touch of 4 evicts 1, the page needed next. Then 1 evicts 2, 2 evicts 3, and so on: **every one of the 12 touches faults**.\n\nMRU evicts the page just used. After 1 2 3, touch 4 evicts 3, leaving 1 2 4. Then 1 and 2 hit, 3 evicts 2 (just used), and so on. The program counts **6 faults** for MRU.\n\nThe lesson: LRU is a bet on locality. A cyclic pattern larger than memory breaks the bet, and a policy that is bad in general wins here. Database buffer managers detect such scans and handle them separately.",
+     "code": {
+      "lang": "python",
+      "src": "def run(refs, n, evict_recent):\n    frames, faults = [], 0\n    for p in refs:\n        if p in frames:\n            frames.remove(p)\n        else:\n            faults += 1\n            if len(frames) == n:\n                frames.pop(-1 if evict_recent else 0)\n        frames.append(p)\n    return faults\n\nrefs = [1, 2, 3, 4] * 3\nprint(\"LRU:\", run(refs, 3, False))\nprint(\"MRU:\", run(refs, 3, True))\n",
+      "output": "LRU: 12\nMRU: 6"
+     }
+    }
+   ],
+   "exam_angle": "LRU is the most traced policy in exams: given a string and a frame count, give the faults and often the frame contents at a step, usually next to FIFO and Optimal so the three can be ranked (OPT at most LRU in most cases; LRU is often, but not always, below FIFO). Other forms: **implement LRU** (counter or stack/list method), **explain why exact LRU is too expensive** in hardware, and **why LRU has no Belady's anomaly** (stack property).\n\nThe trap is forgetting to move a page on a hit. Write frames in recency order in every row; a column that never reorders on a hit is FIFO in disguise.",
+   "practice": [
+    {
+     "q": "LRU, 2 frames, string `1 2 1 3 1`. How many faults?",
+     "hint": "The hit on 1 makes 2 the least recent.",
+     "solution": "1 F [1]; 2 F [1 2]; 1 hit [2 1]; 3 F evict 2 [1 3]; 1 hit [3 1]. **3 faults** (FIFO gives 4 on this string)."
+    },
+    {
+     "q": "LRU, 3 frames, string `4 3 2 1 4 3 5 4 3 2 1 5`. Count the faults.",
+     "hint": "Keep the order least recent to most recent.",
+     "solution": "4, 3, 2 F [4 3 2]; 1 F evict 4 [3 2 1]; 4 F evict 3 [2 1 4]; 3 F evict 2 [1 4 3]; 5 F evict 1 [4 3 5]; 4 hit [3 5 4]; 3 hit [5 4 3]; 2 F evict 5 [4 3 2]; 1 F evict 4 [3 2 1]; 5 F evict 3 [2 1 5]. **10 faults.**"
+    },
+    {
+     "q": "Describe an O(1) implementation of exact LRU for a cache of n entries.",
+     "hint": "Two data structures working together.",
+     "solution": "Use a hash map from key to node and a doubly linked list ordered by recency. On a hit, look up the node in the map and unlink and relink it at the head: O(1). On a miss with a full cache, remove the tail node and delete its key from the map, then insert the new node at the head and add it to the map: O(1). The list gives order, the map gives fast lookup."
+    },
+    {
+     "q": "A 3-frame LRU and a 4-frame LRU run the same string. At some touch, the 3-frame version hits. Can the 4-frame version fault on that touch? Justify.",
+     "hint": "Stack property.",
+     "solution": "No. LRU with n frames holds the n most recently used pages, and these are always among the n + 1 most recently used held with 4 frames. A page present with 3 frames is therefore present with 4, so the 4-frame version also hits."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What does LRU replacement assume about programs, and when is that assumption wrong?",
+     "a": "It assumes temporal locality: a page used recently will be used again soon, so the page unused for longest is the safest to evict. That holds for most code and data, which is why LRU usually lands close to Optimal. It is wrong for cyclic access larger than memory, for example a loop over 4 pages with 3 frames, where LRU faults on every touch, and for one-off sequential scans, which push out pages that are actually hot. Real caches add scan resistance, such as separate active and inactive lists."
+    },
+    {
+     "level": "intermediate",
+     "q": "Design an LRU cache with O(1) get and put.",
+     "a": "Combine a hash map with a doubly linked list. The map goes from key to list node; the list is ordered from most to least recently used. On get, look the key up, move its node to the head and return the value. On put, update and move to head if present; otherwise, if full, remove the tail node and its map entry, then insert the new node at the head. Every step is O(1). In many languages an insertion-ordered map gives the same behaviour in a few lines. The caveat is concurrency: a single list needs a lock, so heavily shared caches often shard."
+    },
+    {
+     "level": "senior",
+     "q": "Why don't operating systems implement exact LRU for page replacement?",
+     "a": "Exact LRU needs an update on every memory access, not just on faults, and memory is accessed billions of times per second. Doing that in software is impossible, and hardware that maintained a full recency order or timestamps per page would be large and slow. Instead the MMU sets a reference bit when a page is used, and the kernel samples and clears those bits periodically, as in clock or two-list schemes. That costs almost nothing per access and approximates LRU well. The caveat is coarse resolution: the bit says used since last scan, not when."
+    }
+   ],
+   "remember": [
+    "LRU evicts the page unused for the longest time.",
+    "On a hit, LRU moves the page to most recent; FIFO does not.",
+    "LRU has the stack property, so more frames never cost more faults.",
+    "Exact LRU is too costly per access, so kernels approximate it with reference bits.",
+    "A loop larger than memory makes LRU fault on every touch."
+   ]
+  },
+  "belady-anomaly": {
+   "first_principles": "For years designers took one rule for granted: **give a program more memory and it will fault less**. It is the reason people buy RAM. In 1969 Laszlo Belady and colleagues showed a reference string where FIFO with 4 frames faults **more** than with 3. The result mattered because it proved that fault counts are not automatically monotonic in memory size; whether they are depends on the policy.\n\nThat discovery forced a sharper question: which policies are safe? The answer is the **stack algorithms**, those whose resident set with n frames is always contained in the set with n + 1 frames. LRU and Optimal are stack algorithms; FIFO is not. Knowing this lets a designer predict behaviour across memory sizes from a single simulation, which is how cache sizing tools work.",
+   "intuition": "Think of two queues of different lengths at a cloakroom that both throw out the coat handed in first when full. Because the longer queue throws out coats at different moments, at some instant it may hold a set of coats that does **not** include a coat the shorter queue still has. If that coat's owner arrives right then, the short queue serves them and the long queue does not.\n\nLRU and Optimal never have this problem because their sets are nested like Russian dolls: the bigger memory holds everything the smaller one holds, plus more.",
+   "steps": [
+    "**The claim.** For a fixed reference string, let F(n) be the faults with n frames. Most people expect F(n + 1) to be at most F(n). Belady's anomaly is any case where F(n + 1) is greater than F(n).",
+    "**The classic string.** `1 2 3 4 1 2 5 1 2 3 4 5` under FIFO gives 9 faults with 3 frames and 10 with 4. The extra frame lets old pages 3 and 4 linger, so the queue order shifts and the hot pages 1 and 2 are evicted at the worst moment.",
+    "**The inclusion property.** Write S(n, t) for the set of pages resident at time t with n frames. A policy has the **stack property** if S(n, t) is a subset of S(n + 1, t) for every n and t. Then every hit with n frames is a hit with n + 1, so F(n + 1) cannot exceed F(n).",
+    "**Why LRU and OPT have it.** LRU keeps the n most recently used pages; the n most recent are always among the n + 1 most recent. OPT keeps the pages ranked by next use; again the top n are among the top n + 1. Each is defined by a **ranking** that does not depend on n.",
+    "**Why FIFO lacks it.** FIFO's ranking is load time, and load time depends on when faults happened, which depends on n. So the 4-frame queue can drop a page the 3-frame queue still holds. On the classic string, at touch 7 the 3-frame set is {1, 2, 5} and the 4-frame set is {2, 3, 4, 5}: page 1 is missing from the bigger memory, and touch 8 asks for 1."
+   ],
+   "examples": [
+    {
+     "title": "LRU on the same string",
+     "level": "basic",
+     "problem": "Count LRU faults on `1 2 3 4 1 2 5 1 2 3 4 5` with 3 and 4 frames. Does the anomaly appear?",
+     "solution": "With 3 frames (least recent left): 1 2 3 fault; 4 evicts 1; 1 evicts 2; 2 evicts 3; 5 evicts 4 -> [1 2 5]; 1, 2 hit -> [5 1 2]; 3 evicts 5; 4 evicts 1; 5 evicts 2. Total **10 faults**.\n\nWith 4 frames: 1 2 3 4 fault; 1, 2 hit -> [3 4 1 2]; 5 evicts 3; 1, 2 hit; 3 evicts 4; 4 evicts 5; 5 evicts 1. Total **8 faults**.\n\n10 then 8: more frames, fewer faults. LRU has the stack property, so no anomaly. Note that LRU's 10 with 3 frames is worse than FIFO's 9 on this string; the stack property is about consistency across sizes, not about being best at every size."
+    },
+    {
+     "title": "FIFO with 4 frames, step by step",
+     "level": "exam",
+     "problem": "Trace FIFO with 4 frames on `1 2 3 4 1 2 5 1 2 3 4 5` and show where the extra frame hurts.",
+     "solution": "Oldest on the left:\n\n| Touch | Frames | Result |\n|---|---|---|\n| 1 2 3 4 | 1 2 3 4 | 4 faults |\n| 1 2 | 1 2 3 4 | hits |\n| 5 | 2 3 4 5 | fault, 1 evicted |\n| 1 | 3 4 5 1 | fault, 2 evicted |\n| 2 | 4 5 1 2 | fault, 3 evicted |\n| 3 | 5 1 2 3 | fault, 4 evicted |\n| 4 | 1 2 3 4 | fault, 5 evicted |\n| 5 | 2 3 4 5 | fault, 1 evicted |\n\n**10 faults**, against 9 with 3 frames. With 4 frames, pages 1 and 2 are the oldest when 5 arrives, so they go first, and each later touch evicts exactly the page needed next: a run of six faults. The program confirms the counts for 1 to 5 frames.",
+     "code": {
+      "lang": "python",
+      "src": "def fifo(refs, n):\n    q, faults = [], 0\n    for p in refs:\n        if p not in q:\n            faults += 1\n            if len(q) == n:\n                q.pop(0)\n            q.append(p)\n    return faults\n\nrefs = [1, 2, 3, 4, 1, 2, 5, 1, 2, 3, 4, 5]\nprint([fifo(refs, n) for n in range(1, 6)])\n",
+      "output": "[12, 12, 9, 10, 5]"
+     }
+    },
+    {
+     "title": "Catching the moment inclusion breaks",
+     "level": "tricky",
+     "problem": "Find every touch on the classic string where FIFO's 3-frame resident set is not inside its 4-frame set, and say what happens next.",
+     "solution": "The program records both resident sets after each touch and prints the touches where inclusion fails.\n\nAt touch 7 (page 5) the 3-frame set is {1, 2, 5} and the 4-frame set is {2, 3, 4, 5}: page 1 is in the small memory only. Touch 8 asks for 1: a hit with 3 frames, a fault with 4. At touch 8 itself the sets are {1, 2, 5} and {1, 3, 4, 5}, so page 2 is now missing, and touch 9 asks for 2. At touch 11 the sets are {3, 4, 5} and {1, 2, 3, 4}: page 5 is missing, and touch 12 asks for 5.\n\nEach break in inclusion is followed by a touch of the missing page. That is the anomaly's mechanism, made visible.",
+     "code": {
+      "lang": "python",
+      "src": "def fifo_sets(refs, n):\n    q, sets = [], []\n    for p in refs:\n        if p not in q:\n            if len(q) == n:\n                q.pop(0)\n            q.append(p)\n        sets.append(set(q))\n    return sets\n\nrefs = [1, 2, 3, 4, 1, 2, 5, 1, 2, 3, 4, 5]\nsmall, big = fifo_sets(refs, 3), fifo_sets(refs, 4)\nfor t, (a, b) in enumerate(zip(small, big), start=1):\n    if not a <= b:\n        print(\"touch\", t, \"only in 3 frames:\", sorted(a - b), \"next touch:\", refs[t] if t < len(refs) else None)\n",
+      "output": "touch 7 only in 3 frames: [1] next touch: 1\ntouch 8 only in 3 frames: [2] next touch: 2\ntouch 11 only in 3 frames: [5] next touch: 5"
+     }
+    }
+   ],
+   "exam_angle": "The anomaly is asked as: **demonstrate** it (trace FIFO with 3 and 4 frames on the classic string: 9 and 10), **define** it in a sentence, **name which algorithms can show it** (FIFO and other non-stack policies; not LRU or Optimal), and **explain why** (stack or inclusion property).\n\nThe trap: a multiple-choice option that says \"LRU suffers from Belady's anomaly\", or one that says FIFO **always** gets worse with more frames. Both are false; for FIFO the anomaly is possible on some strings, not the rule. Have ready the string `1 2 3 4 1 2 5 1 2 3 4 5` and the numbers 9 and 10.",
+   "practice": [
+    {
+     "q": "In one sentence, what is Belady's anomaly?",
+     "hint": "More frames, more faults.",
+     "solution": "It is the situation where, for some reference string, a page replacement policy such as FIFO produces **more** page faults when given **more** frames."
+    },
+    {
+     "q": "Using the classic string, how many FIFO faults occur with 5 frames, and why?",
+     "hint": "How many distinct pages are there?",
+     "solution": "There are 5 distinct pages (1 to 5), so with 5 frames nothing is ever evicted. Only the 5 compulsory faults happen: **5 faults**."
+    },
+    {
+     "q": "Which of these can show Belady's anomaly: FIFO, LRU, Optimal, random replacement? Justify each.",
+     "hint": "Check which keep a ranking independent of n.",
+     "solution": "**FIFO: yes**, its ranking is load time, which depends on n. **LRU: no**, ranking by recency is independent of n, so it has the stack property. **Optimal: no**, ranking by next use is independent of n. **Random: yes**, it has no stack property, so on some strings and choices a larger memory can fault more."
+    },
+    {
+     "q": "FIFO, string `3 2 1 0 3 2 4 3 2 1 0 4`. Count faults with 3 and 4 frames.",
+     "hint": "It is the classic string with pages renamed.",
+     "solution": "Rename 3 to 1, 2 to 2, 1 to 3, 0 to 4, 4 to 5 and you get the classic string. So **9 faults with 3 frames and 10 with 4**: the anomaly again."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is Belady's anomaly and which page replacement policy is known for it?",
+     "a": "It is the case where adding frames increases page faults. FIFO is the classic example: on the string `1 2 3 4 1 2 5 1 2 3 4 5`, FIFO makes 9 faults with 3 frames and 10 with 4. It happens because FIFO ranks pages by load time, which depends on how many frames there are, so a bigger memory can be holding a worse set at a critical moment. It is rare on real workloads, but it shows that more memory is not automatically better for every policy."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is the stack property, and how does it rule out Belady's anomaly?",
+     "a": "A policy has the stack property if, at every point in a reference string, the pages it keeps with n frames are a subset of those it keeps with n + 1 frames. If that holds, every hit with the smaller memory is also a hit with the larger one, so the fault count cannot rise as memory grows. LRU and Optimal have it because they rank pages by recency or next use, rankings that do not depend on memory size. The useful consequence: one pass over a trace can give the fault count for every memory size, which is how miss-ratio curves are computed."
+    },
+    {
+     "level": "senior",
+     "q": "Does Belady's anomaly matter for sizing caches in real systems?",
+     "a": "Directly, rarely: production caches seldom use pure FIFO, and the anomaly needs specific access patterns. Indirectly, yes. It is why people prefer stack-like policies when they want predictable behaviour from adding memory, and why miss-ratio curves computed for LRU-like policies can be trusted for capacity planning. For a non-stack policy I would not assume monotonic gains; I would simulate the trace at each candidate size. The caveat is that many modern policies, such as some adaptive or segmented ones, are not strict stack algorithms either, so measurement beats assumption."
+    }
+   ],
+   "remember": [
+    "Belady's anomaly: more frames, more faults, under FIFO on some strings.",
+    "Classic string 1 2 3 4 1 2 5 1 2 3 4 5: FIFO gives 9 faults with 3 frames, 10 with 4.",
+    "Stack property: the set kept with n frames is inside the set kept with n + 1.",
+    "LRU and Optimal have the stack property, so they never show the anomaly."
+   ]
+  },
+  "clock-second-chance": {
+   "first_principles": "LRU is a good policy, but exact LRU needs an update on every memory access. Hardware designers would not pay for that, and software cannot see individual accesses at all. What hardware **could** afford was a single bit in each page-table entry, set by the MMU when the page is used. The question became: how much of LRU can you recover from one bit per page?\n\nThe answer was **second-chance**, and its efficient form, the **clock** algorithm. It starts from FIFO's cheap queue and uses the bit to skip pages that were used recently. The cost is a scan on each fault instead of work on each access, which is the right trade because faults are rare and accesses are constant. Variants of this design, with refinements, are still at the heart of page reclamation in mainstream kernels.",
+   "intuition": "Picture a night watchman doing rounds through a ring of offices. Each office has a light switch. Anyone who works in an office during the day turns its light on. When the building needs an office back, the watchman walks the ring: a lit office gets its light switched off and is left alone **this time**; the first dark office he meets is the one he reclaims.\n\nAn office used constantly will keep getting its light turned back on before he comes round again, so it survives. An office nobody visits stays dark and is taken.",
+   "steps": [
+    "**The reference bit.** Each page-table entry has a bit the MMU sets to 1 whenever the page is read or written. Software can read it and clear it to 0. It answers one question only: \"used since the bit was last cleared?\" It does not count uses or say when they happened.",
+    "**Second-chance as FIFO plus a bit.** Keep pages in load order. At a fault, look at the oldest page. If its bit is 0, evict it. If its bit is 1, clear the bit and move the page to the back as if it had just arrived: its second chance. Repeat until a page with bit 0 is found.",
+    "**Clock: the same rule without moving pages.** Arrange the frames in a circle and keep a **hand** pointing at one. Instead of moving a page to the back, advance the hand past it. On a fault: while the page under the hand has bit 1, clear it and advance; when a bit-0 page is found, evict it, load the new page there with bit 1, and advance the hand.",
+    "**On a hit.** The hardware sets the bit to 1. The kernel does nothing; the hand does not move. This is what makes the scheme cheap: zero software work on the common path.",
+    "**Worst case.** If every bit is 1, the hand clears all of them in one full lap and evicts the page it started on. Then clock behaves like FIFO. So clock never needs more than one lap plus one step to find a victim.",
+    "**Enhanced clock.** Add the **dirty bit** (modified) and rank pages by the pair (reference, dirty): (0, 0) not used and clean is the best victim; (0, 1) not used but dirty needs a write-back; (1, 0) used recently; (1, 1) used and dirty is the worst. The hand looks for the lowest class first, which saves write-backs."
+   ],
+   "examples": [
+    {
+     "title": "A clock trace with a full lap",
+     "level": "basic",
+     "problem": "Run clock with 3 frames on `1 2 3 2 4 1 5`. New pages get bit 1; the hand starts at frame 0 and advances after each load. Count faults.",
+     "solution": "| Touch | Frames | Bits | Hand after | Result |\n|---|---|---|---|---|\n| 1 | 1 - - | 1 0 0 | 1 | fault |\n| 2 | 1 2 - | 1 1 0 | 2 | fault |\n| 3 | 1 2 3 | 1 1 1 | 0 | fault |\n| 2 | 1 2 3 | 1 1 1 | 0 | hit (bit already 1) |\n| 4 | 4 2 3 | 1 0 0 | 1 | fault: all bits 1, a full lap clears them, evict 1 |\n| 1 | 4 1 3 | 1 1 0 | 2 | fault: page 2 has bit 0, evict 2 |\n| 5 | 4 1 5 | 1 1 1 | 0 | fault: page 3 has bit 0, evict 3 |\n\n**6 faults.** Note touch 6: page 2 was used at touch 4 but its bit was cleared during the lap, so it lost its protection. One bit records **use since the last pass**, nothing finer."
+    },
+    {
+     "title": "Clock against FIFO and LRU",
+     "level": "exam",
+     "problem": "On `7 0 1 2 0 3 0 4 2 3 0 3 2 1 2 0 1 7 0 1` with 3 frames, FIFO gives 15 and LRU 12. Where does clock land?",
+     "solution": "The program simulates clock with the rules above. It reports **14 faults** with 3 frames and **9** with 4.\n\nSo clock sits between FIFO and LRU on this string, closer to FIFO at 3 frames. With very few frames, bits get set again almost as fast as the hand clears them, so most pages look recently used and clock decays toward FIFO. With more frames the hand moves more slowly relative to uses, the bit carries more information, and clock gains: at 4 frames it makes 9 faults against FIFO's 10 and LRU's 8.",
+     "code": {
+      "lang": "python",
+      "src": "def clock(refs, n):\n    pages, bits, hand, faults = [None] * n, [0] * n, 0, 0\n    for p in refs:\n        if p in pages:\n            bits[pages.index(p)] = 1\n            continue\n        faults += 1\n        while pages[hand] is not None and bits[hand] == 1:\n            bits[hand] = 0\n            hand = (hand + 1) % n\n        pages[hand], bits[hand] = p, 1\n        hand = (hand + 1) % n\n    return faults\n\nrefs = [7, 0, 1, 2, 0, 3, 0, 4, 2, 3, 0, 3, 2, 1, 2, 0, 1, 7, 0, 1]\nprint(\"clock 3 frames:\", clock(refs, 3))\nprint(\"clock 4 frames:\", clock(refs, 4))\n",
+      "output": "clock 3 frames: 14\nclock 4 frames: 9"
+     }
+    },
+    {
+     "title": "Enhanced clock picks by class",
+     "level": "tricky",
+     "problem": "Four frames hold pages with (reference, dirty) bits: A (1, 1), B (0, 1), C (1, 0), D (0, 1). The hand is at A. Which page does enhanced clock evict, and why not C, the only clean page?",
+     "solution": "Enhanced clock first sweeps for class (0, 0), a page neither used nor modified. None exists: A is (1, 1), B is (0, 1), C is (1, 0), D is (0, 1).\n\nIt then looks for class (0, 1): unused but dirty. Scanning from the hand, A is (1, 1), B is (0, 1): **B is the victim**, and it must be written back before its frame is reused.\n\nThe trap is to expect C, because C is clean. C was used recently (reference 1), and recency outranks cleanliness: a recently used page is likely to be needed again, and that fault would cost a read anyway. The program sorts by class with ties broken by hand order.",
+     "code": {
+      "lang": "python",
+      "src": "pages = [\"A\", \"B\", \"C\", \"D\"]\nref = [1, 0, 1, 0]\ndirty = [1, 1, 0, 1]\nhand = 0\norder = [(hand + i) % 4 for i in range(4)]\nbest = min(order, key=lambda i: (ref[i], dirty[i], order.index(i)))\nprint(\"classes:\", [(pages[i], ref[i], dirty[i]) for i in range(4)])\nprint(\"victim:\", pages[best])\n",
+      "output": "classes: [('A', 1, 1), ('B', 0, 1), ('C', 1, 0), ('D', 0, 1)]\nvictim: B"
+     }
+    }
+   ],
+   "exam_angle": "Expect a **clock trace**: frames in a circle, a hand position, reference bits, and a string; give the faults and the final hand position and bits. State your conventions (new page gets bit 1, hand advances after loading) at the top of the answer, since examiners accept either convention if it is stated and applied consistently. Other forms: **why clock instead of LRU** (one bit per page, work only on faults), **what happens when all bits are 1** (one full lap, then FIFO's choice), and **the enhanced clock classes** in order (0,0), (0,1), (1,0), (1,1).\n\nThe trap: forgetting to clear bits as the hand passes, or moving the hand on a hit.",
+   "practice": [
+    {
+     "q": "Frames hold P Q R S with reference bits 0 1 1 0, hand at Q. A fault occurs. Which page is evicted and where is the hand afterwards?",
+     "hint": "Start at the hand, clear 1s, stop at the first 0.",
+     "solution": "Q has bit 1: clear, advance. R has bit 1: clear, advance. S has bit 0: **evict S**, load the new page there with bit 1, and advance the hand to **P**. Bits are now P 0, Q 0, R 0, new 1."
+    },
+    {
+     "q": "With 4 frames all holding bit 1 and the hand at frame 2, which frame is chosen at a fault?",
+     "hint": "One full lap.",
+     "solution": "The hand clears frames 2, 3, 0 and 1, returns to frame 2, whose bit is now 0, and **evicts frame 2**: the page under the hand at the start. This is FIFO's choice."
+    },
+    {
+     "q": "Run clock with 2 frames on `1 2 1 3 1 3`. Count faults.",
+     "hint": "Track hand and bits carefully after the hit on 1.",
+     "solution": "1 F frame 0 bit 1, hand 1. 2 F frame 1 bit 1, hand 0. 1 hit (bit stays 1). 3 F: frame 0 bit 1, clear, hand 1; frame 1 bit 1, clear, hand 0; frame 0 bit 0: evict 1, load 3 bit 1, hand 1. 1 F: frame 1 (page 2) bit 0: evict 2, load 1, hand 0. 3 hit. **4 faults.**"
+    },
+    {
+     "q": "Explain why clock with very few frames behaves almost like FIFO.",
+     "hint": "How often does each bit get set between passes?",
+     "solution": "With few frames, the hand comes round quickly, and most resident pages have been used since its last visit, so nearly all bits are 1. The hand then clears a full lap and evicts the page it started on, which is the oldest in its circular order. When every page looks recently used, the bit carries no information and the choice reduces to FIFO."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How does the clock page replacement algorithm work?",
+     "a": "Frames are arranged in a circle with a hand pointing at one. Each page has a reference bit that hardware sets when the page is used. On a fault, the kernel looks at the page under the hand: if its bit is 1, it clears it and moves on; if 0, it evicts that page, loads the new one there with bit 1 and advances. On a hit the kernel does nothing. It approximates LRU with one bit per page and no work per access. Worst case, every bit is 1, and after one lap it acts like FIFO."
+    },
+    {
+     "level": "intermediate",
+     "q": "What does the dirty bit add to the clock algorithm?",
+     "a": "It lets the hand prefer victims that need no write-back. Pages fall into four classes by (referenced, modified): (0, 0) is ideal, (0, 1) unused but must be written first, (1, 0) recently used but clean, (1, 1) used and dirty. The enhanced clock scans for the lowest class, sometimes in several passes. This reduces write I/O on the fault path, which can halve the cost of a fault. The caveat is extra scanning, and that background writeback usually cleans dirty pages ahead of time, which keeps class (0, 0) populated."
+    },
+    {
+     "level": "senior",
+     "q": "How do real kernels approximate LRU at scale, beyond a single clock hand?",
+     "a": "Many kernels keep two or more lists, such as active and inactive. New pages start inactive; a page referenced again while inactive is promoted to active. Reclaim scans the inactive list's tail with clock-like logic, checking and clearing reference bits, and demotes the active list's tail when inactive gets too small. That makes them resistant to one-off scans, which only touch inactive pages. Some designs add more generations and sample bits in batches. The caveat is tuning: list ratios and scan rates matter, and workloads with large scans or cgroup limits can still mislead the heuristics."
+    }
+   ],
+   "remember": [
+    "Clock is FIFO plus a reference bit: a set bit buys the page one more lap.",
+    "The hand clears 1s as it passes and evicts the first 0 it finds.",
+    "If every bit is 1, clock does one full lap and acts like FIFO.",
+    "Enhanced clock prefers unused and clean pages: class (0, 0) first."
+   ]
+  },
+  "thrashing": {
+   "first_principles": "Multiprogramming keeps the CPU busy: while one process waits for disk, another runs. Early time-sharing systems pushed this further, loading more and more processes to raise CPU utilisation. Then something strange was observed: past a certain point, adding one more process made utilisation **collapse**, and the machine spent nearly all its time paging.\n\nThat collapse is **thrashing**. It happens when the pages the running processes actively need add up to more than RAM, so each process keeps stealing frames from the others. A naive scheduler made it worse: seeing an idle CPU, it admitted more work. Understanding thrashing led to the working set model and load control, and it is still the reason servers set memory limits and why a box that starts swapping heavily becomes unresponsive.",
+   "intuition": "Draw CPU utilisation against the number of processes. At first the curve climbs: more processes, more overlap of computation with I/O. Then it reaches a peak and falls off a cliff. Left of the peak, processes fit; right of it, they do not.\n\nOn the cliff, each process is like a cook in a tiny shared kitchen who must keep putting away other cooks' ingredients to get to their own. Every cook spends the day fetching from the cellar. The kitchen is busy; no food comes out.",
+   "steps": [
+    "**Each process has a minimum.** At any phase a process uses a group of pages repeatedly, its locality. If it holds those frames, it faults rarely. If it holds fewer, it faults on almost every few instructions.",
+    "**Global competition.** With global replacement, a faulting process can take a frame from any other process. If total demand exceeds RAM, the victim is often a page another process needs right now, which makes that process fault and take a frame from a third.",
+    "**The feedback loop.** Every process ends up waiting on the paging disk. CPU utilisation drops. A scheduler that admits work when the CPU looks idle starts another process, which raises demand further. Utilisation drops again.",
+    "**The symptoms.** High page-fault rate, a saturated swap device, low user CPU, high I/O wait, run queues full of blocked processes, and interactive response measured in seconds. On a typical server, `vmstat 1` shows large `si` and `so` (swap in, swap out) columns and a high `wa` (I/O wait) value.",
+    "**The cures.** Reduce demand or add supply: suspend or kill processes (load shedding), add RAM, cap each process or container's memory so one cannot starve others, use local replacement so a process only evicts its own pages, and fix the program's locality (smaller data structures, better access order).",
+    "**Prevention.** The working set model admits a process only if its working set fits; page-fault frequency control gives frames to processes faulting too often and takes them from those faulting rarely. Both aim to keep the system left of the peak."
+   ],
+   "examples": [
+    {
+     "title": "Does the demand fit?",
+     "level": "basic",
+     "problem": "A machine has 120 frames. Processes A, B, C and D need 30, 50, 25 and 40 frames to run without heavy faulting. Can all four run? If not, which single process would you suspend to stop thrashing while keeping the most work running?",
+     "solution": "Total need: `30 + 50 + 25 + 40 = 145` frames, more than 120. All four cannot run without thrashing.\n\nSuspending one process must bring the total to 120 or less, so the suspended process must need at least `145 - 120 = 25` frames. Every process qualifies. To keep the most work running, suspend the **smallest** that is enough: **C** (25 frames), leaving `30 + 50 + 40 = 120`, an exact fit. In practice you would leave a margin, so suspending B (50) and leaving 95 frames for three processes is the safer choice if their needs grow."
+    },
+    {
+     "title": "How much useful time is left?",
+     "level": "exam",
+     "problem": "Memory access is 100 ns and a fault takes 10 ms. When processes fit, the fault rate is 1 in 1,000,000. When the system thrashes, it rises to 1 in 1,000. Compute the effective access time in both cases and the fraction of time spent on real memory work.",
+     "solution": "10 ms = 10,000,000 ns.\n\nFitting: `EAT = (1 - 0.000001) x 100 + 0.000001 x 10,000,000 = 99.9999 + 10 = 110 ns`. Useful fraction `100 / 110 = 0.909`, about **91 percent**.\n\nThrashing: `EAT = 0.999 x 100 + 0.001 x 10,000,000 = 99.9 + 10,000 = 10,099.9 ns`. Useful fraction `100 / 10,099.9 = 0.0099`, under **1 percent**.\n\nA thousandfold rise in fault rate makes each memory access about 92 times slower. That is why a thrashing server feels frozen.",
+     "code": {
+      "lang": "python",
+      "src": "m, s = 100, 10_000_000\nfor name, p in ((\"fits\", 1e-6), (\"thrashing\", 1e-3)):\n    eat = (1 - p) * m + p * s\n    print(f\"{name}: EAT {eat:.1f} ns, useful {m / eat:.1%}\")\n",
+      "output": "fits: EAT 110.0 ns, useful 90.9%\nthrashing: EAT 10099.9 ns, useful 1.0%"
+     }
+    },
+    {
+     "title": "Reading the symptoms",
+     "level": "tricky",
+     "problem": "Two servers both feel slow. Server X: user CPU 95 percent, I/O wait 1 percent, swap in and out 0, page faults normal. Server Y: user CPU 6 percent, I/O wait 70 percent, swap in 4,000 pages/s, swap out 3,500 pages/s, 40 processes blocked. Which is thrashing, and what would you do for each?",
+     "solution": "**Server Y is thrashing.** Low user CPU with high I/O wait means processes are blocked, and heavy swap in **and** swap out at the same time means pages are being evicted and fetched back continuously. The fix is to reduce memory demand: stop or limit the biggest consumers, cap memory per service, then add RAM if the load is legitimate.\n\n**Server X is CPU-bound**, not thrashing: the CPU is fully used on real work, and there is no paging. More processes or memory will not help; it needs faster code, more cores or less load.\n\nThe trap is to treat any slow server the same way. Low CPU is a sign of thrashing only when it comes with heavy paging; on its own it may be an idle box."
+    }
+   ],
+   "exam_angle": "Typical forms: **define thrashing** and its cause (total active demand exceeds RAM); **sketch CPU utilisation against degree of multiprogramming** and mark where thrashing begins; **explain why the OS makes it worse** (it sees low CPU use and admits more processes); and **list remedies** (reduce multiprogramming, working set, page-fault frequency, local replacement, more RAM).\n\nThe trap is a multiple-choice option such as \"increase the degree of multiprogramming\" or \"use a faster CPU\" as a cure. Both are wrong. Have ready: thrashing shows as **high paging and low CPU use together**.",
+   "practice": [
+    {
+     "q": "In one line, what causes thrashing?",
+     "hint": "Compare total need with RAM.",
+     "solution": "The pages that the running processes actively need add up to more than the available frames, so they keep evicting each other's pages."
+    },
+    {
+     "q": "100 frames, each process needs 30 frames. What is the largest number of processes that can run without thrashing?",
+     "hint": "Integer division.",
+     "solution": "`100 / 30 = 3.33`, so **3 processes** (90 frames). A fourth would raise the need to 120."
+    },
+    {
+     "q": "Why does local replacement limit the damage of one badly behaved process?",
+     "hint": "Whose frames can it take?",
+     "solution": "With local replacement, a faulting process may only evict its own pages. A process whose need exceeds its allocation thrashes by itself, but it cannot steal frames from well-behaved processes, so they keep running normally. With global replacement its faults spread to everyone."
+    },
+    {
+     "q": "With m = 100 ns and s = 8 ms, what fault rate makes useful memory time exactly 50 percent?",
+     "hint": "Useful fraction = m / EAT; set EAT = 200 ns.",
+     "solution": "Need EAT = 200 ns: `200 = 100 + p x (8,000,000 - 100)`, so `p = 100 / 7,999,900 = 0.0000125`, about **1 fault per 80,000 accesses**."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is thrashing and how would you recognise it on a server?",
+     "a": "Thrashing is when the system spends most of its time moving pages between RAM and swap rather than running programs, because the memory the active processes need exceeds RAM. You recognise it by heavy swap-in and swap-out together, a high major page-fault rate, low user CPU, high I/O wait, many blocked processes and very slow response. A tool such as `vmstat 1` shows it in the swap and wait columns. The caveat: some swap use is normal on idle pages; thrashing is sustained traffic in both directions while the machine is busy."
+    },
+    {
+     "level": "intermediate",
+     "q": "A server is thrashing right now. What do you do in the first five minutes?",
+     "a": "First stop the bleeding: find the biggest memory consumers by resident size and either stop a non-critical one or reduce its workers, because demand must drop below RAM before anything recovers. If the service runs in containers, confirm whether a memory limit or a leak is involved. Then check whether the cause is a new deploy, a traffic spike or a leak, using memory over time. Afterwards, set memory limits per service, alert on swap activity, and size the box for real peak working sets. Adding RAM is a valid fix, but only after confirming it is not a leak."
+    },
+    {
+     "level": "senior",
+     "q": "Why can disabling swap make thrashing-like stalls go away but cause a different failure?",
+     "a": "Without swap, anonymous memory cannot be paged out, so the kernel can only reclaim file-backed pages such as program code and cache. Under pressure it may still thrash on those, re-reading executables from disk. When even that fails, the out-of-memory killer terminates a process. So disabling swap turns slow degradation into abrupt kills. Some teams prefer that, since a killed and restarted service beats a frozen one, especially with orchestration. Others keep a small swap with low swappiness. The right answer depends on whether latency or availability matters more, and memory limits are needed either way."
+    }
+   ],
+   "remember": [
+    "Thrashing: total active page demand exceeds RAM, so processes keep evicting each other.",
+    "Signature: heavy paging plus low CPU use and high I/O wait.",
+    "Adding processes makes it worse; removing processes or adding RAM cures it.",
+    "Working set and page-fault frequency control keep a system out of thrashing."
+   ]
+  },
+  "working-set": {
+   "first_principles": "Thrashing showed that a process needs a minimum number of frames, but how many? A fixed share per process wastes memory on small programs and starves large ones, and the right amount changes as a program moves through phases: start-up, main loop, report generation.\n\nIn 1968 Peter Denning proposed measuring it directly. The **working set** is the set of distinct pages a process touched in its most recent window of references. It is an estimate of the locality the process is in now. If the OS keeps every running process's working set resident and admits a process only when its working set fits, the system cannot thrash. The cost is measurement: tracking exact windows is expensive, so real systems approximate it with reference-bit sampling or by watching fault rates.",
+   "intuition": "Think of a carpenter's workbench. Over a day the full toolbox holds a hundred tools, but in any half hour only a handful are in use: for framing, a saw, a hammer and a square; later, for finishing, sandpaper and a chisel. The tools used in the last half hour are the working set. Keep those on the bench and the carpenter rarely walks to the toolbox.\n\nThe window length is the \"half hour\": too short and you put away a tool you were about to pick up; too long and the bench fills with tools from the previous job.",
+   "steps": [
+    "**Definition.** Fix a window size delta. At time t, the working set WS(t, delta) is the set of distinct pages referenced in the last delta references, from t - delta + 1 to t. Its size is the **working-set size** WSS. Repeated touches of one page count once.",
+    "**Locality makes it stable.** While a process stays in one phase, WSS stays roughly constant. At a phase change, the window briefly holds pages from both phases, WSS spikes, then settles at the new phase's size.",
+    "**Total demand.** Add the WSS of every running process: `D = sum of WSS_i`. If D is at most the number of frames m, every process can hold its locality. If D exceeds m, thrashing is coming.",
+    "**The policy.** If D exceeds m, suspend a process (swap it out completely) and give its frames to the rest. If D is well below m, admit another process. Pages that leave a process's working set can be reclaimed. This controls the degree of multiprogramming from measured need rather than from CPU use.",
+    "**Approximation.** Exact windows require recording every reference. Instead, a timer interrupt every so often copies and clears each page's reference bit; pages with a recent set bit are treated as in the working set. Coarser, but cheap.",
+    "**Page-fault frequency (PFF).** A simpler control works from the symptom: measure each process's fault rate. Above an upper threshold, give it frames; below a lower threshold, take frames away; if frames run out, suspend a process. It targets an acceptable fault rate directly."
+   ],
+   "examples": [
+    {
+     "title": "Working sets on a short string",
+     "level": "basic",
+     "problem": "Reference string `1 2 3 1 2 4 4 4 5 1`, window delta = 4. Find the working set after touch 6, touch 8 and touch 10.",
+     "solution": "Take the last 4 touches each time:\n\n- After touch 6, touches 3 to 6 are `3 1 2 4`: WS = {1, 2, 3, 4}, WSS = 4.\n- After touch 8, touches 5 to 8 are `2 4 4 4`: WS = {2, 4}, WSS = 2.\n- After touch 10, touches 7 to 10 are `4 4 5 1`: WS = {1, 4, 5}, WSS = 3.\n\nThe size falls from 4 to 2 while the program stays on page 4 and rises again as it moves on. A process with 3 frames would be fine at touch 8 but short of frames at touch 6."
+    },
+    {
+     "title": "Admission decision from working-set sizes",
+     "level": "exam",
+     "problem": "RAM has 100 frames. Running processes have WSS 30, 45 and 40. A fourth process with WSS 20 asks to start. What does the working-set policy do now, and what if the third process's WSS drops to 15?",
+     "solution": "Current demand: `30 + 45 + 40 = 115`, already above 100. The policy must **suspend** a process now, and certainly not admit the new one. Suspending the 30-frame process gives `45 + 40 = 85`, leaving 15 free; the 20-frame newcomer still does not fit, so it waits.\n\nIf the third drops to 15: `30 + 45 + 15 = 90`. Now all three fit with 10 spare, but adding the newcomer gives 110, over 100. It **still waits**. Only when D + 20 is at most 100, that is D at most 80, can it start.\n\nThe rule in one line: admit if `D + WSS_new <= m`; suspend while `D > m`."
+    },
+    {
+     "title": "The window decides the answer",
+     "level": "tricky",
+     "problem": "For the guide's string `2 6 1 5 7 7 7 7 5 1 6 2 3 4 1 2 3 4 4 4 3 4 3 4 4 4`, compute the working set after touch 17 with windows of 2, 5, 10 and 17.",
+     "solution": "Touch 17 is the 17th entry, page 3. The program slices the last delta touches and counts distinct pages:\n\n- delta 2: touches 16 and 17 are `2 3`: WSS 2.\n- delta 5: touches 13 to 17 are `3 4 1 2 3`: WSS 4.\n- delta 10: touches 8 to 17 include pages 7, 5, 1, 6, 2, 3, 4: WSS 7.\n- delta 17: every page so far: WSS 7.\n\nWith delta 2 the estimate misses pages 1 and 4 of the current loop; page 4 is needed at the very next touch, so the process would fault. With delta 10 it drags in pages 5, 6 and 7 from the previous phase, wasting 3 frames. Delta 5 matches the current loop over {1, 2, 3, 4}.",
+     "code": {
+      "lang": "python",
+      "src": "refs = [2, 6, 1, 5, 7, 7, 7, 7, 5, 1, 6, 2, 3, 4, 1, 2, 3, 4, 4, 4, 3, 4, 3, 4, 4, 4]\nt = 17\nfor delta in (2, 5, 10, 17):\n    ws = sorted(set(refs[t - delta:t]))\n    print(\"delta\", delta, \"WS\", ws, \"WSS\", len(ws))\n",
+      "output": "delta 2 WS [2, 3] WSS 2\ndelta 5 WS [1, 2, 3, 4] WSS 4\ndelta 10 WS [1, 2, 3, 4, 5, 6, 7] WSS 7\ndelta 17 WS [1, 2, 3, 4, 5, 6, 7] WSS 7"
+     }
+    }
+   ],
+   "exam_angle": "Examiners give a reference string and a window and ask for the **working set at a given time**; the usual slip is an off-by-one in the window (include the current touch and the delta minus 1 before it). They also ask what the OS does when **the sum of working-set sizes exceeds the frames** (suspend a process), how **delta** affects the estimate (too small misses pages, too large spans phases), and how **page-fault frequency** differs (it acts on fault rate with upper and lower thresholds).\n\nHave ready the inequality `D = sum WSS_i <= m`, and the fact that the working set is about **recent** references, not all pages ever used.",
+   "practice": [
+    {
+     "q": "String `5 5 6 7 5 6 8`, delta = 3. What is the working set after touch 7?",
+     "hint": "Take touches 5, 6 and 7.",
+     "solution": "Touches 5 to 7 are `5 6 8`: WS = **{5, 6, 8}**, WSS = 3."
+    },
+    {
+     "q": "Four processes have WSS 25, 35, 20 and 30 and RAM has 100 frames. Is the system at risk of thrashing?",
+     "hint": "Sum and compare.",
+     "solution": "`25 + 35 + 20 + 30 = 110`, more than 100. **Yes**: the working-set policy would suspend one process, for example the 20-frame one, leaving 90."
+    },
+    {
+     "q": "A process's fault rate is 25 per second. The PFF thresholds are 2 and 20 per second. What happens? What if it were 1 per second?",
+     "hint": "Above upper: give frames; below lower: take frames.",
+     "solution": "25 is above the upper threshold 20, so the OS **gives it more frames** (suspending another process if none are free). At 1 per second, below the lower threshold 2, the OS **takes frames away** for others."
+    },
+    {
+     "q": "Why does the working-set size spike briefly at a phase change, even when both phases are small?",
+     "hint": "What does the window contain at that moment?",
+     "solution": "Right after the change, the window still holds pages from the old phase while new pages are added. For up to delta references both localities are counted, so WSS is roughly their sum before the old pages slide out. An allocator reacting instantly to that spike would over-allocate; smoothing or PFF avoids it."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is a process's working set?",
+     "a": "It is the set of distinct pages the process referenced in its most recent window of delta references. It estimates the memory the process needs right now to run without frequent faults. For example, on the string `3 4 1 2 3` with a window of 5, the working set is {1, 2, 3, 4}, size 4. It shrinks and grows as the program moves between phases. The caveat is that it depends on delta: too small misses pages about to be reused, too large includes pages from an old phase."
+    },
+    {
+     "level": "intermediate",
+     "q": "How does the working-set model prevent thrashing?",
+     "a": "It controls how many processes are active using measured need. The OS sums the working-set sizes of the running processes; if the sum exceeds physical frames, it suspends one and redistributes its frames; if there is room, it admits another. Each active process can then hold its current locality, so faults stay rare. For example, with 100 frames and working sets of 30, 45 and 40, the sum is 115, so one is suspended. The caveat is cost: exact windows are too expensive, so systems estimate with periodically sampled reference bits."
+    },
+    {
+     "level": "senior",
+     "q": "Compare working-set control with page-fault frequency control.",
+     "a": "Working-set control estimates each process's needed pages and keeps the sum within RAM; page-fault frequency control watches the result, each process's fault rate, and adjusts allocations to keep it between two thresholds. PFF is simpler and cheaper because it only needs fault counts, and it adapts directly to what matters. Working set is more predictive at admission time. Both need a policy for suspending processes when memory runs out. In modern systems the ideas show up as memory pressure signals and per-group limits rather than textbook algorithms, so tuning thresholds and limits is where the real work lies."
+    }
+   ],
+   "remember": [
+    "Working set: distinct pages touched in the last delta references.",
+    "If the sum of working-set sizes exceeds RAM, suspend a process.",
+    "Too small a window misses pages; too large a window spans old phases.",
+    "Page-fault frequency control adjusts frames to keep fault rates between two limits."
+   ]
+  }
+ }
+}

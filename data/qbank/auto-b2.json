@@ -1,0 +1,988 @@
+[
+ {
+  "id": "auto-b2-001",
+  "domain": "auto",
+  "subtopic": "auto.scripting",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Inside a bash script called as ./load.sh 'Q1 sales.csv' notes.txt, what does a quoted \"$@\" expand to?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Two words, 'Q1 sales.csv' and 'notes.txt', with the space inside the first name kept",
+   "One word, 'Q1 sales.csv notes.txt', made by joining all the arguments with a single space",
+   "Three words, 'Q1', 'sales.csv' and 'notes.txt', after splitting on the blanks",
+   "One word, 'Q1 sales.csv', since the remaining arguments must be read with shift"
+  ],
+  "correct_index": 0,
+  "explanation": "\"$@\" expands to every positional parameter as its own word, exactly as passed, so a name containing a space survives. Joining everything into one word is what \"$*\" does, and splitting on blanks is what happens when $@ is left unquoted. shift only moves the parameters along; it is not needed to reach them.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-002",
+  "domain": "auto",
+  "subtopic": "auto.scripting",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Which statement about set -e (errexit) in bash is accurate?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "It makes bash rerun a failed command once and exit only if the second attempt fails too",
+   "It stops the script when any stage of a pipeline fails, even when pipefail is not set",
+   "It ignores a failing command that is used as an if test or that comes before && or ||",
+   "It stops the script when an unset variable is expanded, in addition to stopping on failures"
+  ],
+  "correct_index": 2,
+  "explanation": "errexit deliberately ignores failures whose status is being tested: an if or while condition, or any command before the last one in an && / || list. Without pipefail a pipeline's status is that of its last command, so earlier stages can fail unnoticed. Bash never retries a command by itself, and stopping on unset variables is set -u, not set -e.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-003",
+  "domain": "auto",
+  "subtopic": "auto.scripting",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print?",
+  "code_snippet": "count=0\nprintf 'a\\nb\\nc\\n' | while read -r line; do\n  count=$((count + 1))\ndone\necho \"count=$count\"\n",
+  "code_lang": "bash",
+  "options": [
+   "count=3",
+   "count=0",
+   "count=2",
+   "count="
+  ],
+  "correct_index": 1,
+  "explanation": "Each part of a pipeline runs in its own subshell, so the while loop increments a copy of count that disappears when the pipe ends. The parent shell still holds 0. Feeding the loop with a redirection or process substitution (done < file, or done < <(cmd)) keeps it in the current shell.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "count=0\n"
+  }
+ },
+ {
+  "id": "auto-b2-004",
+  "domain": "auto",
+  "subtopic": "auto.scripting",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print? (Each echo is one line; lines are shown here separated by ' | '.)",
+  "code_snippet": "f=\"/data/in/report.final.csv\"\necho \"${f##*/}\"\necho \"${f%.*}\"\necho \"${f%%.*}\"\n",
+  "code_lang": "bash",
+  "options": [
+   "report.final.csv | /data/in/report | /data/in/report.final",
+   "data/in/report.final.csv | /data/in/report.final | /data/in/report",
+   "report.final.csv | report.final | report",
+   "report.final.csv | /data/in/report.final | /data/in/report"
+  ],
+  "correct_index": 3,
+  "explanation": "${f##*/} removes the longest prefix matching */, leaving the file name. ${f%.*} removes the shortest suffix matching .*, so only .csv goes, while ${f%%.*} removes the longest such suffix, from the first dot onwards. One # or % means shortest match and a doubled one means longest; none of these suffix forms touch the directory part.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "report.final.csv\n/data/in/report.final\n/data/in/report\n"
+  }
+ },
+ {
+  "id": "auto-b2-005",
+  "domain": "auto",
+  "subtopic": "auto.scripting",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A cleanup job should compress every .log file under /var/app older than a week. It fails with 'gzip: /var/app/Q3: No such file or directory' and 'gzip: summary.log: No such file or directory'. What is the root cause and the best fix?",
+  "code_snippet": "#!/bin/bash\nfind /var/app -name '*.log' -mtime +7 | xargs gzip\n",
+  "code_lang": "bash",
+  "options": [
+   "xargs splits input on blanks, so the name breaks in two; use find -print0 with xargs -0",
+   "The -name pattern must be left unquoted so the shell expands *.log before find starts",
+   "gzip accepts only one file per call, so xargs needs -n 1 to pass the names one at a time",
+   "Pass the list as one argument instead: gzip \"$(find /var/app -name '*.log' -mtime +7)\""
+  ],
+  "correct_index": 0,
+  "explanation": "By default xargs treats blanks and newlines as separators, so 'Q3 summary.log' arrives as two arguments. NUL-separated output (find -print0 | xargs -0), or find -exec gzip {} +, keeps every name intact. gzip happily takes many files, an unquoted pattern would be expanded in the current directory instead of by find, and one quoted argument would glue all names into a single bogus path.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-006",
+  "domain": "auto",
+  "subtopic": "auto.scripting",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "When the feed endpoint is down, this job still prints 'feed refreshed' and leaves a blank /srv/feeds/prices.json, despite set -euo pipefail. What is the root cause and fix?",
+  "code_snippet": "#!/bin/bash\nset -euo pipefail\n\nfetch() {\n  local body=$(curl -fsS \"$1\")\n  echo \"$body\" > /srv/feeds/prices.json\n}\n\nfetch \"https://feeds.example.com/prices\"\necho \"feed refreshed\"\n",
+  "code_lang": "bash",
+  "options": [
+   "The -f flag makes curl exit with 0 on HTTP errors, so drop the -f flag to have failures reported",
+   "local returns its own status, hiding the substitution's; declare the variable, then assign",
+   "set -e does not apply inside functions, so every function call needs its own || exit 1",
+   "pipefail covers only pipelines, so command substitutions need set -o errtrace to fail"
+  ],
+  "correct_index": 1,
+  "explanation": "The status of local body=$(...) is the status of the local builtin, which succeeds, so errexit never sees curl's failure. Writing local body on one line and body=$(curl ...) on the next lets the failed substitution stop the script. curl -f is what makes HTTP errors fail, errexit does apply inside functions called normally, and errtrace only controls ERR traps.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-007",
+  "domain": "auto",
+  "subtopic": "auto.scripting",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A 400-line bash script now parses JSON with sed, does date arithmetic across time zones and retries HTTP calls. Most of its recent bugs came from quoting and parsing. What is the best direction?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Add more sed expressions, one for each JSON shape seen so far, with a comment for each",
+   "Squeeze the logic into a few long awk one-liners so that there are fewer lines to quote",
+   "Turn off set -e so that a parsing failure no longer stops all of the remaining steps of the job",
+   "Move the logic to Python with real JSON, date and retry libraries; keep shell as thin glue"
+  ],
+  "correct_index": 3,
+  "explanation": "Shell is good at running programs and wiring them together, but it has no data types, so structured parsing, time-zone maths and retry logic become fragile string handling. A general-purpose language with tested libraries removes whole classes of quoting bugs. More sed rules or denser awk keep the same weakness, and disabling errexit hides failures instead of fixing them.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-008",
+  "domain": "auto",
+  "subtopic": "auto.regex",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "On a line containing 'color', grep 'colou?r' prints nothing, while grep -E 'colou?r' prints the line. Why?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Without -E grep matches whole lines only, and -E lets the pattern match just part of a line",
+   "In basic syntax ? is a literal character; -E selects extended syntax, where ? means optional",
+   "Without -E grep compares case-sensitively, and -E turns on case-insensitive matching",
+   "In basic syntax ? matches exactly one character, the same as it does in shell globs"
+  ],
+  "correct_index": 1,
+  "explanation": "grep defaults to POSIX basic regular expressions, in which ?, + and | are literal characters, so the first pattern looks for the text 'colou?r'. -E switches to extended syntax where ? makes the u optional. Regex dialects really do differ between tools; line matching is -x, case folding is -i, and the glob meaning of ? does not apply to regex.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-009",
+  "domain": "auto",
+  "subtopic": "auto.regex",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "Which description matches what this script prints?",
+  "code_snippet": "import re\n\nlog = \"user=ana id=7; user=bo id=12\"\nprint(re.findall(r\"user=(\\w+) id=(\\d+)\", log))\n",
+  "code_lang": "python",
+  "options": [
+   "A list of the two whole matches, 'user=ana id=7' and 'user=bo id=12'",
+   "A flat list of four strings, 'ana', '7', 'bo' and '12', in that order",
+   "A list of two tuples of strings, ('ana', '7') and ('bo', '12')",
+   "A list of two tuples with integer ids, ('ana', 7) and ('bo', 12)"
+  ],
+  "correct_index": 2,
+  "explanation": "When a pattern has more than one capturing group, findall returns one tuple of group texts per match rather than the whole matched text. Captured groups are always strings, even when they hold digits, so no integers appear. A flat list would only come from a pattern with a single group.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "[('ana', '7'), ('bo', '12')]\n"
+  }
+ },
+ {
+  "id": "auto-b2-010",
+  "domain": "auto",
+  "subtopic": "auto.regex",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "Which description matches what this script prints?",
+  "code_snippet": "import re\n\nprint(re.split(r\"\\s*([,;])\\s*\", \"a , b;c\"))\n",
+  "code_lang": "python",
+  "options": [
+   "['a', 'b', 'c'], because split discards every separator that it matches",
+   "['a ', ' b', 'c'], because only the punctuation counts as the separator",
+   "['a', ' , ', 'b', ';', 'c'], keeping each separator with its spaces",
+   "['a', ',', 'b', ';', 'c'], keeping only the captured punctuation"
+  ],
+  "correct_index": 3,
+  "explanation": "re.split drops the separators unless the pattern contains a capturing group, in which case the captured text is inserted between the pieces. Only the [,;] character is inside the group, so the surrounding spaces are consumed by \\s* and are not returned. Without the parentheses the result would be ['a', 'b', 'c'].",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "['a', ',', 'b', ';', 'c']\n"
+  }
+ },
+ {
+  "id": "auto-b2-011",
+  "domain": "auto",
+  "subtopic": "auto.regex",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This filter should keep 'cat' and 'cat.', the items containing the whole word cat, but it prints []. What is the root cause and fix?",
+  "code_snippet": "import re\n\nwords = [\"cat\", \"concat\", \"cat.\", \"cats\"]\npat = \"\\bcat\\b\"\nprint([w for w in words if re.search(pat, w)])\n",
+  "code_lang": "python",
+  "options": [
+   "\\b only matches at the very start of the string, so the pattern needs ^ and $ in place of \\b",
+   "re.search needs the re.ASCII flag before \\b can recognise word boundaries in plain text",
+   "In a normal string literal \\b is a backspace character; write the pattern as r\"\\bcat\\b\"",
+   "The period counts as a word character, so no item has a word boundary after the final t"
+  ],
+  "correct_index": 2,
+  "explanation": "Python processes escapes in ordinary string literals before re sees them, and \\b becomes the backspace character, which none of the words contain. A raw string passes backslash-b through to the regex engine, where it means word boundary. \\b works anywhere in the text without extra flags, and a period is not a word character.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-012",
+  "domain": "auto",
+  "subtopic": "auto.regex",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This command should redact only the quoted name, but it prints id,\"REDACTED\" and loses the rest of the line. What is the root cause and fix?",
+  "code_snippet": "line='id,\"Smith, J\",42,\"note, long\"'\necho \"$line\" | sed 's/\".*\"/\"REDACTED\"/'\n",
+  "code_lang": "bash",
+  "options": [
+   "sed splits the line on commas first, so the s command needs a field number before the pattern",
+   ".* is greedy and runs on to the last quote; use \"[^\"]*\" so the match ends at the next quote",
+   "The command lacks the g flag, and adding g makes each match stop at the closest closing quote",
+   "Write \".*?\" instead, which sed reads as a lazy match that stops at the next closing quote"
+  ],
+  "correct_index": 1,
+  "explanation": "A greedy .* takes as much as it can and backs off only to the last quote on the line, so everything from the first quote to the final one is replaced. A negated class [^\"]* cannot cross a quote, so the match ends at the closing quote of the name. sed's POSIX syntax has no lazy quantifier, so .*? does not help, and the g flag only repeats the substitution.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-013",
+  "domain": "auto",
+  "subtopic": "auto.regex",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A scraper pulls prices out of supplier web pages with one large regex. It breaks whenever attributes change order, elements nest or a comment contains markup. Which approach is most robust?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Make every quantifier lazy so that each match stops at the nearest closing tag on the page",
+   "Add the DOTALL flag so that the pattern can follow elements that wrap across several lines",
+   "Keep one hand-tuned pattern for each supplier and update it whenever a page layout changes",
+   "Parse the HTML with a real parser, select the price elements, then use regex on their text"
+  ],
+  "correct_index": 3,
+  "explanation": "HTML is a nested language with optional quoting, comments and reordered attributes, which a regular expression cannot track reliably. A real parser builds the element tree, so selecting the right node survives layout changes, and a small regex on the extracted text is then safe. Lazy quantifiers, DOTALL and per-supplier patterns all keep the same fragile approach.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-014",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "One service writes an order's timestamp into a JSON document and another service reads it. Which statement is accurate?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "JSON has a native date type, and parsers turn such values back into date objects by themselves",
+   "JSON stores dates in UTC by definition, so the time zone of a value never needs to be stated",
+   "JSON has no date type, so the value is a string or number in a format both sides agree on",
+   "JSON keeps a date only if it follows ISO 8601, which every parser detects and converts for you"
+  ],
+  "correct_index": 2,
+  "explanation": "JSON has strings, numbers, booleans, null, arrays and objects, and nothing else, so a timestamp is serialised as text or a number. The reader gets that text back and must parse it using an agreed format and zone, ideally ISO 8601 with an explicit offset. No standard parser silently converts strings into dates, and JSON itself says nothing about UTC.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-015",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print?",
+  "code_snippet": "import csv\nimport io\n\ntext = 'id,comment\\n1,\"line one\\nline two\"\\n2,ok\\n'\nprint(len(text.splitlines()), len(list(csv.reader(io.StringIO(text)))))\n",
+  "code_lang": "python",
+  "options": [
+   "4 4",
+   "3 3",
+   "4 3",
+   "3 4"
+  ],
+  "correct_index": 2,
+  "explanation": "The quoted comment contains a newline, so the text has four physical lines but only three CSV records: the header and two data rows. csv.reader keeps reading a quoted field across the line break. This is why counting lines with wc -l, or splitting on newlines by hand, miscounts real-world CSV files.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "4 3\n"
+  }
+ },
+ {
+  "id": "auto-b2-016",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print?",
+  "code_snippet": "import sys\n\nsys.stdout.reconfigure(encoding=\"utf-8\")\ntext = \"caf\\u00e9\"\ndata = text.encode(\"utf-8\")\nwrong = data.decode(\"cp1252\")\nprint(len(text), len(data), wrong, len(wrong))\n",
+  "code_lang": "python",
+  "options": [
+   "4 5 cafÃ© 5",
+   "4 4 café 4",
+   "5 5 cafÃ© 5",
+   "4 5 café 4"
+  ],
+  "correct_index": 0,
+  "explanation": "The string has four characters, but UTF-8 needs two bytes for é, so the encoded form is five bytes. Decoding those bytes as cp1252 maps each byte to its own character, turning the pair into the two characters Ã©, the classic mojibake seen when a UTF-8 file is opened with the wrong encoding. The bytes are not changed by a wrong decode; they are only misread. The reconfigure line only fixes the output encoding, so the printed text is the same under any system locale.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "4 5 cafÃ© 5\n"
+  }
+ },
+ {
+  "id": "auto-b2-017",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A file saved by a spreadsheet application makes this loader crash with KeyError: 'id', although the header visibly reads id,amount. What is the root cause and fix?",
+  "code_snippet": "import csv\nimport io\n\nraw = b\"\\xef\\xbb\\xbfid,amount\\n1,9.50\\n\"\nreader = csv.DictReader(io.StringIO(raw.decode(\"utf-8\")))\nfor row in reader:\n    print(row[\"id\"], row[\"amount\"])\n",
+  "code_lang": "python",
+  "options": [
+   "The file starts with a byte-order mark that sticks to the first header; decode with utf-8-sig",
+   "DictReader converts header names to upper case, so the first column has to be read as row['ID']",
+   "The value 9.50 is not an integer, so DictReader drops the row and returns an empty mapping",
+   "DictReader needs the delimiter set explicitly, otherwise it keys each field by its position"
+  ],
+  "correct_index": 0,
+  "explanation": "Some tools write a UTF-8 byte-order mark (EF BB BF) at the start of the file. Decoded as plain utf-8 it becomes the invisible character U+FEFF, so the first key is '\\ufeffid', not 'id'. The utf-8-sig codec strips it. DictReader keeps header text exactly as written, keeps every field as a string and uses a comma by default.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-018",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "An orphan check should list Bo and Cy, the customers without orders, but it returns no rows. What is the root cause and fix?",
+  "code_snippet": "CREATE TABLE customers (id INTEGER, name TEXT);\nCREATE TABLE orders (id INTEGER, customer_id INTEGER);\nINSERT INTO customers VALUES (1, 'Ana'), (2, 'Bo'), (3, 'Cy');\nINSERT INTO orders VALUES (10, 1), (11, NULL), (12, 1);\n\nSELECT name FROM customers\nWHERE id NOT IN (SELECT customer_id FROM orders);\n",
+  "code_lang": "sql",
+  "options": [
+   "NOT IN compares integers as text inside subqueries, so both id columns must be cast to TEXT",
+   "The subquery returns customer 1 twice, which cancels the comparison; add DISTINCT inside it",
+   "A NULL in the output hides every row, so the select list should use COALESCE(name, '')",
+   "One customer_id is NULL, so NOT IN is never true; use NOT EXISTS or exclude the NULL values"
+  ],
+  "correct_index": 3,
+  "explanation": "x NOT IN (1, NULL) means x <> 1 AND x <> NULL, and a comparison with NULL is unknown, so no row ever qualifies. NOT EXISTS, or adding WHERE customer_id IS NOT NULL to the subquery, gives Bo and Cy. Duplicates do not affect IN, the ids already share a type, and the names are not NULL.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-019",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A team cleans incoming partner files in place, overwriting the originals, before loading them. A bug in one cleaning rule was found three months later, and the original values are gone. Which design avoids this?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Clean more carefully, and require a second person to approve each overwrite before it runs",
+   "Land raw files unchanged and write cleaned output to a separate layer, so any step can rerun",
+   "Skip the cleaning step and load the raw values straight into reports so nothing is overwritten",
+   "Back up the cleaned files every week so that a damaged version can be restored from the archive"
+  ],
+  "correct_index": 1,
+  "explanation": "Cleaning is not a one-time job: rules change and bugs are found later, so the pipeline must be able to replay from untouched inputs. An immutable raw layer plus a separate cleaned layer makes every transform rerunnable. Approvals reduce but do not remove mistakes, skipping cleaning ships dirty data, and backing up cleaned files only preserves the corrupted values.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-020",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A billing export adds invoice lines as binary floating-point numbers, and month-end totals now and then differ from the ledger by a cent. Which representation should the pipeline use?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Double precision throughout, since it stores every amount with two decimal places exactly",
+   "Binary floats as now, with the reconciliation accepting any difference of up to one cent",
+   "Amounts held as text strings so that no arithmetic step can introduce a rounding error",
+   "Integer minor units or a decimal type, rounding only once by an explicit, documented rule"
+  ],
+  "correct_index": 3,
+  "explanation": "Most decimal fractions such as 0.10 have no exact binary floating-point form, so sums drift by tiny amounts that eventually show up as a cent. Integer cents or a decimal type are exact, and one explicit rounding rule makes results match the ledger. Accepting a one-cent tolerance hides the drift instead of removing it, and text still has to be converted to numbers before it can be summed.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-021",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "A cell's number format shows 1.4, but the value typed into it was 1.44. Which statement is accurate?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Formulas that refer to the cell use 1.44; the format changes only what is displayed",
+   "Formulas use 1.4, because applying the format rounds the stored value permanently",
+   "The cell now holds the text '1.4', so sums and averages skip it from then on",
+   "Formulas use 1.4 on the same sheet but 1.44 when the cell is read from another sheet"
+  ],
+  "correct_index": 0,
+  "explanation": "Number formats are a display layer: the cell still stores 1.44 and every formula uses it. That is why a column of values shown as 1.4 can total 2.9 instead of 2.8. To change the value itself, use ROUND in a formula rather than a format; formatting never converts the number to text.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-022",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Cell B2 contains =$A2*B$1. It is copied and pasted into D5, two columns to the right and three rows down. What does D5 contain?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "=$A2*B$1",
+   "=$C5*D$4",
+   "=$A5*D$1",
+   "=$A5*B$1"
+  ],
+  "correct_index": 2,
+  "explanation": "A dollar sign locks only the part it precedes. In $A2 the column stays A and the row moves by 3 to 5; in B$1 the row stays 1 and the column moves by 2 to D. Treating any dollar sign as locking the whole reference, or ignoring the dollar signs, produces the other results.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-023",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Cells A2:A7 hold 10, an empty cell, the text n/a, 0, 20, and the text '5' (a number stored as text). What do =COUNT(A2:A7), =COUNTA(A2:A7) and =AVERAGE(A2:A7) return?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "4, 5 and 8.75",
+   "3, 5 and 10",
+   "3, 6 and 10",
+   "2, 5 and 15"
+  ],
+  "correct_index": 1,
+  "explanation": "COUNT counts numeric cells only (10, 0 and 20), COUNTA counts every non-empty cell including both texts, and AVERAGE divides the sum of the numeric cells by their count: 30 / 3 = 10. The zero is a real number and is counted, while the empty cell and the number stored as text are skipped. Text that looks like a number is still text to these functions.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-024",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "In a request log, column D stamps each row with =IF(C2<>\"\", TODAY(), \"\") when a request is entered in column C. A week later every row shows today's date. What is the root cause and fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Column D is formatted as text, so the dates are reparsed as today's date each time the file opens",
+   "The C2 reference is relative, so every row reads the newest request and copies its date",
+   "TODAY() is evaluated again on each recalculation, so the stamp never freezes; store a static date",
+   "Calculation is set to automatic; switching the file to manual keeps every stamp fixed for good"
+  ],
+  "correct_index": 2,
+  "explanation": "TODAY() is a volatile function whose result is whatever the date is at the latest recalculation, so it cannot record when something happened. A static value, entered by hand or written by a script or form when the row is created, is needed. Manual calculation only postpones the update until the next recalculation, and relative references here correctly point at each row's own cell.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-025",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "=VLOOKUP(A2, Codes!A:B, 2, FALSE) returns not-found for some codes that are visibly present in Codes!A. On a failing row, =LEN(A2) returns 8, although the code AX-1001 has 7 characters. What is the root cause and fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Exact match is too strict for imported text, so the last argument should be TRUE to allow near matches",
+   "The hyphen is read as a minus sign, so the lookup compares the result of AX minus 1001 instead",
+   "LEN measures the displayed width of the cell, so 8 means that column A is set too narrow",
+   "An invisible character such as a trailing space came with the import; TRIM it and fix the import"
+  ],
+  "correct_index": 3,
+  "explanation": "An exact-match lookup compares every character, so 'AX-1001 ' with a trailing space never equals 'AX-1001'. LEN exposes the extra character; cleaning the key with TRIM (or CLEAN for control characters) and correcting the import step fixes it for good. Approximate match on unsorted text returns arbitrary neighbours, a hyphen inside text is just a character, and LEN counts characters, not display width.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-026",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A shared tracker uses merged header cells, subtotal rows between groups, and cell colour to mark each item's status. Pivots, filters and import scripts keep breaking on it. What is the best restructure?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "One header row, one record per row, status as a column, and subtotals in a separate report",
+   "Keep the layout and add a notes column that tells readers which of the rows hold subtotals",
+   "Protect the sheet so that nobody can change the merged cells, the colours or the subtotals",
+   "Move each group to its own sheet so that every one of the merged headers stays small and simple"
+  ],
+  "correct_index": 0,
+  "explanation": "Tools that sort, filter, pivot or import expect a plain table: a single header row and one record per row, with every fact, status included, stored as a value. Merged cells and embedded subtotals break ranges, and colour is invisible to formulas. Presentation belongs in a report built from that table; notes, protection or more sheets leave the data in an unusable shape.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-027",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "What does a spreadsheet application's macro recorder capture?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The intent behind each step, generalised so the macro adapts to data of any size",
+   "Only the final cell values, which the macro pastes back in place whenever it is replayed",
+   "The literal sequence of actions, selections included, with no loops, conditions or checks",
+   "Formulas that recalculate as new data arrives, so that the macro never needs to be run again"
+  ],
+  "correct_index": 2,
+  "explanation": "The recorder transcribes actions: select this range, type this, format that, all with the exact addresses you used. That is a useful starting point for learning the object model, but it has no loops, conditions or error handling and breaks when the data size or layout changes. Production macros are refactored from the recording rather than used as recorded.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-028",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "What is inside a modern office document file such as a .docx, .xlsx or .odt?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A binary snapshot of the application's memory that only that one application can interpret",
+   "A ZIP archive of XML parts for content, styles and metadata, plus any embedded media",
+   "Plain comma-separated text with inline formatting codes added after every single value",
+   "An encrypted container that can be opened only through the application's object model"
+  ],
+  "correct_index": 1,
+  "explanation": "Both the Office Open XML and OpenDocument formats are ZIP packages of XML files, so scripts can read or generate documents with ordinary zip and XML libraries without running the office application. Opaque binary formats were used by older file types, and encryption is applied only when a password is set. This is what makes server-side document generation practical.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-029",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "Each call into an office application's object model is a costly cross-process round trip. This model of a sheet counts calls. What does it print?",
+  "code_snippet": "class Sheet:\n    def __init__(self):\n        self.calls = 0\n        self.cells = {}\n\n    def write_cell(self, row, col, value):\n        self.calls += 1\n        self.cells[(row, col)] = value\n\n    def write_block(self, top, left, rows):\n        self.calls += 1\n        for r, values in enumerate(rows):\n            for c, v in enumerate(values):\n                self.cells[(top + r, left + c)] = v\n\n\ndata = [[r * 3 + c for c in range(3)] for r in range(200)]\n\na = Sheet()\nfor r, values in enumerate(data):\n    for c, v in enumerate(values):\n        a.write_cell(r, c, v)\n\nb = Sheet()\nb.write_block(0, 0, data)\n\nprint(a.calls, b.calls, a.cells == b.cells)\n",
+  "code_lang": "python",
+  "options": [
+   "200 1 True",
+   "600 200 True",
+   "600 1 False",
+   "600 1 True"
+  ],
+  "correct_index": 3,
+  "explanation": "Writing cell by cell makes one call per cell, 200 rows times 3 columns, while writing the whole block makes one call. Both approaches leave identical cell contents, so the comparison is True. Reading or writing ranges as arrays in one call is the main speed-up for slow macros and automation scripts.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "600 1 True\n"
+  }
+ },
+ {
+  "id": "auto-b2-030",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A sheet's change-event handler upper-cases anything typed into column A by writing the converted text back into the same cell. Typing one value makes the application hang until it reports running out of stack space. What is the root cause and fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The handler's own write fires the change event again; pause events while writing, then resume",
+   "Upper-casing long text is slow, so the handler should convert only the first 255 characters",
+   "Change handlers must be attached to the workbook rather than to a sheet in order to fire only once",
+   "Column A is formatted as text, so each edit is reported twice and the handler keeps looping"
+  ],
+  "correct_index": 0,
+  "explanation": "Writing to a cell is itself a change, so the handler triggers itself, recursively, without end. Turning event handling off around the write, and turning it back on in cleanup code that always runs, breaks the loop. The length of the text and the cell format are irrelevant, and a workbook-level handler would recurse in exactly the same way.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-031",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A macro turns off automatic calculation at its start and turns it back on in its last line. After it once stopped on an error about a locked file, users found that formulas in the workbook no longer recalculated by themselves. What is the root cause and fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A locked file puts the application into a safe mode that disables calculation until a restart",
+   "Calculation mode may be switched only once per session, so the macro must stop changing it",
+   "The locked file damaged the calculation engine, so the application needs a repair installation",
+   "The error skipped the last line; restore the setting in cleanup code that runs on every exit"
+  ],
+  "correct_index": 3,
+  "explanation": "A calculation-mode change made by a macro stays in effect after the macro ends, until something sets it back. When an error ends the macro early, the restore line never runs, so the restore must sit in an error handler or finally-style block that runs on every exit path. Nothing about a locked file damages the application or limits how often the setting can change.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-032",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A web service must produce 5,000 invoice documents and spreadsheets each night. The prototype drives a desktop office application on the server through its object model, and it hangs on hidden dialogs and leaves orphaned processes behind. Which architecture is best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Add a watchdog that kills the application after every 100 invoices and restarts the batch",
+   "Generate files from templates with a file-format library, with no office app on the server",
+   "Run twenty copies of the desktop application in parallel so each hang affects fewer invoices",
+   "Ask staff to run the macro on their own desktops each evening and upload the finished files"
+  ],
+  "correct_index": 1,
+  "explanation": "Desktop office applications are built for an interactive user: they raise modal dialogs, assume a profile and are not designed for unattended server use. Because the formats are documented ZIP-and-XML packages, a library can fill templates directly, which is faster, scales and fails with ordinary exceptions. Watchdogs and parallel copies hide the instability, and manual runs bring back the human step.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-033",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Why do reports on incomes, house prices or response times often give the median rather than the mean?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Extreme values pull the mean far but barely move the median, so it shows the typical case",
+   "The median gives extreme values more weight, so rare large cases get the attention they need",
+   "The median is the only average that can be computed when the data has more than one peak",
+   "The median equals the mean on skewed data but is quicker to compute over very large tables"
+  ],
+  "correct_index": 0,
+  "explanation": "These distributions are skewed: a handful of very large values drags the mean upwards, while the median is simply the middle value and barely moves. An average alone can therefore misrepresent the typical case. The median ignores the size of extreme values rather than weighting them, it differs from the mean on skewed data, and any distribution has a mean.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-034",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this query return? (Rows are shown separated by ' / ', columns by spaces.)",
+  "code_snippet": "CREATE TABLE sales (region TEXT, amount INTEGER);\nINSERT INTO sales VALUES ('East', 30), ('West', 30), ('East', 20), ('North', 120);\n\nSELECT region,\n       SUM(amount) AS total,\n       ROUND(100.0 * SUM(amount) / SUM(SUM(amount)) OVER (), 1) AS pct\nFROM sales\nGROUP BY region\nORDER BY total DESC;\n",
+  "code_lang": "sql",
+  "options": [
+   "North 120 100.0 / East 50 100.0 / West 30 100.0",
+   "West 30 15.0 / East 50 25.0 / North 120 60.0",
+   "North 120 100.0 / East 50 41.7 / West 30 25.0",
+   "North 120 60.0 / East 50 25.0 / West 30 15.0"
+  ],
+  "correct_index": 3,
+  "explanation": "The window function runs after GROUP BY, so SUM(SUM(amount)) OVER () adds the three group totals into a grand total of 200 for every row, and each share is its total divided by 200. An empty OVER () spans the whole result, not one group, so the shares are not 100 each, and nothing divides by the largest region. ORDER BY total DESC puts North first.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "North|120|60.0\nEast|50|25.0\nWest|30|15.0"
+  }
+ },
+ {
+  "id": "auto-b2-035",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print? (Lines are shown separated by ' | '.)",
+  "code_snippet": "from collections import defaultdict\n\norders = [(\"2024-03-05\", 40), (\"2024-01-20\", 10), (\"2024-02-11\", 25),\n          (\"2024-01-02\", 5), (\"2024-03-30\", 20)]\ntotals = defaultdict(int)\ncounts = defaultdict(int)\nfor day, amount in orders:\n    month = day[:7]\n    totals[month] += amount\n    counts[month] += 1\nfor month in sorted(totals):\n    print(month, totals[month], totals[month] / counts[month])\n",
+  "code_lang": "python",
+  "options": [
+   "2024-03 60 30.0 | 2024-01 15 7.5 | 2024-02 25 25.0",
+   "2024-01 15 7.5 | 2024-02 25 25.0 | 2024-03 60 30.0",
+   "2024-01 15 7 | 2024-02 25 25 | 2024-03 60 30",
+   "2024-01 15 7.5 | 2024-02 25 25.0 | 2024-03 40 40.0"
+  ],
+  "correct_index": 1,
+  "explanation": "Each order is grouped by its first seven characters, giving totals of 15, 25 and 60 from 2, 1 and 2 orders. sorted() puts the ISO-style keys in calendar order regardless of insertion order, and / in Python 3 is true division, so 15 / 2 prints 7.5 and whole results print as 25.0. Both March orders count, so March is 60 over two orders.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "2024-01 15 7.5\n2024-02 25 25.0\n2024-03 60 30.0\n"
+  }
+ },
+ {
+  "id": "auto-b2-036",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Revenue by region should read East 150 and West 80, but this report shows East 250. What is the root cause and fix?",
+  "code_snippet": "CREATE TABLE orders (id INTEGER, region TEXT, amount INTEGER);\nCREATE TABLE shipments (order_id INTEGER, carrier TEXT);\nINSERT INTO orders VALUES (1, 'East', 100), (2, 'East', 50), (3, 'West', 80);\nINSERT INTO shipments VALUES (1, 'Fast'), (1, 'Slow'), (2, 'Fast'), (3, 'Slow');\n\nSELECT o.region, SUM(o.amount) AS revenue\nFROM orders o JOIN shipments s ON s.order_id = o.id\nGROUP BY o.region\nORDER BY o.region;\n",
+  "code_lang": "sql",
+  "options": [
+   "SUM adds the order ids into the amounts when both are integers, so cast amount to REAL first",
+   "Order 1 has two shipments, so the join repeats its amount; aggregate orders before joining",
+   "GROUP BY merges the East rows of both tables, so the query must group by o.id as well",
+   "The inner join drops orders without a shipment, so a LEFT JOIN restores the right totals"
+  ],
+  "correct_index": 1,
+  "explanation": "A join returns one row per matching pair, so order 1 appears once per shipment and its 100 is counted twice: 100 + 100 + 50 = 250. Summing orders on their own, or filtering with EXISTS instead of joining, counts each order once. A LEFT JOIN keeps the duplicated pairs, and grouping by order id changes the report's grain instead of fixing it.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-037",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "Managers want to compare the market share of 9 products across 4 regions and see which products differ most between regions. A draft uses four pie charts, one per region. Which design is best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Keep the four pies but add a percentage label to every slice so that values can be read off",
+   "Use one large pie with 36 slices, so every product and region appears together in one chart",
+   "Use grouped bars or small multiples on a common axis, keeping products in the same order",
+   "Draw each region as a 3D pie so that the larger slices stand out more clearly at a glance"
+  ],
+  "correct_index": 2,
+  "explanation": "People compare lengths on a shared scale far more accurately than angles or areas, and the task is a comparison across regions. Bars on a common axis with a consistent product order make differences visible at once. Labels turn the chart into a table to be read number by number, a 36-slice pie mixes two dimensions, and 3D distorts slice sizes.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-038",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A sales dashboard runs heavy aggregate queries against the live order database every minute for each of 200 viewers, and checkout has slowed. Managers need figures no more than 15 minutes old. Which design is best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Feed the dashboard from a replica or summary tables refreshed by a scheduled job",
+   "Add an index on every column of the order tables so that each dashboard query runs faster",
+   "Cache each viewer's dashboard in the browser for a full day to cut the number of queries",
+   "Ask viewers to open the dashboard only outside business hours, when checkout is quiet"
+  ],
+  "correct_index": 0,
+  "explanation": "Analytical load should not compete with the transactional workload, and 200 viewers do not each need their own live aggregation. A reporting copy or pre-aggregated tables refreshed every few minutes meets the 15-minute freshness target at a small, fixed cost. Indexing every column slows writes, a day-long cache breaks the freshness requirement, and restricting viewing hours defeats the dashboard's purpose.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-039",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "A nightly job crashes with a division-by-zero error, and the last frame of the traceback is compute_average(). Which statement about this traceback is most accurate?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The bug sits in compute_average(), because the failing line is the last frame shown",
+   "It shows where the crash surfaced; the zero may come from earlier code that fed it",
+   "The bug sits in the first frame, the entry point, because every call started there",
+   "The bug sits in the language runtime, since a valid program cannot divide by zero"
+  ],
+  "correct_index": 1,
+  "explanation": "A traceback records where an exception was raised, which is often far from where things went wrong, for example a parser that silently returned zero rows. Work backwards from the bad value to the code that produced it. Neither the last nor the first frame is guaranteed to be the cause, and dividing by zero is an ordinary program error, not a runtime fault.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-040",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print?",
+  "code_snippet": "handlers = []\nfor name in [\"csv\", \"json\", \"xml\"]:\n    handlers.append(lambda: \"export \" + name)\nprint([h() for h in handlers])\n",
+  "code_lang": "python",
+  "options": [
+   "['export xml', 'export xml', 'export xml']",
+   "['export csv', 'export json', 'export xml']",
+   "['export csv', 'export csv', 'export csv']",
+   "NameError: name 'name' is not defined"
+  ],
+  "correct_index": 0,
+  "explanation": "Each lambda looks up name when it is called, not when it is created, and by then the loop has finished with name set to 'xml'. The loop variable stays defined after the loop, so no NameError occurs. Binding the current value with a default argument, lambda name=name: ..., gives the three different strings.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "['export xml', 'export xml', 'export xml']\n"
+  }
+ },
+ {
+  "id": "auto-b2-041",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print?",
+  "code_snippet": "grid = [[0] * 3] * 2\ngrid[0][1] = 5\nprint(grid)\n",
+  "code_lang": "python",
+  "options": [
+   "[[0, 5, 0], [0, 0, 0]]",
+   "[[0, 5, 0], [0, 5, 0]]",
+   "[[5, 5, 5], [0, 0, 0]]",
+   "[[5, 5, 5], [5, 5, 5]]"
+  ],
+  "correct_index": 1,
+  "explanation": "Multiplying the outer list copies the reference to the same inner list, so both rows are one object and a write through either row shows in both. [0] * 3 is safe because integers are immutable. A comprehension such as [[0] * 3 for _ in range(2)] creates independent rows.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "[[0, 5, 0], [0, 5, 0]]\n"
+  }
+ },
+ {
+  "id": "auto-b2-042",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "An operator changed batch_size to 500 in settings.json and left a trailing comma after it. The job keeps running with 100 and logs no error. What is the root cause and fix?",
+  "code_snippet": "import json\n\n\ndef load(path):\n    try:\n        with open(path) as f:\n            return json.load(f)\n    except Exception:\n        return {}\n\n\nconfig = load(\"settings.json\")\nprint(config.get(\"batch_size\", 100))\n",
+  "code_lang": "python",
+  "options": [
+   "json.load caches the previous version of the file, so the job must be restarted to see edits",
+   "dict.get ignores keys whose values are numbers, so the code should read config['batch_size']",
+   "open() needs an explicit encoding, otherwise the edited content is skipped and defaults apply",
+   "The broad except turns the parse error into an empty config; catch only the missing-file case"
+  ],
+  "correct_index": 3,
+  "explanation": "The trailing comma makes the file invalid JSON, json.load raises, and except Exception converts that into {} so the default of 100 wins without a trace. Catching only FileNotFoundError, or logging and re-raising, would surface the bad edit at once. json.load reads the file fresh on each call, dict.get works with any value type, and the file is plain ASCII.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-043",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A script copied from a colleague's machine fails on Linux with messages such as $'\\r': command not found and cd: $'/srv/data\\r': No such file or directory. What is the root cause and fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The file has CRLF line endings, so every line ends in a carriage return; convert to LF",
+   "The shebang names the wrong shell, so the script must start with #!/bin/sh to read paths",
+   "The paths are unquoted, so the shell appends an escape character; quote every path",
+   "The bash version is too old to run cd in a script, so cd must be moved into a function"
+  ],
+  "correct_index": 0,
+  "explanation": "Windows-style line endings leave a carriage return (\\r) at the end of every line, which bash treats as part of the last word, so the command or path name no longer matches. Converting the file to LF endings (dos2unix, or the editor's line-ending setting) fixes it, and a repository line-ending rule prevents a repeat. The shell choice, quoting and bash version have nothing to do with the stray character.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-044",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A data job fails on about one input file in 10,000, and each investigation starts from scratch because the failing file is gone by then. Which practice gives the best long-term payoff?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Raise the job's logging to debug level permanently, so every future failure has full detail",
+   "Retry each failing file automatically until it passes, since rare failures are usually noise",
+   "Save each failing input, shrink it to a minimal case and add it to an automated test suite",
+   "Assign an engineer to watch every run live, so the next failure is caught as it happens"
+  ],
+  "correct_index": 2,
+  "explanation": "A saved, minimal reproduction turns a rare failure into one you can trigger on demand, and as a regression test it proves the fix and prevents the bug from returning. Permanent debug logging is costly noise that still lacks the input, blind retries hide deterministic bugs, and watching runs by hand does not scale or preserve evidence.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-045",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In standard five-field cron syntax, what does the schedule 0 9 1 * 1 mean?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "At 09:00 on the 1st of the month only when that day is also a Monday",
+   "At 09:00 on the first Monday of every month and on no other day",
+   "At 09:00 on the 1st of every month and also at 09:00 on every Monday",
+   "At 01:09 on every Monday, because the first field gives the hour"
+  ],
+  "correct_index": 2,
+  "explanation": "When both day-of-month and day-of-week are restricted, cron runs the job when either one matches, so this fires on the 1st and on every Monday. That surprises people who expect AND semantics, and cron has no direct way to say 'first Monday'. The first field is the minute and the second the hour, so the time is 09:00.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-046",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print?",
+  "code_snippet": "calls = []\n\n\ndef flaky(attempt):\n    calls.append(attempt)\n    if attempt < 3:\n        raise TimeoutError(\"upstream slow\")\n    return \"ok\"\n\n\ndef with_retry(fn, max_attempts, base, cap):\n    waited = 0\n    for attempt in range(1, max_attempts + 1):\n        try:\n            return fn(attempt), waited\n        except TimeoutError:\n            if attempt == max_attempts:\n                raise\n            waited += min(base * 2 ** (attempt - 1), cap)\n\n\nprint(with_retry(flaky, 5, 2, 30), calls)\n",
+  "code_lang": "python",
+  "options": [
+   "('ok', 14) [1, 2, 3]",
+   "('ok', 6) [1, 2, 3, 4, 5]",
+   "('ok', 2) [1, 2, 3]",
+   "('ok', 6) [1, 2, 3]"
+  ],
+  "correct_index": 3,
+  "explanation": "Attempts 1 and 2 time out and wait 2 * 2**0 = 2 and 2 * 2**1 = 4 seconds; attempt 3 succeeds and returns at once, so 6 seconds are waited in total. The wrapper stops at the first success, so attempts 4 and 5 never run. No wait is added after the successful attempt, which rules out 14.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "('ok', 6) [1, 2, 3]\n"
+  }
+ },
+ {
+  "id": "auto-b2-047",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A nightly DAG has four jobs: extract (20 min); clean (10 min) and enrich (15 min), which both depend on extract; and load (5 min), which depends on clean and enrich. With enough workers to run independent jobs in parallel, what is the shortest total run time?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "50 minutes",
+   "35 minutes",
+   "40 minutes",
+   "45 minutes"
+  ],
+  "correct_index": 2,
+  "explanation": "clean and enrich can run side by side after extract, so the critical path is extract, enrich, load: 20 + 15 + 5 = 40 minutes. Adding every job gives 50, which ignores the parallelism, and 35 follows the shorter clean branch, which load cannot start before enrich finishes. The longest dependency chain sets the minimum run time.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-048",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "The crontab entry 0 1 * * * /opt/backup.sh > /var/log/backup-$(date +%F).log 2>&1 never produces a log file, although the same command typed in a terminal works. Cron's mail shows a shell error about an unexpected end of file. What is the root cause and fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Cron runs jobs with /bin/sh, which lacks $( ) syntax, so the date needs backticks",
+   "Cron ends the command at an unescaped % and feeds the rest as input; write it as \\%",
+   "The log folder is not writable by cron, so the redirection must be dropped entirely",
+   "Cron forbids redirection inside an entry, so the logging must move into backup.sh"
+  ],
+  "correct_index": 1,
+  "explanation": "In a crontab command field, % is special: the first one ends the command and the text after it is passed to the command's standard input. The shell therefore sees an unterminated $( and reports an unexpected end of file. Escaping it as \\% or moving the logic into a script fixes it; POSIX sh supports $( ), and cron allows normal redirection.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-049",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This invoice job crashed after sending 40 of 100 invoices, and the scheduler's automatic retry sent those 40 again. What is the best fix?",
+  "code_snippet": "import os\nimport shutil\n\nINBOX = \"inbox\"\nDONE = \"done\"\n\n\ndef send_invoice(path):\n    print(\"sent\", os.path.basename(path))\n\n\ndef run():\n    files = sorted(os.listdir(INBOX))\n    for name in files:\n        send_invoice(os.path.join(INBOX, name))\n    for name in files:\n        shutil.move(os.path.join(INBOX, name), os.path.join(DONE, name))\n",
+  "code_lang": "python",
+  "options": [
+   "Disable the automatic retry and have an operator rerun the job by hand after each crash",
+   "Sort the files in reverse order so that the retry starts with the invoices not yet sent",
+   "Record each invoice as sent right after it goes out, with an idempotency key, and skip those",
+   "Add a short sleep before the move loop so that a crash cannot happen in between the two loops"
+  ],
+  "correct_index": 2,
+  "explanation": "Progress is only recorded after the whole batch, so any crash makes the retry start from zero. Marking each file done as soon as its invoice goes out, and passing a stable idempotency key so a duplicate send is ignored, makes reruns safe. A manual rerun repeats the same duplicates, reverse order only moves the problem, and a sleep cannot prevent crashes.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-b2-050",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A nightly job sends an alert from its own error handler when it fails. Last month its host was down for a week and nobody noticed, because no run started and so no alert fired. Which design closes this gap?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Add an alert e-mail to every failure path in the script so that each kind of error is reported",
+   "Have each successful run ping an external monitor that alerts when a ping fails to arrive",
+   "Run the job hourly rather than nightly so that the next run notices the problem much sooner",
+   "Write a success line to the host's local log at the end of every run so the history is kept"
+  ],
+  "correct_index": 1,
+  "explanation": "A job cannot report that it never started, so the alert must come from outside, triggered by the absence of an expected success signal (a heartbeat or dead man's switch). More failure alerts and a local log live on the same dead host, and running more often does nothing if the host is down.",
+  "remediation_sim_id": "macro-factory"
+ }
+]

@@ -1,0 +1,726 @@
+{
+ "db.model": {
+  "title": "Tables are sets of facts",
+  "doodle": "table",
+  "big": "A table is a set of facts. A ==key is the smallest group of columns that names exactly one fact==, and foreign keys tie the facts together.",
+  "keys": [
+   {
+    "t": "A **relation** (table) has **attributes** (columns) and **tuples** (rows). Rows have no built-in order, and a true relation has no duplicate rows.",
+    "m": "Ask ORDER BY if you want an order."
+   },
+   {
+    "t": "A **superkey** identifies each row. A **candidate key** is a minimal superkey. The **primary key** is the candidate you choose to use.",
+    "m": "Composite keys of two or more columns are fine."
+   },
+   {
+    "t": "A **foreign key** says 'this value must exist as a key over there'. The database enforces it, and ON DELETE decides what happens to children.",
+    "m": "CASCADE, SET NULL or RESTRICT."
+   },
+   {
+    "t": "Design with an **ER diagram**: entities become tables, one-to-many becomes a foreign key, ==many-to-many needs a junction table==.",
+    "m": "Students ⇄ Courses → Enrolments."
+   }
+  ],
+  "diagram": {
+   "type": "grid",
+   "head": [
+    "student_id",
+    "name",
+    "course_id"
+   ],
+   "rows": [
+    [
+     "1",
+     "Ana",
+     "CS101"
+    ],
+    [
+     "2",
+     "Ben",
+     "CS101"
+    ],
+    [
+     "3",
+     "Cy",
+     "MA200"
+    ]
+   ],
+   "hl": [
+    "0,0",
+    "1,0",
+    "2,0"
+   ],
+   "caption": "student_id is the primary key; course_id is a foreign key into a Courses table."
+  },
+  "remember": "Primary key: unique and never NULL. Foreign key: must match an existing key, or be NULL if allowed.",
+  "trap": {
+   "wrong": "Foreign keys are only documentation.",
+   "right": "A declared foreign key is enforced: the database refuses an order for a customer who does not exist, and applies the ON DELETE rule when a parent row goes."
+  },
+  "friend": "A database table is like a class register: one row per student, one column per detail. The student number is the key, because two students can share a name but never a number. When the canteen keeps its own list of meals, it writes the student number, not the name, so every meal points at exactly one real student.",
+  "imagine": [
+   "Imagine a library where a book can have many authors and an author many books. Which tables would you create, and what are their keys?",
+   "Imagine using email addresses as the primary key for customers. What happens when someone changes their email?",
+   "Imagine deleting a customer who has 50 orders. Describe what CASCADE, SET NULL and RESTRICT would each do."
+  ],
+  "breaks": [
+   {
+    "q": "What would break if an orders table had no foreign key to customers?",
+    "a": "Nothing would stop orders pointing at customers who never existed or were deleted. Reports would join to nothing, invoices would have no address, and the data would slowly rot. The foreign key lets the database guard the link for you."
+   },
+   {
+    "q": "What would break if a table had no primary key and allowed duplicate rows?",
+    "a": "You could not point at one specific row: updating or deleting 'that order' might hit two identical copies. Counts and joins would double up. A key is what makes each fact individually addressable."
+   }
+  ],
+  "map": [
+   {
+    "label": "Why databases",
+    "from": "why-a-dbms"
+   },
+   {
+    "label": "Keys",
+    "from": "keys-super-candidate"
+   },
+   {
+    "label": "Constraints and links",
+    "from": "integrity-constraints"
+   },
+   {
+    "label": "Designing with ER",
+    "from": "er-model"
+   },
+   {
+    "label": "Beyond plain tables",
+    "from": "views-and-unions"
+   }
+  ],
+  "sceneAlt": "Thinking scene for The relational model & keys: a card catalogue where each paper card holds one fact and a brass key tag names it uniquely"
+ },
+ "db.algebra": {
+  "title": "Every query is a tree of operators",
+  "doodle": "tree",
+  "big": "Every SQL query compiles to a tree of a few operators: ==σ selects rows, π projects columns, ⋈ joins tables==.",
+  "keys": [
+   {
+    "t": "**Selection σ** keeps the rows that match a condition. **Projection π** keeps chosen columns and, in pure algebra, removes duplicates.",
+    "m": "σ = rows (sieve). π = columns (pick)."
+   },
+   {
+    "t": "**Union, intersection, difference** need union-compatible relations: same number of columns with matching types.",
+    "m": "Like stacking two lists with the same headings."
+   },
+   {
+    "t": "The **Cartesian product ×** pairs every row with every row. A **join** is a product followed by a selection; a natural join matches columns with the same name.",
+    "m": "100 × 1,000 rows = 100,000 pairs."
+   },
+   {
+    "t": "Equivalent trees give the same answer at very different cost. The optimiser ==pushes selections down== so joins see fewer rows.",
+    "m": "Filter early, join late."
+   }
+  ],
+  "diagram": {
+   "type": "tree",
+   "root": {
+    "t": "π name",
+    "c": [
+     {
+      "t": "σ age > 20",
+      "c": [
+       {
+        "t": "⋈ on id",
+        "c": [
+         {
+          "t": "Students"
+         },
+         {
+          "t": "Enrolled"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "caption": "Read it bottom-up: join, then keep rows, then keep columns."
+  },
+  "remember": "Algebra works on sets: no duplicates. SQL works on bags: duplicates stay unless you say DISTINCT.",
+  "trap": {
+   "wrong": "Selection (σ) picks columns.",
+   "right": "Selection picks rows. Projection (π) picks columns. In SQL, σ is the WHERE clause and π is the SELECT list."
+  },
+  "friend": "Think of a stack of cards with a student on each. Selection is pulling out only the cards you want, say everyone over 20. Projection is covering each card so only the name shows. A join is pairing every student card with their matching course card. Any question about the data is just these moves, in some order.",
+  "imagine": [
+   "Imagine 1,000 students and 50,000 enrolments, and you want the courses of one student. Why is filtering the student before the join so much cheaper?",
+   "Imagine finding students enrolled in every course offered by one department. Which algebra operator is made for 'every'?",
+   "Imagine projecting only the city column from a table of 10,000 customers. How many rows come back in algebra, and how many in SQL without DISTINCT?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if an optimiser joined two big tables before applying a selective WHERE condition?",
+    "a": "The answer would be the same, but the join would process millions of rows that are thrown away afterwards. The query could take minutes instead of milliseconds. Pushing selections below joins is one of the optimiser's most important rewrites."
+   },
+   {
+    "q": "What would break if a union combined two relations with different columns?",
+    "a": "Rows would line up wrongly: a name might sit under a date heading. That is why algebra and SQL require both sides to have the same number of columns with compatible types."
+   }
+  ],
+  "map": [
+   {
+    "label": "Basic operators",
+    "from": "selection-sigma"
+   },
+   {
+    "label": "Combining relations",
+    "from": "product-rename-cross"
+   },
+   {
+    "label": "Extended algebra",
+    "from": "outer-aggregation"
+   },
+   {
+    "label": "How queries really run",
+    "from": "query-trees"
+   },
+   {
+    "label": "Calculus",
+    "from": "relational-calculus"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Relational algebra: three paper tools on a bench: a sieve for rows, scissors for columns, and a zipper joining two sheets"
+ },
+ "db.sql": {
+  "title": "SQL runs in a different order",
+  "doodle": "search",
+  "big": "SQL runs ==FROM, WHERE, GROUP BY, HAVING, SELECT, ORDER BY== in that order, not the order you type it.",
+  "keys": [
+   {
+    "t": "**WHERE** filters rows before grouping. **HAVING** filters groups after aggregates like COUNT and SUM are known.",
+    "m": "That is why WHERE cannot use COUNT(*)."
+   },
+   {
+    "t": "**INNER JOIN** keeps matching pairs only. **LEFT JOIN** keeps every left row and fills missing right columns with NULL.",
+    "m": "Find 'customers with no orders' with LEFT JOIN ... IS NULL."
+   },
+   {
+    "t": "**NULL** means unknown. Any comparison with NULL is unknown, not true, so use `IS NULL`. Aggregates skip NULLs, except COUNT(*).",
+    "m": "NULL = NULL is unknown."
+   },
+   {
+    "t": "Never glue user input into SQL text. Use ==parameters== (prepared statements), so input can never become code.",
+    "m": "That is the cure for SQL injection."
+   }
+  ],
+  "diagram": {
+   "type": "chain",
+   "items": [
+    "FROM and JOIN",
+    "WHERE",
+    "GROUP BY",
+    "HAVING",
+    "SELECT",
+    "ORDER BY, LIMIT"
+   ],
+   "hl": [
+    1,
+    3
+   ],
+   "caption": "The logical order. A SELECT alias does not exist yet in WHERE."
+  },
+  "remember": "Rows → WHERE. Groups → HAVING. Every non-aggregated SELECT column must be in GROUP BY.",
+  "trap": {
+   "wrong": "WHERE can filter on aggregates, like WHERE COUNT(*) > 5.",
+   "right": "WHERE runs before grouping, when no counts exist yet. Filter groups with HAVING COUNT(*) > 5."
+  },
+  "friend": "Asking a database a question is like asking a librarian. First they fetch the right shelves (FROM), then pull out the books that match (WHERE), sort them into piles (GROUP BY), throw away small piles (HAVING), copy down the details you asked for (SELECT) and hand them over in order (ORDER BY). You say it in a different order, but that is how they do it.",
+  "imagine": [
+   "Imagine finding the cities that have more than 10 customers. Write the query in your head: which part needs WHERE and which needs HAVING?",
+   "Imagine a report of every product with its number of sales, including products never sold. Which join do you need, and what count appears for them?",
+   "Imagine a login form that builds SQL by pasting in the typed username. What could someone type to log in without a password?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if you wrote WHERE discount <> 10 on a column where some discounts are NULL?",
+    "a": "The NULL rows would vanish from the result, because NULL <> 10 is unknown, not true. People often expect them to be included. Add OR discount IS NULL, or use a NULL-safe comparison."
+   },
+   {
+    "q": "What would break if a LEFT JOIN were followed by a WHERE condition on a column of the right-hand table?",
+    "a": "Rows with no match have NULL there, so the WHERE condition is unknown and drops them. The LEFT JOIN quietly behaves like an INNER JOIN. Put that condition in the ON clause instead."
+   }
+  ],
+  "map": [
+   {
+    "label": "Statements",
+    "from": "sql-overview"
+   },
+   {
+    "label": "Filtering and sorting",
+    "from": "where-filter"
+   },
+   {
+    "label": "Grouping",
+    "from": "aggregate-group"
+   },
+   {
+    "label": "Joins",
+    "from": "inner-join-self"
+   },
+   {
+    "label": "Subqueries and CASE",
+    "from": "subqueries"
+   },
+   {
+    "label": "Advanced queries",
+    "from": "window-functions"
+   },
+   {
+    "label": "Inside the database",
+    "from": "views"
+   },
+   {
+    "label": "Security and apps",
+    "from": "grant-security"
+   }
+  ],
+  "sceneAlt": "Thinking scene for SQL: joins, grouping & NULL logic: a castle corridor of doors in a fixed order, a query lantern walking through each room in turn"
+ },
+ "db.normal": {
+  "title": "Store each fact exactly once",
+  "doodle": "sheet",
+  "big": "Normalization ==stores each fact once==, so an update can never leave two copies disagreeing.",
+  "keys": [
+   {
+    "t": "Redundant data causes **anomalies**: update (change one copy, miss another), insert (cannot record a fact without an unrelated one) and delete (lose a fact by accident).",
+    "m": "Three anomalies, one cause: repetition."
+   },
+   {
+    "t": "A **functional dependency** X → Y means equal X values always have equal Y values. Find keys with the **attribute closure**.",
+    "m": "student_id → name, but name ↛ student_id."
+   },
+   {
+    "t": "**1NF**: atomic values. **2NF**: no non-key column depends on part of a composite key. **3NF**: no non-key column depends on another non-key column.",
+    "m": "The key, the whole key, nothing but the key."
+   },
+   {
+    "t": "**BCNF**: every determinant is a candidate key. Decompose so that joins are **lossless**, and try to keep dependencies.",
+    "m": "Sometimes you denormalise on purpose for speed."
+   }
+  ],
+  "diagram": {
+   "type": "chain",
+   "items": [
+    "1NF: atomic values",
+    "2NF: no partial dependency",
+    "3NF: no transitive dependency",
+    "BCNF: every determinant is a key"
+   ],
+   "caption": "Each form keeps the rules of the ones before it."
+  },
+  "remember": "A higher normal form removes more repetition. It does not automatically make queries faster.",
+  "trap": {
+   "wrong": "3NF and BCNF are identical.",
+   "right": "They differ when a non-key attribute determines part of a candidate key. A table can be in 3NF and still break BCNF."
+  },
+  "friend": "If a club writes a member's phone number on every sign-up sheet, changing the number means finding every sheet, and you will miss one. Normalising is keeping one member card with the phone number, and having sheets just say the member number. One fact, one place, nothing to get out of step.",
+  "imagine": [
+   "Imagine an orders table that repeats the customer's address on every order. A customer moves house. Describe each anomaly you could hit.",
+   "Imagine a table (student, course, teacher) where each course has exactly one teacher. Which dependency causes trouble, and how would you split it?",
+   "Imagine a reporting system that reads far more than it writes. When might you choose to store a total that could be calculated?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if you split a table in a way that is not lossless?",
+    "a": "Joining the pieces back together would produce extra rows that never existed, so the database would report false facts. A decomposition is lossless when the shared columns form a key of at least one of the pieces."
+   },
+   {
+    "q": "What would break if a denormalised total column were not updated in the same transaction as the rows it sums?",
+    "a": "The stored total and the real sum could disagree after a failure or a race. Reports would show different numbers depending on which one they read. Denormalising means taking on the job of keeping copies in step."
+   }
+  ],
+  "map": [
+   {
+    "label": "Why normalise",
+    "from": "anomalies"
+   },
+   {
+    "label": "Dependencies and keys",
+    "from": "functional-dependencies"
+   },
+   {
+    "label": "Normal forms",
+    "from": "first-normal-form"
+   },
+   {
+    "label": "Good decompositions",
+    "from": "lossless-decomposition"
+   },
+   {
+    "label": "Higher forms and trade-offs",
+    "from": "mvd-4nf"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Normalization: 1NF to BCNF: two copies of the same scroll in different rooms disagreeing, and a mole tidying them into one shared scroll"
+ },
+ "db.index": {
+  "title": "A B+ tree: wide, shallow, quick",
+  "doodle": "tree",
+  "big": "A B+ tree is ==wide and shallow, sized to disk pages==, so finding one row among a billion takes a handful of reads.",
+  "keys": [
+   {
+    "t": "Data lives in fixed-size **pages**. Reading a page from disk is slow, so the cost of a query is mostly the number of pages it touches.",
+    "m": "The buffer pool caches hot pages in RAM."
+   },
+   {
+    "t": "Without an index the database **scans** every page. With one it **seeks**: root, inner nodes, leaf, done.",
+    "m": "A seek on a billion rows: about 3 or 4 levels."
+   },
+   {
+    "t": "In a **B+ tree** only leaves hold the entries, and leaves are linked left to right, so range queries just walk along the leaves.",
+    "m": "Hash indexes do equality only, not ranges."
+   },
+   {
+    "t": "A composite index on (a, b) helps queries on a, or on a and b, not on b alone: the ==leftmost-prefix rule==. Every index slows down writes.",
+    "m": "Keep the column bare: WHERE YEAR(d) = 2024 cannot seek."
+   }
+  ],
+  "diagram": {
+   "type": "tree",
+   "root": {
+    "t": "30 | 60",
+    "c": [
+     {
+      "t": "10 | 20"
+     },
+     {
+      "t": "40 | 50"
+     },
+     {
+      "t": "70 | 80"
+     }
+    ]
+   },
+   "hl": [
+    "40 | 50"
+   ],
+   "caption": "Find 45: 30 ≤ 45 < 60, so take the middle child. Leaves are linked for ranges."
+  },
+  "remember": "An index is a sorted copy of some columns with pointers back to rows. It speeds reads and costs writes.",
+  "trap": {
+   "wrong": "More indexes always speed things up.",
+   "right": "Every INSERT, UPDATE and DELETE must also update every index, and indexes take space. Index the columns your real queries filter and join on."
+  },
+  "friend": "A thick book without an index makes you read every page to find a topic. The index at the back lists topics in order with page numbers, so you jump straight there. A B+ tree is an index with an index of its own on top, so even a book with a billion pages needs only three or four jumps.",
+  "imagine": [
+   "Imagine a users table with a billion rows and a login query on email. Count the page reads with and without an index on email.",
+   "Imagine an index on (last_name, first_name). Which of these can it help: last name only, first name only, both?",
+   "Imagine a table that receives 10,000 inserts a second and is rarely read. Would you add five indexes to it? Why?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if a query wrapped an indexed column in a function, like WHERE LOWER(email) = ...?",
+    "a": "The index is sorted by email, not by LOWER(email), so the database cannot seek and falls back to scanning every row. The query is correct but slow. Compare the bare column, or create an index on the expression."
+   },
+   {
+    "q": "What would break if B+ tree nodes were sized much smaller than a disk page?",
+    "a": "Each node would hold few keys, so the tree would be much taller, and each level could cost a separate page read. Lookups would need many more disk reads. Matching nodes to pages is what keeps the tree shallow."
+   }
+  ],
+  "map": [
+   {
+    "label": "Disk and pages",
+    "from": "pages-buffer-pool"
+   },
+   {
+    "label": "Why indexes help",
+    "from": "index-scan-vs-seek"
+   },
+   {
+    "label": "B+ trees",
+    "from": "bplus-tree-search"
+   },
+   {
+    "label": "Kinds of index",
+    "from": "hash-indexes"
+   },
+   {
+    "label": "Using indexes well",
+    "from": "sargable-predicates"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Indexing & B+ trees: a wide shallow cabinet of drawers, a mole finding one card among a mountain in only three hops"
+ },
+ "db.txn": {
+  "title": "All or nothing, even after a crash",
+  "doodle": "shield",
+  "big": "A transaction is ==all or nothing==. The write-ahead log lets the database redo or undo work after a crash.",
+  "keys": [
+   {
+    "t": "**Atomicity**: all the changes or none. **Consistency**: rules hold before and after. **Isolation**: concurrent transactions don't see each other's mess. **Durability**: committed stays committed.",
+    "m": "ACID."
+   },
+   {
+    "t": "**Write-ahead logging**: describe the change in the log, and force the log to disk, ==before== the data page itself is written.",
+    "m": "The log is the source of truth after a crash."
+   },
+   {
+    "t": "After a crash, **redo** replays committed work that never reached the data pages; **undo** rolls back work from transactions that never committed.",
+    "m": "Checkpoints limit how far back recovery must read."
+   },
+   {
+    "t": "In **autocommit** mode each statement is its own transaction. Wrap related statements in BEGIN ... COMMIT so they succeed or fail together.",
+    "m": "SAVEPOINT rolls back just part."
+   }
+  ],
+  "diagram": {
+   "type": "chain",
+   "items": [
+    "BEGIN",
+    "Log record written",
+    "Pages changed in memory",
+    "COMMIT: log forced to disk",
+    "Pages written later"
+   ],
+   "hl": [
+    3
+   ],
+   "caption": "Commit waits for the log, not for the data pages."
+  },
+  "remember": "Log first, data later. If it is in the log on disk, it can be recovered.",
+  "trap": {
+   "wrong": "COMMIT writes every changed data page to disk at once.",
+   "right": "COMMIT only waits for the log to reach disk. The data pages are written later; the log is enough to redo them after a crash."
+  },
+  "friend": "A bank transfer takes money from one account and adds it to another. If the power cuts in the middle, money must not vanish or double. So the bank first writes in a notebook 'moving 50 from A to B', then does it. After a crash it reads the notebook and either finishes the move or puts things back. That notebook is the log.",
+  "imagine": [
+   "Imagine a shop takes payment and then the server crashes before the stock count is reduced. With and without a transaction, what state is left behind?",
+   "Imagine a database that writes data pages before the log. What could recovery not know after a crash?",
+   "Imagine running three related UPDATE statements in autocommit mode and the second fails. What is the state of the data?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if a database said 'committed' before the log reached disk?",
+    "a": "A crash a moment later would lose a transaction the user was told had succeeded. Money paid, order lost. Durability depends on forcing the log to stable storage before reporting the commit."
+   },
+   {
+    "q": "What would break if there were no checkpoints?",
+    "a": "Recovery would have to read the log from the very beginning of time to know what to redo, so restarting after a crash could take hours and the log could never be trimmed. Checkpoints mark a safe starting point."
+   }
+  ],
+  "map": [
+   {
+    "label": "Transactions",
+    "from": "what-is-a-transaction"
+   },
+   {
+    "label": "ACID",
+    "from": "atomicity"
+   },
+   {
+    "label": "In practice",
+    "from": "autocommit"
+   },
+   {
+    "label": "Logging and recovery",
+    "from": "write-ahead-logging"
+   },
+   {
+    "label": "Beyond one machine",
+    "from": "backup-restore"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Transactions & ACID: a rope bridge crossed all at once or not at all, a logbook on a post at the start of the bridge"
+ },
+ "db.isolation": {
+  "title": "Isolation: which anomalies get through",
+  "doodle": "lock",
+  "big": "Each isolation level is a list of anomalies it ==lets through==: dirty reads, non-repeatable reads, phantoms.",
+  "keys": [
+   {
+    "t": "**Dirty read**: you see another transaction's uncommitted change, which may be rolled back.",
+    "m": "Reading someone's draft."
+   },
+   {
+    "t": "**Non-repeatable read**: you read a row twice and get different values. **Phantom**: you run the same query twice and get extra or missing rows.",
+    "m": "Row changed vs set changed."
+   },
+   {
+    "t": "The four SQL levels, weakest to strongest: Read Uncommitted, Read Committed, Repeatable Read, Serializable.",
+    "m": "Stronger means safer and usually slower."
+   },
+   {
+    "t": "**MVCC** keeps old versions so readers see a snapshot and never block writers. **Snapshot isolation** still allows **write skew**.",
+    "m": "Serializable = same result as some one-at-a-time order."
+   }
+  ],
+  "diagram": {
+   "type": "grid",
+   "head": [
+    "Level",
+    "Dirty",
+    "Non-repeat.",
+    "Phantom"
+   ],
+   "rows": [
+    [
+     "Read Uncommitted",
+     "yes",
+     "yes",
+     "yes"
+    ],
+    [
+     "Read Committed",
+     "no",
+     "yes",
+     "yes"
+    ],
+    [
+     "Repeatable Read",
+     "no",
+     "no",
+     "yes"
+    ],
+    [
+     "Serializable",
+     "no",
+     "no",
+     "no"
+    ]
+   ],
+   "hl": [
+    "1,0"
+   ],
+   "caption": "'yes' means the anomaly can happen at that level."
+  },
+  "remember": "Serializable does not mean one at a time. It means the result equals some one-at-a-time order.",
+  "trap": {
+   "wrong": "Read Committed prevents every anomaly.",
+   "right": "Read Committed only stops dirty reads. A row you read twice can still change between reads, and new rows can appear."
+  },
+  "friend": "Imagine reading a shared spreadsheet while others type into it. At the loosest level you see their half-typed numbers. A bit stricter, you only see saved work, but it can change while you look. At the strictest, it is as if everyone took turns, even though they really work at the same time.",
+  "imagine": [
+   "Imagine two doctors on call each check 'is at least one other doctor on call?' and both go off call at once. Which anomaly is this?",
+   "Imagine a report that totals all accounts while transfers are running. What could make the total wrong under Read Committed?",
+   "Imagine a ticket system at Repeatable Read that counts free seats, then books one. How could a phantom spoil it?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if a bank ran transfers at Read Uncommitted?",
+    "a": "A transfer could read a balance that another transaction changed but later rolled back, and act on money that never existed. Totals and checks could be based on data that was never real. Money systems need at least Read Committed, usually stronger."
+   },
+   {
+    "q": "What would break if every transaction used Serializable on a very busy system?",
+    "a": "It would be correct, but more transactions would block or be aborted and retried, so throughput drops and latency rises. Teams choose the weakest level that is still safe for each job."
+   }
+  ],
+  "map": [
+   {
+    "label": "Why isolate",
+    "from": "isolation-acid-i"
+   },
+   {
+    "label": "Anomalies",
+    "from": "lost-update"
+   },
+   {
+    "label": "Levels and MVCC",
+    "from": "isolation-levels"
+   },
+   {
+    "label": "Serializability",
+    "from": "schedules-serializable"
+   },
+   {
+    "label": "Distributed data",
+    "from": "cap-eventual-consistency"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Isolation levels & anomalies: two readers peering through windows of differing clarity at a book while a writer edits it"
+ },
+ "db.locking": {
+  "title": "Two-phase locking: grow, then shrink",
+  "doodle": "key",
+  "big": "Two-phase locking ==takes locks, then only releases them==. That buys serializability and invites deadlock cycles.",
+  "keys": [
+   {
+    "t": "**Shared (S)** locks let many readers in together. An **exclusive (X)** lock lets one writer in and keeps everyone else out.",
+    "m": "S + S is fine. X with anything waits."
+   },
+   {
+    "t": "**2PL** has a growing phase (only acquire) and a shrinking phase (only release). **Strict 2PL** keeps write locks until commit, so nobody reads uncommitted data.",
+    "m": "Strict 2PL avoids cascading aborts."
+   },
+   {
+    "t": "Two transactions waiting on each other form a cycle in the **wait-for graph**: a deadlock. The database detects it and aborts a **victim**.",
+    "m": "Your code must be ready to retry."
+   },
+   {
+    "t": "Prevent it by locking in a ==consistent order==, or with wait-die and wound-wait. **Optimistic** control skips locks and checks for conflicts at commit.",
+    "m": "Optimistic wins when conflicts are rare."
+   }
+  ],
+  "diagram": {
+   "type": "grid",
+   "head": [
+    "Wanted",
+    "S held",
+    "X held"
+   ],
+   "rows": [
+    [
+     "S",
+     "granted",
+     "wait"
+    ],
+    [
+     "X",
+     "wait",
+     "wait"
+    ]
+   ],
+   "hl": [
+    "0,1"
+   ],
+   "caption": "The compatibility matrix: only shared with shared can be granted together."
+  },
+  "remember": "Deadlock detection finds cycles that already exist. Timeouts just give up after waiting too long. They are not the same.",
+  "trap": {
+   "wrong": "Shared locks block other readers.",
+   "right": "Shared locks are compatible with each other. They block writers, who need an exclusive lock."
+  },
+  "friend": "Locks are like 'reading' and 'editing' signs on a document. Lots of people can read at once, but an editor needs the room alone. Two-phase locking says: collect every sign you need first, then start giving them back, never collect again. It keeps work orderly, but two people each holding a sign the other wants can wait forever.",
+  "imagine": [
+   "Imagine transaction 1 locks row A then wants B, while transaction 2 locks B then wants A. Draw the wait-for graph and choose a victim.",
+   "Imagine a stock app that reads a product's quantity, then updates it. How does SELECT ... FOR UPDATE stop two buyers taking the last item?",
+   "Imagine a wiki where edits rarely collide. Why might optimistic concurrency feel faster than locking?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if a transaction released a lock and later acquired another (breaking two-phase locking)?",
+    "a": "Another transaction could slip in between and change data in a way that no serial order could produce, so the schedule is no longer guaranteed serializable. Lost updates and inconsistent reads become possible."
+   },
+   {
+    "q": "What would break if the application never retried after being chosen as a deadlock victim?",
+    "a": "The user's action would simply fail with an error, even though trying again would almost certainly work. Deadlock victims are normal under load; good code catches the error and retries the whole transaction."
+   }
+  ],
+  "map": [
+   {
+    "label": "Locks",
+    "from": "shared-exclusive-locks"
+   },
+   {
+    "label": "Two-phase locking",
+    "from": "two-phase-locking"
+   },
+   {
+    "label": "Deadlocks",
+    "from": "deadlock-wait-for-graph"
+   },
+   {
+    "label": "Other approaches",
+    "from": "starvation-livelock"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Locking, two-phase locking & deadlocks: two knights each holding one paper key and waiting for the other's key, a circle of arrows between them"
+ }
+}

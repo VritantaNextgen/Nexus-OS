@@ -1,0 +1,1398 @@
+{
+ "skill": "net.addressing",
+ "topics": {
+  "ipv4-structure": {
+   "first_principles": "A packet travelling through many routers needs a destination label that every router can read in\nnanoseconds. Names such as \"lab-printer\" are friendly for people but slow and ambiguous for hardware, so the\ndesigners of IP in the early 1980s chose a **fixed-size number**: 32 bits, which a router can compare with a\nsingle machine instruction. Without a fixed-size address, every router would need to parse text of unknown\nlength, and two networks could pick the same name. The 32-bit choice had a cost nobody fully expected:\n2^32 = 4,294,967,296 addresses looked limitless for a research network of a few hundred machines, but the\nworld ran short within a few decades. Dotted decimal exists only for humans: it is a readable way to write\nthat one 32-bit number.",
+   "intuition": "Think of an IPv4 address as a **car odometer with four wheels**, where each wheel counts from 0 to 255 instead\nof 0 to 9. When the right-hand wheel passes 255 it rolls back to 0 and the next wheel moves up by one:\n`10.0.0.255` plus one is `10.0.1.0`. The machine never sees the dots; it sees one long number,\nand the dots only mark where each 8-bit wheel begins. Once you picture the whole address as one number, ideas\nlike \"the next address\", \"a range\" and \"the first 24 bits\" become ordinary arithmetic.",
+   "steps": [
+    "**Bits and place values.** A bit is a single 0 or 1. Eight bits make an **octet** (a byte), and its positions\nare worth 128, 64, 32, 16, 8, 4, 2 and 1 from left to right. Adding all eight gives 255, which is why an octet\nruns from 0 to 255. Learn the eight weights by heart: every later subnetting trick is built on them.",
+    "**Decimal to binary, by subtraction.** Walk the weights from 128 down. If the weight fits in what is left,\nwrite 1 and subtract; otherwise write 0. For 200: 128 fits (72 left), 64 fits (8 left), 32 no, 16 no, 8 fits\n(0 left), then 4, 2, 1 no. So 200 = `11001000`. Always write all 8 bits, leading zeros included.",
+    "**Binary to decimal, by adding.** Add the weights where a 1 appears. `00101101` has ones at 32, 8, 4 and 1:\n32 + 8 + 4 + 1 = 45. With practice you will recognise common patterns at a glance: `11000000` is 192,\n`11100000` is 224, `11110000` is 240.",
+    "**The whole address is one number.** The first octet is worth 2^24 = 16,777,216, the second 2^16 = 65,536, the\nthird 2^8 = 256 and the last 1. So `10.0.0.1` = 10 x 16,777,216 + 1 = 167,772,161. Programs store addresses\nthis way, because comparing, sorting and range checks become integer comparisons.",
+    "**Network part and host part.** Some leading bits name the **network** and the remaining bits name the\n**host** on that network. The split is not visible in the address itself: it comes from the prefix length\nor subnet mask that travels with it (next topics). `192.168.1.37` alone does not tell you which network it is on.",
+    "**What makes an address valid.** Exactly four octets, each a whole number from 0 to 255, written in decimal\nwith no leading zeros. Some old parsers accept shortcuts (three parts, hex, or octal when a part starts with\n0), which is why strict tools reject `010.0.0.1`. Some values are reserved: `0.0.0.0` means \"this host\" or\n\"any\", `255.255.255.255` is the local broadcast, and `127.x.x.x` is loopback."
+   ],
+   "examples": [
+    {
+     "title": "One address, three spellings",
+     "level": "basic",
+     "problem": "Write `172.16.45.200` in binary and as a single 32-bit integer.",
+     "solution": "Convert each octet with the subtraction method:\n\n| Octet | Working | Binary |\n|---|---|---|\n| 172 | 128 + 32 + 8 + 4 | `10101100` |\n| 16 | 16 | `00010000` |\n| 45 | 32 + 8 + 4 + 1 | `00101101` |\n| 200 | 128 + 64 + 8 | `11001000` |\n\nBinary: `10101100.00010000.00101101.11001000`.\n\nInteger: 172 x 16,777,216 = 2,885,681,152; 16 x 65,536 = 1,048,576; 45 x 256 = 11,520; plus 200.\nTotal 2,885,681,152 + 1,048,576 + 11,520 + 200 = **2,886,741,448**. The program checks both forms against\nthe standard library.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\nip = \"172.16.45.200\"\noctets = [int(o) for o in ip.split(\".\")]\nprint(\".\".join(format(o, \"08b\") for o in octets))\nby_hand = octets[0] * 2**24 + octets[1] * 2**16 + octets[2] * 2**8 + octets[3]\nprint(\"by hand:\", by_hand)\nprint(\"library:\", int(ipaddress.ip_address(ip)))\n",
+      "output": "10101100.00010000.00101101.11001000\nby hand: 2886741448\nlibrary: 2886741448"
+     }
+    },
+    {
+     "title": "Reading an address back from binary",
+     "level": "exam",
+     "problem": "A capture shows the destination field as `11000000 10101000 00001010 11111110`. (a) Write it in dotted\ndecimal. (b) What is the address immediately after it? (c) What is the address 300 after it?",
+     "solution": "(a) Add the weights in each octet: `11000000` = 128 + 64 = 192; `10101000` = 128 + 32 + 8 = 168;\n`00001010` = 8 + 2 = 10; `11111110` = 255 - 1 = 254. So **192.168.10.254**.\n\n(b) Add one to the last octet: 254 + 1 = 255, so **192.168.10.255**. (Whether that address is usable depends on\nthe mask, not on the address itself.)\n\n(c) Think odometer. 254 + 300 = 554 in the last wheel. 554 = 2 x 256 + 42, so the last octet becomes 42 and\ntwo carries go into the third octet: 10 + 2 = 12. Answer **192.168.12.42**. The program does the same sum\non the integer form.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\nbits = \"11000000 10101000 00001010 11111110\"\noctets = [int(b, 2) for b in bits.split()]\nip = ipaddress.ip_address(\".\".join(map(str, octets)))\nprint(\"dotted:\", ip)\nprint(\"next:\", ip + 1)\nprint(\"plus 300:\", ip + 300)\nprint(\"554 = 256 *\", 554 // 256, \"+\", 554 % 256)\n",
+      "output": "dotted: 192.168.10.254\nnext: 192.168.10.255\nplus 300: 192.168.12.42\n554 = 256 * 2 + 42"
+     }
+    },
+    {
+     "title": "Strict versus lenient parsers",
+     "level": "tricky",
+     "problem": "A web filter blocks requests to `127.0.0.1`. Someone submits `010.0.0.1` and `2130706433` instead. A strict\nparser and a lenient C-library parser see these strings differently. Predict what each one makes of them and\nexplain why a defender should care.",
+     "solution": "The lenient parser follows an old convention: a part starting with `0` is **octal** (base 8), and a single\nnumber is the whole 32-bit value.\n\n- `010.0.0.1`: octal 010 = 8, so it becomes **8.0.0.1**, not 10.0.0.1.\n- `2130706433`: 127 x 16,777,216 + 1 = 2,130,706,433, so it is **127.0.0.1**, the loopback address.\n\nA strict parser (here Python's `ipaddress`) rejects both, because they are not four plain decimal octets.\n\nWhy it matters: if a filter compares **text** with \"127.0.0.1\" but the code that opens the connection uses\na lenient parser, the second string slips past the filter and still reaches loopback. The fix is to parse once,\nstrictly, into a canonical form, and make every decision on that parsed value.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress, socket\nfor text in (\"010.0.0.1\", \"2130706433\", \"127.0.0.1\"):\n    lenient = socket.inet_ntoa(socket.inet_aton(text))\n    try:\n        strict = str(ipaddress.ip_address(text))\n    except ValueError:\n        strict = \"rejected\"\n    print(f\"{text:11} lenient={lenient:10} strict={strict}\")\n",
+      "output": "010.0.0.1   lenient=8.0.0.1    strict=rejected\n2130706433  lenient=127.0.0.1  strict=rejected\n127.0.0.1   lenient=127.0.0.1  strict=127.0.0.1"
+     }
+    }
+   ],
+   "exam_angle": "Expect conversion drills: decimal octet to 8-bit binary and back, a full address to binary, and \"which of these\nis a valid IPv4 address\" where the wrong options have an octet above 255, only three octets, or five. Some\nquestions ask how many addresses IPv4 has (2^32, about 4.3 billion) or the value range of an octet (0 to 255).\nThe trap is the bit count: an octet is 8 bits, so the largest value is 255, not 256, and a 32-bit address\nhas four of them. Another trap is assuming the address alone shows its network: it does not without a mask.\nHave the eight weights 128, 64, 32, 16, 8, 4, 2, 1 ready, and be able to write 192, 224, 240, 248, 252 and 254\nin binary instantly, because mask questions reuse them.",
+   "practice": [
+    {
+     "q": "Convert `10.200.3.129` to binary.",
+     "hint": "Do each octet separately and keep all 8 bits.",
+     "solution": "10 = 8 + 2 = `00001010`; 200 = 128 + 64 + 8 = `11001000`; 3 = 2 + 1 = `00000011`; 129 = 128 + 1 = `10000001`.\nAnswer: `00001010.11001000.00000011.10000001`."
+    },
+    {
+     "q": "Which are valid IPv4 addresses: (a) `0.0.0.0`, (b) `192.168.1`, (c) `256.1.1.1`, (d) `100.64.0.255`?",
+     "hint": "Four octets, each 0 to 255.",
+     "solution": "(a) Valid in form (a special meaning: \"this host\" or \"any\"). (b) Invalid: only three octets. (c) Invalid: 256\ndoes not fit in 8 bits. (d) Valid: every octet is in 0 to 255, and a last octet of 255 is allowed in the\naddress format (whether it is a broadcast depends on the mask)."
+    },
+    {
+     "q": "What is the 32-bit integer value of `192.168.1.1`, and what address is the integer 167,772,415?",
+     "hint": "Weights per octet are 16,777,216, 65,536, 256 and 1.",
+     "solution": "192 x 16,777,216 = 3,221,225,472; 168 x 65,536 = 11,010,048; 1 x 256 = 256; plus 1. Sum: **3,232,235,777**.\n\nFor 167,772,415: divide by 16,777,216, giving 10 with remainder 255. Dividing 255 by 65,536 and then by 256\ngives 0 each time, so the middle octets are 0 and the last is 255. Address: **10.0.0.255**."
+    },
+    {
+     "q": "Starting at `172.16.254.200`, what address is 100 addresses later?",
+     "hint": "Carry into the next octet when the last passes 255.",
+     "solution": "Last octet: 200 + 100 = 300 = 256 + 44, so it becomes 44 and carries 1. Third octet: 254 + 1 = 255, no further\ncarry. Answer: **172.16.255.44**."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Why do we write IPv4 addresses as four decimal numbers when the machine only sees 32 bits?",
+     "a": "Dotted decimal is a human convenience. The address is one 32-bit unsigned number; splitting it into four\n8-bit octets and writing each in decimal gives short, memorable chunks like `192.168.1.10` instead of\n3,232,235,786 or a 32-character binary string. The octet boundaries also line up with common masks such as /8,\n/16 and /24, which made classful networks easy to read. The caveat is that masks like /26 cut inside an octet,\nso for subnetting you still need to think in binary."
+    },
+    {
+     "level": "intermediate",
+     "q": "How would you store IPv4 addresses in a database so that range queries are fast?",
+     "a": "Store each address as an unsigned 32-bit integer (or the database's native address type if it has one),\nnot as text. Then \"is this address in 10.20.0.0/16\" becomes `ip BETWEEN 169082880 AND 169148415`, which an\nordinary index serves quickly, and sorting is numeric, so `10.0.0.9` comes before `10.0.0.10`, unlike string\nsorting. Convert at the edge with a strict parser. The caveat is IPv6: it needs 128 bits, so plan a 16-byte\nbinary column or a native type if both families must share one table."
+    },
+    {
+     "level": "senior",
+     "q": "A security filter compares the requested host with a deny-list of address strings. What can go wrong?",
+     "a": "The same address has many spellings: leading-zero octal (`0177.0.0.1`), a single decimal integer\n(`2130706433`), hex, shortened forms, and IPv6-mapped forms (`::ffff:127.0.0.1`). If the filter compares text\nbut the connecting code uses a lenient parser, an attacker reaches a forbidden address with a different\nspelling. The fix is to parse strictly once, canonicalise, then check the parsed value against ranges, and to\nconnect to exactly the address you checked, so a second DNS lookup cannot change it. I would also prefer\nallow-lists over deny-lists here."
+    }
+   ],
+   "remember": [
+    "An IPv4 address is one 32-bit number; dotted decimal is just four 8-bit chunks for humans.",
+    "Octet weights: 128, 64, 32, 16, 8, 4, 2, 1; an octet runs 0 to 255.",
+    "Octet multipliers in the integer form are 2^24, 2^16, 2^8 and 1.",
+    "The address alone does not show its network; the mask or prefix does.",
+    "Parse addresses strictly and canonically before any security decision."
+   ]
+  },
+  "classful-addressing": {
+   "first_principles": "Routers in the early internet had very little memory, and the first routing protocols carried **no mask** with\na route. So the address had to describe its own size. The solution, introduced in 1981, was to let the\n**first few bits** of the address announce how long the network part was: a leading `0` meant an 8-bit network\n(class A), `10` meant 16 bits (class B), `110` meant 24 bits (class C). Any router could read the class with a\nglance at the first octet. The cost was granularity: only three sizes existed, roughly 16.7 million, 65,534 or\n254 hosts, and most organisations sat between them. Handing out class B blocks to mid-sized sites drained the\naddress space so fast that classes were abandoned in 1993 for CIDR.",
+   "intuition": "Picture the address space as a **pie cut by halving**. The first bit splits it into two halves: half of all\naddresses start with `0`, and that half is class A. The remaining half is halved again: a quarter starts `10`,\nclass B. Halve again: an eighth starts `110`, class C. The last eighth is cut into class D (`1110`) and class E\n(`1111`). So class A is half of all IPv4 space, B a quarter, C an eighth. The first-octet ranges 0-127,\n128-191, 192-223 and so on are simply where those binary halvings land in decimal.",
+   "steps": [
+    "**Read the leading bits.** Write the first octet in binary and look at its first bits. `0xxxxxxx` is A,\n`10xxxxxx` is B, `110xxxxx` is C, `1110xxxx` is D and `1111xxxx` is E. Everything else in the class table\nfollows from these patterns, so derive the table rather than memorise it.",
+    "**Turn bit patterns into first-octet ranges.** `0xxxxxxx` runs from 00000000 (0) to 01111111 (127).\n`10xxxxxx` runs from 10000000 (128) to 10111111 (191). `110xxxxx` gives 192 to 223, `1110xxxx` gives 224\nto 239, and `1111xxxx` gives 240 to 255. In practice 0 and 127 are excluded from class A for hosts: 0 means\n\"this network\" and 127 is loopback.",
+    "**Default masks.** Class A used 8 network bits (mask 255.0.0.0, a /8), B used 16 (255.255.0.0, /16) and C used\n24 (255.255.255.0, /24). The host bits are what remain: 24, 16 and 8 respectively.",
+    "**Counting networks and hosts.** Class A fixes its first bit, leaving 7 bits for the network number: 2^7 = 128\nnetworks (126 usable after excluding 0 and 127), each with 2^24 - 2 = 16,777,214 hosts. Class B fixes 2 bits,\nleaving 14: 16,384 networks of 65,534 hosts. Class C fixes 3 bits, leaving 21: 2,097,152 networks of 254\nhosts. The minus 2 removes the all-zeros network address and the all-ones broadcast.",
+    "**Classes D and E are not host networks.** Class D (224.0.0.0 to 239.255.255.255) is the multicast range:\ngroup addresses that many hosts can join. Class E (240 and up) was reserved for experiments and is not\nassigned; 255.255.255.255 inside it is the limited broadcast.",
+    "**Why it failed and what remains.** A site with 300 hosts outgrew a C and received a B, leaving over 65,000\naddresses idle. CIDR (1993) let any prefix length be used, so classes no longer govern assignment or\nrouting. They survive as vocabulary (\"a class C\" for a /24) and as the default mask some tools suggest."
+   ],
+   "examples": [
+    {
+     "title": "Class from the first octet",
+     "level": "basic",
+     "problem": "Give the class and default mask of `10.4.5.6`, `150.20.5.1`, `200.1.1.1`, `230.0.0.9` and `127.0.0.1`.",
+     "solution": "Write each first octet in binary and read the leading bits:\n\n| Address | First octet | Leading bits | Class | Default mask |\n|---|---|---|---|---|\n| 10.4.5.6 | `00001010` | 0 | A | 255.0.0.0 |\n| 150.20.5.1 | `10010110` | 10 | B | 255.255.0.0 |\n| 200.1.1.1 | `11001000` | 110 | C | 255.255.255.0 |\n| 230.0.0.9 | `11100110` | 1110 | D | none (multicast) |\n| 127.0.0.1 | `01111111` | 0 | A range, but loopback | not a host network |\n\nThe program reads the leading bits the same way.",
+     "code": {
+      "lang": "python",
+      "src": "def klass(ip):\n    first = format(int(ip.split(\".\")[0]), \"08b\")\n    for prefix, name in ((\"0\", \"A\"), (\"10\", \"B\"), (\"110\", \"C\"), (\"1110\", \"D\")):\n        if first.startswith(prefix):\n            return first, name\n    return first, \"E\"\nfor ip in (\"10.4.5.6\", \"150.20.5.1\", \"200.1.1.1\", \"230.0.0.9\", \"127.0.0.1\"):\n    bits, name = klass(ip)\n    print(ip, bits, name)\n",
+      "output": "10.4.5.6 00001010 A\n150.20.5.1 10010110 B\n200.1.1.1 11001000 C\n230.0.0.9 11100110 D\n127.0.0.1 01111111 A"
+     }
+    },
+    {
+     "title": "How wasteful were classes?",
+     "level": "exam",
+     "problem": "An organisation needs 600 host addresses. (a) Under classful rules, what is the smallest class that fits, and\nhow many addresses are wasted? (b) Under CIDR, what is the smallest single block that fits, and how many are\nwasted? (c) How many class C networks would also do it, and what is the drawback?",
+     "solution": "(a) A class C gives 254 hosts, too small, so it needs a **class B**: 65,534 usable. Waste: 65,534 - 600 =\n**64,934** addresses.\n\n(b) Under CIDR find the smallest 2^h with 2^h - 2 at least 600: 2^9 - 2 = 510 is too small, 2^10 - 2 = 1,022\nfits. So a **/22** (32 - 10 = 22). Waste: 1,022 - 600 = **422**.\n\n(c) 600 / 254 = 2.36, so **3 class C** networks (762 hosts). The drawback: three separate networks need three\nrouting entries and a router between them, which is exactly the routing-table growth CIDR summarisation later\nfixed.",
+     "code": {
+      "lang": "python",
+      "src": "need = 600\nprint(\"class B waste:\", 2**16 - 2 - need)\nh = 1\nwhile 2**h - 2 < need:\n    h += 1\nprint(\"CIDR block: /%d with %d usable, waste %d\" % (32 - h, 2**h - 2, 2**h - 2 - need))\nc_nets = -(-need // 254)\nprint(\"class C networks needed:\", c_nets, \"hosts\", c_nets * 254)\n",
+      "output": "class B waste: 64934\nCIDR block: /22 with 1022 usable, waste 422\nclass C networks needed: 3 hosts 762"
+     }
+    },
+    {
+     "title": "Share of the address space per class",
+     "level": "tricky",
+     "problem": "What fraction of all 2^32 IPv4 addresses lies in each class, and how many class B networks were there? A\nclassmate says \"there are about as many class B networks as class A ones\". Check the claim.",
+     "solution": "Each extra fixed leading bit halves the share. Class A (leading `0`) is 1/2 of the space: 2,147,483,648\naddresses. B (`10`) is 1/4: 1,073,741,824. C (`110`) is 1/8: 536,870,912. D (`1110`) is 1/16: 268,435,456.\nE (`1111`) is also 1/16.\n\nNumber of networks: A has 7 free network bits, 2^7 = 128 networks. B has 14, 2^14 = **16,384** networks. So\nthe claim is wrong: B has 128 times as many networks as A, each 256 times smaller. Class C has 2^21 =\n2,097,152 networks. The pattern: more networks, fewer hosts each, as the class letter rises."
+    }
+   ],
+   "exam_angle": "The most common question gives an address and asks its class, or gives a class and asks the first-octet range,\ndefault mask, or hosts per network. Expect \"how many hosts in a class C\" (254, not 256) and \"which class is\nused for multicast\" (D). A frequent trap is 127: it is in the class A pattern but is loopback, not a usable\nnetwork. Another is the boundary octets: 191 is B, 192 is C, 223 is C, 224 is D. Questions also ask why\nclassful addressing was abandoned: coarse block sizes wasted addresses and inflated routing tables, solved by\nCIDR. The one fact to have ready: leading bits 0, 10, 110, 1110, 1111 map to A, B, C, D, E.",
+   "practice": [
+    {
+     "q": "Classify `191.255.0.1`, `192.0.0.1`, `223.10.10.10` and `224.0.0.1`.",
+     "hint": "Watch the boundaries 191/192 and 223/224.",
+     "solution": "191 is `10111111`, class **B**. 192 is `11000000`, class **C**. 223 is `11011111`, class **C**. 224 is `11100000`, class **D** (multicast)."
+    },
+    {
+     "q": "How many usable hosts are in one class B network, and what is its default mask?",
+     "hint": "Count host bits, then subtract the two reserved addresses.",
+     "solution": "Class B has 16 network bits and 16 host bits: 2^16 - 2 = **65,534** usable hosts. Default mask **255.255.0.0** (/16)."
+    },
+    {
+     "q": "A site needs 3,000 hosts. Which classful block fits, and what single CIDR prefix would fit with least waste?",
+     "hint": "Find the smallest power of two above 3,000 + 2.",
+     "solution": "Class C (254) is too small, so classful rules give a **class B** (65,534 usable). Under CIDR, 2^11 - 2 = 2,046 is\ntoo small and 2^12 - 2 = 4,094 fits, so h = 12 host bits and the prefix is 32 - 12 = **/20**."
+    },
+    {
+     "q": "Explain why the class A first-octet range is 0-127 using binary, and why only 126 class A networks were assignable.",
+     "hint": "The leading bit is 0; the other 7 bits vary.",
+     "solution": "Class A requires the first bit to be 0, so the first octet runs from `00000000` (0) to `01111111` (127): 2^7 =\n128 values. Network 0 means \"this network\" and 127 is reserved for loopback, leaving 128 - 2 = **126** assignable\nclass A networks."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What decided the class of an IPv4 address, and why did that matter to early routers?",
+     "a": "The first bits of the first octet: `0` for A, `10` for B, `110` for C, `1110` for D and `1111` for E. It\nmattered because early routing protocols sent routes without a mask, so a router inferred the network length\nfrom the class: /8, /16 or /24. That made forwarding simple with very little memory. The caveat is that\nmodern routing is classless; a protocol that still assumes classful boundaries will summarise routes wrongly\nwhen a network is split across them."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why was classful addressing replaced, and what would the internet look like if it had not been?",
+     "a": "Because three fixed sizes wasted space and bloated routing tables. Mid-sized sites needed more than 254\nhosts and received a class B of 65,534, mostly idle. Sites given several\nclass C networks instead needed one route per network, so tables grew fast. CIDR fixed both: any prefix\nlength, and many prefixes summarised into one. Without it IPv4 would have run out years earlier and core\nrouters would carry many times more routes. The caveat: CIDR delayed exhaustion, it did not prevent it."
+    },
+    {
+     "level": "senior",
+     "q": "You still meet the phrase 'a class C' in configs and conversations. When is it harmless and when can it mislead?",
+     "a": "It is harmless as shorthand for a /24 of 256 addresses in casual planning. It misleads in three places: when\nsomeone assumes the mask from the first octet, for instance treating `10.1.2.0` as a /8 because 10 is class A;\nwhen old routing protocols or auto-summary features summarise at classful boundaries and break networks\nsplit across them; and when a \"class C\" from the 192 range is assumed to be private, which only\n192.168.0.0/16 is. I would ask for the prefix length explicitly every time."
+    }
+   ],
+   "remember": [
+    "Leading bits 0, 10, 110, 1110, 1111 give classes A, B, C, D, E.",
+    "First-octet ranges: A 1-126, B 128-191, C 192-223, D 224-239, E 240-255; 127 is loopback.",
+    "Default masks: A /8, B /16, C /24; usable hosts 2^h - 2.",
+    "Classes wasted space and routes, so CIDR replaced them in 1993."
+   ]
+  },
+  "cidr-subnet-masks": {
+   "first_principles": "Once classes were dropped, a router could no longer guess a network's size from its first octet. The size had\nto travel **with** the address. Two notations carry it: the **subnet mask**, a 32-bit pattern of ones over the\nnetwork bits, and the **prefix length**, the count of those ones written after a slash. Without an explicit\nsize, an organisation could only use the three classful sizes and could not divide its own space into\ndepartments, floors or security zones. With it, an administrator can cut a block into exactly the pieces\nneeded, and an internet provider can hand out a /22 instead of a whole class B. The cost is that every\naddress now needs its prefix to make sense, and people must do binary arithmetic when masks cut inside\nan octet.",
+   "intuition": "Imagine a **ruler with 32 marks** laid over the address. The prefix length is where you draw a vertical line:\neverything left of the line is the fixed network name, everything right of it is free space for hosts. Moving\nthe line one mark to the right **halves** the space on the right and doubles the number of separate pieces\nyou can cut from the original block. Moving it left doubles the space. The mask is that same line drawn as\nones (left) and zeros (right), and in a mask the ones and zeros never mix.",
+   "steps": [
+    "**Prefix to mask.** Write the prefix number of ones followed by zeros to fill 32 bits, then convert each\noctet. /20 is twenty ones: `11111111.11111111.11110000.00000000`, so 255.255.240.0. Whole octets of ones are\n255; the octet holding the line uses the running sum 128, 192, 224, 240, 248, 252, 254, 255.",
+    "**Mask to prefix.** Count the ones: each 255 is 8, then look up the partial octet in the same list (128 = 1,\n192 = 2, 224 = 3, 240 = 4, 248 = 5, 252 = 6, 254 = 7). 255.255.255.248 is 24 + 5 = **/29**. Only those\nnine values (0, 128, 192, 224, 240, 248, 252, 254, 255) can appear in a valid mask octet.",
+    "**Host bits decide size.** Host bits h = 32 - prefix. A block has 2^h addresses. /20 leaves 12 host bits:\n2^12 = 4,096 addresses. /29 leaves 3: 8 addresses. Remember a few anchors: /24 = 256, /16 = 65,536,\n/30 = 4, /32 = 1.",
+    "**Borrowing bits to subnet.** Subnetting moves the line right. Borrowing n bits from a block makes 2^n\nsubnets, each 2^n times smaller. From a /24, borrowing 3 bits gives 2^3 = 8 subnets of /27, each 32\naddresses. The original block's addresses are only shared out, never increased.",
+    "**Block size and boundaries.** In the octet where the line falls, the **block size** is 256 minus the mask\noctet. /27 has mask octet 224, block size 32, so subnets start at 0, 32, 64, 96 and so on. A subnet must\nstart at a multiple of its block size, which is called **alignment**. For a /20, the line is in the third\noctet: 256 - 240 = 16, so subnets start at third-octet 0, 16, 32, 48.",
+    "**Choosing a prefix from a requirement.** For \"N subnets\", borrow the smallest n with 2^n at least N. For \"H\nhosts per subnet\", keep the smallest h with 2^h - 2 at least H. Both must fit in the bits you have. A /24\nasked for 6 subnets needs n = 3 (8 subnets, /27, 30 usable hosts each)."
+   ],
+   "examples": [
+    {
+     "title": "Mask and prefix both ways",
+     "level": "basic",
+     "problem": "(a) Write the masks for /20 and /30. (b) Give the prefix lengths of 255.255.255.248 and 255.255.252.0.",
+     "solution": "(a) /20: 16 bits fill two octets (255.255), 4 more ones in the third octet = `11110000` = 240, last octet 0.\nMask **255.255.240.0**. /30: three full octets, 6 ones in the fourth = `11111100` = 252. Mask\n**255.255.255.252**.\n\n(b) 255.255.255.248: 24 + (248 is 5 ones) = **/29**. 255.255.252.0: 16 + (252 is 6 ones) = **/22**.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\nfor p in (20, 30):\n    print(\"/%d ->\" % p, ipaddress.ip_network(\"0.0.0.0/%d\" % p).netmask)\nfor m in (\"255.255.255.248\", \"255.255.252.0\"):\n    print(m, \"-> /%d\" % ipaddress.ip_network(\"0.0.0.0/\" + m).prefixlen)\n",
+      "output": "/20 -> 255.255.240.0\n/30 -> 255.255.255.252\n255.255.255.248 -> /29\n255.255.252.0 -> /22"
+     }
+    },
+    {
+     "title": "Six departments from one /24",
+     "level": "exam",
+     "problem": "You hold `192.168.50.0/24` and need 6 equal subnets. (a) How many bits do you borrow, and what is the new\nprefix and mask? (b) How many usable hosts per subnet? (c) List the subnets.",
+     "solution": "(a) 2^2 = 4 is too few, 2^3 = 8 is enough, so borrow **3 bits**: 24 + 3 = **/27**, mask 255.255.255.224.\n\n(b) Host bits 32 - 27 = 5: 2^5 = 32 addresses, 32 - 2 = **30 usable** hosts each.\n\n(c) Block size 256 - 224 = 32, so subnets start every 32: .0, .32, .64, .96, .128, .160, .192, .224. Eight\nsubnets in all; six are used and two kept spare. The program lists them.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\nnet = ipaddress.ip_network(\"192.168.50.0/24\")\nneed = 6\nn = 0\nwhile 2**n < need:\n    n += 1\nprint(\"borrow\", n, \"bits -> /%d\" % (24 + n))\nfor s in net.subnets(prefixlen_diff=n):\n    print(s, s.netmask, \"usable\", s.num_addresses - 2)\n",
+      "output": "borrow 3 bits -> /27\n192.168.50.0/27 255.255.255.224 usable 30\n192.168.50.32/27 255.255.255.224 usable 30\n192.168.50.64/27 255.255.255.224 usable 30\n192.168.50.96/27 255.255.255.224 usable 30\n192.168.50.128/27 255.255.255.224 usable 30\n192.168.50.160/27 255.255.255.224 usable 30\n192.168.50.192/27 255.255.255.224 usable 30\n192.168.50.224/27 255.255.255.224 usable 30"
+     }
+    },
+    {
+     "title": "Spotting invalid masks and unaligned subnets",
+     "level": "tricky",
+     "problem": "Which of these are valid, and why: (a) mask 255.255.255.100, (b) mask 255.255.0.255, (c) `10.1.1.30/27` used\nas a subnet name, (d) `172.16.24.0/21`?",
+     "solution": "(a) **Invalid.** 100 = `01100100`: ones and zeros are mixed, so it is not a run of ones. Only 0, 128, 192,\n224, 240, 248, 252, 254 and 255 can appear.\n\n(b) **Invalid.** `11111111.11111111.00000000.11111111`: a one appears after zeros.\n\n(c) **Not a subnet name.** A /27 has block size 32, so subnets start at .0, .32, .64. 30 is not a multiple of\n32. The address 10.1.1.30 is a host inside **10.1.1.0/27**, which is the real subnet.\n\n(d) **Valid.** /21 puts the line in the third octet with mask 248, block size 8. 24 is a multiple of 8, so\n`172.16.24.0/21` is aligned and covers 172.16.24.0 to 172.16.31.255. The library confirms each verdict.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\nfor m in (\"255.255.255.100\", \"255.255.0.255\"):\n    try:\n        ipaddress.ip_network(\"0.0.0.0/\" + m)\n        print(m, \"valid mask\")\n    except ValueError:\n        print(m, \"invalid mask\")\nfor name in (\"10.1.1.30/27\", \"172.16.24.0/21\"):\n    try:\n        n = ipaddress.ip_network(name)\n        print(name, \"aligned:\", n[0], \"-\", n[-1])\n    except ValueError:\n        print(name, \"has host bits set; real subnet\", ipaddress.ip_network(name, strict=False))\n",
+      "output": "255.255.255.100 invalid mask\n255.255.0.255 invalid mask\n10.1.1.30/27 has host bits set; real subnet 10.1.1.0/27\n172.16.24.0/21 aligned: 172.16.24.0 - 172.16.31.255"
+     }
+    }
+   ],
+   "exam_angle": "The staple questions: convert a prefix to a mask and back; \"how many subnets and hosts if you borrow n bits\";\n\"which mask gives at least N subnets\" or \"at least H hosts\"; and \"what is the block size\". Multiple-choice\ndistractors are built from off-by-one bits (255.255.255.240 when the answer is .224) and from forgetting\nthe two reserved addresses when counting hosts. Watch for the trap of reading /26 as \"26 hosts\", and for\ninvalid masks such as 255.255.255.100. Questions sometimes ask about masks cutting the third octet (/20, /22)\nto check you can carry the block size up one octet. Have ready: the list 128, 192, 224, 240, 248, 252, 254,\n255, and the formulas 2^n subnets and 2^h - 2 hosts.",
+   "practice": [
+    {
+     "q": "Write the masks for /19 and /26.",
+     "hint": "Find which octet holds the partial run of ones.",
+     "solution": "/19 = 16 + 3: third octet `11100000` = 224, mask **255.255.224.0**. /26 = 24 + 2: fourth octet `11000000` = 192, mask **255.255.255.192**."
+    },
+    {
+     "q": "How many /28 subnets fit in a /24, and how many usable hosts does each have?",
+     "hint": "Borrowed bits = 28 - 24.",
+     "solution": "Borrow 4 bits: 2^4 = **16** subnets. Host bits 4: 2^4 - 2 = **14** usable each."
+    },
+    {
+     "q": "From `10.0.0.0/16` you need subnets of at least 500 hosts each. What prefix do you use and how many such subnets do you get?",
+     "hint": "Smallest h with 2^h - 2 at least 500.",
+     "solution": "2^8 - 2 = 254 is too small; 2^9 - 2 = 510 fits, so h = 9 and the prefix is 32 - 9 = **/23**. Borrowed bits\n23 - 16 = 7, so 2^7 = **128** subnets of 510 usable hosts."
+    },
+    {
+     "q": "List the first three /21 subnets of `172.20.0.0/16` and the last one.",
+     "hint": "Block size in the third octet is 256 - 248.",
+     "solution": "/21 mask in the third octet is 248, block size 8. Subnets: **172.20.0.0/21**, **172.20.8.0/21**,\n**172.20.16.0/21**, and so on up to the last: 256 - 8 = 248, so **172.20.248.0/21**. There are 2^5 = 32 in all."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What does /26 mean, and what is its subnet mask?",
+     "a": "It means the first 26 bits of the address are the network part and the remaining 6 bits are host bits. As a\nmask that is 26 ones then 6 zeros: 255.255.255.192, because the last octet `11000000` is 128 + 64. A /26\nhas 2^6 = 64 addresses, of which 62 are usable hosts after the network and broadcast addresses. It is a\ncommon size for a team or floor; the caveat is that it is not \"26 hosts\", a mistake people still make."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do you decide how many bits to borrow when subnetting for a given number of subnets and hosts?",
+     "a": "Compute both constraints and check they fit together. For S subnets borrow n where 2^n is at least S; for H\nhosts keep h where 2^h - 2 is at least H. Then n + h must be no more than the host bits you started with.\nExample: a /24 needing 5 subnets of 25 hosts: n = 3 and h = 5, total 8, exactly fits as /27. If they do not\nfit you need a bigger block or variable-length subnets. In practice I add growth headroom before sizing,\nbecause renumbering later costs far more than a few spare addresses."
+    },
+    {
+     "level": "senior",
+     "q": "Why must every bit of a subnet mask be contiguous ones followed by zeros, and what breaks if a device accepts a non-contiguous one?",
+     "a": "Routing relies on longest-prefix match: a route covers every address sharing its first n bits, which only\nmakes sense if the network part is a leading run. A non-contiguous mask such as 255.255.0.255 would define a\n\"network\" whose members are scattered across the space, so ranges could not be summarised, block sizes and\nalignment would vanish, and different devices might compute different networks for the same host. Modern\nstandards and most stacks reject such masks. If a device does accept one, expect asymmetric reachability that\nis very hard to debug."
+    }
+   ],
+   "remember": [
+    "Prefix length = number of network bits; mask = that many ones then zeros.",
+    "Mask octet values: 128, 192, 224, 240, 248, 252, 254, 255 for 1 to 8 bits.",
+    "Borrow n bits: 2^n subnets; h host bits: 2^h addresses, 2^h - 2 usable.",
+    "Block size = 256 minus the mask octet; subnets start at its multiples.",
+    "/26 is 26 network bits, not 26 hosts."
+   ]
+  },
+  "subnet-ranges": {
+   "first_principles": "A subnet needs a way to name itself in routing tables and a way to reach every member at once. IP reserved\ntwo addresses in each subnet for these jobs: the one with **all host bits 0** names the network, and the one\nwith **all host bits 1** is the directed broadcast. Without a fixed rule, every administrator would pick\ndifferent conventions and routers could not agree on what a route meant. The cost is two addresses per\nsubnet, which hurts most in tiny subnets: a /30 loses half of its four addresses. That cost is why a later\nstandard allowed /31 on point-to-point links, where nobody needs a broadcast. Computing these addresses quickly\nis the most practised skill in addressing, because every configuration, firewall rule and troubleshooting\nsession needs it.",
+   "intuition": "Picture the subnet as a **row of numbered lockers**, as many as the block size. The first locker is the label\non the row (network address), the last is the speaker that talks to the whole row (broadcast), and the ones\nbetween are rentable. Any address you are given is somewhere in that row. To find the row's ends, round the\naddress **down** to the nearest multiple of the block size for the start, then add block size minus one for\nthe end. No binary needed once you know the block size.",
+   "steps": [
+    "**Find the interesting octet and block size.** The interesting octet is the one where the mask is neither 255\nnor 0. Block size = 256 - mask octet. For `10.10.77.140/21` the mask is 255.255.248.0, so the third octet is\ninteresting and the block size is 256 - 248 = 8.",
+    "**Round down for the network address.** Take the interesting octet of the address and round it down to a\nmultiple of the block size: 77 rounded down to a multiple of 8 is 72 (8 x 9 = 72). Octets to the right of the\ninteresting one become 0. Network: **10.10.72.0**.",
+    "**Add block size minus one for the broadcast.** In the interesting octet: 72 + 8 - 1 = 79. Octets to the right\nbecome 255. Broadcast: **10.10.79.255**. Equivalently, it is the next network (10.10.80.0) minus one.",
+    "**Usable range.** First usable = network + 1, last usable = broadcast - 1: 10.10.72.1 to 10.10.79.254. Count:\nhost bits h = 32 - 21 = 11, so 2^11 - 2 = 2,046 usable. The quick method and the binary method must agree;\nthe binary method sets host bits to all 0 and all 1, which is exactly rounding down and filling up.",
+    "**The binary view, for checking.** Write the interesting octet in binary and split at the line: 77 =\n`01001 | 101` for a /21 (5 network bits in this octet). Zero the host bits: `01001000` = 72. Set them to one:\n`01001111` = 79. Same answer, and this is the method a machine uses.",
+    "**Edge cases.** A /31 has 2 addresses and, on point-to-point links, both are usable with no network or\nbroadcast. A /32 is a single host route. A /30 has 4 addresses and 2 usable, the classic router-link size before\n/31. Gateways are conventionally the first or last usable, but that is a local habit, not a rule."
+   ],
+   "examples": [
+    {
+     "title": "Range of a /27 host",
+     "level": "basic",
+     "problem": "Host `192.168.5.77/27`: find the network, broadcast, first and last usable, and usable count.",
+     "solution": "Mask octet for /27 is 224, block size 256 - 224 = 32. Multiples of 32: 0, 32, **64**, 96. 77 lies in the\nblock starting at 64.\n\n- Network: **192.168.5.64**\n- Broadcast: 64 + 32 - 1 = **192.168.5.95**\n- Usable: **192.168.5.65** to **192.168.5.94**\n- Count: 2^5 - 2 = **30**\n\nBinary check: 77 = `010 | 01101`; zero the 5 host bits: `01000000` = 64; set them: `01011111` = 95.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\nnet = ipaddress.ip_interface(\"192.168.5.77/27\").network\nhosts = list(net.hosts())\nprint(\"network  \", net.network_address)\nprint(\"broadcast\", net.broadcast_address)\nprint(\"usable   \", hosts[0], \"-\", hosts[-1], \"count\", len(hosts))\n",
+      "output": "network   192.168.5.64\nbroadcast 192.168.5.95\nusable    192.168.5.65 - 192.168.5.94 count 30"
+     }
+    },
+    {
+     "title": "When the line falls in the third octet",
+     "level": "exam",
+     "problem": "Find the network, broadcast, usable range and count for `10.10.77.140/21`.",
+     "solution": "/21 mask is 255.255.248.0; interesting octet is the third, block size 8. 77 rounded down to a multiple of 8\nis 72.\n\n- Network: **10.10.72.0** (fourth octet becomes 0)\n- Broadcast: 72 + 7 = 79 in the third octet, 255 in the fourth: **10.10.79.255**\n- Usable: **10.10.72.1** to **10.10.79.254**\n- Count: h = 11, 2^11 - 2 = **2,046**\n\nThe common slip is to treat .140 as the interesting octet. It is not: the mask's last octet is 0, so the\nfourth octet is entirely host bits.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\nnet = ipaddress.ip_interface(\"10.10.77.140/21\").network\nprint(\"mask     \", net.netmask)\nprint(\"network  \", net.network_address)\nprint(\"broadcast\", net.broadcast_address)\nprint(\"usable   \", net.network_address + 1, \"-\", net.broadcast_address - 1)\nprint(\"count    \", net.num_addresses - 2)\n",
+      "output": "mask      255.255.248.0\nnetwork   10.10.72.0\nbroadcast 10.10.79.255\nusable    10.10.72.1 - 10.10.79.254\ncount     2046"
+     }
+    },
+    {
+     "title": "Is this address assignable?",
+     "level": "tricky",
+     "problem": "An administrator tries to give these to hosts. Which can be assigned, and which are network or broadcast\naddresses? (a) `172.16.31.255/20`, (b) `172.16.32.0/19`, (c) `10.0.0.127/25`, (d) `10.0.0.128/25`,\n(e) `192.168.1.0/23`.",
+     "solution": "(a) /20: third-octet block 16. 31 is in block 16-31, so the broadcast is 172.16.31.255. **Broadcast**, not\nassignable.\n\n(b) /19: block 32. 32 is a multiple of 32 and the last octet is 0, so this is the **network** address\n172.16.32.0.\n\n(c) /25: block 128 in the fourth octet. 127 is the last of block 0-127. **Broadcast**.\n\n(d) /25: 128 starts the second block. **Network** address.\n\n(e) /23: third-octet block 2. 1 rounds down to 0, so the subnet is 192.168.0.0 to 192.168.1.255.\n`192.168.1.0` is in the **middle** of it and is an ordinary, **assignable** host. The trap: a last octet of 0\ndoes not always mean a network address.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\nfor s in (\"172.16.31.255/20\", \"172.16.32.0/19\", \"10.0.0.127/25\", \"10.0.0.128/25\", \"192.168.1.0/23\"):\n    i = ipaddress.ip_interface(s)\n    n = i.network\n    kind = \"network\" if i.ip == n.network_address else \"broadcast\" if i.ip == n.broadcast_address else \"host\"\n    print(f\"{s:17} in {str(n):16} -> {kind}\")\n",
+      "output": "172.16.31.255/20  in 172.16.16.0/20   -> broadcast\n172.16.32.0/19    in 172.16.32.0/19   -> network\n10.0.0.127/25     in 10.0.0.0/25      -> broadcast\n10.0.0.128/25     in 10.0.0.128/25    -> network\n192.168.1.0/23    in 192.168.0.0/23   -> host"
+     }
+    }
+   ],
+   "exam_angle": "This is the most frequent calculation in networking exams: given an address and prefix, find the network,\nbroadcast, first and last host, or the number of hosts. Variants ask \"which address belongs to the same subnet\nas X\" or \"which of these can be assigned to a host\". The traps examiners set: an address whose interesting\noctet is not the last one (/20, /22), so candidates wrongly zero only the last octet; a host address ending in\n.0 or .255 that is in fact valid inside a larger subnet; and counting usable hosts without subtracting 2.\nAlso know the /31 exception for point-to-point links and that a /32 is one host. Have ready: block size =\n256 minus mask octet, round down for network, add block minus one for broadcast.",
+   "practice": [
+    {
+     "q": "Find the network and broadcast of `192.168.100.200/26`.",
+     "hint": "Block size 64.",
+     "solution": "Multiples of 64: 0, 64, 128, **192**. 200 is in 192-255. Network **192.168.100.192**, broadcast **192.168.100.255**, usable .193 to .254 (62 hosts)."
+    },
+    {
+     "q": "How many usable hosts in a /22, and what are the first and last usable addresses of `172.18.5.9/22`?",
+     "hint": "Block size 4 in the third octet.",
+     "solution": "h = 10: 2^10 - 2 = **1,022**. Third-octet block 4: 5 rounds down to 4. Network 172.18.4.0, broadcast\n172.18.7.255. First usable **172.18.4.1**, last usable **172.18.7.254**."
+    },
+    {
+     "q": "Are `10.1.15.255/20` and `10.1.16.1/20` in the same subnet? Is the first assignable?",
+     "hint": "Third-octet block size 16.",
+     "solution": "Blocks of 16 in the third octet: 0-15, 16-31. 15 is in 0-15, 16 is in 16-31: **different subnets**.\n10.1.15.255 is the **broadcast** of 10.1.0.0/20 (third octet 15 is the last of its block and the fourth is 255),\nso it is **not** assignable."
+    },
+    {
+     "q": "A point-to-point link uses `198.51.100.6/31`. What is the other end's address, and how many usable addresses are there? Compare with a /30.",
+     "hint": "A /31 is a block of 2 with no reserved addresses.",
+     "solution": "Blocks of 2: 6 is even, so the /31 is 198.51.100.6 to .7. The other end is **198.51.100.7**, and both\naddresses are usable (2). The same link as a /30 would be block 4: 198.51.100.4 to .7, with .4 the network,\n.7 broadcast and only .5 and .6 usable. The /31 saves two addresses per link."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Why does a /24 give you 254 usable host addresses rather than 256?",
+     "a": "Two of its 256 addresses are reserved. The one with all host bits 0 (`x.x.x.0`) is the network address, used\nto name the subnet in routing tables, and the one with all host bits 1 (`x.x.x.255`) is the directed\nbroadcast, which reaches every host on it. That leaves 256 - 2 = 254. The general formula is 2^h - 2 for h\nhost bits. The exception worth mentioning is /31 on point-to-point links, where both addresses are usable\nbecause neither a network name nor a broadcast is needed."
+    },
+    {
+     "level": "intermediate",
+     "q": "Walk me through finding the broadcast address of 172.16.45.10/20 without converting the whole address to binary.",
+     "a": "Find the octet where the mask is neither 255 nor 0. A /20 mask is 255.255.240.0, so it is the third octet\nand the block size is 256 - 240 = 16. Round 45 down to a multiple of 16: 32. The network is 172.16.32.0. The\nbroadcast is the start of the next block minus one: 32 + 16 - 1 = 47 in the third octet with 255 in the\nfourth, so 172.16.47.255. I would double-check by noting 2^12 = 4,096 addresses, which is 16 blocks of 256\nin the third octet, matching 32 to 47."
+    },
+    {
+     "level": "senior",
+     "q": "When would you use /31 on a link, and what operational caveats come with it?",
+     "a": "On router-to-router point-to-point links, where only two devices exist and broadcast is meaningless. It\nhalves address use compared with /30, which matters across hundreds of links or scarce public space. The\ncaveats: every device on the link must support /31 semantics, otherwise one side treats an address as a\nnetwork or broadcast and refuses it; some monitoring and address-management tools miscount them; and it is\nonly for true point-to-point media, not shared segments. Many networks use /31 for IPv4 links and /127 or\n/64 on IPv6 links by local policy."
+    }
+   ],
+   "remember": [
+    "Network = host bits all 0; broadcast = host bits all 1; usable = 2^h - 2.",
+    "Round the interesting octet down to the block size for the network; add block minus 1 for broadcast.",
+    "Octets right of the interesting one become 0 (network) or 255 (broadcast).",
+    "An address ending in .0 or .255 can be a normal host in a subnet larger than /24.",
+    "/31 on point-to-point links uses both addresses; /32 is a single host."
+   ]
+  },
+  "same-subnet-and-gateway": {
+   "first_principles": "Every time a host sends a packet it faces one decision: can I hand this straight to the destination on my\nown link, or must I give it to a router? Delivering locally needs the destination's hardware (MAC) address;\ndelivering remotely needs the router's. Asking the whole network \"is this address near?\" on every packet\nwould flood the link, so IP gives each host a cheap local rule: **AND** your own mask with both addresses and\ncompare. Equal results mean the same subnet. Without this rule, hosts would need a full routing table or would\nbroadcast for everything. The cost is that the rule is only as good as the configuration: a wrong mask or a\ngateway outside the subnet silently breaks reachability, and these two mistakes cause a large share of\n\"it pings one way but not the other\" tickets.",
+   "intuition": "Picture the mask as a **stencil** that covers the host digits of an address and lets only the network digits\nshow. The host lays its stencil over its own address and over the destination's address and looks at what\nremains visible. Same visible pattern: neighbours on one link, so speak directly. Different pattern: a\nstranger elsewhere, so pass the letter to the gateway, the one neighbour whose job is to know the way out.\nNote whose stencil it is: the sender always uses **its own** mask, because it can only know its own view.",
+   "steps": [
+    "**Bitwise AND.** AND compares two bit patterns position by position and keeps a 1 only where both have 1.\nANDing an address with a mask keeps the network bits and zeroes the host bits, which yields the network\naddress. In decimal, for a mask octet of 255 the address octet passes through unchanged; for 0 it becomes 0;\nonly the interesting octet needs real work.",
+    "**Compute both network addresses with your own mask.** For host `10.1.4.20/22` the mask is 255.255.252.0.\nIts network is 10.1.4.0 (third octet 4 AND 252 = 4). For destination 10.1.6.200: 6 AND 252 = 4, so 10.1.4.0\nagain: local. For 10.1.8.1: 8 AND 252 = 8, network 10.1.8.0: remote.",
+    "**Local delivery.** If the results match, the host resolves the destination's MAC address on the link (ARP in\nIPv4) and sends the frame straight to it. No router is involved, and the destination IP and MAC both belong to\nthe final host.",
+    "**Remote delivery through the default gateway.** If the results differ, the host resolves the **gateway's** MAC\naddress and sends the frame to it, while the IP header still carries the final destination. The router then\nrepeats the decision on its own interfaces. This is why the destination IP stays the same along the path while\nthe MAC changes at every hop.",
+    "**The gateway must be on-link.** The gateway address must lie inside the host's own subnet, or the host could\nnever resolve its MAC address. A gateway configured outside the subnet is a configuration error that leaves\nthe host able to talk only to local neighbours.",
+    "**Wrong masks cause asymmetric faults.** If two hosts on the same wire have different masks, each makes its\nown decision with its own stencil. One may send directly while the other sends via the router, or tries to\nand fails. Symptoms look random: some destinations work, others do not, and pings succeed in one direction\nonly. Always check mask, address and gateway together."
+   ],
+   "examples": [
+    {
+     "title": "Local or remote with a /22",
+     "level": "basic",
+     "problem": "Host `10.1.4.20/22`. For each destination say local or remote: `10.1.6.200`, `10.1.7.255`, `10.1.8.1`, `10.1.3.9`.",
+     "solution": "Mask /22 = 255.255.252.0; only the third octet needs work. 252 = `11111100`, so AND keeps the third octet\nrounded down to a multiple of 4. My network: 4 AND 252 = **4**, so 10.1.4.0.\n\n| Destination | Third octet AND 252 | Network | Verdict |\n|---|---|---|---|\n| 10.1.6.200 | 6 AND 252 = 4 | 10.1.4.0 | local |\n| 10.1.7.255 | 7 AND 252 = 4 | 10.1.4.0 | local (it is the broadcast) |\n| 10.1.8.1 | 8 AND 252 = 8 | 10.1.8.0 | remote, to gateway |\n| 10.1.3.9 | 3 AND 252 = 0 | 10.1.0.0 | remote, to gateway |",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\nme = ipaddress.ip_interface(\"10.1.4.20/22\")\nmask = int(me.netmask)\nmine = int(me.ip) & mask\nfor d in (\"10.1.6.200\", \"10.1.7.255\", \"10.1.8.1\", \"10.1.3.9\"):\n    theirs = int(ipaddress.ip_address(d)) & mask\n    verdict = \"local\" if theirs == mine else \"remote, to gateway\"\n    print(d, ipaddress.ip_address(theirs), verdict)\n",
+      "output": "10.1.6.200 10.1.4.0 local\n10.1.7.255 10.1.4.0 local\n10.1.8.1 10.1.8.0 remote, to gateway\n10.1.3.9 10.1.0.0 remote, to gateway"
+     }
+    },
+    {
+     "title": "One wrong mask, one-way failure",
+     "level": "exam",
+     "problem": "On one switch: host A `192.168.1.10/24`, host B `192.168.1.200/25`, router `192.168.1.1`. Both hosts use\n`192.168.1.1` as gateway. Trace what A does to reach B, and what B does to reach A. Which direction fails,\nand why?",
+     "solution": "**A to B.** A uses its /24: 192.168.1.10 AND 255.255.255.0 = 192.168.1.0; 192.168.1.200 AND the same mask =\n192.168.1.0. Equal, so A ARPs for B and sends directly. The packet arrives.\n\n**B to A.** B uses its /25, mask 255.255.255.128. 200 AND 128 = 128, so B's network is\n192.168.1.128. A: 10 AND 128 = 0, network 192.168.1.0. Different, so B sends to its gateway. But the gateway\n192.168.1.1 ANDs to 192.168.1.0, **outside** B's own subnet, so B considers it unreachable and the send fails.\n\nResult: A's packets reach B, B's replies never come back. A ping from A times out even though B received it.\nFix B's mask to /24.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\ndef same(me, other):\n    i = ipaddress.ip_interface(me)\n    return ipaddress.ip_address(other) in i.network\nA, B, GW = \"192.168.1.10/24\", \"192.168.1.200/25\", \"192.168.1.1\"\nprint(\"A sees B as local:\", same(A, \"192.168.1.200\"))\nprint(\"B sees A as local:\", same(B, \"192.168.1.10\"))\nprint(\"B sees its gateway as on-link:\", same(B, GW))\n",
+      "output": "A sees B as local: True\nB sees A as local: False\nB sees its gateway as on-link: False"
+     }
+    },
+    {
+     "title": "Is the gateway on-link?",
+     "level": "tricky",
+     "problem": "Check each configuration: (a) `172.16.10.5/23` with gateway `172.16.11.254`; (b) `172.16.10.5/24` with gateway\n`172.16.11.254`; (c) `10.0.0.77/27` with gateway `10.0.0.97`; (d) `10.0.0.77/26` with gateway `10.0.0.97`.",
+     "solution": "(a) /23: third-octet block 2, so 10 and 11 share network 172.16.10.0/23 (172.16.10.0 to 172.16.11.255).\nGateway inside: **valid**, even though its third octet differs.\n\n(b) /24: networks 172.16.10.0 and 172.16.11.0 differ: **invalid**, gateway unreachable.\n\n(c) /27: block 32. 77 is in 64-95; 97 is in 96-127. **Invalid.**\n\n(d) /26: block 64. 77 and 97 are both in 64-127. **Valid.** The lesson: judge \"inside\" by the mask, never by\nhow similar the numbers look.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\ncases = [(\"172.16.10.5/23\", \"172.16.11.254\"), (\"172.16.10.5/24\", \"172.16.11.254\"),\n         (\"10.0.0.77/27\", \"10.0.0.97\"), (\"10.0.0.77/26\", \"10.0.0.97\")]\nfor host, gw in cases:\n    net = ipaddress.ip_interface(host).network\n    ok = ipaddress.ip_address(gw) in net\n    print(f\"{host:15} gw {gw:14} subnet {str(net):15} {'valid' if ok else 'invalid'}\")\n",
+      "output": "172.16.10.5/23  gw 172.16.11.254  subnet 172.16.10.0/23  valid\n172.16.10.5/24  gw 172.16.11.254  subnet 172.16.10.0/24  invalid\n10.0.0.77/27    gw 10.0.0.97      subnet 10.0.0.64/27    invalid\n10.0.0.77/26    gw 10.0.0.97      subnet 10.0.0.64/26    valid"
+     }
+    }
+   ],
+   "exam_angle": "Questions give a host, its mask and a destination and ask whether the host sends directly or to the default\ngateway, sometimes as \"which MAC address is in the frame\". Others show a misconfigured host and ask why it\ncannot reach the internet: the gateway is outside the subnet, the mask is wrong, or the gateway is missing.\nThe trap is judging by the look of the numbers: 172.16.10.5 and 172.16.11.254 are in the same /23, while\n10.0.0.77 and 10.0.0.97 are not in the same /27. A second trap is using the destination's mask; the sender\nalways uses its own. Have ready: AND with your own mask, compare networks; local means ARP for the\ndestination, remote means ARP for the gateway; the destination IP never changes on the way, the MAC does.",
+   "practice": [
+    {
+     "q": "Host `192.168.20.130/26` sends to `192.168.20.190` and to `192.168.20.200`. Local or remote?",
+     "hint": "Block size 64.",
+     "solution": "Blocks of 64: 128-191 holds 130 and 190, so **local**. 200 is in 192-255: **remote**, sent to the gateway."
+    },
+    {
+     "q": "A host `10.5.5.5/16` has gateway `10.6.0.1`. What will happen when it browses the web?",
+     "hint": "Is the gateway on-link?",
+     "solution": "The host's network is 10.5.0.0/16; the gateway ANDs to 10.6.0.0. It is **outside** the subnet, so the host cannot\nARP for it. The host still reaches 10.5.x.x neighbours directly but every remote destination fails. Fix the\ngateway to an address in 10.5.0.0/16 (or fix the mask if the plan says otherwise)."
+    },
+    {
+     "q": "When host `10.0.0.5/24` sends a packet to `203.0.113.9`, what destination IP and destination MAC appear in the frame on the first link?",
+     "hint": "Remote destination: which device's MAC?",
+     "solution": "203.0.113.9 is remote (network 203.0.113.0 differs from 10.0.0.0). The frame carries destination IP\n**203.0.113.9** (unchanged end to end) and destination MAC **of the default gateway**, which the host learned by\nARP for the gateway's IP."
+    },
+    {
+     "q": "Two hosts: P `172.16.0.10/16` and Q `172.16.200.10/24`, same switch, gateway `172.16.0.1` for both. Can P ping Q? Explain both directions.",
+     "hint": "Each side uses its own mask.",
+     "solution": "P (/16): Q ANDs to 172.16.0.0, same as P: P sends **directly**. Q (/24): its network is 172.16.200.0; P is in\n172.16.0.0, different, so Q sends to its gateway 172.16.0.1, but that ANDs to 172.16.0.0, **not on-link** for Q.\nQ cannot send the reply. P's echo request arrives; the reply never does, so the ping fails."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How does a host decide whether to send a packet straight to the destination or to its default gateway?",
+     "a": "It ANDs its own subnet mask with its own address and with the destination address and compares the results.\nIf they match, the destination is on the same subnet, so it resolves the destination's MAC (ARP in IPv4,\nNeighbor Discovery in IPv6) and sends directly. If they differ, it sends the frame to the default gateway's MAC\nwhile keeping the final IP as the destination. Strictly, modern stacks do a routing-table lookup where the\nconnected subnet is just the most specific route, but for a host with one interface the result is the same."
+    },
+    {
+     "level": "intermediate",
+     "q": "Two machines on the same switch: one can ping the other, but not the reverse. What do you check first?",
+     "a": "Address, mask and gateway on both, together. The classic cause is mismatched masks: one host thinks the other\nis local and ARPs for it directly, while the other thinks it is remote and sends to the gateway, or cannot\nreach a gateway outside its own subnet. Next I would check a host firewall that drops inbound echo on one\nside, and duplicate IP addresses, which make ARP answers flip. Commands: show the interface configuration,\nthe routing table and the ARP cache on each side while pinging, which shows exactly which MAC each one targets."
+    },
+    {
+     "level": "senior",
+     "q": "A server has two network interfaces on different subnets and replies leave through the wrong one. How do you reason about it?",
+     "a": "Outbound interface choice comes from the routing table by longest-prefix match, not from the interface the\nrequest arrived on. If the client is not on either connected subnet, both requests and replies follow the\nsingle default route, so traffic arriving on the second interface is answered through the first. Upstream\nstateful firewalls or reverse-path filtering then drop it. Fixes: source-based policy routing (a separate table\nper source address), specific static routes for the networks behind the second interface, or removing the\nsecond default route. I would confirm with a capture on both interfaces."
+    }
+   ],
+   "remember": [
+    "Same-subnet test: AND both addresses with your own mask and compare.",
+    "Local: ARP for the destination. Remote: ARP for the gateway; the IP destination never changes.",
+    "The gateway must be inside the host's own subnet.",
+    "Judge 'same subnet' by the mask, never by how alike the numbers look.",
+    "Mismatched masks cause one-way failures."
+   ]
+  },
+  "vlsm": {
+   "first_principles": "Real organisations are lumpy: a lab with 200 machines, an office with 40, a server room with 10 and a dozen\nrouter links with 2 each. With a single mask for everything, each subnet must be sized for the **largest**\ngroup, so the 2-address links waste almost a whole block each, and the space runs out long before the hosts\ndo. **Variable length subnet masking (VLSM)** lets each subnet carry its own prefix length, so every group gets\na block close to its real size. It became possible once routing protocols carried the mask with each route,\nwhich classful protocols did not. The cost is planning discipline: blocks must be aligned, must not overlap, and\na careless allocation order can strand free space in pieces too small to use.",
+   "intuition": "Think of packing **boxes of power-of-two sizes onto a shelf marked in units**, where each box must start at a\nmark divisible by its own width. Put the widest boxes on first: they need the strictest starting marks, and\nsmaller boxes can always slot into what remains after them, because every smaller power of two divides every\nlarger one. Put the small ones on first and a wide box may find no correctly aligned gap left, even though\nthe total free length looks sufficient.",
+   "steps": [
+    "**Size each need.** For each group of H hosts find the smallest h with 2^h - 2 at least H (count the gateway as a\nhost). 100 hosts: 2^7 - 2 = 126, so a /25. 50: 2^6 - 2 = 62, a /26. 10: 2^4 - 2 = 14, a /28. A router link:\n2 hosts, a /30 (or /31 where supported).",
+    "**Sort largest first.** Write the needs as a list of blocks from biggest to smallest. Check the total fits:\n128 + 64 + 16 = 208, below the 256 of a /24. If the sum exceeds the space, no ordering can save the plan.",
+    "**Allocate in order, aligned.** Start at the beginning of the space. Each block starts at the next address that\nis a multiple of its own size. Because the sizes shrink and each divides the previous, the next free address\nis always already aligned when you go largest first, so there are no gaps.",
+    "**Record each subnet fully.** For every block write the network, prefix, mask, first and last usable,\nbroadcast and gateway. A table is the plan; mistakes found on paper cost nothing.",
+    "**Keep the leftovers in large aligned pieces.** After the allocations the free space is one contiguous tail.\nWrite it down as the aligned blocks it can still provide (for example a /28 and a /27), so future requests\ncome from there rather than squeezing between existing subnets.",
+    "**Check for overlap.** Two subnets overlap if one's range intersects the other's. With aligned power-of-two\nblocks, overlap means one contains the other. A quick check is to sort by start and verify each block starts\nafter the previous one ends."
+   ],
+   "examples": [
+    {
+     "title": "A small office from one /24",
+     "level": "basic",
+     "problem": "Split `192.168.10.0/24` for 60 hosts, 28 hosts, 12 hosts and one router link.",
+     "solution": "Sizes: 60 needs 2^6 - 2 = 62, a **/26** (64). 28 needs 2^5 - 2 = 30, a **/27** (32). 12 needs 2^4 - 2 = 14, a\n**/28** (16). The link needs 2, a **/30** (4).\n\nAllocate largest first:\n\n| Need | Subnet | Usable | Broadcast |\n|---|---|---|---|\n| 60 | 192.168.10.0/26 | .1 - .62 | .63 |\n| 28 | 192.168.10.64/27 | .65 - .94 | .95 |\n| 12 | 192.168.10.96/28 | .97 - .110 | .111 |\n| link | 192.168.10.112/30 | .113 - .114 | .115 |\n\nUsed 64 + 32 + 16 + 4 = 116 addresses; .116 to .255 is free.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\nspace = ipaddress.ip_network(\"192.168.10.0/24\")\nneeds = [(\"A\", 60), (\"B\", 28), (\"C\", 12), (\"link\", 2)]\nnxt = int(space.network_address)\nfor name, hosts in sorted(needs, key=lambda x: -x[1]):\n    h = 2\n    while 2**h - 2 < hosts:\n        h += 1\n    size = 2**h\n    nxt = -(-nxt // size) * size\n    net = ipaddress.ip_network((nxt, 32 - h))\n    print(f\"{name:5} {hosts:3} -> {net}  usable {net[1]} - {net[-2]}\")\n    nxt += size\nprint(\"free from\", ipaddress.ip_address(nxt))\n",
+      "output": "A      60 -> 192.168.10.0/26  usable 192.168.10.1 - 192.168.10.62\nB      28 -> 192.168.10.64/27  usable 192.168.10.65 - 192.168.10.94\nC      12 -> 192.168.10.96/28  usable 192.168.10.97 - 192.168.10.110\nlink    2 -> 192.168.10.112/30  usable 192.168.10.113 - 192.168.10.114\nfree from 192.168.10.116"
+     }
+    },
+    {
+     "title": "A campus /22 with links",
+     "level": "exam",
+     "problem": "From `172.16.0.0/22` allocate: 300 hosts, 120 hosts, 60 hosts, 25 hosts and three point-to-point links (/30).\nGive each subnet and the first free address.",
+     "solution": "Sizes: 300 needs 2^9 - 2 = 510, **/23** (512). 120 needs 2^7 - 2 = 126, **/25** (128). 60 needs 62, **/26**. 25\nneeds 30, **/27**. Links: **/30** each. Total 512 + 128 + 64 + 32 + 12 = 748, below 1,024.\n\nAllocate largest first, each aligned:\n\n| Need | Subnet | Range |\n|---|---|---|\n| 300 | 172.16.0.0/23 | 172.16.0.0 - 172.16.1.255 |\n| 120 | 172.16.2.0/25 | 172.16.2.0 - .127 |\n| 60 | 172.16.2.128/26 | .128 - .191 |\n| 25 | 172.16.2.192/27 | .192 - .223 |\n| link 1 | 172.16.2.224/30 | .224 - .227 |\n| link 2 | 172.16.2.228/30 | .228 - .231 |\n| link 3 | 172.16.2.232/30 | .232 - .235 |\n\nFirst free address: **172.16.2.236**. The whole 172.16.3.0/24 is still unused.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\nspace = ipaddress.ip_network(\"172.16.0.0/22\")\nneeds = [300, 120, 60, 25, 2, 2, 2]\nnxt = int(space.network_address)\nfor hosts in sorted(needs, reverse=True):\n    h = 2\n    while 2**h - 2 < hosts:\n        h += 1\n    nxt = -(-nxt // 2**h) * 2**h\n    net = ipaddress.ip_network((nxt, 32 - h))\n    assert net.subnet_of(space)\n    print(hosts, net)\n    nxt += 2**h\nprint(\"first free:\", ipaddress.ip_address(nxt))\n",
+      "output": "300 172.16.0.0/23\n120 172.16.2.0/25\n60 172.16.2.128/26\n25 172.16.2.192/27\n2 172.16.2.224/30\n2 172.16.2.228/30\n2 172.16.2.232/30\nfirst free: 172.16.2.236"
+     }
+    },
+    {
+     "title": "Why order matters",
+     "level": "tricky",
+     "problem": "A colleague allocates `10.9.9.0/24` in the order requests arrived (25 hosts, then 100, then 50), always\ncontinuing after the last block. Does it fit? Compare with largest first.",
+     "solution": "Sizes: 25 needs a /27 (32), 100 a /25 (128), 50 a /26 (64). Total 224, below 256, so it **should** fit.\n\nArrival order, moving forward only: the /27 takes .0-.31. The /25 must start at a multiple of 128, so it skips\nto .128-.255, stranding .32-.127. The /26 must start after .255: **no room**. The plan fails although 96\naddresses (.32 to .127) sit free, because the pointer never goes back.\n\nLargest first: /25 at .0-.127, /26 at .128-.191, /27 at .192-.223, free .224-.255. **Fits**, with one aligned\n/27 left over.",
+     "code": {
+      "lang": "python",
+      "src": "def allocate(sizes, total=256):\n    nxt, out = 0, []\n    for s in sizes:\n        nxt = -(-nxt // s) * s\n        if nxt + s > total:\n            return out + [\"no room for %d\" % s]\n        out.append(\"%d-%d\" % (nxt, nxt + s - 1))\n        nxt += s\n    return out\nprint(\"arrival order:\", allocate([32, 128, 64]))\nprint(\"largest first:\", allocate(sorted([32, 128, 64], reverse=True)))\n",
+      "output": "arrival order: ['0-31', '128-255', 'no room for 64']\nlargest first: ['0-127', '128-191', '192-223']"
+     }
+    }
+   ],
+   "exam_angle": "VLSM appears as a design question: \"given this block and these department sizes, assign subnets\", marked on\ncorrect sizes, alignment, no overlap and usable ranges. Shorter forms ask the smallest prefix for N hosts, or\nwhich prefix suits a router link. The classic trap is the off-by-two: 62 hosts fit a /26 exactly, but 63 need a\n/25, and forgetting to count the gateway pushes a group over a boundary. Another trap is a subnet that does\nnot start on a multiple of its size. Examiners also ask why VLSM needs classless routing protocols (they\ncarry the mask). Have ready: sort largest first; smallest 2^h with 2^h - 2 at least H; start each block at a\nmultiple of its size; list leftovers.",
+   "practice": [
+    {
+     "q": "What prefix suits (a) 30 hosts, (b) 31 hosts, (c) 500 hosts, (d) a router link?",
+     "hint": "Smallest h with 2^h - 2 at least the need.",
+     "solution": "(a) 2^5 - 2 = 30: **/27**. (b) 30 is too small, 2^6 - 2 = 62: **/26**. (c) 2^9 - 2 = 510: **/23**. (d) 2 hosts: **/30**, or **/31** where point-to-point /31 is supported."
+    },
+    {
+     "q": "Allocate `192.168.40.0/24` for 100, 50 and 20 hosts, largest first. Give the ranges and the free space.",
+     "hint": "/25, /26, /27.",
+     "solution": "100: **192.168.40.0/25** (.0-.127). 50: **192.168.40.128/26** (.128-.191). 20: **192.168.40.192/27** (.192-.223).\nFree: **192.168.40.224/27** (.224-.255)."
+    },
+    {
+     "q": "Do `10.0.0.64/26` and `10.0.0.96/27` overlap? And `10.0.0.64/27` with `10.0.0.96/27`?",
+     "hint": "Write each range.",
+     "solution": "10.0.0.64/26 is .64-.127; 10.0.0.96/27 is .96-.127, inside it: **overlap**. 10.0.0.64/27 is .64-.95, 10.0.0.96/27\nis .96-.127: **no overlap**, they are neighbours."
+    },
+    {
+     "q": "From `10.50.0.0/23` you must place 200, 120, 60 and 60 hosts plus four /30 links. Does it fit? Show the plan.",
+     "hint": "Add the block sizes first.",
+     "solution": "Sizes: 200 needs /24 (256), 120 needs /25 (128), each 60 needs /26 (64), links 4 x 4 = 16. Total 256 + 128 + 64 +\n64 + 16 = 528, and a /23 has 512: **does not fit**. The cheapest fix is a larger space (a /22), or checking\nwhether the 200-host group can be held to 126 hosts, which would allow a /25 and bring the total to 400."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What problem does VLSM solve compared with fixed-length subnetting?",
+     "a": "It stops large subnets from dictating the size of small ones. With fixed-length subnetting every subnet gets\nthe same prefix, so a /24 split for a 100-host group yields /25s, and the router links and small teams each\nburn 126 addresses. VLSM gives each subnet its own prefix: a /25 for 100 hosts, /28 for 12, /30 or /31 for\nlinks. The requirement is a classless routing protocol that advertises the mask with each prefix, which every\nmodern protocol does."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why do you allocate the largest subnets first in a VLSM plan?",
+     "a": "Because alignment: a block of size 2^h must start at a multiple of 2^h. Larger blocks have stricter start\npoints, while each smaller power of two divides the larger, so after placing big blocks the next free address\nis already aligned for the smaller ones and no gaps appear. Small blocks first can push a big block to the next\nlarge boundary, stranding space. Example: a /27 at .0 forces a /25 to .128, wasting .32 to .127 and leaving no\nroom for a /26. The caveat: in a live network you rarely get to replan, so leave aligned room for growth."
+    },
+    {
+     "level": "senior",
+     "q": "How would you design an addressing plan so that VLSM subnets still summarise cleanly at the distribution layer?",
+     "a": "Allocate hierarchically: give each site or building one aligned parent block sized for its growth, then do\nVLSM only inside that block. The site then advertises a single summary, say a /20, upstream, and internal\nchanges never reach the core routing table. I keep infrastructure links and loopbacks in their own dedicated\nblock so they do not fragment user space. The trade-off is some waste from rounding each site up to a power of\ntwo, which is cheap in private IPv4 and irrelevant in IPv6, against far smaller and more stable routing tables."
+    }
+   ],
+   "remember": [
+    "VLSM: each subnet gets its own prefix sized to its need.",
+    "Smallest h with 2^h - 2 at least the hosts, counting the gateway.",
+    "Allocate largest first, each block starting at a multiple of its size.",
+    "62 hosts fit a /26; 63 need a /25.",
+    "Check the total fits before ordering; no order rescues an oversized plan."
+   ]
+  },
+  "supernetting-summarisation": {
+   "first_principles": "Every route a router knows costs memory and lookup work, and every change to a route ripples across the\nnetwork. In the early 1990s the internet's core routing table was growing faster than router memory, largely\nbecause organisations held many separate class C networks, each a route of its own. **Summarisation** (also\ncalled aggregation or supernetting) fixes this by advertising a group of contiguous networks as one shorter\nprefix: one route instead of four, sixteen or thousands. It also hides instability: a flapping subnet inside\nthe summary is invisible to routers outside. The cost is precision. A summary may cover addresses that do not\nexist behind the advertiser, and traffic for them is drawn in and dropped, or worse, loops if routes point\nback and forth.",
+   "intuition": "Picture a **postal sorting office**. Locally, letters are sorted by street. But a sorting office in another\ncountry only needs \"this postcode area goes to that city\"; it does not care about streets. A summary is that\npostcode area: a shorter prefix that tells distant routers \"everything starting with these bits, send it my\nway\". Inside the area, longer, more specific prefixes take over. Because routers always prefer the **longest\nmatching prefix**, a specific route and a summary can coexist without conflict.",
+   "steps": [
+    "**Line up the network addresses in binary.** Only the octets that differ need converting. For 10.4.8.0/24\nthrough 10.4.15.0/24, the third octets 8 to 15 are `00001000` to `00001111`. The first two octets are identical.",
+    "**Count the common leading bits.** The third octets share `00001` (5 bits) and differ in the last 3. Common\nbits: 8 + 8 + 5 = 21. The summary is the first network with that prefix: **10.4.8.0/21**.",
+    "**Check that the summary is exact.** A /21 covers 2^(24-21) = 8 /24s. Eight networks were given and 8 is a\nmultiple of 8, so it covers exactly the listed ones and nothing else. An exact summary needs a power-of-two\ncount of equal blocks that **starts on a boundary** of the combined size.",
+    "**When it is not exact.** For 192.168.1.0 to 192.168.4.0 (/24s), four networks, but 1 is not a multiple of 4.\nThe shortest single prefix covering all of them is 192.168.0.0/21 (0 to 7), which also claims 0, 5, 6 and 7.\nThe exact minimal set is three routes: 192.168.1.0/24, 192.168.2.0/23, 192.168.4.0/24.",
+    "**Longest prefix match makes summaries safe to mix.** A router with routes 10.4.8.0/21 and 10.4.12.0/24 sends\n10.4.12.9 by the /24 (24 matching bits beat 21) and 10.4.9.9 by the /21. So a summary can sit above more\nspecific routes, and a more specific route can carve an exception out of a summary.",
+    "**Protect against over-summarising.** If a summary covers space that does not exist, the summarising router\nusually installs a **discard (null) route** for the summary, so traffic for missing subnets is dropped at once\ninstead of looping back toward a default route. Summaries should be placed at hierarchy boundaries: site,\nbuilding, region."
+   ],
+   "examples": [
+    {
+     "title": "Eight /24s into one route",
+     "level": "basic",
+     "problem": "Summarise `10.4.8.0/24` through `10.4.15.0/24` into one route.",
+     "solution": "Third octets in binary:\n\n| Network | Third octet |\n|---|---|\n| 10.4.8.0 | `00001 000` |\n| 10.4.11.0 | `00001 011` |\n| 10.4.15.0 | `00001 111` |\n\nAll eight share the first five bits `00001`. Prefix 16 + 5 = 21: **10.4.8.0/21**, covering 10.4.8.0 to\n10.4.15.255. Eight networks, starting at 8 (a multiple of 8): exact.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\nnets = [ipaddress.ip_network(f\"10.4.{i}.0/24\") for i in range(8, 16)]\nprint(list(ipaddress.collapse_addresses(nets)))\nfor i in (8, 11, 15):\n    print(i, format(i, \"08b\"))\n",
+      "output": "[IPv4Network('10.4.8.0/21')]\n8 00001000\n11 00001011\n15 00001111"
+     }
+    },
+    {
+     "title": "Exact set versus single summary",
+     "level": "exam",
+     "problem": "A branch holds `172.16.12.0/24` through `172.16.17.0/24` (six networks). (a) What is the smallest exact set of\nsummary routes? (b) If only one route is allowed, what is it, and how many /24s does it claim that the\nbranch does not own?",
+     "solution": "(a) Group into aligned powers of two. 12 to 15 is four networks starting at 12, a multiple of 4: **172.16.12.0/22**.\n16 and 17 are two starting at 16, a multiple of 2: **172.16.16.0/23**. Two routes.\n\n(b) Third octets 12 = `00001100`, 17 = `00010001`. They share only `000` (3 bits): 16 + 3 = **172.16.0.0/19**,\ncovering third octets 0 to 31, which is 32 /24s. The branch owns 6, so it wrongly claims **26**. That is why\nthe exact two-route answer is better unless the rest of 172.16.0.0/19 is also behind this branch.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\nnets = [ipaddress.ip_network(f\"172.16.{i}.0/24\") for i in range(12, 18)]\nprint(\"exact:\", [str(n) for n in ipaddress.collapse_addresses(nets)])\ns = nets[0]\nwhile not all(n.subnet_of(s) for n in nets):\n    s = s.supernet()\nprint(\"single:\", s, \"claims\", s.num_addresses // 256 - len(nets), \"extra /24s\")\n",
+      "output": "exact: ['172.16.12.0/22', '172.16.16.0/23']\nsingle: 172.16.0.0/19 claims 26 extra /24s"
+     }
+    },
+    {
+     "title": "Which route wins?",
+     "level": "tricky",
+     "problem": "A router has: `10.0.0.0/8` via A, `10.20.0.0/16` via B, `10.20.30.0/24` via C, and `0.0.0.0/0` via D. Where\ndoes it send packets for `10.20.30.40`, `10.20.99.1`, `10.99.0.1` and `11.0.0.1`?",
+     "solution": "Longest prefix match: among routes containing the address, pick the one with the most matching bits.\n\n- 10.20.30.40: matches /8, /16, /24 and /0. Longest **/24, via C**.\n- 10.20.99.1: matches /8, /16, /0. **/16, via B**.\n- 10.99.0.1: matches /8 and /0. **/8, via A**.\n- 11.0.0.1: only the default. **/0, via D**.\n\nThis is why summaries and specifics coexist: the /8 summary never steals traffic from the /24.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\ntable = {\"10.0.0.0/8\": \"A\", \"10.20.0.0/16\": \"B\", \"10.20.30.0/24\": \"C\", \"0.0.0.0/0\": \"D\"}\nroutes = [(ipaddress.ip_network(p), hop) for p, hop in table.items()]\nfor dst in (\"10.20.30.40\", \"10.20.99.1\", \"10.99.0.1\", \"11.0.0.1\"):\n    a = ipaddress.ip_address(dst)\n    best = max((r for r in routes if a in r[0]), key=lambda r: r[0].prefixlen)\n    print(dst, \"->\", best[0], \"via\", best[1])\n",
+      "output": "10.20.30.40 -> 10.20.30.0/24 via C\n10.20.99.1 -> 10.20.0.0/16 via B\n10.99.0.1 -> 10.0.0.0/8 via A\n11.0.0.1 -> 0.0.0.0/0 via D"
+     }
+    }
+   ],
+   "exam_angle": "The standard question lists four or eight contiguous networks and asks for the summary route; the options\ndiffer by one bit of prefix (/21 versus /22) to catch miscounting. Variants ask which networks a given summary\nincludes, or which list cannot be summarised exactly because it does not start on a boundary. Questions on\nlongest prefix match give a small routing table and ask which next hop a packet takes. Traps: summarising\nnon-contiguous networks; choosing a prefix so short it advertises space you do not own; thinking the shortest\nroute wins. Have ready: convert only the differing octet, count shared leading bits, and check power-of-two\ncount plus boundary alignment for an exact summary.",
+   "practice": [
+    {
+     "q": "Summarise `192.168.32.0/24` through `192.168.35.0/24`.",
+     "hint": "32 to 35 in binary differ in the last 2 bits.",
+     "solution": "32 = `00100000`, 35 = `00100011`: 6 common bits. 16 + 6 = 22: **192.168.32.0/22**. Four networks starting at 32 (a multiple of 4): exact."
+    },
+    {
+     "q": "Which /24 networks does `172.20.64.0/20` contain?",
+     "hint": "A /20 holds 16 /24s.",
+     "solution": "2^(24-20) = 16 networks: **172.20.64.0/24 through 172.20.79.0/24**. (64 is a multiple of 16, so the summary is aligned.)"
+    },
+    {
+     "q": "Can `10.1.6.0/24` and `10.1.7.0/24` be summarised as one /23? What about `10.1.7.0/24` and `10.1.8.0/24`?",
+     "hint": "A /23 must start at an even third octet.",
+     "solution": "6 and 7: two networks starting at 6, even: **10.1.6.0/23**, exact. 7 and 8: 7 is odd, so no /23 contains both.\n7 = `00000111` and 8 = `00001000` share only 4 bits, so one route would be 10.1.0.0/20, covering 16 networks.\nKeep them as **two /24 routes**."
+    },
+    {
+     "q": "A router advertises `10.8.0.0/14` but only has `10.8.0.0/16` and `10.9.0.0/16` behind it, with a default route toward the core. A packet arrives for `10.10.5.5`. What happens, and what should be configured?",
+     "hint": "Think about the default route pointing back.",
+     "solution": "10.8.0.0/14 covers 10.8 to 10.11, so the core sends 10.10.5.5 to this router. It has no specific route, so it\nfollows its default route back to the core, which sends it back: a **routing loop** until the TTL expires.\nFix: install a **discard (null) route for 10.8.0.0/14** on the summarising router, and preferably advertise the\nexact summary 10.8.0.0/15."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is route summarisation, and why do network designers want it?",
+     "a": "Summarisation advertises several contiguous prefixes as one shorter prefix, for example 10.4.8.0/24 to\n10.4.15.0/24 as 10.4.8.0/21. Designers want it because routing tables get smaller, lookups and memory needs\ndrop, and instability inside the summary, such as a link flapping, is hidden from the rest of the network, so\nfewer routers recompute. The caveat is that a summary can attract traffic for addresses that are not really\nbehind it, so it should be exact or protected with a discard route."
+    },
+    {
+     "level": "intermediate",
+     "q": "Explain longest prefix match and how it lets a summary and a more specific route coexist.",
+     "a": "When several routes contain the destination, the router picks the one with the longest prefix, the most\nmatching leading bits, because it is the most specific statement. So with 10.0.0.0/8 via A and 10.20.30.0/24 via\nC, an address in 10.20.30.x goes to C and the rest of 10/8 goes to A. That lets you advertise a broad summary and\nstill carve out exceptions, which is how multi-homing and traffic engineering work. The caveat is that a leaked\nmore specific route wins everywhere it propagates, which is how many route hijacks redirect traffic."
+    },
+    {
+     "level": "senior",
+     "q": "When would you deliberately not summarise, even though the prefixes are contiguous?",
+     "a": "When precision matters more than table size. Examples: when a subnet is reachable through two different\nsites, a summary at each hides which site is closer and causes suboptimal or asymmetric paths; during a\nmigration, where specifics let you move one subnet at a time; and for traffic engineering, where announcing\nmore specific prefixes steers inbound traffic. I would also avoid a summary that cannot be exact without\ncovering someone else's space. The trade-off is more routes and more churn, so I would keep those specifics\nlocal and summarise one level higher."
+    }
+   ],
+   "remember": [
+    "Summarising shortens the prefix to cover contiguous networks with one route.",
+    "Count the shared leading bits of the network addresses; that is the new prefix.",
+    "Exact only if a power-of-two count starts on a multiple of that count.",
+    "Longest prefix match: the most specific route wins.",
+    "Over-summarising draws in traffic for space you lack; add a discard route."
+   ]
+  },
+  "private-public-special": {
+   "first_principles": "By the mid-1990s it was clear that giving every printer, laptop and lab machine a globally unique address\nwould exhaust IPv4 quickly, while most of those devices never needed to accept connections from the internet.\nThe answer was to set aside blocks that anyone may use **internally** and that are never routed on the public\ninternet: the private ranges. Thousands of networks can reuse 10.0.0.0/8 at once because those packets never\nmeet. Other blocks were reserved for special jobs: loopback inside a host, link-local when no configuration\nexists, documentation examples, multicast, and later a shared range for providers running large-scale NAT.\nThe cost of private space is that it is not globally unique, so merging two networks or connecting them by VPN\ncan collide, and reaching the internet requires translation.",
+   "intuition": "Think of **internal phone extensions**. Every company can have an extension 200; it only means something\ninside that company's switchboard. To call outside you go through the main number (the public address and\nNAT). An outsider cannot dial \"extension 200\" directly; it is meaningless on the public network. Special\nranges are like service numbers: one rings yourself (loopback), one works only within the room when the\nswitchboard is down (link-local), and one is printed only in manuals as an example (documentation).",
+   "steps": [
+    "**The three private blocks.** 10.0.0.0/8 (10.0.0.0 to 10.255.255.255, 16,777,216 addresses), 172.16.0.0/12\n(172.16.0.0 to 172.31.255.255, 1,048,576) and 192.168.0.0/16 (192.168.0.0 to 192.168.255.255, 65,536). Large\nenterprises tend to use 10/8, homes 192.168/16.",
+    "**Derive the awkward one.** 172.16.0.0/12 fixes 12 bits: all 8 of the first octet (172) and the top 4 of the\nsecond. 16 = `0001 0000`, so the second octet keeps `0001` and varies in the low 4 bits: 16 to 31. So\n172.31.x.x is private but 172.32.x.x is public.",
+    "**Public means globally unique and routed.** Everything not reserved for a special purpose is public and is\nassigned by registries to organisations and providers. Internet routers drop packets for private destinations,\nand well-run networks filter private source addresses arriving from outside, since those are spoofed.",
+    "**Loopback and link-local.** 127.0.0.0/8 is loopback: traffic never leaves the host, and services bound\nonly to 127.0.0.1 are unreachable from the network. 169.254.0.0/16 is link-local: a host assigns itself one\nwhen no DHCP server answers, so seeing it usually means \"no DHCP\", not \"connected\".",
+    "**Other reserved blocks.** 100.64.0.0/10 is shared address space for providers doing carrier-grade NAT: neither\nprivate in the home sense nor public. 192.0.2.0/24, 198.51.100.0/24 and 203.0.113.0/24 are documentation\nranges, never used on real networks. 224.0.0.0/4 is multicast, 240.0.0.0/4 reserved, 0.0.0.0/8 \"this network\".",
+    "**Private is not a security control.** A private address is only unreachable from outside because nobody\nroutes to it; any host with a public foothold inside, a VPN, or a misconfigured NAT can reach it. Firewalls and\nauthentication provide security. Also beware library helpers: some functions named \"is private\" return true\nfor loopback, link-local and documentation ranges too, so check exactly which blocks a function means."
+   ],
+   "examples": [
+    {
+     "title": "Sort addresses into their ranges",
+     "level": "basic",
+     "problem": "Classify: `10.200.1.1`, `172.31.255.254`, `172.32.0.1`, `192.168.0.1`, `169.254.10.10`, `127.5.5.5`, `100.64.1.1`, `192.0.2.10`, `192.169.1.1`.",
+     "solution": "Compare each with the reserved blocks:\n\n| Address | Block | Category |\n|---|---|---|\n| 10.200.1.1 | 10.0.0.0/8 | private |\n| 172.31.255.254 | 172.16.0.0/12 (16-31) | private |\n| 172.32.0.1 | outside 16-31 | public |\n| 192.168.0.1 | 192.168.0.0/16 | private |\n| 169.254.10.10 | 169.254.0.0/16 | link-local |\n| 127.5.5.5 | 127.0.0.0/8 | loopback (any 127 address) |\n| 100.64.1.1 | 100.64.0.0/10 | shared (carrier NAT) |\n| 192.0.2.10 | 192.0.2.0/24 | documentation |\n| 192.169.1.1 | just past 192.168/16 | public |",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\nBLOCKS = [(\"10.0.0.0/8\", \"private\"), (\"172.16.0.0/12\", \"private\"), (\"192.168.0.0/16\", \"private\"),\n          (\"127.0.0.0/8\", \"loopback\"), (\"169.254.0.0/16\", \"link-local\"), (\"100.64.0.0/10\", \"shared\"),\n          (\"192.0.2.0/24\", \"documentation\"), (\"198.51.100.0/24\", \"documentation\"),\n          (\"203.0.113.0/24\", \"documentation\"), (\"224.0.0.0/4\", \"multicast\")]\ndef category(a):\n    ip = ipaddress.ip_address(a)\n    for net, name in BLOCKS:\n        if ip in ipaddress.ip_network(net):\n            return name\n    return \"public\"\nfor a in (\"10.200.1.1\", \"172.31.255.254\", \"172.32.0.1\", \"192.168.0.1\", \"169.254.10.10\",\n          \"127.5.5.5\", \"100.64.1.1\", \"192.0.2.10\", \"192.169.1.1\"):\n    print(f\"{a:15} {category(a)}\")\n",
+      "output": "10.200.1.1      private\n172.31.255.254  private\n172.32.0.1      public\n192.168.0.1     private\n169.254.10.10   link-local\n127.5.5.5       loopback\n100.64.1.1      shared\n192.0.2.10      documentation\n192.169.1.1     public"
+     }
+    },
+    {
+     "title": "Size and edges of 172.16.0.0/12",
+     "level": "exam",
+     "problem": "Give the first and last address of `172.16.0.0/12`, the number of addresses, and how many /24 networks it contains.",
+     "solution": "Host bits: 32 - 12 = 20. Size: 2^20 = **1,048,576** addresses.\n\nThe second octet keeps its top 4 bits `0001` and frees the low 4, so it runs 16 (`00010000`) to 31\n(`00011111`). First address **172.16.0.0**, last **172.31.255.255**.\n\nNumber of /24s: 2^(24 - 12) = 2^12 = **4,096**, which is 16 second-octet values x 256 third-octet values.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\nn = ipaddress.ip_network(\"172.16.0.0/12\")\nprint(n[0], n[-1], n.num_addresses)\nprint(\"/24s inside:\", len(list(n.subnets(new_prefix=24))))\nprint(\"second octet range:\", format(16, \"08b\"), \"to\", format(31, \"08b\"))\n",
+      "output": "172.16.0.0 172.31.255.255 1048576\n/24s inside: 4096\nsecond octet range: 00010000 to 00011111"
+     }
+    },
+    {
+     "title": "What a library means by 'private'",
+     "level": "tricky",
+     "problem": "A developer guards a feature with Python's `ip.is_private`, intending \"one of the three private blocks\". For\n`127.0.0.1`, `169.254.169.254`, `192.0.2.10`, `100.64.1.1` and `8.8.8.8`, what does the property return, and\nwhy does that matter?",
+     "solution": "The property follows a registry of **special-purpose** blocks, not only the three private ones. It returns\nTrue for loopback, link-local and documentation ranges, and False for the shared 100.64.0.0/10 block (which is\nnot globally routable either: its `is_global` is False too). An ordinary public address gives False.\n\nWhy it matters: code that means \"home and office ranges\" may wrongly treat 192.0.2.10 as internal, and code that\nmeans \"anything not on the public internet\" misses 100.64.1.1. For security decisions (such as blocking server\nrequests to internal addresses) list the exact blocks you mean, or use `is_global` and test the edge cases.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\nfor a in (\"127.0.0.1\", \"169.254.169.254\", \"192.0.2.10\", \"100.64.1.1\", \"8.8.8.8\"):\n    ip = ipaddress.ip_address(a)\n    print(f\"{a:16} is_private={ip.is_private!s:5} is_global={ip.is_global}\")\n",
+      "output": "127.0.0.1        is_private=True  is_global=False\n169.254.169.254  is_private=True  is_global=False\n192.0.2.10       is_private=True  is_global=False\n100.64.1.1       is_private=False is_global=False\n8.8.8.8          is_private=False is_global=True"
+     }
+    }
+   ],
+   "exam_angle": "Expect \"which of these is a private address\" with distractors at the edges: 172.15.x.x and 172.32.x.x\n(public) beside 172.16 to 172.31 (private), and 192.169.x.x beside 192.168.x.x. Questions ask what a\n169.254.x.x address on a laptop indicates (DHCP failed), what 127.0.0.1 means, and which block is reserved for\ndocumentation or multicast. Conceptual items ask why private addresses need NAT to reach the internet and\nwhether private addressing provides security (it does not). Have ready the three blocks with their prefixes and\nsizes, and the derivation that /12 from 172.16 ends at 172.31.",
+   "practice": [
+    {
+     "q": "Which are private: `172.15.0.1`, `172.20.10.10`, `10.255.255.255`, `192.168.255.1`, `11.0.0.1`?",
+     "hint": "Check the 172 second octet against 16-31.",
+     "solution": "172.15.0.1 **public** (15 below 16). 172.20.10.10 **private**. 10.255.255.255 **private** (the last address of 10/8). 192.168.255.1 **private**. 11.0.0.1 **public**."
+    },
+    {
+     "q": "A printer shows `169.254.33.7`. What happened, and what are the next two checks?",
+     "hint": "Who gives addresses automatically?",
+     "solution": "It found **no DHCP server**, so it gave itself a link-local address. Check: (1) the cable, port or VLAN, since\nthe printer may be on a segment with no DHCP server or relay; (2) the DHCP server's scope, which may be full or\nnot serving that subnet."
+    },
+    {
+     "q": "How many addresses are in all three private blocks combined?",
+     "hint": "2^24 + 2^20 + 2^16.",
+     "solution": "16,777,216 + 1,048,576 + 65,536 = **17,891,328** addresses."
+    },
+    {
+     "q": "Two companies merge. One uses `10.0.0.0/16`, the other `10.0.128.0/17`. Can they connect by VPN as they are? What are the options?",
+     "hint": "Do the ranges overlap?",
+     "solution": "10.0.0.0/16 covers 10.0.0.0 to 10.0.255.255, which **contains** 10.0.128.0/17 (10.0.128.0 to 10.0.255.255). The\nranges overlap, so a host could not tell whether 10.0.200.5 is local or across the VPN. Options: **renumber** one\nside into unused space (for example 10.1.0.0/16), which is the clean long-term fix, or use **NAT** between them\n(map one side into a different range) as a stopgap, at the cost of complexity and broken direct addressing."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Name the private IPv4 ranges and explain why they cannot be reached directly from the internet.",
+     "a": "10.0.0.0/8, 172.16.0.0/12 (172.16 to 172.31) and 192.168.0.0/16. They are reserved for internal use, so many\norganisations reuse them at the same time; because they are not unique, internet routers do not carry routes\nfor them and providers filter them. A packet addressed to 192.168.1.10 from outside has no route to follow.\nHosts reach out through NAT, which swaps in a public address. The caveat: unreachable by routing is not the same\nas secure; anything with a foothold inside can reach them."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is the 100.64.0.0/10 range and when will you meet it?",
+     "a": "It is shared address space reserved for providers that run carrier-grade NAT: the customer's router gets a\n100.64.x.x address on its outside interface, and the provider translates many customers onto a few public\naddresses. You meet it on home or mobile connections where the router's \"public\" address is actually\n100.64.x.x, which means port forwarding on the home router cannot make a service reachable from the internet. It\nwas carved out so providers would not collide with customers' own private ranges. It is neither private in the\nRFC sense nor globally routable."
+    },
+    {
+     "level": "senior",
+     "q": "A cloud workload must refuse to fetch URLs that point at internal addresses. Which address ranges would you block, and what pitfalls remain?",
+     "a": "Block every non-global range: the three private blocks, loopback 127/8, link-local 169.254/16 (which includes\nthe cloud metadata address), 100.64/10, 0.0.0.0/8, multicast and reserved space, and the IPv6 equivalents:\n::1, fe80::/10, fc00::/7 and IPv4-mapped forms like ::ffff:10.0.0.1. Pitfalls: alternate spellings such as\ndecimal or octal, DNS that resolves to a different address on the second lookup, and redirects. So resolve once,\ncheck the resolved address, connect to that exact address, re-check every redirect, and pair it with network\negress rules."
+    }
+   ],
+   "remember": [
+    "Private: 10/8, 172.16/12 (172.16 to 172.31), 192.168/16.",
+    "127/8 loopback; 169.254/16 link-local means DHCP failed.",
+    "100.64/10 is carrier NAT space; 192.0.2, 198.51.100, 203.0.113 are documentation.",
+    "Private addresses are not routed on the internet, and are not a security control."
+   ]
+  },
+  "nat-pat": {
+   "first_principles": "By the late 1990s a household might own several computers but receive only one public IPv4 address from its\nprovider, and businesses faced the same squeeze at larger scale. Asking every device for a public address was\nimpossible: the pool was running dry. **Network address translation (NAT)** lets many private hosts share\npublic addresses by rewriting packet headers at the border and remembering each rewrite in a table, so\nreplies can be steered back. **PAT** (port address translation) goes further and shares a **single** public\naddress among thousands of connections by also rewriting the source port. It bought IPv4 decades of extra\nlife. The costs: hosts behind NAT cannot be reached unless a mapping is set up in advance, protocols that\ncarry addresses inside their payload break, and the border device must keep state for every flow.",
+   "intuition": "Picture a **hotel reception desk** with one street address. Guests (inside hosts) hand outgoing letters to\nreception, which crosses out the room number, writes the hotel address plus a unique reference number, and\nnotes \"reference 40002 = room 11\" in a ledger. When a reply arrives quoting 40002, reception looks up the\nledger and carries it to room 11. A letter arriving with a reference nobody issued goes in the bin, unless the\nmanager has pinned a standing note such as \"anything for reference 8443 goes to the conference room\": that\nis a port forward.",
+   "steps": [
+    "**Inside and outside addresses.** The **inside local** address is the host's private address\n(192.168.1.10). The **inside global** is the public address it appears as (198.51.100.7). The NAT device sits\nbetween them, usually the edge router, and rewrites headers as packets cross.",
+    "**Static NAT: one to one.** A fixed mapping of one private address to one public address, used for servers\nthat must be reachable. It saves no addresses; it only hides the inside numbering.",
+    "**PAT: many to one with ports.** For each new outgoing connection the router records the inside address and\nport, picks a free public port, rewrites the source to public address and that port, and stores the pair.\nPorts are 16 bits, so one public address offers roughly 64,000 usable ports per transport protocol. Two\ninside hosts using the same source port are told apart because the router gives them different public ports.",
+    "**The return path.** A reply arrives addressed to the public address and port. The router looks up the\ntable, rewrites the destination back to the inside address and port, adjusts checksums and forwards it.\nEntries expire after idle timeouts: short for UDP, longer for established TCP.",
+    "**Unsolicited inbound traffic has no entry.** A packet from outside that matches no mapping is dropped. That\nis a side effect of state, not a security policy: NAT does not inspect content, and a host inside that\nconnects out to a malicious server is fully exposed to its replies. To publish a service, add a **port\nforward**: a permanent mapping such as public 8443 to 192.168.1.20:443.",
+    "**What NAT breaks.** Protocols that put IP addresses or ports inside their payload (classic FTP, some voice\nsignalling) need helper modules that rewrite payloads. Peer-to-peer apps need relay or hole-punching tricks.\nLogs on servers show only the public address, so tracing a user needs the NAT's logs too. Large providers run\n**carrier-grade NAT**, putting customers behind a second layer of translation."
+   ],
+   "examples": [
+    {
+     "title": "Two laptops, one public address",
+     "level": "basic",
+     "problem": "Laptops `192.168.1.10` and `192.168.1.11` both open connections from source port 50000 to `203.0.113.9:443`.\nThe router's public address is `198.51.100.7` and it allocates public ports from 40001. Show the translation\ntable and what happens to a reply for port 40002 and an unsolicited packet for port 40100.",
+     "solution": "Outgoing, the router assigns public ports in order:\n\n| Inside | Public |\n|---|---|\n| 192.168.1.10:50000 | 198.51.100.7:40001 |\n| 192.168.1.11:50000 | 198.51.100.7:40002 |\n\nThe server sees two connections from 198.51.100.7, ports 40001 and 40002, so it can tell them apart.\n\nThe reply to 198.51.100.7:40002 matches the second row: the router rewrites the destination to\n192.168.1.11:50000. A packet for port 40100 matches no row and is **dropped**.",
+     "code": {
+      "lang": "python",
+      "src": "PUBLIC = \"198.51.100.7\"\ntable, back, next_port = {}, {}, 40001\ndef outbound(src):\n    global next_port\n    if src not in table:\n        table[src] = next_port\n        back[next_port] = src\n        next_port += 1\n    return f\"{PUBLIC}:{table[src]}\"\ndef inbound(port):\n    return back.get(port, \"no entry: dropped\")\nprint(outbound((\"192.168.1.10\", 50000)))\nprint(outbound((\"192.168.1.11\", 50000)))\nprint(\"reply to 40002 ->\", inbound(40002))\nprint(\"packet to 40100 ->\", inbound(40100))\n",
+      "output": "198.51.100.7:40001\n198.51.100.7:40002\nreply to 40002 -> ('192.168.1.11', 50000)\npacket to 40100 -> no entry: dropped"
+     }
+    },
+    {
+     "title": "How far can one address stretch?",
+     "level": "exam",
+     "problem": "A provider runs carrier-grade NAT with 4 public addresses and gives every subscriber a fixed block of ports\nfrom 1024 to 65535 on one of them. (a) How many ports per address are available? (b) If 1,000 subscribers\nshare the 4 addresses equally, how many ports does each get? (c) A busy household opens 300 simultaneous\nconnections. What happens?",
+     "solution": "(a) Ports 1024 to 65535 inclusive: 65535 - 1024 + 1 = **64,512** per address (per transport protocol).\n\n(b) 4 x 64,512 = 258,048 ports; divided by 1,000 subscribers = 258.048, so **258** ports each (whole blocks).\n\n(c) 300 connections need 300 mappings but the household has 258, so the **42** newest connection attempts fail\nor wait until old mappings expire. Symptoms: some page elements stall, especially on pages that open many\nconnections at once. The program repeats the arithmetic.",
+     "code": {
+      "lang": "python",
+      "src": "per_addr = 65535 - 1024 + 1\ntotal = 4 * per_addr\neach = total // 1000\nprint(\"ports per address:\", per_addr)\nprint(\"total:\", total, \"per subscriber:\", each)\nprint(\"connections refused at 300:\", max(0, 300 - each))\n",
+      "output": "ports per address: 64512\ntotal: 258048 per subscriber: 258\nconnections refused at 300: 42"
+     }
+    },
+    {
+     "title": "Tracing a port forward both ways",
+     "level": "tricky",
+     "problem": "A home server `192.168.1.20` listens on 443. The router (public `198.51.100.7`) forwards public port 8443 to\nit. A client at `203.0.113.50:61000` connects to `198.51.100.7:8443`. Write the addresses and ports of the\npacket before and after translation, in both directions. Then explain why the same client could not reach the\nserver if the router's outside address were `100.64.12.7`.",
+     "solution": "Inbound (client to server):\n\n| Leg | Source | Destination |\n|---|---|---|\n| on the internet | 203.0.113.50:61000 | 198.51.100.7:8443 |\n| after the router | 203.0.113.50:61000 | 192.168.1.20:443 |\n\nThe router rewrites only the **destination**; the server sees the client's real address.\n\nOutbound reply: from 192.168.1.20:443 to 203.0.113.50:61000; the router rewrites the **source** to\n198.51.100.7:8443, so the client sees a reply from the address it called.\n\nWith an outside address of 100.64.12.7 the router itself sits behind the provider's carrier-grade NAT.\n100.64.0.0/10 is not routed on the internet, and the provider's NAT has no forward for this customer, so the\nclient's packets never reach the home router. The fix is a public address from the provider, IPv6, or an\noutbound tunnel to a relay."
+    }
+   ],
+   "exam_angle": "Questions ask what NAT and PAT do, how a PAT router distinguishes inside hosts (source ports), and why an\noutside host cannot start a connection to an inside host without a port forward. Expect definitions of inside\nlocal and inside global, the difference between static NAT, dynamic NAT and PAT, and a translation-table\ntrace. Conceptual traps: \"NAT is a firewall\" (it blocks unsolicited inbound traffic only as a side effect),\n\"each device needs its own public address with NAT\" (no, they share one), and \"IPv6 needs NAT to share\naddresses\" (it does not). Have ready: PAT rewrites source address and port on the way out and destination\non the way back, using a table created by outgoing traffic.",
+   "practice": [
+    {
+     "q": "What is the difference between static NAT and PAT? Give one use for each.",
+     "hint": "Count the addresses on each side.",
+     "solution": "**Static NAT** maps one private address to one public address permanently; use it for a server that must be\nreachable on all its ports. **PAT** maps many private addresses to one public address, telling flows apart by\nport; use it for ordinary outbound browsing from a home or office."
+    },
+    {
+     "q": "Three inside hosts each open 2 connections. With PAT and one public address, how many table entries and how many public addresses are used?",
+     "hint": "One entry per flow.",
+     "solution": "**6** table entries (one per connection), all sharing **1** public address with 6 different public ports."
+    },
+    {
+     "q": "A web server's log shows every visitor from one office as the same address. Why, and how would you identify a single user?",
+     "hint": "Where did the translation happen?",
+     "solution": "The office uses PAT, so all users appear as its public address. To identify one user you need the **source port\nand exact time**, matched against the office NAT's translation logs (or an identity carried at the application\nlayer, such as a login). Logging source ports on servers makes this possible."
+    },
+    {
+     "q": "Why does a classic protocol that writes its own IP address inside the payload fail through NAT, and how do routers cope?",
+     "hint": "NAT rewrites headers, not data.",
+     "solution": "The NAT rewrites the IP header but the payload still carries the private address, so the far side tries to\nconnect to an unreachable 192.168.x.x address. Routers cope with **application-level helpers** that parse the\nprotocol and rewrite the embedded addresses and open matching mappings; the cleaner fix is protocols designed to\navoid embedding addresses, or a passive mode where the inside host opens every connection."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How does a home router let several devices share one public IPv4 address?",
+     "a": "With port address translation. When a device opens a connection, the router rewrites the packet's source\naddress to its public address and the source port to a free public port, and records the pair in a\ntranslation table. Replies come back to that public port, the router looks it up and rewrites the destination\nto the device's private address and port. One public address can carry tens of thousands of simultaneous flows\nthis way. The caveat is that nothing outside can start a connection to a device unless a port forward exists."
+    },
+    {
+     "level": "intermediate",
+     "q": "Is NAT a security feature? Argue both sides briefly.",
+     "a": "It has a security side effect: unsolicited inbound packets match no translation entry and are dropped, so\ninside hosts are not directly exposed. But it is not a control you can rely on. It does no inspection, it\nallows anything an inside host initiates, including malware calling out, and port forwards or automatic\nmapping protocols open holes. It also hides inside addresses, which hampers investigation. The real control is a\nstateful firewall with a default-deny inbound policy, which IPv6 networks use without NAT and get the same\nprotection."
+    },
+    {
+     "level": "senior",
+     "q": "What operational problems does carrier-grade NAT cause, and how would you mitigate them?",
+     "a": "Customers lose inbound reachability, so self-hosting and some games fail; port pools per subscriber can run out\nunder heavy use; geolocation and abuse reports map thousands of users to one address, so blocking one abuser\nblocks a neighbourhood; and lawful tracing needs huge logs keyed by address, port and time. Mitigations:\ndeterministic port-block allocation, which makes logging compact, sensible per-subscriber limits and timeouts,\nand, the real fix, deploying IPv6 so most traffic bypasses the NAT. Watching pool utilisation per address is\nessential."
+    }
+   ],
+   "remember": [
+    "PAT rewrites source address and port outbound, destination inbound, using a state table.",
+    "One public address gives about 64,000 ports per transport protocol.",
+    "No table entry means inbound packets are dropped; publish services with a port forward.",
+    "NAT is not a firewall; a stateful firewall is.",
+    "Protocols that embed addresses in payloads break through NAT."
+   ]
+  },
+  "dhcp": {
+   "first_principles": "Every IP host needs four settings before it can do anything useful: an address, a mask, a gateway and DNS\nservers. Typing them by hand on hundreds of laptops is slow, and two people typing the same address cause a\nconflict that is hard to trace. Laptops that move between networks would need new settings at every stop.\n**DHCP** (Dynamic Host Configuration Protocol) puts one server in charge of a pool and lets hosts ask for\nsettings automatically, even though at that moment they have no address at all. Addresses are **leased** for a\nperiod, so a small pool can serve a stream of visitors. The cost: the network now depends on that server and\non broadcast reaching it, and anyone who runs a rogue DHCP server can hand out a malicious gateway.",
+   "intuition": "Think of a **cloakroom with numbered tags**. A guest arrives with nothing and calls out to the room\n(\"anyone giving tags?\"). The attendant offers tag 50. The guest announces aloud \"I'll take tag 50 from that\nattendant\", so any other attendant who offered a tag puts theirs back. The attendant confirms and notes the\ntime: the tag is valid until closing. A regular guest can ask for the same tag every time (a reservation), and\na guest who stays past half the time asks to extend.",
+   "steps": [
+    "**The client starts with nothing.** It has no address, so it sends from `0.0.0.0` to the limited broadcast\n`255.255.255.255`, using UDP from port 68 to port 67. Broadcast is the only way to find a server without\nconfiguration.",
+    "**Discover and Offer.** The client's **Discover** asks for any server. Each server with a free address in the\nright scope replies with an **Offer**: a proposed address plus mask, gateway, DNS and lease time. The offered\naddress is reserved briefly.",
+    "**Request and Acknowledge.** The client picks one offer and broadcasts a **Request** naming the chosen server,\nso other servers release their offers. The chosen server replies with an **Acknowledge** (ACK), and only now may\nthe client use the address. Many clients first probe the address (for example with an ARP check) to detect a\nconflict. The four steps are remembered as **DORA**.",
+    "**Leases and renewal.** The lease has timers. At **T1**, by default half the lease, the client unicasts a\nRequest to its server to renew. If that fails, at **T2**, by default 87.5 percent, it broadcasts to any server\n(rebinding). At expiry it must stop using the address. Short leases suit cafes and guest networks; long leases\nsuit stable offices.",
+    "**Scopes, exclusions and reservations.** A **scope** is the pool for one subnet: a range plus options.\nAddresses for routers, servers and printers are **excluded** or kept outside the range. A **reservation**\nalways gives one MAC address the same IP, combining central management with predictable addresses.",
+    "**Crossing routers with a relay.** Broadcasts stop at routers, but one central server usually serves many\nsubnets. The router interface acts as a **DHCP relay**: it receives the broadcast, unicasts it to the server and\nwrites its own interface address into the message (the gateway address field). The server uses that field to\nchoose the right scope. **DHCP snooping** on switches drops server messages arriving from untrusted ports,\nblocking rogue servers."
+   ],
+   "examples": [
+    {
+     "title": "DORA on the wire",
+     "level": "basic",
+     "problem": "A laptop joins a network whose DHCP server is `192.168.1.1` and pool starts at `.50`. Show each DORA message with its source and destination IP.",
+     "solution": "| Step | Message | Source IP | Destination IP |\n|---|---|---|---|\n| 1 | Discover | 0.0.0.0 | 255.255.255.255 |\n| 2 | Offer | 192.168.1.1 | 192.168.1.50 or broadcast |\n| 3 | Request | 0.0.0.0 | 255.255.255.255 |\n| 4 | Acknowledge | 192.168.1.1 | 192.168.1.50 or broadcast |\n\nThe client still has no address during the Request, so it again sends from 0.0.0.0 to broadcast. Whether the\nserver's replies go unicast or broadcast depends on a flag the client sets; both are allowed. The address\nbecomes usable only after step 4.",
+     "code": {
+      "lang": "python",
+      "src": "server, offered = \"192.168.1.1\", \"192.168.1.50\"\nsteps = [(\"Discover\", \"0.0.0.0\", \"255.255.255.255\"),\n         (\"Offer\", server, offered),\n         (\"Request\", \"0.0.0.0\", \"255.255.255.255\"),\n         (\"Acknowledge\", server, offered)]\nfor n, (msg, src, dst) in enumerate(steps, 1):\n    print(f\"{n} {msg:12} {src:12} -> {dst}\")\nprint(\"client may use\", offered, \"after step\", len(steps))\n",
+      "output": "1 Discover     0.0.0.0      -> 255.255.255.255\n2 Offer        192.168.1.1  -> 192.168.1.50\n3 Request      0.0.0.0      -> 255.255.255.255\n4 Acknowledge  192.168.1.1  -> 192.168.1.50\nclient may use 192.168.1.50 after step 4"
+     }
+    },
+    {
+     "title": "Lease timers and pool size",
+     "level": "exam",
+     "problem": "A scope offers `192.168.1.50` to `192.168.1.200` with an 8-hour lease. (a) How many addresses are in the pool?\n(b) A client gets its lease at 09:00. When does it try to renew, when does it rebind, and when does the lease\nexpire? (c) The guest network sees 400 different phones a day, each staying about an hour. Is this pool\nenough with 8-hour leases?",
+     "solution": "(a) 200 - 50 + 1 = **151** addresses.\n\n(b) T1 = 50 percent of 8 h = 4 h: **13:00** renew (unicast to its server). T2 = 87.5 percent = 7 h: **16:00**\nrebind (broadcast to any server). Expiry at **17:00**.\n\n(c) A phone that leaves still holds its lease for 8 hours. If arrivals are spread evenly over, say, a 12-hour\nday, about 400 / 12 = 33 arrive per hour, and each lease lasts 8 hours, so about 33 x 8 = **267** leases are\nheld at the busiest time. That exceeds 151, so the pool runs dry. With a 1-hour lease, each phone holds an\naddress for at most about 2 hours (its hour of stay plus what is left of a renewed lease), so the peak is about\n33 x 2 = **67**, which fits.",
+     "code": {
+      "lang": "python",
+      "src": "pool = 200 - 50 + 1\nlease_h = 8\nprint(\"pool:\", pool)\nstart = 9\nprint(\"renew at\", start + lease_h * 0.5, \"rebind at\", start + lease_h * 0.875, \"expire at\", start + lease_h)\nper_hour = 400 / 12\nprint(\"held leases with 8 h leases:\", round(per_hour * 8))\nprint(\"held leases with 1 h leases:\", round(per_hour * 2))\n",
+      "output": "pool: 151\nrenew at 13.0 rebind at 16.0 expire at 17\nheld leases with 8 h leases: 267\nheld leases with 1 h leases: 67"
+     }
+    },
+    {
+     "title": "Why the remote subnet gets no address",
+     "level": "tricky",
+     "problem": "The DHCP server `10.1.99.10` serves scopes for `10.1.20.0/24` and `10.1.30.0/24`. Clients in VLAN 20 get\n`169.254.x.x` addresses. The router's VLAN 20 interface is `10.1.20.1`. What is missing, and once fixed, how\ndoes the server know to pick the 10.1.20.0/24 scope?",
+     "solution": "The Discover is a broadcast to 255.255.255.255, which the router does not forward, so it never reaches\n10.1.99.10. With no Offer, clients fall back to link-local 169.254.x.x addresses.\n\nFix: configure the VLAN 20 router interface as a **DHCP relay** pointing at 10.1.99.10. The relay receives the\nbroadcast, sets the **gateway address field** to its own interface address **10.1.20.1**, and unicasts the\nmessage to the server. The server picks the scope that contains 10.1.20.1, which is 10.1.20.0/24, and replies to\nthe relay, which passes the Offer to the client. If the scope existed but was exhausted, the symptom would be\nthe same, so check the server's lease table too."
+    }
+   ],
+   "exam_angle": "Expect the DORA sequence in order, which messages are broadcast, which ports DHCP uses (UDP 67 server, 68\nclient), and the step where the client first learns its address (Offer) versus may use it (after\nAcknowledge). Lease questions ask when renewal starts (half the lease). Scenario items: a host with\n169.254.x.x (no DHCP response), clients on a remote subnet failing (missing relay), or a wrong gateway handed\nout (rogue server, fix with DHCP snooping). Traps: thinking the address is permanent, thinking a client needs an\naddress to ask for one, and forgetting that DHCP also delivers mask, gateway and DNS. Have ready: DORA, T1 at\n50 percent, T2 at 87.5 percent, relay for other subnets.",
+   "practice": [
+    {
+     "q": "Which DORA messages are broadcast by the client, and why?",
+     "hint": "What address does the client have?",
+     "solution": "**Discover** and **Request**. The client has no address yet, so it must use 0.0.0.0 as source and broadcast to\nreach any server. The Request is also broadcast so that every server that sent an Offer learns which one was\nchosen and can release its proposed address."
+    },
+    {
+     "q": "A lease is 24 hours, granted at 08:00 Monday. When do renewal and rebinding start?",
+     "hint": "50 and 87.5 percent.",
+     "solution": "Renewal (T1) at 12 h: **20:00 Monday**. Rebinding (T2) at 21 h: **05:00 Tuesday**. Expiry at 08:00 Tuesday."
+    },
+    {
+     "q": "A scope is `10.0.5.0/24` with the range `.20` to `.220` and the gateway at `.1`. Printers use `.230` to `.240` statically. Is the plan safe? How many dynamic addresses are there?",
+     "hint": "Check overlap with static addresses.",
+     "solution": "The range .20 to .220 does not include .1 or .230 to .240, so there is **no overlap**: safe. Dynamic addresses:\n220 - 20 + 1 = **201**."
+    },
+    {
+     "q": "Users suddenly get the gateway `192.168.1.66` instead of `192.168.1.1`, and their traffic is slow and odd. What is happening, and what switch feature prevents it?",
+     "hint": "Who else could be answering Discovers?",
+     "solution": "A **rogue DHCP server** (a misconfigured home router plugged in, or an attacker) answers Discovers faster than the\nreal server and hands out itself as gateway, putting it in the middle of traffic. **DHCP snooping** marks only\nthe uplink toward the real server as trusted and drops Offer and Acknowledge messages arriving on other ports."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Walk me through how a laptop gets an IP address when it joins a network.",
+     "a": "It runs DHCP's four-step exchange. Having no address, it broadcasts a Discover from 0.0.0.0. Servers reply\nwith Offers containing an address, mask, gateway, DNS servers and lease time. The laptop broadcasts a Request\nnaming the offer it accepts, so other servers withdraw theirs, and the chosen server sends an Acknowledge. Only\nthen does the laptop configure the address, often after checking nobody else uses it. It renews at half the\nlease. If nothing answers, it self-assigns a 169.254.x.x link-local address."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why does DHCP need a relay agent in a routed network, and how does the server pick the right pool?",
+     "a": "Because the client's Discover is a broadcast and routers do not forward broadcasts, a central server on another\nsubnet would never hear it. The router interface facing the clients acts as a relay: it unicasts the message to\nthe configured server and fills in the gateway address field with its own interface address. The server matches\nthat address against its scopes, so a request relayed by 10.1.20.1 gets an address from 10.1.20.0/24. A common\noutage is a new VLAN created without the relay configured."
+    },
+    {
+     "level": "senior",
+     "q": "What are the security risks of DHCP and how do you harden it in an enterprise network?",
+     "a": "DHCP has no authentication in common use, so a rogue server can hand out a malicious gateway or DNS server and\nintercept traffic, and an attacker can exhaust the pool with forged requests from many MAC addresses. Hardening:\nDHCP snooping with trusted uplinks only, rate limits on DHCP per port, port security limiting MAC addresses, and\nusing the snooping binding table to drive dynamic ARP inspection and IP source guard. Monitor for unexpected\nservers. The trade-off is operational: snooping must be maintained as topology changes, or legitimate servers get\nblocked."
+    }
+   ],
+   "remember": [
+    "DORA: Discover, Offer, Request, Acknowledge; usable only after the Acknowledge.",
+    "Client UDP 68, server UDP 67; the client starts from 0.0.0.0 to broadcast.",
+    "Renew at 50 percent of the lease, rebind at 87.5 percent.",
+    "Other subnets need a DHCP relay; the relay's address picks the scope.",
+    "169.254.x.x means no DHCP answer; DHCP snooping stops rogue servers."
+   ]
+  },
+  "ipv6": {
+   "first_principles": "IPv4's 32 bits gave about 4.3 billion addresses for a world that now has many more connected devices than\npeople, and the free pools ran out in the 2010s. NAT kept things going at the price of reachability and\ncomplexity. **IPv6** answers with 128-bit addresses: 2^128, about 3.4 x 10^38, so every network gets\npractically unlimited space and every device can have a globally unique address again. The designers also\ncleaned up the protocol: no broadcast, a fixed 40-byte header without a checksum, and hosts that can configure\nthemselves. The cost is that IPv6 is a separate protocol, not an extension: every device, application, firewall\nrule and address plan must support it, and for many years networks run both.",
+   "intuition": "Think of the IPv6 address as **two halves of 64 bits**. The left half is **where**: the global routing prefix\nyour provider gives you plus your own subnet number. The right half is **who**: the interface identifier\ninside that subnet. Every ordinary subnet is a /64, so the network side never needs to ration host space; a\nsingle subnet holds more addresses than the entire IPv4 internet, squared. Planning IPv6 is about organising\nsubnet numbers, not about counting hosts.",
+   "steps": [
+    "**Notation.** 128 bits are written as eight groups of four hexadecimal digits (16 bits each), separated by\ncolons: `2001:0db8:0000:0000:0000:ff00:0042:8329`. Each hex digit is 4 bits, so a group runs from 0000 to ffff.",
+    "**Shortening.** First, drop leading zeros in each group (`0db8` becomes `db8`, `0000` becomes `0`). Second,\nreplace **one** run of consecutive all-zero groups with `::`. Use it once only, or the reader could not tell\nhow many groups each `::` stands for. The standard canonical form replaces the **longest** run, the first one\nif tied, and writes hex in lowercase.",
+    "**Prefixes and the /64 rule.** A site typically receives a /48 or /56. Subnets are /64: the first 64 bits are\nthe prefix, the last 64 the interface identifier. A /48 leaves 64 - 48 = 16 bits for subnet numbers: 65,536\nsubnets. A /56 leaves 8 bits: 256 subnets.",
+    "**Address types.** Global unicast currently comes from `2000::/3`. **Link-local** `fe80::/10` exists on every\ninterface and is used for neighbour and router discovery. **Unique local** `fc00::/7` (in practice `fd00::/8`) is\nthe private-use equivalent. `::1` is loopback, `::` unspecified, `ff00::/8` multicast, and `2001:db8::/32` is\nfor documentation.",
+    "**How hosts get addresses.** With **SLAAC** (stateless address autoconfiguration), routers advertise the /64\nprefix and the host builds its own interface identifier, either random (privacy addresses, now the common\ndefault) or derived from its MAC (EUI-64). Alternatively **DHCPv6** assigns addresses centrally. The default\ngateway is learned from router advertisements, usually as the router's link-local address.",
+    "**What changed from IPv4.** No broadcast: multicast to groups such as all-nodes `ff02::1` does the job.\nNeighbor Discovery replaces ARP. Routers do not fragment; senders use path MTU discovery. The header is a fixed\n40 bytes with optional extension headers. NAT is not needed to share addresses, but a stateful firewall is\nstill needed for protection, because hosts are globally addressable."
+   ],
+   "examples": [
+    {
+     "title": "Shortening and expanding",
+     "level": "basic",
+     "problem": "Shorten `2001:0db8:0000:0000:0000:ff00:0042:8329` and expand `fe80::1:2`.",
+     "solution": "Shorten: drop leading zeros per group: `2001:db8:0:0:0:ff00:42:8329`. Replace the run of three zero groups with\n`::`: **`2001:db8::ff00:42:8329`**.\n\nExpand `fe80::1:2`: one group is shown on the left (`fe80`) and two on the right (`1`, `2`), so `::` stands\nfor 8 - 3 = 5 zero groups. Restore four digits per group:\n**`fe80:0000:0000:0000:0000:0000:0001:0002`**.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\na = ipaddress.IPv6Address(\"2001:0db8:0000:0000:0000:ff00:0042:8329\")\nprint(a.compressed)\nb = ipaddress.IPv6Address(\"fe80::1:2\")\nprint(b.exploded)\n",
+      "output": "2001:db8::ff00:42:8329\nfe80:0000:0000:0000:0000:0000:0001:0002"
+     }
+    },
+    {
+     "title": "Planning subnets from a /48",
+     "level": "exam",
+     "problem": "A site receives `2001:db8:abcd::/48`. (a) How many /64 subnets can it create? (b) Write the /64 for subnet\nnumber 18 (decimal). (c) How many addresses does one /64 contain? (d) With a /56 instead, how many /64s?",
+     "solution": "(a) Subnet bits = 64 - 48 = 16: 2^16 = **65,536** subnets.\n\n(b) The subnet number fills the fourth group. 18 in hex is 0x12, so the subnet is **`2001:db8:abcd:12::/64`**.\n\n(c) 2^64 = **18,446,744,073,709,551,616** addresses per subnet.\n\n(d) 64 - 56 = 8 bits: 2^8 = **256** subnets.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\nsite = ipaddress.ip_network(\"2001:db8:abcd::/48\")\nprint(\"subnets:\", 2 ** (64 - site.prefixlen))\nprint(\"subnet 18:\", list(site.subnets(new_prefix=64))[18])\nprint(\"hex of 18:\", hex(18))\nprint(\"addresses per /64:\", 2 ** 64)\nprint(\"subnets in a /56:\", 2 ** (64 - 56))\n",
+      "output": "subnets: 65536\nsubnet 18: 2001:db8:abcd:12::/64\nhex of 18: 0x12\naddresses per /64: 18446744073709551616\nsubnets in a /56: 256"
+     }
+    },
+    {
+     "title": "Which shortenings are legal?",
+     "level": "tricky",
+     "problem": "For `2001:0db8:0000:0000:0001:0000:0000:0001`, judge: (a) `2001:db8::1::1`, (b) `2001:db8::1:0:0:1`,\n(c) `2001:db8:0:0:1::1`, (d) `2001:db8::1:0:0:1` versus (c): which is canonical? (e) `2001:db8::1:0:0:10`.",
+     "solution": "(a) **Illegal**: `::` twice. A reader cannot tell how the four missing groups split between them.\n\n(b) **Legal**: the first zero run became `::`. Count: 2001, db8, `::` (2 groups), 1, 0, 0, 1 = 8 groups.\n\n(c) **Legal**: the second run became `::`.\n\n(d) Both runs are two groups long. The canonical rule replaces the longest run and, on a tie, the **first**, so\n**(b)** is canonical. Python's library prints exactly (b).\n\n(e) **Wrong address**: the last group 0001 shortens to `1`, not `10`. Only leading zeros may be dropped.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\nfull = \"2001:0db8:0000:0000:0001:0000:0000:0001\"\nprint(\"canonical:\", ipaddress.IPv6Address(full).compressed)\nfor s in (\"2001:db8::1::1\", \"2001:db8:0:0:1::1\", \"2001:db8::1:0:0:10\"):\n    try:\n        same = ipaddress.IPv6Address(s) == ipaddress.IPv6Address(full)\n        print(s, \"parses; same address:\", same)\n    except ValueError:\n        print(s, \"rejected\")\n",
+      "output": "canonical: 2001:db8::1:0:0:1\n2001:db8::1::1 rejected\n2001:db8:0:0:1::1 parses; same address: True\n2001:db8::1:0:0:10 parses; same address: False"
+     }
+    }
+   ],
+   "exam_angle": "Expect: the size of an IPv6 address (128 bits), the number of groups (eight of 16 bits), and especially which\nof several shortened forms is valid; distractors use `::` twice or drop non-leading zeros. Other common items:\nidentify `::1` (loopback), `fe80::/10` (link-local), `fc00::/7` (unique local), `ff00::/8` (multicast); state\nthat IPv6 has no broadcast; name SLAAC and DHCPv6; compare header sizes (fixed 40 bytes) and checksum\n(none). Calculation items ask how many /64 subnets fit in a /48 or /56. The one rule to have ready: leading\nzeros may go, and `::` may replace one run of zero groups, once.",
+   "practice": [
+    {
+     "q": "Shorten `fd00:0000:0000:0010:0000:0000:0000:0abc`.",
+     "hint": "Find the longest zero run.",
+     "solution": "Leading zeros: `fd00:0:0:10:0:0:0:abc`. Zero runs: groups 2-3 (two) and groups 5-7 (three). Replace the\nlongest: **`fd00:0:0:10::abc`**."
+    },
+    {
+     "q": "Expand `2001:db8::8:800:200c:417a` to eight full groups.",
+     "hint": "Count the groups shown.",
+     "solution": "Shown: 2001, db8, 8, 800, 200c, 417a = 6 groups, so `::` is 2 zero groups:\n**`2001:0db8:0000:0000:0008:0800:200c:417a`**."
+    },
+    {
+     "q": "A provider gives you a /56. You need 40 subnets. Does it fit, and which bits number them?",
+     "hint": "64 - 56 subnet bits.",
+     "solution": "8 subnet bits give **256** /64 subnets, so 40 fit easily. The subnet number occupies the **last 8 bits of the\nfourth group** (bits 57 to 64)."
+    },
+    {
+     "q": "A host has addresses `fe80::1c2b:3aff:fe4d:5e6f` and `2001:db8:5:1:9a7c:1e22:41b0:3d5f`. Which is used to reach a web server on the internet, and which is the router likely to use as next hop?",
+     "hint": "Scope of each address.",
+     "solution": "The **global unicast** `2001:db8:5:1:...` address is the source for internet traffic, because link-local addresses are\nnever routed off the link. The router's own **link-local** address (learned from its router advertisement) is the\nusual next-hop address. The `fe80::` address of the host is used for neighbour discovery on the link."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What are the rules for shortening an IPv6 address, and why can the double colon appear only once?",
+     "a": "Two rules: drop leading zeros inside any group, and replace one run of consecutive all-zero groups with `::`.\nThe double colon may appear only once because it stands for \"as many zero groups as needed to make eight\";\nwith two of them the reader cannot tell how to split the missing groups. Canonical form also uses lowercase hex,\nshortens the longest zero run (the first on a tie) and does not use `::` for a single group. Example:\n`2001:db8:0:0:0:ff00:42:8329` becomes `2001:db8::ff00:42:8329`."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why is a /64 the standard IPv6 subnet size even though it wastes almost all of its addresses?",
+     "a": "Because the protocol suite is built around a 64-bit interface identifier: SLAAC builds host addresses in the low\n64 bits, privacy addresses randomise them, and several features assume /64 on host subnets. Address scarcity is\nnot the constraint in IPv6; subnet numbering is what you plan, and a /48 already gives 65,536 subnets. Using\nlonger prefixes on host LANs breaks SLAAC and some devices. The exceptions are point-to-point router links,\nwhere /127 is recommended, and loopbacks as /128."
+    },
+    {
+     "level": "senior",
+     "q": "What security assumptions from IPv4 no longer hold when you enable IPv6 on a network?",
+     "a": "First, \"NAT hides us\": IPv6 hosts are globally addressable, so a stateful firewall with default-deny inbound\nis mandatory. Second, IPv4-only controls: ACLs, logging, intrusion detection and DNS filtering must be mirrored\nfor IPv6, or it becomes a bypass; IPv6 is often enabled by default on hosts even where nobody planned it.\nThird, ARP-based protections do not apply; rogue router advertisements need RA guard and neighbour discovery\ninspection. Fourth, scanning a /64 is impractical, so attackers rely on DNS and logs to find hosts. The trade-off:\nprivacy addresses help users but complicate attribution in logs."
+    }
+   ],
+   "remember": [
+    "IPv6 addresses are 128 bits: eight groups of four hex digits.",
+    "Drop leading zeros; replace one run of zero groups with :: once.",
+    "Host subnets are /64; a /48 gives 65,536 of them, a /56 gives 256.",
+    "::1 loopback, fe80::/10 link-local, fc00::/7 unique local, ff00::/8 multicast.",
+    "No broadcast, no ARP (Neighbor Discovery), and no need for NAT, but still a firewall."
+   ]
+  },
+  "ipv6-transition": {
+   "first_principles": "IPv6 was designed as a **new protocol**, not an upgrade: an IPv4-only host cannot read an IPv6 packet, and the\nreverse. The internet has billions of devices and millions of independently run networks, so no single day\ncould switch them all. Transition mechanisms exist so that the two can coexist for as long as needed: run both\nside by side (dual stack), carry one inside the other across gaps (tunnelling), or convert between them at a\ngateway (translation). Without them, deploying IPv6 would have required every server to be ready first, and no\none would have moved. The cost of coexistence is real: two address plans, two sets of firewall rules, more\nfailure modes, and extra header overhead wherever tunnels are used.",
+   "intuition": "Picture two **railway gauges**. Dual stack is a station with both gauges laid side by side: each train uses\nthe track it fits. A tunnel is a **flatbed wagon** on the old gauge carrying a new-gauge carriage across a\nstretch where only old track exists; it is unloaded at the far end. Translation is a **transfer station**\nwhere passengers change from one train to the other, because neither train can run on the other's track.",
+   "steps": [
+    "**Dual stack.** Hosts and routers run IPv4 and IPv6 at once, each with its own addresses, routes and rules.\nFor a name with both an A record (IPv4) and an AAAA record (IPv6), the host normally prefers IPv6. If only an A\nrecord exists, it uses IPv4. This is the most common and simplest approach where both protocols are available.",
+    "**Happy Eyeballs.** A broken IPv6 path would make users wait for a timeout before falling back. Clients\ntherefore start the IPv6 attempt first, and if it has not connected after a short delay (about 250 ms is a\ncommon recommendation), start IPv4 in parallel and keep whichever connects first.",
+    "**Tunnelling.** Where the middle of a path is IPv4-only, an IPv6 packet is placed inside an IPv4 packet (IP\nprotocol number 41 for plain IPv6-in-IPv4), sent between two tunnel endpoints, and unwrapped. The outer header\nadds 20 bytes, so the tunnel's MTU for IPv6 drops from 1500 to 1480. Tunnels are configured or automatic, and\ncan hide traffic from inspection if not monitored.",
+    "**Translation with NAT64 and DNS64.** An IPv6-only network can reach an IPv4-only server. When a name has only an\nA record, the DNS64 resolver **synthesises** an AAAA record by embedding the IPv4 address in a prefix, commonly\nthe well-known `64:ff9b::/96`. The client connects to that IPv6 address; the NAT64 gateway extracts the IPv4\naddress and translates packets, keeping state like a NAT.",
+    "**IPv4 as a service over IPv6.** Some providers run an IPv6-only core and deliver IPv4 on top, for example by\ntranslating on the customer device and again at the provider (a pattern called 464XLAT, common on mobile\nnetworks), so apps that use literal IPv4 addresses still work.",
+    "**Security in a mixed world.** Every control must exist for both protocols: firewall rules, logging,\nmonitoring and DNS filtering. Hosts often enable IPv6 automatically, so a network that thinks it is IPv4-only may\nhave IPv6 link-local traffic and rogue router advertisements. Block or monitor unwanted tunnel protocols at the\nedge."
+   ],
+   "examples": [
+    {
+     "title": "Which protocol does the host use?",
+     "level": "basic",
+     "problem": "A dual-stack laptop looks up three names. `a.example` has A and AAAA records, `b.example` has only an A record,\n`c.example` has only AAAA. Which protocol does the laptop try for each? What changes if the laptop's network has\nno IPv6 at all?",
+     "solution": "With working dual stack the laptop prefers IPv6 when an AAAA record exists:\n\n| Name | Records | Protocol used |\n|---|---|---|\n| a.example | A + AAAA | IPv6 (IPv4 as Happy Eyeballs fallback) |\n| b.example | A | IPv4 |\n| c.example | AAAA | IPv6 |\n\nOn an IPv4-only network: a.example uses IPv4, b.example uses IPv4, and **c.example is unreachable**, because there is\nno IPv6 path and no translation.",
+     "code": {
+      "lang": "python",
+      "src": "names = {\"a.example\": {\"A\", \"AAAA\"}, \"b.example\": {\"A\"}, \"c.example\": {\"AAAA\"}}\ndef choose(records, has_v6):\n    if has_v6 and \"AAAA\" in records:\n        return \"IPv6\"\n    if \"A\" in records:\n        return \"IPv4\"\n    return \"unreachable\"\nfor has_v6 in (True, False):\n    print(\"network has IPv6:\", has_v6)\n    for n, r in names.items():\n        print(\" \", n, choose(r, has_v6))\n",
+      "output": "network has IPv6: True\n  a.example IPv6\n  b.example IPv4\n  c.example IPv6\nnetwork has IPv6: False\n  a.example IPv4\n  b.example IPv4\n  c.example unreachable"
+     }
+    },
+    {
+     "title": "Synthesising a NAT64 address",
+     "level": "exam",
+     "problem": "An IPv6-only phone looks up a server whose only record is the IPv4 address `192.0.2.33`. The DNS64 resolver\nuses the well-known prefix `64:ff9b::/96`. What AAAA record does it synthesise, and how does the NAT64 gateway\nrecover the IPv4 address?",
+     "solution": "Convert each IPv4 octet to two hex digits: 192 = `c0`, 0 = `00`, 2 = `02`, 33 = `21`. The 32 bits become two\n16-bit groups `c000` and `0221`. Put them in the last 32 bits of the /96:\n\n**`64:ff9b::c000:221`** (leading zeros dropped in `0221`). It may also be written `64:ff9b::192.0.2.33`, a form that\nshows the embedded address.\n\nThe phone connects to that address. The gateway sees the destination is inside `64:ff9b::/96`, takes the low 32\nbits `c0000221`, reads them as 192.0.2.33, and opens an IPv4 connection from its own IPv4 address, translating\nthe replies back.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\nv4 = ipaddress.IPv4Address(\"192.0.2.33\")\nprefix = ipaddress.IPv6Network(\"64:ff9b::/96\")\nv6 = ipaddress.IPv6Address(int(prefix.network_address) | int(v4))\nprint(\"synthesised:\", v6)\nprint(\"hex octets:\", [format(o, \"02x\") for o in v4.packed])\nprint(\"recovered:\", ipaddress.IPv4Address(int(v6) & 0xFFFFFFFF))\n",
+      "output": "synthesised: 64:ff9b::c000:221\nhex octets: ['c0', '00', '02', '21']\nrecovered: 192.0.2.33"
+     }
+    },
+    {
+     "title": "The cost of a tunnel",
+     "level": "tricky",
+     "problem": "IPv6 is tunnelled inside IPv4 across a link with a 1500-byte MTU. (a) What is the largest IPv6 packet that fits?\n(b) What TCP maximum segment size (MSS) should IPv6 hosts use across it? (c) What percentage of a full-size\npacket is now overhead from headers, compared with native IPv6?",
+     "solution": "(a) The outer IPv4 header takes 20 bytes: 1500 - 20 = **1480** bytes for the IPv6 packet.\n\n(b) The IPv6 header is 40 bytes and the TCP header 20 (without options): 1480 - 40 - 20 = **1420** bytes of data per\nsegment. Natively it would be 1500 - 40 - 20 = 1440.\n\n(c) Tunnelled: headers 20 + 40 + 20 = 80 of 1500 = **5.3 percent**. Native: 60 of 1500 = **4.0 percent**.\n\nThe trap: if path MTU discovery is blocked (for example by a firewall dropping the \"packet too big\" messages),\nfull-size packets vanish silently and connections hang after the handshake, a classic tunnel symptom.",
+     "code": {
+      "lang": "python",
+      "src": "mtu, v4, v6, tcp = 1500, 20, 40, 20\ninner = mtu - v4\nprint(\"largest IPv6 packet:\", inner)\nprint(\"MSS tunnelled:\", inner - v6 - tcp, \"native:\", mtu - v6 - tcp)\nprint(\"overhead tunnelled: %.1f%%\" % (100 * (v4 + v6 + tcp) / mtu))\nprint(\"overhead native: %.1f%%\" % (100 * (v6 + tcp) / mtu))\n",
+      "output": "largest IPv6 packet: 1480\nMSS tunnelled: 1420 native: 1440\noverhead tunnelled: 5.3%\noverhead native: 4.0%"
+     }
+    }
+   ],
+   "exam_angle": "Questions name a situation and ask for the mechanism: a host that must talk to both IPv4 and IPv6 servers\n(dual stack), IPv6 islands joined across an IPv4 core (tunnelling), an IPv6-only network reaching IPv4 sites\n(translation, NAT64/DNS64). Expect definitions of each, the protocol number 41 for IPv6-in-IPv4, and the idea\nbehind Happy Eyeballs. Traps: believing dual stack lets an IPv4-only host talk to an IPv6-only host (it does\nnot), treating tunnels as permanent, and forgetting to secure both stacks. Have ready the one-line idea for each\nmethod and a sentence on its cost: two of everything, header overhead and MTU, and state in the translator.",
+   "practice": [
+    {
+     "q": "An IPv4-only laptop must reach an IPv6-only server. Which of dual stack, tunnelling and translation can solve this, and where would it run?",
+     "hint": "Neither end speaks the other's protocol.",
+     "solution": "Only **translation**: a gateway that converts between the two protocols (with DNS help to give the laptop an IPv4\naddress to use). Dual stack would require changing one of the ends; a tunnel carries IPv6 between two IPv6-capable\nendpoints and does not help an IPv4-only host."
+    },
+    {
+     "q": "Synthesise the NAT64 address for `198.51.100.10` with the prefix `64:ff9b::/96`.",
+     "hint": "Convert each octet to two hex digits.",
+     "solution": "198 = c6, 51 = 33, 100 = 64, 10 = 0a. Groups `c633` and `640a`: **`64:ff9b::c633:640a`**."
+    },
+    {
+     "q": "A company's firewall has detailed IPv4 rules and none for IPv6. Laptops have IPv6 enabled by default. Name two risks.",
+     "hint": "What traffic is uncontrolled?",
+     "solution": "(1) If any IPv6 path exists (a router advertisement from a rogue or misconfigured device, or a provider that\nenables IPv6), traffic flows **unfiltered and unlogged**. (2) Attackers on the local link can send rogue router\nadvertisements and become the IPv6 gateway, intercepting traffic even though the \"real\" network is IPv4-only.\nFix: either deploy matching IPv6 policy or control IPv6 deliberately, plus RA guard on switches."
+    },
+    {
+     "q": "With Happy Eyeballs, IPv6 fails silently (packets dropped) and the client waits 250 ms before trying IPv4. IPv4 then takes 30 ms to connect. What is the user-visible connection time, and what would it be without Happy Eyeballs if the IPv6 timeout were 20 s?",
+     "hint": "Add the delay to the IPv4 time.",
+     "solution": "With it: 250 + 30 = **280 ms**. Without it: about 20,000 + 30 = **20,030 ms**, over 20 seconds of waiting."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What does dual stack mean, and what is its main operational cost?",
+     "a": "Dual stack means a host or router runs IPv4 and IPv6 simultaneously, each with its own addresses and routes,\nand uses whichever the destination supports, preferring IPv6 when both work. It is the simplest transition method\nand the default on modern operating systems. Its cost is that you operate two networks: two address plans, two\nsets of firewall rules, monitoring for both and twice the troubleshooting paths. A frequent failure is policy\ndrift, where IPv6 rules lag behind IPv4, and the other is that dual stack does not reduce IPv4 address needs."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do NAT64 and DNS64 work together to let an IPv6-only client reach an IPv4-only website?",
+     "a": "The client asks its DNS64 resolver for the site. Finding only an A record, the resolver synthesises an AAAA record\nby placing the IPv4 address in the low 32 bits of a translation prefix, often `64:ff9b::/96`. The client connects\nto that IPv6 address; the route leads to the NAT64 gateway, which extracts the IPv4 address, opens an IPv4 flow\nfrom its own pool and keeps state to translate replies. Caveats: apps that use literal IPv4 addresses bypass DNS\nand break, which 464XLAT on the device fixes, and DNSSEC validation can conflict with synthesised answers."
+    },
+    {
+     "level": "senior",
+     "q": "You are asked to plan an IPv6 rollout for an enterprise that is IPv4 only. What would your phases and risks be?",
+     "a": "First, inventory and policy: confirm which systems support IPv6, get a provider prefix, design a hierarchical\n/48 plan, and mirror every IPv4 security control for IPv6, including RA guard. Second, enable dual stack at\nthe edge and on public services, since that gives external users IPv6 at low risk. Third, roll internal\nsegments over, monitoring with Happy Eyeballs masking failures, so watch metrics, not complaints. Finally consider\nIPv6-only segments with NAT64. Risks: legacy apps with hard-coded IPv4, security tools blind to IPv6, MTU issues\nwith tunnels, and staff skills."
+    }
+   ],
+   "remember": [
+    "Dual stack runs both; it does not let IPv4-only talk to IPv6-only.",
+    "Tunnelling carries IPv6 inside IPv4 (protocol 41), costing 20 bytes of MTU.",
+    "NAT64 with DNS64 lets IPv6-only clients reach IPv4 servers via 64:ff9b::/96.",
+    "Happy Eyeballs tries IPv6 first and races IPv4 after a short delay.",
+    "Secure both stacks: an IPv4-only firewall leaves IPv6 open."
+   ]
+  },
+  "multicast-anycast": {
+   "first_principles": "Not every message is for one receiver. A router telling its neighbours about routes, a host asking \"who has\nthis address?\", a stock feed sent to 500 trading screens, a live lecture watched by 10,000 students: sending a\nseparate unicast copy to each receiver wastes the sender's link and every shared link on the way, while sending\nto everyone disturbs hosts that do not care. IP therefore offers several **delivery styles**: unicast to one,\nbroadcast to all on a subnet, multicast to a group that asked to listen, and anycast to the nearest of several\nservers sharing one address. Each trades something: broadcast is simple but noisy, multicast is efficient but\nneeds routers and switches to track group membership, and anycast is fast and resilient but relies on routing,\nso a route change can move a client mid-session.",
+   "intuition": "Picture a **radio station** versus phone calls. Calling 1,000 listeners one by one (unicast) needs 1,000\nlines from the studio. Shouting in the town square (broadcast) reaches everyone nearby, wanted or not. A radio\nbroadcast on a frequency (multicast) goes out once and only those who **tuned in** receive it; repeaters copy\nit only toward areas with listeners. Anycast is the **emergency number**: one number everywhere, but the call is\nanswered by the nearest centre.",
+   "steps": [
+    "**Unicast** is one sender to one receiver, the default for almost all traffic. Anycast addresses look exactly like\nunicast addresses; nothing in the address reveals that several servers share it.",
+    "**Broadcast** reaches every host on one subnet: the limited broadcast `255.255.255.255` or the directed broadcast\nof the subnet (all host bits 1). Routers do not forward it, so it never crosses a subnet boundary. ARP requests and\nDHCP Discovers use it. Every host must process it, so large broadcast domains waste CPU and bandwidth.",
+    "**Multicast addressing.** IPv4 groups use 224.0.0.0/4 (224 to 239). 224.0.0.0/24 is link-local control traffic\n(224.0.0.5 for one routing protocol's routers, for instance), never forwarded; 239.0.0.0/8 is administratively\nscoped for use inside an organisation. IPv6 uses `ff00::/8`, with `ff02::1` all nodes and `ff02::2` all routers on\nthe link.",
+    "**Joining a group.** Hosts tell their local router which groups they want with **IGMP** (IPv4) or **MLD**\n(IPv6). Routers build a distribution tree with a multicast routing protocol and copy packets only at branch\npoints toward members. Switches use **IGMP snooping** to forward group traffic only to ports with members;\nwithout it, multicast floods like broadcast.",
+    "**Multicast on Ethernet.** An IPv4 group maps to a MAC address: `01:00:5e` followed by the low 23 bits of the\ngroup address. Since a group address has 28 variable bits, 5 bits are lost and 32 groups share each MAC, so hosts\nmust still check the IP destination.",
+    "**Anycast.** The same prefix is announced from many locations. Routing carries each client to the nearest one by\nrouting metrics. If a site fails, its announcement disappears and clients shift to the next nearest. It suits\nshort, stateless exchanges such as DNS queries; long TCP sessions can break if routing changes mid-flow, so\ncontent networks combine anycast with careful route stability."
+   ],
+   "examples": [
+    {
+     "title": "Name the delivery style",
+     "level": "basic",
+     "problem": "Classify these destinations: `255.255.255.255`, `192.168.1.255` on a /24, `224.0.0.5`, `239.10.1.1`, `ff02::1`, `198.51.100.7`.",
+     "solution": "| Destination | Style | Why |\n|---|---|---|\n| 255.255.255.255 | broadcast (limited) | all ones, this link only |\n| 192.168.1.255 /24 | broadcast (directed) | all host bits 1 |\n| 224.0.0.5 | multicast, link-local control | in 224.0.0.0/24 |\n| 239.10.1.1 | multicast, organisation scope | in 239.0.0.0/8 |\n| ff02::1 | IPv6 multicast, all nodes | IPv6 has no broadcast |\n| 198.51.100.7 | unicast, **or anycast** | the address cannot tell you |\n\nThe last row is the subtle one: anycast is a routing arrangement, not an address range.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\nfor a, prefix in ((\"255.255.255.255\", None), (\"192.168.1.255\", 24), (\"224.0.0.5\", None),\n                  (\"239.10.1.1\", None), (\"ff02::1\", None), (\"198.51.100.7\", None)):\n    ip = ipaddress.ip_address(a)\n    if a == \"255.255.255.255\":\n        kind = \"limited broadcast\"\n    elif prefix and ip == ipaddress.ip_network(f\"{a}/{prefix}\", strict=False).broadcast_address:\n        kind = \"directed broadcast\"\n    elif ip.is_multicast:\n        kind = \"multicast\" + (\" (link-local)\" if ip in ipaddress.ip_network(\"224.0.0.0/24\") else \"\")\n    else:\n        kind = \"unicast (or anycast)\"\n    print(f\"{a:16} {kind}\")\n",
+      "output": "255.255.255.255  limited broadcast\n192.168.1.255    directed broadcast\n224.0.0.5        multicast (link-local)\n239.10.1.1       multicast\nff02::1          multicast\n198.51.100.7     unicast (or anycast)"
+     }
+    },
+    {
+     "title": "Bandwidth: unicast versus multicast",
+     "level": "exam",
+     "problem": "A 4 Mbit/s live stream reaches 1,000 viewers. The server connects to router R1, which connects to 4 branch\nrouters, each serving 250 viewers. Compute the load on the server's link and on each R1-to-branch link for\nunicast and for multicast.",
+     "solution": "**Unicast:** one stream per viewer. Server link: 1,000 x 4 = **4,000 Mbit/s** (4 Gbit/s). Each branch link carries\nits 250 viewers: 250 x 4 = **1,000 Mbit/s**.\n\n**Multicast:** the server sends one copy, R1 copies it once per branch with members, and each branch router copies\nit onto its LAN. Server link: **4 Mbit/s**. Each branch link: **4 Mbit/s**.\n\nSaving on the server link: 4,000 / 4 = 1,000 times. This is why IPTV inside provider networks and financial data\nfeeds use multicast. The catch: every router on the path must support multicast routing, which is why it is rare\nacross the public internet.",
+     "code": {
+      "lang": "python",
+      "src": "rate, viewers, branches = 4, 1000, 4\nper_branch = viewers // branches\nprint(\"unicast  server link:\", viewers * rate, \"Mbit/s  branch link:\", per_branch * rate, \"Mbit/s\")\nprint(\"multicast server link:\", rate, \"Mbit/s  branch link:\", rate, \"Mbit/s\")\nprint(\"saving on server link:\", viewers * rate // rate, \"times\")\n",
+      "output": "unicast  server link: 4000 Mbit/s  branch link: 1000 Mbit/s\nmulticast server link: 4 Mbit/s  branch link: 4 Mbit/s\nsaving on server link: 1000 times"
+     }
+    },
+    {
+     "title": "Thirty-two groups, one MAC address",
+     "level": "tricky",
+     "problem": "Map the groups `224.1.1.1`, `225.1.1.1` and `239.129.1.1` to Ethernet MAC addresses. What do you notice, and\nwhat does a host that joined only 224.1.1.1 do with frames for 225.1.1.1?",
+     "solution": "Rule: `01:00:5e` plus the low 23 bits of the group. The first octet's 4 fixed bits `1110` and the next 5\nvariable bits (the rest of the first octet and the top bit of the second) are dropped.\n\n- 224.1.1.1: second octet 1 = `0000 0001`, top bit 0, keep `000 0001` = 01; then 01, 01. MAC **01:00:5e:01:01:01**.\n- 225.1.1.1: first octet differs only in dropped bits. Same MAC **01:00:5e:01:01:01**.\n- 239.129.1.1: 129 = `1000 0001`; its top bit is dropped, leaving 1. Same MAC again.\n\nSo 2^5 = 32 group addresses share each MAC. The host's network card accepts the frame (MAC match), but the IP\nlayer sees 225.1.1.1, a group it did not join, and **discards** it. The cost is wasted processing, which is why\nplanners avoid groups that collide on the same MAC.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\ndef group_mac(group):\n    low23 = int(ipaddress.ip_address(group)) & 0x7FFFFF\n    return \"01:00:5e:%02x:%02x:%02x\" % (low23 >> 16, (low23 >> 8) & 255, low23 & 255)\nfor g in (\"224.1.1.1\", \"225.1.1.1\", \"239.129.1.1\", \"239.1.130.10\"):\n    print(g, group_mac(g))\nprint(\"groups per MAC:\", 2 ** (28 - 23))\n",
+      "output": "224.1.1.1 01:00:5e:01:01:01\n225.1.1.1 01:00:5e:01:01:01\n239.129.1.1 01:00:5e:01:01:01\n239.1.130.10 01:00:5e:01:82:0a\ngroups per MAC: 32"
+     }
+    }
+   ],
+   "exam_angle": "Typical items match a scenario to a delivery style (DHCP Discover: broadcast; live video to subscribers:\nmulticast; public DNS spread across continents: anycast), ask the IPv4 multicast range (224.0.0.0 to\n239.255.255.255, class D), the protocol hosts use to join groups (IGMP; MLD in IPv6), and whether broadcast\ncrosses routers (no). The traps: thinking multicast sends a separate copy per receiver from the source, thinking\nanycast delivers to all servers sharing the address, and thinking IPv6 has broadcast. Some questions test the\nmulticast MAC prefix `01:00:5e`. Have ready the four styles in one line each and the reason multicast saves\nbandwidth: the network copies at branch points only.",
+   "practice": [
+    {
+     "q": "Which delivery style fits: (a) a routing protocol hello to neighbours on a link, (b) a laptop asking for any DHCP server, (c) a global DNS service, (d) downloading a file?",
+     "hint": "One, all, group, nearest.",
+     "solution": "(a) **Multicast** (link-local group such as 224.0.0.5). (b) **Broadcast**. (c) **Anycast**. (d) **Unicast**."
+    },
+    {
+     "q": "How many IPv4 multicast addresses exist, and why is that range class D?",
+     "hint": "224.0.0.0/4.",
+     "solution": "224.0.0.0/4 has 32 - 4 = 28 free bits: 2^28 = **268,435,456** addresses. Their first four bits are `1110`, which is the class D pattern."
+    },
+    {
+     "q": "A switch without IGMP snooping receives a 10 Mbit/s multicast stream on a 48-port VLAN where 3 hosts joined. How much traffic reaches the other ports, and what fixes it?",
+     "hint": "Without snooping, multicast floods.",
+     "solution": "It floods to every port in the VLAN except the source: the 44 non-member ports each receive **10 Mbit/s** they do not\nwant (47 ports get the stream in total). **IGMP snooping** lets the switch learn membership from IGMP reports and send\nthe stream only to the 3 member ports (and toward the router)."
+    },
+    {
+     "q": "An anycast DNS service runs in 5 cities. A route change in the middle of a long TCP zone transfer moves the client to another city. What happens, and why is DNS still a good fit?",
+     "hint": "Which server holds the TCP state?",
+     "solution": "The new server has no state for that TCP connection, so it answers with a reset and the **transfer fails** and must\nrestart. Most DNS traffic is short single-packet UDP exchanges that finish long before routing changes, so anycast\nsuits it well; long transfers are usually done to unicast addresses instead."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Explain unicast, broadcast, multicast and anycast in one sentence each.",
+     "a": "Unicast sends to exactly one host. Broadcast sends to every host on the local subnet and stops at the router.\nMulticast sends one stream to a group address, and the network copies it only toward hosts that joined the\ngroup. Anycast gives one address to several servers in different places, and routing delivers each packet to the\nnearest. IPv6 drops broadcast and uses multicast groups such as all-nodes `ff02::1` instead. A useful caveat:\nanycast addresses are ordinary unicast addresses; only the routing makes them anycast."
+    },
+    {
+     "level": "intermediate",
+     "q": "How does multicast avoid flooding every port of a switch, and what goes wrong without that?",
+     "a": "Hosts send IGMP membership reports (MLD in IPv6) to join groups. A switch doing IGMP snooping listens to those\nreports and builds a table of which ports want which groups, forwarding group traffic only there and toward the\nmulticast router. Without snooping the switch treats multicast like broadcast and floods it to the whole VLAN,\nwhich can saturate access ports and wake every host's network card. Snooping needs a querier on the VLAN to keep\nmembership fresh; when there is none, entries age out and streams stop, a classic failure."
+    },
+    {
+     "level": "senior",
+     "q": "Why do large DNS and content networks use anycast, and what are its limits?",
+     "a": "Announcing one prefix from many sites lets routing send each user to a nearby site, cutting latency, and\nspreads attack traffic across all sites, which absorbs floods. Failover is automatic: a site withdraws its\nroute and traffic moves. Limits: routing chooses \"nearest\" by policy and path metrics, not true latency, so\nsome users land far away; route changes can move a TCP session mid-flow; and debugging needs per-site\nidentifiers because the address does not reveal which site answered. Operators keep routes stable and monitor\nwhich site serves which region."
+    }
+   ],
+   "remember": [
+    "Unicast: one. Broadcast: all on the subnet. Multicast: the joined group. Anycast: the nearest.",
+    "Broadcast never crosses a router; IPv6 has no broadcast.",
+    "IPv4 multicast is 224.0.0.0/4; hosts join with IGMP (MLD in IPv6).",
+    "Multicast copies at branch points, so the source sends once.",
+    "Anycast looks like unicast; routing picks the nearest site."
+   ]
+  },
+  "address-planning": {
+   "first_principles": "An address plan is a decision made once and lived with for years. Addresses end up in firewall rules,\nprinter settings, DHCP reservations, monitoring and documentation; changing them later means touching all of\nthose, usually during an outage window. Without a plan, networks grow by grabbing \"the next free /24\", and\nthe result is overlapping ranges, subnets that cannot be summarised, rules that cannot be expressed simply,\nand renumbering when a department grows. A good plan turns requirements into a table: groups, growth, blocks,\ngateways, DHCP ranges and VLANs, arranged so that related subnets sit together and summarise into one route.\nThe cost of planning is a few hours and some spare space held for growth; the cost of not planning is paid\nevery time the network changes.",
+   "intuition": "Think of address space like **land in a new town**. A planner zones it before anyone builds: a large plot for the\nschool, smaller plots for shops, a strip for roads, and empty plots next to each zone so it can expand without\nmoving. Plots of one kind sit together, so a single sign at the edge (\"industrial area\") describes them all, the\nway a summary route does. A town built house by house without zoning ends up with a factory between two\nschools and no room for either to grow.",
+   "steps": [
+    "**Gather requirements.** List every group that needs its own subnet: user VLANs, servers, printers, voice,\nwireless guests, management, router links. For each, count devices today and estimate growth, often 20 to 50\npercent, more for fast-growing teams. Count gateways and spare addresses for temporary devices.",
+    "**Size the blocks.** For each group, pick the smallest block with 2^h - 2 at least the need with growth. Sum the\nblocks and choose a parent block that holds the total plus room for new groups, aligned so it can be summarised\nupstream.",
+    "**Allocate largest first, aligned.** Place blocks in descending size from the start of the parent. Keep\ninfrastructure (links, loopbacks, management) in a separate small block at the end or in its own range.",
+    "**Fix conventions.** Choose one rule for gateways (for example the first usable address), one for DHCP ranges\n(for example from .10 or after a static area), and one for VLAN numbers that hints at the subnet. Conventions\nmake faults obvious: a gateway at .254 in a network that uses .1 is a typo.",
+    "**Document in a table.** For each subnet: name, VLAN, network and prefix, gateway, DHCP range, static area, and\nowner. Keep it in a source-controlled file or an address management tool, not only in people's heads.",
+    "**Validate before building.** Check mechanically: no two subnets overlap; every gateway is inside its subnet;\nDHCP ranges avoid gateways and static addresses; each block is aligned; the parent summarises the children. A\nshort script catches what eyes miss."
+   ],
+   "examples": [
+    {
+     "title": "A school in a /22",
+     "level": "basic",
+     "problem": "Plan `10.30.0.0/22` for: students 180 devices (+25 percent growth), voice phones 70 (+20 percent), staff 45\n(+30 percent), servers 20 (+50 percent), and two router links. Gateways are the first usable address.",
+     "solution": "Needs with growth, rounded up: students 180 x 1.25 = 225; voice 70 x 1.2 = 84; staff 45 x 1.3 = 58.5, so 59;\nservers 20 x 1.5 = 30.\n\nBlocks: 225 needs 2^8 - 2 = 254, a **/24**. 84 needs 2^7 - 2 = 126, a **/25**. 59 needs 62, a **/26**. 30 needs\nexactly 30, a **/27** (tight: consider a /26 if the estimate is soft). Links: **/30**.\n\nLargest first:\n\n| Group | Subnet | Gateway |\n|---|---|---|\n| students | 10.30.0.0/24 | 10.30.0.1 |\n| voice | 10.30.1.0/25 | 10.30.1.1 |\n| staff | 10.30.1.128/26 | 10.30.1.129 |\n| servers | 10.30.1.192/27 | 10.30.1.193 |\n| link 1 | 10.30.1.224/30 | |\n| link 2 | 10.30.1.228/30 | |\n\n10.30.1.232 onward, including all of 10.30.2.0/23, stays free for growth.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress, math\nparent = ipaddress.ip_network(\"10.30.0.0/22\")\ngroups = [(\"students\", 180, 0.25), (\"voice\", 70, 0.20), (\"staff\", 45, 0.30), (\"servers\", 20, 0.50),\n          (\"link1\", 2, 0), (\"link2\", 2, 0)]\nplan = []\nfor name, n, growth in groups:\n    need = math.ceil(round(n * (1 + growth), 6))\n    h = 2\n    while 2**h - 2 < need:\n        h += 1\n    plan.append((2**h, name, need))\nnxt = int(parent.network_address)\nfor size, name, need in sorted(plan, key=lambda p: -p[0]):\n    nxt = -(-nxt // size) * size\n    net = ipaddress.ip_network((nxt, 32 - size.bit_length() + 1))\n    gw = net[1] if not name.startswith(\"link\") else \"-\"\n    print(f\"{name:8} need {need:3} -> {str(net):16} gateway {gw}\")\n    nxt += size\nprint(\"free from\", ipaddress.ip_address(nxt))\n",
+      "output": "students need 225 -> 10.30.0.0/24     gateway 10.30.0.1\nvoice    need  84 -> 10.30.1.0/25     gateway 10.30.1.1\nstaff    need  59 -> 10.30.1.128/26   gateway 10.30.1.129\nservers  need  30 -> 10.30.1.192/27   gateway 10.30.1.193\nlink1    need   2 -> 10.30.1.224/30   gateway -\nlink2    need   2 -> 10.30.1.228/30   gateway -\nfree from 10.30.1.232"
+     }
+    },
+    {
+     "title": "Audit a plan before deployment",
+     "level": "exam",
+     "problem": "A draft plan: Sales `10.8.0.0/25` gateway `10.8.0.1` DHCP `.10-.120`; Support `10.8.0.96/27` gateway `10.8.0.97`;\nPrinters `10.8.0.128/27` gateway `10.8.0.161`; Lab `10.8.0.192/26` gateway `10.8.0.193` DHCP `.193-.250`. Find\nevery error.",
+     "solution": "1. **Overlap**: Sales 10.8.0.0/25 is .0-.127, and Support 10.8.0.96/27 is .96-.127, inside it. Sales' DHCP range\nalso hands out .96 to .120.\n2. **Gateway outside subnet**: Printers 10.8.0.128/27 is .128-.159; gateway .161 is outside, so printers cannot reach\nother subnets.\n3. **DHCP range covers the gateway**: Lab's range .193-.250 includes the gateway .193, so a client could be given the\nrouter's address.\n\nLab itself (.192-.255) is fine otherwise. The script finds the same three problems.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress as ip\nplan = {\"Sales\": (\"10.8.0.0/25\", \"10.8.0.1\", (10, 120)),\n        \"Support\": (\"10.8.0.96/27\", \"10.8.0.97\", None),\n        \"Printers\": (\"10.8.0.128/27\", \"10.8.0.161\", None),\n        \"Lab\": (\"10.8.0.192/26\", \"10.8.0.193\", (193, 250))}\nnames = list(plan)\nfor i, a in enumerate(names):\n    for b in names[i + 1:]:\n        if ip.ip_network(plan[a][0]).overlaps(ip.ip_network(plan[b][0])):\n            print(\"overlap:\", a, b)\nfor name, (net, gw, dhcp) in plan.items():\n    n = ip.ip_network(net)\n    if ip.ip_address(gw) not in n:\n        print(\"gateway outside subnet:\", name, gw)\n    if dhcp and dhcp[0] <= int(ip.ip_address(gw)) % 256 <= dhcp[1]:\n        print(\"DHCP range includes gateway:\", name)\n",
+      "output": "overlap: Sales Support\ngateway outside subnet: Printers 10.8.0.161\nDHCP range includes gateway: Lab"
+     }
+    },
+    {
+     "title": "A plan that summarises by site",
+     "level": "tricky",
+     "problem": "A company has 4 sites and owns `10.40.0.0/16`. Each site needs up to 12 subnets of /24 today and expects to double.\nDesign per-site blocks so each site advertises one route, and show how many /24s each site gets and how many\nsites the plan can still add.",
+     "solution": "Each site needs 12 x 2 = 24 /24s with growth. The next power of two is 32, so give each site a **/19** (2^(24-19)\n= 32 /24s). A /16 holds 2^(19-16) = **8** such blocks.\n\n| Site | Block | /24s |\n|---|---|---|\n| 1 | 10.40.0.0/19 | 10.40.0.x to 10.40.31.x |\n| 2 | 10.40.32.0/19 | 10.40.32.x to 10.40.63.x |\n| 3 | 10.40.64.0/19 | 10.40.64.x to 10.40.95.x |\n| 4 | 10.40.96.0/19 | 10.40.96.x to 10.40.127.x |\n\nEach site advertises its /19; the core sees 4 routes instead of up to 96. 10.40.128.0/17 stays free, room for **4\nmore sites** of the same size. The trade-off is some unused space per site, which is cheap in private addressing.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\norg = ipaddress.ip_network(\"10.40.0.0/16\")\nneed = 12 * 2\np = 24\nwhile 2 ** (24 - p) < need:\n    p -= 1\nblocks = list(org.subnets(new_prefix=p))\nprint(\"per-site prefix: /%d with %d /24s; %d blocks in the /16\" % (p, 2 ** (24 - p), len(blocks)))\nfor i, b in enumerate(blocks[:4], 1):\n    print(\"site\", i, b)\nprint(\"free for\", len(blocks) - 4, \"more sites, e.g.\", blocks[4])\n",
+      "output": "per-site prefix: /19 with 32 /24s; 8 blocks in the /16\nsite 1 10.40.0.0/19\nsite 2 10.40.32.0/19\nsite 3 10.40.64.0/19\nsite 4 10.40.96.0/19\nfree for 4 more sites, e.g. 10.40.128.0/19"
+     }
+    }
+   ],
+   "exam_angle": "Planning questions are usually scenario designs: given an address block and a list of departments with host\ncounts, produce subnets, masks, gateways and ranges. Marks go for correct sizing (including growth and the two\nreserved addresses), aligned non-overlapping blocks, and a sensible gateway. Shorter items ask which prefix\nsuits a group with growth (\"60 devices plus 20 percent\": 72, so a /25), or find the error in a plan: overlap,\na gateway outside the subnet, or a DHCP range covering static addresses. Traps: sizing to today's count exactly,\nand forgetting router links. Have ready: requirements, size with growth, allocate largest first, conventions,\ndocument, validate.",
+   "practice": [
+    {
+     "q": "A department has 60 devices and grows 20 percent. Which prefix fits?",
+     "hint": "Compute the need with growth first.",
+     "solution": "60 x 1.2 = 72 devices. 2^6 - 2 = 62 is too small; 2^7 - 2 = 126 fits: **/25**."
+    },
+    {
+     "q": "In `10.20.5.0/24` the gateway is `.1`, printers use `.2-.20` statically, and DHCP serves `.10-.200`. What goes wrong and how do you fix it?",
+     "hint": "Compare the DHCP range with the static area.",
+     "solution": "The DHCP range starts at .10, inside the printers' static area .2-.20, so a client can be leased .15 while a printer\nalready uses it: an **address conflict**. Fix: start DHCP at **.21** (or exclude .2-.20 from the scope)."
+    },
+    {
+     "q": "Why place a site's subnets in one contiguous aligned block instead of taking free /24s from anywhere?",
+     "hint": "Think about routing tables and firewall rules.",
+     "solution": "An aligned block can be advertised as **one summary route** and matched by **one firewall rule** (\"site 2 = 10.40.32.0/19\").\nScattered /24s need one route and one rule each, and every new subnet means changes across the network."
+    },
+    {
+     "q": "A /24 user subnet will hold 200 laptops plus 40 percent growth. What do you do?",
+     "hint": "Compare the need with 254.",
+     "solution": "200 x 1.4 = 280 > 254, so a /24 cannot hold it. Use a **/23** (510 usable), aligned on an even third octet, or split the\nusers into two VLANs of /24 if broadcast domain size or policy separation matters more. Decide now; renumbering a full\nsubnet later is costly."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What information belongs in a network address plan?",
+     "a": "For every subnet: its purpose and owner, the VLAN, the network and prefix, the gateway address, the DHCP range and\nany static or reserved area, plus the parent block it belongs to and space held for growth. I also record the\nconventions, such as gateway at the first usable address, so deviations stand out. The plan lives in version\ncontrol or an address management tool and is updated as part of every change. Without the static area recorded,\nDHCP conflicts are the first thing that goes wrong."
+    },
+    {
+     "level": "intermediate",
+     "q": "How much growth headroom do you build into subnets, and why not just make everything a /16?",
+     "a": "Typically 20 to 50 percent above today's count, then round up to the next power of two, with more for teams known\nto grow. A /16 per VLAN would be one huge broadcast domain: ARP and other broadcasts reach every host, faults spread\nfurther, and security policy loses granularity because one subnet means one zone. It also burns space you may need\nfor future sites or for connecting to partners without overlap. The balance is right-sized subnets inside a\ngenerously sized, summarisable parent block, so growth comes from neighbouring free space."
+    },
+    {
+     "level": "senior",
+     "q": "You inherit a network where subnets were allocated ad hoc and several overlap with a partner you must now connect to. How do you approach it?",
+     "a": "First inventory reality: scan and pull every router, DHCP and firewall config into one list, since the\ndocumentation is probably wrong. Then design a target plan with a hierarchical block per site that avoids the\npartner's ranges. For the partner link, a short-term NAT between the overlapping spaces restores connectivity\nwhile renumbering proceeds. Renumber subnet by subnet: lower DHCP lease times beforehand, run both ranges during\nthe change, and update firewall rules and DNS together. The trade-off is effort now against permanent NAT\ncomplexity; I would argue for renumbering."
+    }
+   ],
+   "remember": [
+    "Plan before building: requirements, growth, block sizes, then allocation.",
+    "Allocate largest first and keep each site in one aligned, summarisable block.",
+    "Record gateway, DHCP range and static area for every subnet.",
+    "Validate mechanically: no overlap, gateway inside, DHCP clear of statics.",
+    "Renumbering later costs far more than spare space now."
+   ]
+  },
+  "cloud-networking": {
+   "first_principles": "A cloud provider runs huge shared data centres, yet each customer wants a network that behaves like its own:\nprivate addresses, isolated from neighbours, with its own routing and firewall rules. Physical cabling per\ncustomer is impossible at that scale, so providers build **software-defined** networks: a customer describes a\nvirtual network, subnets, routes and rules through an interface, and the provider's hosts enforce them on every\npacket. Without this, customers would either share one flat network with strangers or need dedicated hardware.\nThe concepts are the familiar ones, addresses, subnets, gateways, routes and firewalls, but they are declared,\nnot wired. The costs: a misconfigured rule is one click from exposing a database to the internet, and address\nblocks chosen casually at the start collide later when networks must be connected.",
+   "intuition": "Think of a **building with configurable walls**. You rent a floor (the virtual network) and decide how to\npartition it into rooms (subnets). Some rooms have a door to the street (a route to the internet gateway); others\nhave only an internal door (private subnets), and staff in them leave through a supervised exit (the NAT\ngateway) that lets them out but nobody in. Each desk also has its own lock (security group), and each room's\ndoorway may have a guard with a list (network ACL).",
+   "steps": [
+    "**Choose the network block.** A virtual private network in the cloud gets a private CIDR block, such as\n10.0.0.0/16. Pick it from a company-wide plan so it never overlaps offices or other cloud networks you may connect,\nbecause overlapping blocks cannot be routed to each other.",
+    "**Carve subnets per zone and tier.** Subnets are cut from the block, often /24s, usually one per availability\nzone (an isolated data centre in a region) per tier: public, application, database. Providers commonly reserve a\nfew addresses in each subnet for their own services, so check the usable count.",
+    "**Routes make a subnet public or private.** Each subnet has a route table. All have a local route for the network\nblock. A **public** subnet adds `0.0.0.0/0` to an **internet gateway**, so resources with public addresses are\nreachable. A **private** subnet sends `0.0.0.0/0` to a **NAT gateway** in a public subnet, allowing outbound updates\nbut no inbound connections.",
+    "**Security groups: stateful, per interface.** A security group attaches to a server's network interface and\nholds **allow** rules only. It is stateful: if a request is allowed in, the reply is allowed out automatically.\nRules can name another security group as source, such as \"TCP 5432 from the web tier's group\", which follows\nservers as they scale.",
+    "**Network ACLs: stateless, per subnet.** An ACL applies at the subnet boundary, has numbered allow and deny rules\nevaluated in order, and is usually stateless: replies need their own rule, including the client's **ephemeral\nport** range. ACLs suit broad blocks such as \"deny this range\"; security groups do the fine-grained work.",
+    "**Connecting networks.** **Peering** links two virtual networks privately; it is typically not transitive (A-B\nand B-C do not give A-C). A **transit gateway** or hub connects many. **VPN** or dedicated links join offices.\nAll require non-overlapping blocks, and route tables on both sides must point at the connection."
+   ],
+   "examples": [
+    {
+     "title": "Two-tier network across two zones",
+     "level": "basic",
+     "problem": "Design `10.0.0.0/16` with public and private /24 subnets in zones a and b, and show where each subnet sends traffic\nfor `10.0.3.15` and for `203.0.113.80`.",
+     "solution": "Take the first four /24s:\n\n| Subnet | Zone | Tier | Default route |\n|---|---|---|---|\n| 10.0.0.0/24 | a | public | internet gateway |\n| 10.0.1.0/24 | b | public | internet gateway |\n| 10.0.2.0/24 | a | private | NAT gateway |\n| 10.0.3.0/24 | b | private | NAT gateway |\n\nRoute lookup is longest prefix match. `10.0.3.15` matches the local route `10.0.0.0/16` (16 bits), more specific than\n`0.0.0.0/0`, so every subnet delivers it **locally**. `203.0.113.80` matches only the default: public subnets send it to\nthe **internet gateway**, private subnets to the **NAT gateway**.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\nvpc = ipaddress.ip_network(\"10.0.0.0/16\")\nsubs = list(vpc.subnets(new_prefix=24))[:4]\ntiers = [(\"a\", \"public\"), (\"b\", \"public\"), (\"a\", \"private\"), (\"b\", \"private\")]\nfor s, (zone, tier) in zip(subs, tiers):\n    default = \"internet-gw\" if tier == \"public\" else \"nat-gw\"\n    table = [(vpc, \"local\"), (ipaddress.ip_network(\"0.0.0.0/0\"), default)]\n    hops = []\n    for dst in (\"10.0.3.15\", \"203.0.113.80\"):\n        a = ipaddress.ip_address(dst)\n        hops.append(max((r for r in table if a in r[0]), key=lambda r: r[0].prefixlen)[1])\n    print(s, zone, tier, \"->\", hops)\n",
+      "output": "10.0.0.0/24 a public -> ['local', 'internet-gw']\n10.0.1.0/24 b public -> ['local', 'internet-gw']\n10.0.2.0/24 a private -> ['local', 'nat-gw']\n10.0.3.0/24 b private -> ['local', 'nat-gw']"
+     }
+    },
+    {
+     "title": "Evaluate security group rules",
+     "level": "exam",
+     "problem": "Web group `web`: allow TCP 443 from 0.0.0.0/0. Database group `db`: allow TCP 5432 from group `web`. Which of these\nconnections succeed? (1) internet client to a web server on 443; (2) internet client to the database on 5432;\n(3) web server to database on 5432; (4) web server to database on 22; (5) the database's reply to the web server.",
+     "solution": "1. **Allowed**: matches web's 443 from anywhere.\n2. **Denied**: db allows 5432 only from members of `web`; the client is not one. (And the database sits in a private\nsubnet, so there is no inbound route anyway: two layers.)\n3. **Allowed**: source is in `web`.\n4. **Denied**: no rule for port 22; security groups deny by default.\n5. **Allowed** automatically: security groups are **stateful**, so replies to an allowed request need no rule.",
+     "code": {
+      "lang": "python",
+      "src": "rules = {\"web\": [(\"tcp\", 443, \"any\")], \"db\": [(\"tcp\", 5432, \"group:web\")]}\ndef allowed(target, port, source_group):\n    for proto, p, src in rules[target]:\n        if p == port and (src == \"any\" or src == \"group:\" + source_group):\n            return True\n    return False\ntests = [(\"internet -> web 443\", \"web\", 443, \"internet\"), (\"internet -> db 5432\", \"db\", 5432, \"internet\"),\n         (\"web -> db 5432\", \"db\", 5432, \"web\"), (\"web -> db 22\", \"db\", 22, \"web\")]\nfor label, target, port, src in tests:\n    print(f\"{label:20} {'allowed' if allowed(target, port, src) else 'denied'}\")\nprint(f\"{'db reply -> web':20} allowed (stateful)\")\n",
+      "output": "internet -> web 443  allowed\ninternet -> db 5432  denied\nweb -> db 5432       allowed\nweb -> db 22         denied\ndb reply -> web      allowed (stateful)"
+     }
+    },
+    {
+     "title": "The stateless ACL that breaks replies",
+     "level": "tricky",
+     "problem": "A public subnet's network ACL has inbound rule \"allow TCP 443 from 0.0.0.0/0\" and outbound rule \"allow TCP to\ndestination port 443\". Users cannot load the site, though the security group is correct. A client connects from\nport 51544. Trace the reply and fix the ACL.",
+     "solution": "Request: client 203.0.113.50:51544 to server 10.0.0.10:443. Inbound ACL allows destination port 443: **passes**.\n\nReply: server 10.0.0.10:443 to client port **51544**. The ACL is stateless, so it checks the reply as a new packet.\nThe outbound rule allows destination port 443 only, and 51544 is not 443: the reply is **dropped**. The security\ngroup would have allowed it, but the ACL is evaluated too.\n\nFix: add an outbound ACL rule allowing TCP to destination ports **1024-65535** (the ephemeral range clients use) to\n0.0.0.0/0. Many teams leave ACLs at allow-all and do fine-grained control with stateful security groups.",
+     "code": {
+      "lang": "python",
+      "src": "def acl_allows(rules, port):\n    return any(lo <= port <= hi for lo, hi in rules)\noutbound = [(443, 443)]\nprint(\"reply to 51544 with outbound 443 only:\", acl_allows(outbound, 51544))\noutbound.append((1024, 65535))\nprint(\"reply to 51544 after adding 1024-65535:\", acl_allows(outbound, 51544))\n",
+      "output": "reply to 51544 with outbound 443 only: False\nreply to 51544 after adding 1024-65535: True"
+     }
+    }
+   ],
+   "exam_angle": "Questions describe a three-tier application and ask for the right placement: load balancers in public subnets,\napplication and database servers in private subnets, outbound updates through a NAT gateway. Others contrast\nsecurity groups (stateful, allow only, per interface) with network ACLs (stateless, allow and deny, per subnet),\nor ask why two networks cannot be peered (overlapping blocks) and whether peering is transitive (usually not).\nTraps: putting the database in a public subnet, opening a security group to 0.0.0.0/0 on all ports, and forgetting\nephemeral ports in stateless ACLs. Have ready: a subnet is public only because its route table points to an\ninternet gateway.",
+   "practice": [
+    {
+     "q": "What single setting makes a subnet 'public'?",
+     "hint": "Look at the route table.",
+     "solution": "A route for **0.0.0.0/0 to the internet gateway** in its route table (plus public addresses on its resources to be reachable). Without that route the subnet is private, whatever its name."
+    },
+    {
+     "q": "How many /24 subnets fit in a `10.10.0.0/16` network, and how many /20s?",
+     "hint": "Count borrowed bits.",
+     "solution": "/24: 2^(24-16) = **256**. /20: 2^(20-16) = **16**."
+    },
+    {
+     "q": "Network A (`10.1.0.0/16`) peers with B (`10.2.0.0/16`), and B peers with C (`10.3.0.0/16`). Can A reach C? What would you use for many networks?",
+     "hint": "Is peering transitive?",
+     "solution": "Typically **no**: peering is not transitive, so A to C needs its own peering. For many networks use a **hub** (transit gateway) so each network attaches once and routing is managed centrally."
+    },
+    {
+     "q": "Design rules so that only the application tier can reach a database on TCP 5432, and the application tier only accepts TCP 8080 from the load balancer.",
+     "hint": "Reference groups, not addresses.",
+     "solution": "Security group `lb`: allow TCP 443 from 0.0.0.0/0. Group `app`: allow TCP 8080 from **group `lb`**. Group `db`: allow TCP 5432\nfrom **group `app`**. No other inbound rules; replies flow because groups are stateful. Place `app` and `db` in private subnets."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between a public and a private subnet in a cloud network?",
+     "a": "The route table. A public subnet has a default route to an internet gateway, so resources in it with public\naddresses can be reached from and reach the internet directly. A private subnet has no such route; its default\nroute usually points to a NAT gateway in a public subnet, so servers can make outbound connections for updates but\ncannot be reached from outside. Databases and internal services belong in private subnets. The caveat: \"private\"\nreduces exposure, but security groups still have to restrict which internal sources may connect."
+    },
+    {
+     "level": "intermediate",
+     "q": "Compare security groups and network ACLs. When would you use each?",
+     "a": "Security groups attach to interfaces, are stateful, support only allow rules and can reference other groups,\nso they are the main tool for least-privilege rules between tiers. Network ACLs apply to whole subnets, are\nusually stateless, evaluate numbered allow and deny rules in order, and need explicit rules for return traffic\non ephemeral ports. I use groups for application policy and ACLs as a coarse guardrail, for example denying a\nknown bad range or isolating a sensitive subnet. The common failure is an ACL that forgets ephemeral ports and\nbreaks replies."
+    },
+    {
+     "level": "senior",
+     "q": "How would you choose CIDR blocks for cloud networks in a company that expects many teams, regions and an office VPN?",
+     "a": "Treat the cloud as part of the enterprise plan. Reserve a large block, say a /12 from 10/8, for cloud, and\nsplit it hierarchically by region and then by account or team, each getting a summarisable /16 or /20, while\nthe office and data centre ranges stay outside it. Avoid the default blocks everyone else uses, because partner\nlinks and acquisitions collide there. Record allocations centrally and enforce them in provisioning templates. The\ntrade-off is some unused space against never having to renumber or NAT between your own networks."
+    }
+   ],
+   "remember": [
+    "A cloud network is a private CIDR block you divide into subnets per zone and tier.",
+    "A subnet is public only because its route table sends 0.0.0.0/0 to an internet gateway.",
+    "Security groups: stateful, allow-only, per interface. ACLs: stateless, ordered, per subnet.",
+    "Stateless rules must allow ephemeral ports for replies.",
+    "Never overlap blocks you may need to connect; peering is usually not transitive."
+   ]
+  }
+ }
+}

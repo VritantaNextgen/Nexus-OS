@@ -1,0 +1,1016 @@
+{
+ "skill": "db.isolation",
+ "topics": {
+  "isolation-acid-i": {
+   "first_principles": "A database exists so that many programs can share one set of facts. The moment two of them act at once, a new problem appears that no single program can see: each one is correct on its own, yet their steps can **interleave** (mix together in time) so that the combined result is something no one asked for. Before databases offered isolation, programmers had to lock files by hand, which was slow and easy to forget, or they let races corrupt the data now and then.\n\n**Isolation** is the promise that the database will manage those overlaps for you. The ideal is that every transaction behaves as if it ran alone. The price is real: to keep that promise the engine must make some transactions **wait** or **abort and retry**, and both cost throughput. Isolation levels exist because teams want to choose how much of that price to pay.",
+   "intuition": "Picture each transaction as a short film strip of reads and writes. The database is the projectionist splicing several strips into one reel so the cinema stays busy. Isolation is the rule for splicing: however the frames are mixed, the story the audience sees must be one that could have come from showing the strips **one whole strip after another**.\n\nA bad splice is not a crash. Every frame is real, and every frame came from a correct strip. The bug is only in the order. That is why isolation bugs survive testing: on a quiet developer laptop the strips never overlap, so the reel always looks right.",
+   "steps": [
+    "**Name the unit.** A **transaction** is a group of reads and writes that the program wants treated as one action, such as 'check a seat is free, then book it'. It ends with `COMMIT` (keep the changes) or `ROLLBACK` (undo them).",
+    "**See the overlap.** On a server, requests arrive on many connections at once. The database runs their statements concurrently, so step 1 of T1 can run, then step 1 of T2, then step 2 of T1. This mixed order is called a **schedule**.",
+    "**See the damage.** When both transactions read a value and then write something based on it, the later write can rest on a stale read. The seat trace shows it: both read 1 free seat, both write 0, two tickets are sold. No error is raised anywhere.",
+    "**State the goal.** The gold standard is **serializability**: whatever the real interleaving, the final data and every value read must match some order in which the transactions ran one at a time. If T1 then T2 and T2 then T1 are both acceptable, the database may pick either.",
+    "**Count the cost.** To reach that goal the engine either makes a transaction **wait** (locks) or lets it run on a private version and **aborts** it if a conflict appears (versions plus validation). Waiting lowers throughput; aborting forces the application to retry.",
+    "**Choose a level.** SQL therefore offers weaker **isolation levels** that allow some named **anomalies** in exchange for less waiting. Your job as a developer is to know which anomalies your level permits, and to write each transaction so that those anomalies cannot hurt it."
+   ],
+   "examples": [
+    {
+     "title": "The last-seat race, step by step",
+     "level": "basic",
+     "problem": "A flight has `seats = 1`. Customers T1 and T2 each run: read `seats`; if it is above 0, book and write `seats - 1`. Compare running them one after the other with the interleaving R1, R2, W1, W2.",
+     "solution": "**Serial, T1 then T2.** T1 reads 1, books, writes 0. T2 reads 0, refuses. Result: 1 booking, `seats = 0`. Correct.\n\n**Serial, T2 then T1.** Same by symmetry: 1 booking, `seats = 0`. Also correct.\n\n**Interleaved R1 R2 W1 W2.**\n\n| Step | Action | T1 saw | T2 saw | seats |\n|---|---|---|---|---|\n| 1 | T1 reads | 1 | | 1 |\n| 2 | T2 reads | 1 | 1 | 1 |\n| 3 | T1 writes 1 - 1 | | | 0 |\n| 4 | T2 writes 1 - 1 | | | 0 |\n\nResult: 2 bookings, `seats = 0`. The stored number looks perfect, which is what makes the bug hard to spot: the evidence is in the bookings table, not in `seats`.",
+     "code": {
+      "lang": "python",
+      "src": "def run(order):\n    seats, seen, booked = 1, {}, []\n    for t, op in order:\n        if op == \"R\":\n            seen[t] = seats\n        elif seen[t] > 0:\n            seats = seen[t] - 1\n            booked.append(t)\n    return seats, booked\n\nprint(\"T1 then T2:\", run([(\"T1\", \"R\"), (\"T1\", \"W\"), (\"T2\", \"R\"), (\"T2\", \"W\")]))\nprint(\"T2 then T1:\", run([(\"T2\", \"R\"), (\"T2\", \"W\"), (\"T1\", \"R\"), (\"T1\", \"W\")]))\nprint(\"R1 R2 W1 W2:\", run([(\"T1\", \"R\"), (\"T2\", \"R\"), (\"T1\", \"W\"), (\"T2\", \"W\")]))\n",
+      "output": "T1 then T2: (0, ['T1'])\nT2 then T1: (0, ['T2'])\nR1 R2 W1 W2: (0, ['T1', 'T2'])"
+     }
+    },
+    {
+     "title": "How many interleavings are correct?",
+     "level": "exam",
+     "problem": "T1 = R1(A) W1(A) adds 10 to A; T2 = R2(A) W2(A) adds 20. A starts at 100. List every interleaving that keeps each transaction's own order, give the final A for each, and say what fraction is correct.",
+     "solution": "Each transaction has 2 operations, so a schedule is a choice of which 2 of the 4 slots belong to T1: C(4, 2) = **6** schedules.\n\n| Schedule | Final A | Correct? |\n|---|---|---|\n| R1 W1 R2 W2 | 100 + 10 = 110, then 110 + 20 = 130 | yes (serial) |\n| R1 R2 W1 W2 | W1 = 110, W2 = 100 + 20 = 120 | no |\n| R1 R2 W2 W1 | W2 = 120, W1 = 100 + 10 = 110 | no |\n| R2 R1 W1 W2 | 120 | no |\n| R2 R1 W2 W1 | 110 | no |\n| R2 W2 R1 W1 | 120, then 130 | yes (serial) |\n\nOnly **2 of 6** are correct, and they are exactly the serial ones. With longer transactions the count explodes: two transactions of n operations have C(2n, n) interleavings, which is 20 for n = 3 and 184,756 for n = 10. No one can test them all by hand, which is why the database must enforce a rule instead.",
+     "code": {
+      "lang": "python",
+      "src": "from itertools import combinations\nfrom math import comb\n\nt1 = [(\"T1\", \"R\"), (\"T1\", \"W\")]\nt2 = [(\"T2\", \"R\"), (\"T2\", \"W\")]\nadd = {\"T1\": 10, \"T2\": 20}\ngood = 0\nfor slots in combinations(range(4), 2):\n    i = j = 0\n    sched = []\n    for k in range(4):\n        if k in slots:\n            sched.append(t1[i]); i += 1\n        else:\n            sched.append(t2[j]); j += 1\n    a, reg = 100, {}\n    for t, op in sched:\n        if op == \"R\":\n            reg[t] = a\n        else:\n            a = reg[t] + add[t]\n    good += a == 130\n    print(\" \".join(op + t[1] for t, op in sched), \"->\", a)\nprint(\"correct:\", good, \"of\", comb(4, 2))\nprint(\"n=3:\", comb(6, 3), \"n=10:\", comb(20, 10))\n",
+      "output": "R1 W1 R2 W2 -> 130\nR1 R2 W1 W2 -> 120\nR1 R2 W2 W1 -> 110\nR2 R1 W1 W2 -> 120\nR2 R1 W2 W1 -> 110\nR2 W2 R1 W1 -> 130\ncorrect: 2 of 6\nn=3: 20 n=10: 184756"
+     }
+    },
+    {
+     "title": "Does a CHECK constraint save us?",
+     "level": "tricky",
+     "problem": "The table is `flight(id, seats INT CHECK (seats >= 0))` with 1 seat. Does the constraint stop the double booking when the app reads and then writes a computed value? What if each booking runs `UPDATE flight SET seats = seats - 1 WHERE id = 1 AND seats > 0`?",
+     "solution": "**App-computed write.** Both transactions read 1 and both write `seats = 0`. The value 0 satisfies `seats >= 0`, so the constraint is happy twice. Two bookings, one seat. A constraint checks the **value written**, not whether the writer's reasoning was based on fresh data.\n\n**Single conditional statement.** Now the read and the write happen inside one statement, under the row's write lock. The first `UPDATE` finds `seats = 1`, sets it to 0 and reports **1 row changed**. The second finds `seats = 0`, the condition `seats > 0` is false, and it reports **0 rows changed**. The application reads that count and tells the second customer the flight is full.\n\nLesson: move the decision into the statement that writes, and check the affected-row count.",
+     "code": {
+      "lang": "python",
+      "src": "import sqlite3\ncon = sqlite3.connect(\":memory:\", isolation_level=None)\ncon.execute(\"CREATE TABLE flight (id INTEGER PRIMARY KEY, seats INT CHECK (seats >= 0))\")\ncon.execute(\"INSERT INTO flight VALUES (1, 1)\")\nseats = lambda: con.execute(\"SELECT seats FROM flight\").fetchone()[0]\n\nr1, r2 = seats(), seats()                  # both read 1\nbooked = 0\nfor r in (r1, r2):\n    if r > 0:\n        con.execute(\"UPDATE flight SET seats = ? WHERE id = 1\", (r - 1,))\n        booked += 1\nprint(\"app-computed: bookings\", booked, \"seats\", seats())\n\ncon.execute(\"UPDATE flight SET seats = 1\")\nresults = []\nfor t in (\"T1\", \"T2\"):\n    n = con.execute(\"UPDATE flight SET seats = seats - 1 WHERE id = 1 AND seats > 0\").rowcount\n    results.append((t, \"booked\" if n == 1 else \"full\"))\nprint(\"conditional update:\", results, \"seats\", seats())\n",
+      "output": "app-computed: bookings 2 seats 0\nconditional update: [('T1', 'booked'), ('T2', 'full')] seats 0"
+     }
+    }
+   ],
+   "exam_angle": "Questions on this topic test vocabulary and the reason isolation exists. Expect: \"which ACID property is violated\" for a race such as double booking or a report that sees half a transfer (answer: **isolation**, not atomicity: each transaction finished completely). Expect a definition of a **serializable** execution and a short trace to judge. Counting questions ask how many interleavings two transactions have: **C(m + n, m)** for transactions of m and n operations.\n\nThe trap: mixing up isolation with **consistency**. Consistency is about rules (constraints) holding after each transaction; isolation is about transactions not seeing each other's partial work. A race can break a business rule even though every constraint passes, as the CHECK example shows. Have ready: serializable means equivalent to **some** serial order, not to a particular one.",
+   "practice": [
+    {
+     "q": "T1 moves 50 from account A (300) to account B (200). A report, running at the same time, reads A after the debit and B before the credit. What total does it print, what should it print, and which ACID property is involved?",
+     "hint": "Write down exactly which version of each account the report saw.",
+     "solution": "The report sees A = 300 - 50 = **250** (after the debit) and B = **200** (before the credit), so it prints **450**. The true total is 300 + 200 = **500** before and 250 + 250 = 500 after: money is never created or destroyed by a transfer. The transfer itself committed completely, so atomicity held. The report saw another transaction's work half done, which is a failure of **isolation**."
+    },
+    {
+     "q": "T1 has 3 operations and T2 has 2. How many schedules keep each transaction's internal order? How many of them are serial?",
+     "hint": "Choose which slots belong to T2.",
+     "solution": "There are 5 slots, and a schedule is fixed once we choose the 2 slots for T2: C(5, 2) = 5 x 4 / 2 = **10** schedules. Exactly **2** are serial: all of T1 then all of T2, or all of T2 then all of T1. The other 8 are interleaved and each must be judged."
+    },
+    {
+     "q": "A concert has 2 tickets left. Three buyers each read the count, and if it is above 0 they buy one and write count - 1. All three read before anyone writes. How many tickets are sold and what is stored? What would a serial run give?",
+     "hint": "Every buyer saw the same number.",
+     "solution": "All three read **2**. Each sees 2 > 0, buys, and writes 2 - 1 = **1**. Result: **3 tickets sold**, count stored as **1**. Serially: buyer 1 reads 2, writes 1; buyer 2 reads 1, writes 0; buyer 3 reads 0 and is refused. So **2 sold, count 0**. The race oversold by one and also left the counter claiming a seat is still free."
+    },
+    {
+     "q": "Your team must keep the booking code at the Read Committed level for performance. Give three different ways to make 'book the last seat' safe, and say what the application must do in each case.",
+     "hint": "Think: one statement, a lock, a constraint.",
+     "solution": "1. **Conditional single update**: `UPDATE flight SET seats = seats - 1 WHERE id = ? AND seats > 0`; if 0 rows changed, report sold out. The row's write lock serialises the two updates.\n2. **Lock on read**: `SELECT seats FROM flight WHERE id = ? FOR UPDATE` inside the transaction; the second buyer waits at that read until the first commits, then sees 0.\n3. **Constraint on the facts**: store one row per seat and insert bookings into a table with `UNIQUE(flight_id, seat_no)`; the second insert for the same seat fails with a unique violation, which the app turns into 'seat taken'.\n\nIn all three the app must **inspect the outcome** (row count, waited value, or error) rather than assume success."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What does the I in ACID promise, and how is it different from the C?",
+     "a": "**Isolation** promises that concurrent transactions do not see each other's partial work; ideally the result equals running them one at a time. **Consistency** promises that each committed transaction moves the database from one valid state to another, meaning declared constraints hold. They are different axes: a double booking can pass every constraint (seats ends at 0, which is valid) and still be wrong because two transactions interleaved. Isolation is enforced by the engine's concurrency control; consistency is partly the engine's (constraints) and partly the application's (rules it never declared)."
+    },
+    {
+     "level": "intermediate",
+     "q": "We only run one database server, so we can't have race conditions, right?",
+     "a": "No. Races come from **concurrent connections**, not from multiple servers. A single server running two requests that both read a value and then write something computed from it can lose an update or oversell stock. One overlap is enough; it shows up under real traffic even if tests never see it. The fixes are to push the read-and-write into one statement, lock what you read with `SELECT ... FOR UPDATE`, add a version check, or run the transaction at Serializable and retry on abort. Which fits depends on contention and on how much waiting the endpoint can tolerate."
+    },
+    {
+     "level": "senior",
+     "q": "Why don't databases just run every transaction at Serializable by default?",
+     "a": "Because serializability has a throughput and complexity cost most workloads do not want to pay everywhere. Lock-based engines must hold read locks, including range locks, until commit, which causes waiting and deadlocks. Snapshot-based engines that offer serializable isolation track read/write dependencies and **abort** transactions that might form a cycle, so the application needs retry logic for every transaction. Defaults are therefore weaker (often Read Committed), and teams raise the level for specific transactions. The caveat: the weaker default moves responsibility to the developer, who must know which anomalies that level allows."
+    }
+   ],
+   "remember": [
+    "Isolation: overlapping transactions must not see each other's half-done work.",
+    "Serializable means the result equals some one-at-a-time order, not a specific one.",
+    "Race bugs pass constraints and raise no errors; they hide in the order of steps.",
+    "Stronger isolation costs waiting or retries; weaker isolation costs anomalies.",
+    "Two transactions of m and n steps have C(m + n, m) interleavings."
+   ]
+  },
+  "lost-update": {
+   "first_principles": "Most application code follows a natural pattern: load a value, change it in memory, save it back. On one machine with one user that is harmless. The database, however, receives only the final `UPDATE ... SET balance = 120`. It has no idea that 120 was computed from a read of 100 that is now out of date, so it cannot tell a deliberate overwrite from an accidental one.\n\nThat gap is the **lost update**: a write that silently erases another committed write. It existed long before databases (two clerks updating the same ledger card) and it is still the most common concurrency bug in web code. The cure always costs something: either the database does the arithmetic itself, or someone waits for a lock, or someone retries after a failed version check.",
+   "intuition": "Think of a whiteboard with a number on it and two people with phones. Each photographs the board, walks away, does a sum on the photo, comes back and wipes the board to write the answer. Whoever writes last wins, and the other person's sum disappears, because it was based on a photo, not on the board.\n\nThe three fixes map onto the picture: do the sum **at the board** (single-statement update), **stand at the board** until you are done so no one else can photograph it (row lock), or **check the board still shows what your photo shows** before wiping (version check).",
+   "steps": [
+    "**Spot the pattern.** A lost update needs three ingredients: two transactions read the **same row**, each computes a new value **outside the database** from what it read, and both write the **same row**. Remove any one ingredient and the bug cannot happen.",
+    "**Trace it.** Balance 100; T1 adds 10, T2 adds 20. Both read 100. T1 writes 110, T2 writes 120. The stored value is 120, and T1's +10 is gone. If the writes arrive in the other order the result is 110 and T2's +20 is gone. Either way one committed change vanishes.",
+    "**Fix 1: atomic statement.** `UPDATE acct SET balance = balance + 10 WHERE id = 1` makes the engine read and write the row under its own write lock. The second update waits for the first and then adds to 110, giving 130. This is the cheapest fix and works at every isolation level.",
+    "**Fix 2: pessimistic lock.** When the new value needs logic that SQL cannot express, read with `SELECT ... FOR UPDATE`. The row stays locked until commit, so the second transaction **waits at its read** and then sees the updated value. Cost: waiting, and the chance of deadlock when two transactions lock rows in different orders.",
+    "**Fix 3: optimistic check.** Add a `version` column. Read the value and its version, then write with `WHERE id = 1 AND version = 7` and set `version = 8`. If the row count is 0, someone else changed it: reload and retry. No one waits, but under heavy contention many attempts are wasted.",
+    "**Know what the level does.** Read Committed never prevents lost updates for app-computed writes. Snapshot-style Repeatable Read in some engines (PostgreSQL) aborts the second writer, which you must retry; MySQL InnoDB's Repeatable Read lets a plain read-then-write overwrite. Never rely on the level alone without knowing your engine."
+   ],
+   "examples": [
+    {
+     "title": "Two deposits, two possible losses",
+     "level": "basic",
+     "problem": "Balance 100. T1 deposits 10 and T2 deposits 20, each by reading the balance and writing read + amount. Give the final balance for the orders R1 R2 W1 W2 and R1 R2 W2 W1, and the correct answer.",
+     "solution": "Correct answer: 100 + 10 + 20 = **130**.\n\n**R1 R2 W1 W2**: both read 100. W1 writes 100 + 10 = 110. W2 writes 100 + 20 = **120**. T1's deposit of 10 is lost.\n\n**R1 R2 W2 W1**: both read 100. W2 writes 120. W1 writes 100 + 10 = **110**. T2's deposit of 20 is lost.\n\nThe loss is always exactly the amount of the transaction that wrote **first**, because the last writer started from the stale 100. Neither transaction got an error, and both report success to their users.",
+     "code": {
+      "lang": "python",
+      "src": "def run(order, start=100):\n    bal, seen = start, {}\n    amount = {\"T1\": 10, \"T2\": 20}\n    for t, op in order:\n        if op == \"R\":\n            seen[t] = bal\n        else:\n            bal = seen[t] + amount[t]\n    return bal\n\nprint(\"R1 R2 W1 W2:\", run([(\"T1\",\"R\"), (\"T2\",\"R\"), (\"T1\",\"W\"), (\"T2\",\"W\")]))\nprint(\"R1 R2 W2 W1:\", run([(\"T1\",\"R\"), (\"T2\",\"R\"), (\"T2\",\"W\"), (\"T1\",\"W\")]))\nprint(\"serial:\", run([(\"T1\",\"R\"), (\"T1\",\"W\"), (\"T2\",\"R\"), (\"T2\",\"W\")]))\n",
+      "output": "R1 R2 W1 W2: 120\nR1 R2 W2 W1: 110\nserial: 130"
+     }
+    },
+    {
+     "title": "Optimistic concurrency with a version column",
+     "level": "exam",
+     "problem": "Row `(id 1, balance 100, version 7)`. Clients C1 (+10) and C2 (+20) both read the row, then each writes with `WHERE id = 1 AND version = <what I read>`. Trace both writes, including what C2 must do after its write fails.",
+     "solution": "1. C1 reads (100, v7). C2 reads (100, v7).\n2. C1 runs `UPDATE acct SET balance = 110, version = 8 WHERE id = 1 AND version = 7`: the row matches, **1 row** changed. Now (110, v8).\n3. C2 runs `UPDATE acct SET balance = 120, version = 8 WHERE id = 1 AND version = 7`: no row has version 7 any more, so **0 rows** changed. Nothing is overwritten.\n4. C2 sees the 0 and **retries**: re-reads (110, v8), computes 110 + 20 = 130, runs the update with `version = 8`, which matches: **1 row** changed. Final (130, v9).\n\nBoth deposits survive. The cost was one wasted attempt by C2. If 50 clients raced, many would need several retries, which is why optimistic locking suits low contention.",
+     "code": {
+      "lang": "python",
+      "src": "import sqlite3\ncon = sqlite3.connect(\":memory:\", isolation_level=None)\ncon.execute(\"CREATE TABLE acct (id INTEGER PRIMARY KEY, balance INT, version INT)\")\ncon.execute(\"INSERT INTO acct VALUES (1, 100, 7)\")\nread = lambda: con.execute(\"SELECT balance, version FROM acct WHERE id = 1\").fetchone()\n\ndef write(bal, ver):\n    return con.execute(\"UPDATE acct SET balance = ?, version = ? WHERE id = 1 AND version = ?\",\n                       (bal, ver + 1, ver)).rowcount\n\nc1, c2 = read(), read()\nprint(\"C1 read\", c1, \"C2 read\", c2)\nprint(\"C1 write rows:\", write(c1[0] + 10, c1[1]))\nprint(\"C2 write rows:\", write(c2[0] + 20, c2[1]))\nc2 = read()\nprint(\"C2 retry read\", c2, \"rows:\", write(c2[0] + 20, c2[1]))\nprint(\"final:\", read())\n",
+      "output": "C1 read (100, 7) C2 read (100, 7)\nC1 write rows: 1\nC2 write rows: 0\nC2 retry read (110, 8) rows: 1\nfinal: (130, 9)"
+     }
+    },
+    {
+     "title": "The worst case for a hot counter",
+     "level": "tricky",
+     "problem": "A like counter holds 1000. Fifty requests each read the counter, add 1 in application code and write it back. What are the best and worst possible final values, and how many likes can be lost?",
+     "solution": "**Best case**: the requests happen not to overlap, so each reads the previous one's result: 1000 + 50 = **1050**.\n\n**Worst case**: all 50 read 1000 before any writes. Every one writes 1000 + 1 = **1001**. That loses 50 - 1 = **49** likes.\n\nIf the requests overlap in pairs, each pair loses one like: **1025**. Every value from 1001 to 1050 is possible depending on how the reads and writes interleave. Notice that the stored value is always **plausible** (a number between the old and the expected), so no monitoring alert fires. The fix is `UPDATE posts SET likes = likes + 1 WHERE id = ?`; each statement then waits for the previous one's row lock and the result is always 1050.",
+     "code": {
+      "lang": "python",
+      "src": "def run(n_overlapping, total=50, start=1000):\n    value = start\n    done = 0\n    while done < total:\n        batch = min(n_overlapping, total - done)\n        reads = [value] * batch          # this batch reads before any of it writes\n        for r in reads:\n            value = r + 1\n        done += batch\n    return value\n\nprint(\"no overlap:\", run(1))\nprint(\"pairs overlap:\", run(2))\nprint(\"all 50 overlap:\", run(50))\n",
+      "output": "no overlap: 1050\npairs overlap: 1025\nall 50 overlap: 1001"
+     }
+    }
+   ],
+   "exam_angle": "Expect a two-column trace (T1, T2) with a starting value and a request for the final value, and a question asking you to **name** the anomaly. Expect \"which of these statements is safe\" with a single `UPDATE ... SET x = x + n` among unsafe read-then-write options. Design questions ask you to compare **pessimistic** (lock on read) and **optimistic** (version check) concurrency control.\n\nThe traps: claiming a transaction alone prevents it (it does not at Read Committed), or claiming Repeatable Read prevents it in every engine. Another trap is confusing a lost update with a dirty read: in a lost update every value read was **committed**; the problem is the second write overwriting the first. Have ready: the final value equals the last writer's stale read plus its own change.",
+   "practice": [
+    {
+     "q": "Stock of an item is 5. Order T1 takes 2 and order T2 takes 3, each by reading stock and writing stock - qty. Both read before either writes, and T1 writes first. What is stored, and what is the correct value?",
+     "hint": "The last writer decides.",
+     "solution": "Both read **5**. T1 writes 5 - 2 = 3. T2 writes 5 - 3 = **2**. The correct value is 5 - 2 - 3 = **0**. Two items that were sold still show as in stock, so the shop will oversell later."
+    },
+    {
+     "q": "Rewrite this unsafe logic as one safe SQL statement and say how the app knows whether it worked: `qty = SELECT qty FROM items WHERE id = 7; if qty >= 3: UPDATE items SET qty = qty_read - 3 WHERE id = 7`.",
+     "hint": "Put the condition in the WHERE clause.",
+     "solution": "`UPDATE items SET qty = qty - 3 WHERE id = 7 AND qty >= 3;`\n\nThe engine checks and changes the row in one step while holding its write lock, so a concurrent order waits and then sees the reduced quantity. The app reads the **affected-row count**: 1 means the order was taken, 0 means there was not enough stock (or the item does not exist)."
+    },
+    {
+     "q": "An inventory service has one very popular product updated about 200 times a second, and thousands of rarely touched products. Would you use optimistic or pessimistic concurrency control for each, and why?",
+     "hint": "How often does a version check fail?",
+     "solution": "For the **rarely touched** products, **optimistic** checks: conflicts are rare, so almost every version check succeeds and no one ever waits. For the **hot** product, optimistic checks would fail constantly (many writers read the same version), causing retry storms. Use an **atomic single-statement update** (`qty = qty - n`) or a **row lock**, which turns the race into an orderly queue. A further option at extreme rates is to split the counter into several rows and sum them on read."
+    },
+    {
+     "q": "In an engine whose Repeatable Read uses snapshots with a first-committer-wins rule, T1 and T2 both read balance 100, T1 writes 110 and commits, then T2 tries to write 120. What happens to T2, and what code must the application have? Contrast with an engine where Repeatable Read lets that write through.",
+     "hint": "One engine aborts, the other overwrites.",
+     "solution": "With first-committer-wins, T2's write targets a row that changed after T2's snapshot was taken, so the engine **aborts T2** with a serialization error. The app must **catch that error and rerun the whole transaction** from the beginning: it will then read 110 and write 130. In an engine whose Repeatable Read lets a plain read be followed by an overwriting write (MySQL InnoDB, for example), T2 writes **120** and commits: the update is lost. There you must use `SELECT ... FOR UPDATE`, an atomic update or a version column."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is a lost update, and how would you prevent it on a page-view counter?",
+     "a": "A lost update is when two transactions read the same value, each computes a new value from it, and the second write overwrites the first, so one change disappears with no error. For a counter, I would not read the value into the application at all: `UPDATE pages SET views = views + 1 WHERE id = ?` lets the engine read and increment under the row lock, so concurrent increments queue and none are lost. At very high rates a single row becomes a hotspot, so I might buffer increments or shard the counter across rows and sum them."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do you choose between optimistic and pessimistic locking?",
+     "a": "By the expected **conflict rate** and the cost of waiting versus retrying. Optimistic locking (a version column checked in the `UPDATE`'s `WHERE`) holds no locks, so it suits low contention and long user think-time, such as an edit form open for minutes. Pessimistic locking (`SELECT ... FOR UPDATE`) makes later transactions wait, which suits hot rows where most optimistic attempts would fail. Caveats: pessimistic locks must be held only inside short transactions, never across user interaction, and lock order must be consistent to avoid deadlocks; optimistic code must have a bounded retry loop."
+    },
+    {
+     "level": "senior",
+     "q": "An ORM loads an entity, the code changes one field, and the ORM saves it. Where can that lose updates, and how would you protect it end to end, including the HTTP layer?",
+     "a": "Two places. Inside the service, two requests can load the same row and save, and if the ORM writes all columns, even a different field changed by the other request gets overwritten. Across the HTTP layer, a user can submit an edit based on a page loaded minutes ago. I would enable the ORM's **version column** (optimistic locking), so saves include `WHERE version = ?` and fail on a mismatch, and make the ORM write only changed columns. At the API, expose that version as an **ETag** and require `If-Match` on updates, returning 412 when it is stale. For pure increments I would bypass the entity and issue an atomic update."
+    }
+   ],
+   "remember": [
+    "Lost update = read, compute in the app, write back, while someone else does the same.",
+    "The final value is the last writer's stale read plus its own change.",
+    "Fixes: atomic UPDATE x = x + n, SELECT ... FOR UPDATE, or a version check with retry.",
+    "Read Committed never stops it; Repeatable Read stops it only in some engines.",
+    "Always check the affected-row count or the serialization error, and retry."
+   ]
+  },
+  "dirty-read": {
+   "first_principles": "A transaction is allowed to change its mind: until `COMMIT`, any change can be undone by `ROLLBACK`, whether because the code hit an error, a constraint failed, or the engine chose it as a deadlock victim. That freedom is only safe if no one else has **acted** on the tentative change.\n\nA **dirty read** breaks that. A reader sees the uncommitted value, makes a decision, and then the writer rolls back, so the decision rests on data that never officially existed. Worse, if the reader itself wrote something based on the dirty value and committed, the database can no longer undo the writer cleanly. Blocking dirty reads costs either a wait (until the writer finishes) or the bookkeeping to keep the last committed version around. Almost every system decides that cost is worth it.",
+   "intuition": "Think of a shared spreadsheet where edits are typed in grey and turn black only when the author presses Save; Discard erases the grey. A dirty reader copies grey numbers. A Read Committed reader copies only black numbers: either it waits until the grey turns black or disappears, or it looks at the black value that was there before the grey edit began.\n\nThe danger is not that grey numbers are always wrong; most get saved. The danger is the occasional discard, and the reader has no way to know which grey numbers will survive.",
+   "steps": [
+    "**Separate tentative from committed.** Every write inside an open transaction is **tentative**. It becomes part of the database's official history only at `COMMIT`. A rollback erases it as if it had never happened.",
+    "**Define the anomaly.** A **dirty read** is a read by T2 of a value written by T1 while T1 is still open. If T1 later rolls back, T2 has seen a value from no committed state, often called a phantom value or a ghost.",
+    "**Follow the consequences.** If T2 only displayed the value, a user saw a wrong number once. If T2 **wrote** something based on it and committed, the error is now permanent. If T2 has not committed yet, the engine must abort it too, a **cascading abort**, because T2's work depends on undone data.",
+    "**Recoverable schedules.** Theory names the safe shapes. A schedule is **recoverable** if a transaction commits only after every transaction it read from has committed. It is **cascadeless** if transactions read only committed data, which is exactly 'no dirty reads'. Cascadeless schedules can never need a cascading abort.",
+    "**How engines block it.** A lock-based engine makes the reader **wait** for the writer's exclusive lock to be released. A version-based engine lets the reader see the **last committed version** instead, with no waiting. Both give Read Committed or stronger.",
+    "**When it is tolerated.** Read Uncommitted (or a no-lock hint) avoids waiting in lock-based engines. That can be acceptable for rough monitoring figures, never for money, stock or anything that feeds a decision. In version-based engines there is no speed benefit, which is why PostgreSQL treats Read Uncommitted as Read Committed."
+   ],
+   "examples": [
+    {
+     "title": "A real dirty read, and a real wait",
+     "level": "basic",
+     "problem": "Account A holds 500. T1 updates it to 400 and has not committed. Show what a Read Uncommitted reader and a Read Committed reader see, and what everyone sees after T1 rolls back.",
+     "solution": "SQLite can show both behaviours with two connections sharing one cache:\n\n1. T1: `BEGIN; UPDATE acct SET balance = 400`. Not committed.\n2. A reader with `PRAGMA read_uncommitted = 1` reads **400**. That is a dirty read.\n3. T1 rolls back. Everyone now reads **500**: the 400 never existed in any committed state.\n4. T1 updates again. A normal (committed-only) reader tries to read and is **refused** because the table is locked by the writer. This engine is lock-based, so 'read committed only' here means **wait or fail**, not 'see the old version'.\n\nA version-based engine would instead have returned 500 to the normal reader immediately.",
+     "code": {
+      "lang": "python",
+      "src": "import sqlite3\na = sqlite3.connect(\"file:bank.db?cache=shared\", uri=True, isolation_level=None)\nb = sqlite3.connect(\"file:bank.db?cache=shared\", uri=True, isolation_level=None)\na.execute(\"CREATE TABLE acct (id INTEGER PRIMARY KEY, balance INT)\")\na.execute(\"INSERT INTO acct VALUES (1, 500)\")\n\na.execute(\"BEGIN\")\na.execute(\"UPDATE acct SET balance = 400 WHERE id = 1\")\nb.execute(\"PRAGMA read_uncommitted = 1\")\nprint(\"dirty reader sees:\", b.execute(\"SELECT balance FROM acct\").fetchone()[0])\na.execute(\"ROLLBACK\")\nprint(\"after rollback:\", b.execute(\"SELECT balance FROM acct\").fetchone()[0])\n\nb.execute(\"PRAGMA read_uncommitted = 0\")\na.execute(\"BEGIN\")\na.execute(\"UPDATE acct SET balance = 400 WHERE id = 1\")\ntry:\n    b.execute(\"SELECT balance FROM acct\").fetchone()\nexcept sqlite3.OperationalError as e:\n    print(\"committed-only reader:\", e)\na.execute(\"ROLLBACK\")\n",
+      "output": "dirty reader sees: 400\nafter rollback: 500\ncommitted-only reader: database table is locked: acct"
+     }
+    },
+    {
+     "title": "Is the schedule recoverable?",
+     "level": "exam",
+     "problem": "Classify each schedule as recoverable or not, and cascadeless or not (C = commit, A = abort):\n\n1. `W1(A) R2(A) C2 A1`\n2. `W1(A) R2(A) C1 C2`\n3. `W1(A) C1 R2(A) C2`",
+     "solution": "Rule: recoverable means a reader commits only **after** the writer it read from commits. Cascadeless means no one reads uncommitted data at all.\n\n1. T2 reads A written by T1 while T1 is open (dirty read), then **T2 commits before T1**, then T1 aborts. T2's committed work depends on a value that is now undone, and a committed transaction cannot be rolled back. **Not recoverable** (and not cascadeless).\n2. T2 reads dirty A, but T2 commits only after T1 commits. **Recoverable**. Not cascadeless, because the read was dirty: had T1 aborted, T2 would have needed a cascading abort.\n3. T1 commits before T2 reads. **Recoverable and cascadeless**: the read is clean.\n\nRead Committed and stronger levels produce only cascadeless schedules, which is the practical reason dirty reads are blocked by default.",
+     "code": {
+      "lang": "python",
+      "src": "def classify(s):\n    open_writer, reads_from, committed, dirty = {}, {}, [], False\n    for op in s.split():\n        kind, t = op[0], op[1]\n        if kind == \"W\":\n            open_writer[op[3]] = t\n        elif kind == \"R\":\n            w = open_writer.get(op[3])\n            if w and w != t and w not in committed:\n                dirty = True\n                reads_from[t] = w\n        elif kind == \"C\":\n            if reads_from.get(t) and reads_from[t] not in committed:\n                return \"not recoverable\"\n            committed.append(t)\n    return \"recoverable, \" + (\"not cascadeless\" if dirty else \"cascadeless\")\n\nfor s in [\"W1(A) R2(A) C2 A1\", \"W1(A) R2(A) C1 C2\", \"W1(A) C1 R2(A) C2\"]:\n    print(s, \"->\", classify(s))\n",
+      "output": "W1(A) R2(A) C2 A1 -> not recoverable\nW1(A) R2(A) C1 C2 -> recoverable, not cascadeless\nW1(A) C1 R2(A) C2 -> recoverable, cascadeless"
+     }
+    },
+    {
+     "title": "A dirty dashboard figure",
+     "level": "tricky",
+     "problem": "A nightly job is moving 2,000 orders into an archive in one transaction: it inserts them into `archive` and deletes them from `orders`, and it has done the inserts but not yet the deletes. A dashboard counts `orders` plus `archive` with Read Uncommitted. What does it show if the total is really 10,000? What if the job then fails and rolls back?",
+     "solution": "While the job is open, the 2,000 rows are **in both tables** from the dirty reader's point of view: already inserted in `archive`, not yet deleted from `orders`. The dashboard shows 10,000 + 2,000 = **12,000**.\n\nIf the job rolls back, the inserts vanish. The true total was **10,000** at every committed moment; the 12,000 never existed.\n\nAt Read Committed the dashboard would see the committed state from before the job: **10,000**, and after a successful commit, still **10,000** (rows moved, not created). This is why dirty reads are dangerous even for 'harmless' reports: a large transaction in progress can make sums wildly wrong, not just slightly stale.",
+     "code": {
+      "lang": "python",
+      "src": "orders, archive = 10000, 0\npending_orders, pending_archive = orders, archive\npending_archive += 2000                     # job inserted into archive, not committed\nprint(\"dirty count:\", pending_orders + pending_archive)\nprint(\"committed count:\", orders + archive)\npending_orders, pending_archive = orders, archive   # job rolls back\nprint(\"after rollback:\", orders + archive)\n",
+      "output": "dirty count: 12000\ncommitted count: 10000\nafter rollback: 10000"
+     }
+    }
+   ],
+   "exam_angle": "The classic item is a two-transaction trace ending in `ROLLBACK`, asking which anomaly occurred: answer **dirty read**. Another asks which isolation level allows it: **only Read Uncommitted**. Theory papers add schedule classification: recoverable, cascadeless, strict; know that a schedule where a reader commits before the writer it read from is **not recoverable**.\n\nThe traps: thinking a dirty read needs a crash (a plain rollback is enough); confusing it with a non-repeatable read (there the second value **was** committed); and assuming all engines implement Read Uncommitted (some silently give Read Committed). Have ready: \"Read Committed and above see only committed data, either by waiting for the writer or by reading the last committed version.\" ",
+   "practice": [
+    {
+     "q": "A has 800. T1 sets A to 300 but has not committed. T2 reads A and, seeing that 300 is less than 500, rejects the customer's withdrawal of 500. Then T1 rolls back. Which anomaly happened and what went wrong for the customer?",
+     "hint": "What value existed in every committed state?",
+     "solution": "T2 read **300**, an uncommitted value: a **dirty read**. T2 rejected a withdrawal of 500 because it believed the balance was 300. After the rollback, the balance was **800** in every committed state, so the withdrawal should have been approved. The customer was refused on the basis of a value that never officially existed."
+    },
+    {
+     "q": "Classify `W1(X) R2(X) W2(Y) C1 C2` and `W1(X) R2(X) W2(Y) C2 C1`.",
+     "hint": "Who commits first, the writer or the reader?",
+     "solution": "Both contain a dirty read (T2 reads X while T1 is open), so neither is **cascadeless**.\n\n- `... C1 C2`: the writer T1 commits before the reader T2, so it is **recoverable**.\n- `... C2 C1`: the reader T2 commits **before** T1. If T1 then aborted, T2's committed write to Y would rest on undone data and could not be undone: **not recoverable**."
+    },
+    {
+     "q": "Why does a version-based engine gain nothing from offering Read Uncommitted, while a lock-based engine might?",
+     "hint": "What does a committed-only reader do in each design?",
+     "solution": "In a **lock-based** engine, a committed-only reader has to **wait** for the writer's exclusive lock, so Read Uncommitted saves waiting time (at the price of dirty data). In a **version-based** engine, a committed-only reader reads the previous committed version **without waiting**, so Read Uncommitted would give no speed benefit and only add risk. That is why such engines often map Read Uncommitted to Read Committed."
+    },
+    {
+     "q": "A long transaction T1 writes 1,000 rows. Transactions T2...T6 each read some of those rows while T1 is open, and each of them writes new rows that other transactions later read. T1 then aborts. Explain what a database allowing dirty reads must do to stay correct, and why real systems avoid this.",
+     "hint": "Follow the reads-from chain.",
+     "solution": "Every transaction that read T1's dirty data must also be **aborted**, and so must every transaction that read **their** uncommitted writes, and so on along the reads-from chain: a **cascading abort**. If any of them already committed, the schedule is **not recoverable** and the database cannot restore correctness at all. Tracking those chains and undoing large amounts of work is expensive and unpredictable, so real systems prevent dirty reads (cascadeless schedules) and, at Read Uncommitted, accept that the damage is limited to what the application shows or decides."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is a dirty read, and which isolation level allows it?",
+     "a": "A dirty read is reading another transaction's change before it commits. If that transaction rolls back, you have used a value that never existed in any committed state. Only **Read Uncommitted** allows it; Read Committed and above see only committed data. For example, a report reads a balance of 400 while a transfer is half done, and the transfer then fails and restores 500. Some engines that use row versions do not implement Read Uncommitted at all and silently upgrade it to Read Committed, since there is no speed to gain."
+    },
+    {
+     "level": "intermediate",
+     "q": "A reporting team adds a no-lock hint to every query to stop blocking. What would you tell them?",
+     "a": "That it trades blocking for **wrong numbers**, not just slightly stale ones. A no-lock read can see uncommitted rows that later roll back, and in some lock-based engines it can even read a row twice or skip it when pages split during a scan, so totals can be off by large amounts. I would first find out why reports block: long write transactions, missing indexes causing wide scans, or reports running on the primary. Better fixes are a row-versioning isolation mode (readers see the last committed version without waiting) or running reports on a read replica."
+    },
+    {
+     "level": "senior",
+     "q": "Explain recoverable and cascadeless schedules, and how they relate to the isolation levels we use day to day.",
+     "a": "A schedule is **recoverable** if every transaction commits only after all transactions it read from have committed; otherwise an abort could leave a committed transaction depending on undone data. It is **cascadeless** if transactions read only committed data, so an abort never forces other aborts. Cascadeless implies recoverable. Day to day, Read Committed and stronger levels produce cascadeless schedules, because they forbid dirty reads. Engines usually go further to **strict** schedules, where no one reads or overwrites uncommitted data, which makes undo a simple restore of before-images. Read Uncommitted gives up cascadelessness for reads only; writes stay protected by exclusive locks."
+    }
+   ],
+   "remember": [
+    "Dirty read: you saw another transaction's change before it committed.",
+    "A rollback alone, with no crash, is enough to turn that value into a ghost.",
+    "Only Read Uncommitted allows it; everything stronger reads committed data only.",
+    "Lock-based engines block by waiting; version-based engines read the last committed version.",
+    "Cascadeless schedules (no dirty reads) never need cascading aborts."
+   ]
+  },
+  "non-repeatable-read": {
+   "first_principles": "Many transactions read more than once: a report reads account A and later account B, a checkout reads the price and later the stock, a validation reads a row and later re-reads it before writing. The program's logic quietly assumes that the world it saw at the first read is still the world at the second.\n\nAt Read Committed each **statement** sees the latest committed data, so another transaction can commit in between and the second read returns a new value. Each value is real; they just come from different moments, and combining them can produce totals that never existed. Fixing it means giving the transaction a stable view for its whole life, either by **locking** what it reads (writers wait) or by reading from a **snapshot** (old versions must be kept). Both cost something, which is why it is not the default everywhere.",
+   "intuition": "Imagine counting the money in a shop's two tills while a clerk moves notes between them. You count till A, the clerk moves 100 from A to B, you count till B. Your total is 100 too high, even though you counted each till perfectly.\n\nRepeatable Read gives you one of two things. Either a rule that nobody may touch a till you have already counted until you finish (locks), or a **photograph** of both tills taken at the moment you started, so you count the photograph instead of the live tills (snapshot).",
+   "steps": [
+    "**Define it.** A **non-repeatable read** happens when a transaction reads the same existing row twice and gets two different **committed** values, because another transaction updated or deleted that row and committed in between.",
+    "**Separate it from neighbours.** Not a dirty read: the new value is committed. Not a phantom: the row already existed and was in your first result; its **value** changed. Not a lost update: no one's write was overwritten; your **view** shifted.",
+    "**See why per-statement freshness is the cause.** At Read Committed, the visible data is chosen **per statement**. Statement 1 sees commits up to time t1, statement 2 sees commits up to t2. Anything committed between t1 and t2 leaks in between your reads.",
+    "**Fix by locking.** A lock-based Repeatable Read keeps a **shared lock** on every row read until commit. A writer needing an exclusive lock on that row waits, so your second read must return the same value. Cost: writers block behind long readers, and deadlocks become more likely.",
+    "**Fix by snapshot.** A version-based Repeatable Read takes one **snapshot** at the transaction's first query and serves every later read from it. Writers are not blocked; they create new versions your transaction ignores. Cost: old versions must be kept while you run.",
+    "**Fix by design.** Often the cheapest fix is to avoid reading twice: compute the total in **one statement** (`SELECT SUM(balance) FROM acct`), which sees a single consistent moment even at Read Committed in most engines."
+   ],
+   "examples": [
+    {
+     "title": "Snapshot versus per-statement reads in a real engine",
+     "level": "basic",
+     "problem": "Balance A is 500. Reader R reads A, then writer W commits A = 400, then R reads A again. Show the second read when R uses one statement per read with no transaction (fresh view each time) and when R wraps both reads in one transaction in SQLite's WAL mode, which gives each read transaction a snapshot.",
+     "solution": "**Per-statement reads.** First read: 500. W commits 400. Second read starts after the commit, so it sees **400**. That is a non-repeatable read: same row, two committed values in one piece of logic.\n\n**One read transaction (snapshot).** R's `BEGIN` plus first `SELECT` fixes its snapshot at a moment when A = 500. W commits 400 into the write-ahead log, but R's snapshot does not include that commit, so the second read is still **500**. After R commits, a new read sees **400**.\n\nSo the same engine shows both behaviours; the difference is how long the reader's view lasts.",
+     "code": {
+      "lang": "python",
+      "src": "import sqlite3\nr = sqlite3.connect(\"bank.db\", isolation_level=None)\nw = sqlite3.connect(\"bank.db\", isolation_level=None)\nr.execute(\"PRAGMA journal_mode=WAL\")\nr.execute(\"CREATE TABLE acct (id INTEGER PRIMARY KEY, balance INT)\")\nr.execute(\"INSERT INTO acct VALUES (1, 500)\")\nget = lambda c: c.execute(\"SELECT balance FROM acct WHERE id = 1\").fetchone()[0]\n\nfirst = get(r)\nw.execute(\"UPDATE acct SET balance = 400 WHERE id = 1\")\nprint(\"per statement:\", first, \"then\", get(r))\n\nw.execute(\"UPDATE acct SET balance = 500 WHERE id = 1\")\nr.execute(\"BEGIN\")\nfirst = get(r)\nw.execute(\"UPDATE acct SET balance = 400 WHERE id = 1\")\nprint(\"one transaction:\", first, \"then\", get(r))\nr.execute(\"COMMIT\")\nprint(\"next transaction:\", get(r))\n",
+      "output": "per statement: 500 then 400\none transaction: 500 then 500\nnext transaction: 400"
+     }
+    },
+    {
+     "title": "A total that never existed",
+     "level": "exam",
+     "problem": "A = 500 and B = 300, so the bank holds 800. A report at Read Committed reads A, then B. Between its two reads, a transfer of 100 from A to B commits. What total does the report print? What would it print with a snapshot, and with one `SUM` statement?",
+     "solution": "Read Committed trace:\n\n| Step | Report | Transfer | A | B |\n|---|---|---|---|---|\n| 1 | reads A = 500 | | 500 | 300 |\n| 2 | | A - 100, B + 100, commit | 400 | 400 |\n| 3 | reads B = 400 | | 400 | 400 |\n\nThe report prints 500 + 400 = **900**. The 100 is counted twice: once still in A, once already in B. At every committed moment the total was **800**.\n\nWith a **snapshot** (Repeatable Read in a version-based engine) both reads come from before the transfer: 500 + 300 = **800**.\n\nWith **one statement** `SELECT SUM(balance) FROM acct`, the statement sees a single moment, before or after the transfer: **800** either way.",
+     "code": {
+      "lang": "python",
+      "src": "db = {\"A\": 500, \"B\": 300}\nsnapshot = dict(db)\nrc_a = db[\"A\"]                         # Read Committed: first statement\ndb[\"A\"] -= 100; db[\"B\"] += 100         # transfer commits\nrc_b = db[\"B\"]                         # second statement sees the new B\nprint(\"read committed total:\", rc_a + rc_b)\nprint(\"snapshot total:\", snapshot[\"A\"] + snapshot[\"B\"])\nprint(\"one SUM statement:\", sum(db.values()))\n",
+      "output": "read committed total: 900\nsnapshot total: 800\none SUM statement: 800"
+     }
+    },
+    {
+     "title": "Name that anomaly",
+     "level": "tricky",
+     "problem": "In each case T1 runs two reads and T2 acts in between. Name the anomaly, if any:\n\n1. T1 reads price 20; T2 sets price 25 but has not committed; T1 reads 25.\n2. T1 reads price 20; T2 sets price 25 and commits; T1 reads 25.\n3. T1 counts products in category 'tea': 4; T2 inserts a tea and commits; T1 counts 5.\n4. T1 reads price 20; T2 deletes the product and commits; T1's read finds no row.",
+     "solution": "1. The second value is **uncommitted**: a **dirty read** (only possible at Read Uncommitted).\n2. Same existing row, new **committed** value: **non-repeatable read**.\n3. A **new row** joined the result of the same query: a **phantom**.\n4. The row T1 already read has vanished because of a committed delete. The row existed in T1's first result and its state changed, so this is classified as a **non-repeatable read** (the standard's definition covers a modified or deleted row). Some authors also describe disappearing rows under phantoms when the query is a range query; for a lookup by key, say non-repeatable read and give the reason.\n\nThe test for each: was the value committed (dirty or not)? Is it a row I already saw (non-repeatable) or a change in which rows match (phantom)?"
+    }
+   ],
+   "exam_angle": "The standard question gives a two-transaction trace where T1 reads a row twice and a committed update falls in between, and asks for the anomaly (**non-repeatable read**) and the weakest level that prevents it (**Repeatable Read**). Comparison questions ask you to separate it from a dirty read (committed versus uncommitted) and from a phantom (same row versus new rows). Calculation items, like the transfer report, ask for the wrong total.\n\nThe trap: believing Read Committed gives a stable view for the whole transaction. It gives a stable view **per statement**. A second trap is assuming the fix must be locking; snapshots achieve it without blocking writers. Have ready: \"Repeatable Read: once read, a row reads the same until commit.\" ",
+   "practice": [
+    {
+     "q": "A product's price is 40. T1 reads it, T2 changes it to 45 and commits, T1 reads it again. What does T1 see at Read Committed and at snapshot-based Repeatable Read?",
+     "hint": "Per statement or per transaction?",
+     "solution": "At **Read Committed** the second statement sees the latest commit: T1 sees **40 then 45** (non-repeatable read). At **snapshot-based Repeatable Read** both reads use the snapshot taken at T1's first read: **40 then 40**. T2's change is visible only to transactions that start after it committed."
+    },
+    {
+     "q": "Three accounts hold A = 200, B = 300, C = 500. A report reads A, then B, then C at Read Committed. After it reads A, a transfer moves 150 from A to C and commits. What total does the report print, and is it too high or too low?",
+     "hint": "Which reads happened after the transfer?",
+     "solution": "Report reads A = **200** (before). Transfer: A = 50, C = 650. Report reads B = **300**, C = **650**. Total = 200 + 300 + 650 = **1150**. The true total is always 1000, so the report is **150 too high**: the moved money was counted in A (before) and again in C (after)."
+    },
+    {
+     "q": "A lock-based engine runs a long report at Repeatable Read that reads 1 million rows over 10 minutes. What happens to a transaction that tries to update one of those rows after 1 minute? How would a snapshot-based engine behave?",
+     "hint": "Shared locks are held until commit.",
+     "solution": "In the **lock-based** engine the report holds a **shared lock** on every row it has read until it commits. The updater needs an **exclusive** lock on a row the report already read, so it **waits** for up to 9 more minutes (or times out). In a **snapshot-based** engine, the updater writes a new version immediately and commits; the report keeps reading its old snapshot and never sees the change. The cost moves from blocking to storage: old versions must be kept until the report ends."
+    },
+    {
+     "q": "A checkout transaction at Read Committed does: (1) read the price, (2) read the customer's discount, (3) re-read the price to compute the final amount. Explain the risk, and give two fixes that keep Read Committed for the rest of the system.",
+     "hint": "Avoid the second read, or make it stable.",
+     "solution": "Risk: an admin can commit a price change between steps 1 and 3, so the order uses two different prices (for example shows 40 to the customer and charges 45): a **non-repeatable read**.\n\nFixes:\n1. **Read once**: keep the price from step 1 in a variable and use it everywhere; store it in the order row so the charged price is explicit.\n2. **Raise the level just for this transaction**: `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ` (or lock the product row with `SELECT ... FOR SHARE` or `FOR UPDATE`, where supported), so the price cannot change between the reads."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What's a non-repeatable read and how does it differ from a dirty read?",
+     "a": "A non-repeatable read is reading the same row twice in one transaction and getting two different values because another transaction **committed** an update in between. In a dirty read the second value is **uncommitted** and might be rolled back. So a non-repeatable read never shows a ghost; it shows two real values from different moments. Read Committed allows it, because each statement sees the latest commit; Repeatable Read prevents it. Example: a report reads account A before a transfer and account B after it, so its total counts the transferred money twice."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do lock-based and snapshot-based engines each implement Repeatable Read, and what does each cost?",
+     "a": "A lock-based engine keeps a **shared lock** on every row the transaction reads until commit, so writers to those rows wait; the cost is blocking and more deadlocks, and long readers can stall writers. A snapshot-based engine assigns the transaction a **snapshot** at its first query and returns, for each row, the newest version visible to that snapshot; writers proceed and create new versions. Its cost is keeping old versions until no snapshot needs them, and write-write conflicts surface as aborts that must be retried. Snapshot-style Repeatable Read also blocks phantoms but allows write skew."
+    },
+    {
+     "level": "senior",
+     "q": "A finance dashboard shows totals that don't reconcile with the ledger by small amounts during the day, but match at night. What's your diagnosis and fix?",
+     "a": "The pattern, wrong during busy hours and right when quiet, points to a concurrency anomaly rather than a data bug. Most likely the dashboard computes totals with **several statements at Read Committed** while transfers commit in between, so money is counted twice or missed: non-repeatable reads across statements. I would confirm by logging the statements and timestamps. Fixes: compute each total in a **single statement**; run the dashboard transaction at **Repeatable Read** or as a read-only snapshot transaction so all queries share one point in time; or read from a replica at a fixed point in time. I would avoid table locks, which would block the ledger."
+    }
+   ],
+   "remember": [
+    "Non-repeatable read: same row, two committed values, one transaction.",
+    "Read Committed is stable per statement, not per transaction.",
+    "Repeatable Read fixes it with read locks held to commit or with one snapshot.",
+    "Separate it from a dirty read (uncommitted) and a phantom (new rows).",
+    "Computing a total in one statement avoids the problem at any level."
+   ]
+  },
+  "phantom-read": {
+   "first_principles": "Locking or snapshotting the rows you have read protects the rows that **exist**. But many questions a transaction asks are about a **condition**: \"how many bookings for flight F?\", \"is any meeting in room 4 between 2 and 3 pm?\". The honest answer depends on rows that do not exist yet, and you cannot lock a row that is not there.\n\nThat gap is the **phantom**: a new (or deleted) row changes the set of rows matching a condition between two runs of the same query. Early lock-based systems discovered that row locks alone could not deliver serializability because of exactly this. The cures are **range or predicate locks** (lock the condition, or the index gaps it covers), **snapshots** (new rows are invisible to old snapshots) or **serializable validation**. Each costs extra locking, extra versions or extra aborts.",
+   "intuition": "Think of a guest list on a clipboard. You can put your thumb on every name already written so nobody crosses one out; that is a row lock. But someone can still squeeze a new name onto an empty line, and the next time you count, the list is longer.\n\nTo stop that you must cover the **empty lines** too: put your whole hand over the section of the page where names starting with 'M' would go. That hand over the gaps is a range lock. A snapshot is a photocopy of the clipboard: new names written on the original never appear on your copy.",
+   "steps": [
+    "**Define it.** A **phantom** occurs when transaction T1 runs a query with a condition (a **predicate**, such as `WHERE flight = 'F'`) twice, and the second run returns rows that were **inserted**, or misses rows that were **deleted**, by another transaction that committed in between.",
+    "**Contrast with a non-repeatable read.** Non-repeatable read: a row you already saw has a **new value**. Phantom: the **membership** of the result changed. One sentence to remember: same row new value, versus same query new rows.",
+    "**See why row locks fail.** A lock-based Repeatable Read locks each row it returned. The newly inserted row was not returned, did not exist, and carries no lock, so the insert proceeds. Locking existing rows cannot protect a condition.",
+    "**Fix 1: lock the range.** Serializable in lock-based engines locks the **predicate** or, in practice, the **index range** it scans. With an index on `flight`, the engine locks the index entries for F and the **gaps** around them, so inserting another F row must wait.",
+    "**Fix 2: snapshot or validate.** A snapshot taken at the start contains no future rows, so repeated reads see the same set. To also stop decisions based on that set from going wrong, serializable snapshot engines track what each transaction read and abort one if a concurrent insert would change the outcome.",
+    "**Fix 3: model the rule as a row.** For 'at most 10 bookings', keep a `booked` counter on the flight row and update it with a condition. The conflict moves from an invisible gap to a single visible row, which every level protects."
+   ],
+   "examples": [
+    {
+     "title": "The extra booking appears",
+     "level": "basic",
+     "problem": "Flight F has 10 bookings. Report R counts them twice; between the counts, another transaction inserts one booking for F and commits. Show what R sees when each count is its own statement and when both counts run inside one snapshot transaction.",
+     "solution": "**Per statement** (Read Committed style): count 1 sees **10**. The insert commits. Count 2 is a new statement with a fresh view and sees **11**. A row appeared: a **phantom**.\n\n**One snapshot transaction**: R's first count fixes its snapshot at 10 bookings. The insert commits after the snapshot, so it is invisible to R; count 2 also sees **10**. When R finishes, a new transaction sees **11**.\n\nThe code uses SQLite in WAL mode, where a read transaction keeps one snapshot from its first read to its end.",
+     "code": {
+      "lang": "python",
+      "src": "import sqlite3\nr = sqlite3.connect(\"air.db\", isolation_level=None)\nw = sqlite3.connect(\"air.db\", isolation_level=None)\nr.execute(\"PRAGMA journal_mode=WAL\")\nr.execute(\"CREATE TABLE bookings (id INTEGER PRIMARY KEY, flight TEXT)\")\nr.executemany(\"INSERT INTO bookings (flight) VALUES (?)\", [(\"F\",)] * 10)\ncount = lambda c: c.execute(\"SELECT COUNT(*) FROM bookings WHERE flight = 'F'\").fetchone()[0]\n\nfirst = count(r)\nw.execute(\"INSERT INTO bookings (flight) VALUES ('F')\")\nprint(\"per statement:\", first, \"then\", count(r))\nw.execute(\"DELETE FROM bookings WHERE id = 11\")     # back to 10 bookings\n\nr.execute(\"BEGIN\")\nfirst = count(r)\nw.execute(\"INSERT INTO bookings (flight) VALUES ('F')\")\nprint(\"one snapshot:\", first, \"then\", count(r))\nr.execute(\"COMMIT\")\nprint(\"new transaction:\", count(r))\n",
+      "output": "per statement: 10 then 11\none snapshot: 10 then 10\nnew transaction: 11"
+     }
+    },
+    {
+     "title": "Which inserts does a range lock block?",
+     "level": "exam",
+     "problem": "An index on `price` holds keys 10, 15, 20, 30. Under a next-key locking design (each scanned index record is locked together with the gap before it), T1 runs `SELECT ... WHERE price BETWEEN 12 AND 22 FOR UPDATE`. The scan visits 15, 20 and then 30, the first key past the range, where it stops. Which of these inserts by T2 must wait: 5, 12, 17, 25, 35?",
+     "solution": "Each visited record locks the gap before it plus itself:\n\n| Visited key | Locked interval |\n|---|---|\n| 15 | (10, 15] |\n| 20 | (15, 20] |\n| 30 | (20, 30] |\n\nTogether T1 has locked **(10, 30]**.\n\n- 5: outside, **allowed**.\n- 12: in (10, 15], **waits**. Correct, since 12 matches the query.\n- 17: in (15, 20], **waits**. Correct, matches.\n- 25: in (20, 30], **waits**, although 25 does not match `12..22`. This is the price of locking whole gaps: some harmless inserts are blocked.\n- 35: outside, **allowed**.\n\nSo phantoms are prevented (every matching insert waits), at the cost of over-blocking 25.",
+     "code": {
+      "lang": "python",
+      "src": "keys = [10, 15, 20, 30]\nlo, hi = 12, 22\nlocked = []\nprev = float(\"-inf\")\nfor k in keys:\n    if k >= lo:\n        locked.append((prev, k))          # gap before k, plus k itself\n        if k > hi:\n            break\n    prev = k\nprint(\"locked:\", locked)\nfor x in [5, 12, 17, 25, 35]:\n    waits = any(a < x <= b for a, b in locked)\n    match = lo <= x <= hi\n    print(x, \"waits\" if waits else \"allowed\", \"(matches query)\" if match else \"\")\n",
+      "output": "locked: [(10, 15), (15, 20), (20, 30)]\n5 allowed\n12 waits (matches query)\n17 waits (matches query)\n25 waits\n35 allowed"
+     }
+    },
+    {
+     "title": "At most 10 per flight, made safe",
+     "level": "tricky",
+     "problem": "Rule: a flight may have at most 10 bookings. Two transactions each run `SELECT COUNT(*)`, see 9, and insert a booking. Show the result, then show how moving the rule onto the flight row fixes it at any isolation level.",
+     "solution": "**Count then insert.** Both see **9**, both decide 9 < 10, both insert. Result: **11** bookings. Each insert is a new row that the other transaction's count never saw: a phantom feeding a decision. Even a snapshot level does not stop this, because each transaction's snapshot honestly showed 9.\n\n**Rule on a row.** Keep `flights.booked`. Each booking first runs `UPDATE flights SET booked = booked + 1 WHERE id = 'F' AND booked < 10` and inserts only if 1 row changed. Both transactions now write the **same row**: the first moves 9 to 10 and gets 1 row; the second waits for the row lock (or is checked after it), finds 10, and gets **0 rows**, so it does not insert. Final: **10** bookings.\n\nThe conflict is now on one row, which every level detects.",
+     "code": {
+      "lang": "python",
+      "src": "import sqlite3\ncon = sqlite3.connect(\":memory:\", isolation_level=None)\ncon.execute(\"CREATE TABLE flights (id TEXT PRIMARY KEY, booked INT)\")\ncon.execute(\"CREATE TABLE bookings (flight TEXT, who TEXT)\")\ncon.execute(\"INSERT INTO flights VALUES ('F', 9)\")\ncon.executemany(\"INSERT INTO bookings VALUES ('F', ?)\", [(f\"p{i}\",) for i in range(9)])\nn = lambda: con.execute(\"SELECT COUNT(*) FROM bookings\").fetchone()[0]\n\nseen = [n(), n()]                         # both transactions count before inserting\nfor who, c in zip([\"T1\", \"T2\"], seen):\n    if c < 10:\n        con.execute(\"INSERT INTO bookings VALUES ('F', ?)\", (who,))\nprint(\"count-then-insert:\", n())\n\ncon.execute(\"DELETE FROM bookings WHERE who IN ('T1', 'T2')\")\nfor who in [\"T1\", \"T2\"]:\n    ok = con.execute(\"UPDATE flights SET booked = booked + 1 WHERE id = 'F' AND booked < 10\").rowcount\n    if ok:\n        con.execute(\"INSERT INTO bookings VALUES ('F', ?)\", (who,))\n    print(who, \"booked\" if ok else \"refused: full\")\nprint(\"counter row:\", n())\n",
+      "output": "count-then-insert: 11\nT1 booked\nT2 refused: full\ncounter row: 10"
+     }
+    }
+   ],
+   "exam_angle": "Expect a trace with two runs of a `COUNT` or `WHERE` query and an insert between them: name it (**phantom**) and give the weakest standard level that prevents it (**Serializable**). Expect the classic \"how does a phantom differ from a non-repeatable read\" question. Advanced items ask why row-level locking cannot prevent phantoms and what **predicate**, **range** or **gap** locks do.\n\nThe trap: the standard says Repeatable Read **may** show phantoms, but several real engines block them at Repeatable Read (snapshot reads, or gap locks for locking reads). If a question says \"according to the SQL standard\", answer from the grid; if it names an engine behaviour, reason from the mechanism. Have ready: \"you cannot lock a row that does not exist yet, so you lock the range.\" ",
+   "practice": [
+    {
+     "q": "T1 runs `SELECT * FROM staff WHERE dept = 'ops'` and gets 4 rows. T2 moves an employee from 'dev' to 'ops' with an UPDATE and commits. T1 reruns the query and gets 5 rows. Is this a phantom, even though T2 ran an UPDATE, not an INSERT?",
+     "hint": "Ask whether the set of matching rows changed.",
+     "solution": "Yes. A phantom is about the **set of rows matching the predicate**. T2's update made an existing row start matching `dept = 'ops'`, so a row entered T1's result set. From T1's point of view a new row appeared. Row locks on the 4 rows T1 read would not have stopped it, because the moved row was not among them."
+    },
+    {
+     "q": "Index keys on `age`: 18, 25, 40, 60. Under next-key locking, T1 locks `WHERE age BETWEEN 26 AND 39`. The scan visits only 40 (the first key at or above 26, which is already past 39). Which inserts wait: 20, 30, 39, 41?",
+     "hint": "One visited record locks one gap plus itself.",
+     "solution": "Visiting 40 locks the interval **(25, 40]**. Inserts of **30** and **39** fall in it and **wait** (both match the query). **20** is below 25 and is **allowed**. **41** is above 40 and is **allowed**. Here nothing harmless is over-blocked except a hypothetical insert of 40 itself."
+    },
+    {
+     "q": "Explain why a snapshot-based Repeatable Read prevents T1 from seeing a phantom, yet still allows the 'count is 9, so insert' rule to be broken by two concurrent transactions.",
+     "hint": "Seeing versus deciding.",
+     "solution": "The snapshot fixes T1's view, so repeating the query returns the same set: **no phantom is seen**. But both transactions read their own snapshot showing 9, both insert a **different new row**, and no two writes touch the same row, so snapshot isolation's write-conflict check finds nothing. The result is 11. The anomaly is in the **decision** based on the read, which is write skew driven by a phantom. It needs Serializable (predicate locks or serializable validation) or a rule placed on a shared row."
+    },
+    {
+     "q": "A meeting-room service checks `SELECT 1 FROM meetings WHERE room = 4 AND start < :end AND finish > :start` and inserts if empty. Give two designs that prevent double booking without running the whole service at Serializable.",
+     "hint": "Lock a parent row, or turn time into rows with a unique key.",
+     "solution": "1. **Lock a parent row**: `SELECT * FROM rooms WHERE id = 4 FOR UPDATE` before the check. Every booking for room 4 now queues on that one row, so the check-then-insert runs one at a time per room.\n2. **Materialise the slots**: store one row per (room, 15-minute slot) in `room_slots` with `PRIMARY KEY(room, slot)` and insert all slots of the meeting in the same transaction. A second overlapping meeting inserts at least one duplicate key and fails; the app reports the clash.\n\n(A third option where the engine supports it: an exclusion constraint on overlapping time ranges.)"
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What's a phantom read, and how is it different from a non-repeatable read?",
+     "a": "A phantom is when a transaction reruns a query with a condition and gets **extra or missing rows**, because another transaction inserted, deleted or moved rows into the range and committed. A non-repeatable read is when a row you already read has a **different value**. So the first changes membership, the second changes content. Row locks on what you read stop non-repeatable reads but not phantoms, because new rows were never locked. The SQL standard only requires Serializable to prevent phantoms, though some engines already prevent them at Repeatable Read."
+    },
+    {
+     "level": "intermediate",
+     "q": "How can a lock-based database stop phantoms when the rows don't exist yet?",
+     "a": "It locks the **search condition** instead of the rows. Pure predicate locks are expensive to check, so engines lock the **index range** the query scans: each scanned index entry plus the gap before it (next-key locking), or a key-range lock. An insert must place its key somewhere in the index, so if that spot is in a locked gap the insert waits. Two caveats: without a usable index, the scan covers the whole table and the locks become effectively a table lock; and gaps are coarse, so some inserts that do not match the query are blocked too."
+    },
+    {
+     "level": "senior",
+     "q": "A booking API enforces 'max 10 per event' with a count and then an insert, and you see 11s in production. Walk me through your fix options and their trade-offs.",
+     "a": "The count and insert race: each transaction sees 9 and inserts a different row, so no row-level conflict is detected even at snapshot isolation. Options: (1) keep a `booked` counter on the event row and do a conditional `UPDATE ... WHERE booked < 10`, cheap and level-independent, but the event row becomes a hotspot; (2) `SELECT ... FOR UPDATE` on the event row before counting, which serialises bookings per event with a wait; (3) run at Serializable and **retry** on serialization failures, which needs retry discipline everywhere; (4) pre-create 10 ticket rows and claim one with an update, which also gives seat identity. I usually prefer (1) or (4)."
+    }
+   ],
+   "remember": [
+    "Phantom: same query, new or vanished rows; non-repeatable: same row, new value.",
+    "You cannot lock a row that does not exist, so lock the range or index gap.",
+    "The standard requires only Serializable to stop phantoms; engines differ at Repeatable Read.",
+    "Seeing no phantom is not enough when a decision depends on a count.",
+    "Move a count rule onto one row (a counter or parent lock) to make the conflict visible."
+   ]
+  },
+  "write-skew": {
+   "first_principles": "Snapshot isolation gave databases a beautiful deal: readers never wait, every transaction sees one consistent picture, and two transactions writing the **same** row cannot both win. For years it was widely assumed to be as good as serializable. Then researchers showed a gap: business rules often span **several rows** (\"at least one doctor on call\", \"total withdrawals from both accounts must not exceed the balance\"), and two transactions can each check the rule on a consistent snapshot, each change a **different** row, and together break the rule.\n\nThat is **write skew**. Nothing in a per-row conflict check sees it, so it slips through without errors. Preventing it requires tracking **reads** as well as writes (serializable validation), locking what was read, or redesigning the data so the conflict lands on a shared row. Each option costs aborts, waits or schema changes.",
+   "intuition": "Two parents each look through the window, see the other parent in the garden with the child, and each goes inside to make tea. Both decisions were correct given what each saw. Nobody bumped into anybody; they walked through different doors. Yet the child is now alone.\n\nThe key picture: write skew is **two correct decisions made from the same old photo, acted on in different places**. A system that only stops two people from walking through the **same** door cannot stop it. You either make them talk before leaving (lock what you read), or have one door they must both pass through (a shared row), or have a supervisor who checks afterwards and calls one back (serializable abort).",
+   "steps": [
+    "**Name the shape.** Write skew needs: two transactions read an **overlapping** set of rows; each checks a condition over that set; each then writes a **different** row; and the combined writes make the condition false.",
+    "**Trace the classic case.** Ana and Bo are on call; the rule is at least one. T1 and T2 both count 2 on call. T1 sets Ana off, T2 sets Bo off; both commit. Result: 0 on call. Each transaction alone would have left 1.",
+    "**See why snapshot isolation misses it.** Snapshot isolation aborts a transaction only when it writes a row that another concurrent transaction **also wrote**. Here the write sets {Ana} and {Bo} do not overlap, so first-committer-wins has nothing to compare.",
+    "**Separate it from a lost update.** In a lost update both write the **same** row, and snapshot isolation does catch that. In write skew they write **different** rows. If a question's two transactions update the same row, it is not write skew.",
+    "**Fix with Serializable.** Serializable snapshot isolation records which rows or ranges each transaction **read** and notices the pattern 'T1 read what T2 wrote, and T2 read what T1 wrote'. It aborts one, and the application retries, now seeing the other's commit.",
+    "**Fix without Serializable.** Lock the rows you read (`SELECT ... FOR UPDATE` on all on-call doctors), so the second transaction waits and then counts 1. Or **materialise the conflict**: make both transactions write one shared row, such as a per-shift counter, or enforce the rule with a unique or exclusion constraint."
+   ],
+   "examples": [
+    {
+     "title": "Three doctors, one rule",
+     "level": "basic",
+     "problem": "Ana, Bo and Cy are on call. Rule: at least one must stay on call. All three try to go off call at once, each checking `count >= 2` on the same snapshot. What happens under snapshot isolation, and what would any serial order give?",
+     "solution": "**Snapshot isolation.** All three snapshots show **3** on call. Each checks 3 >= 2, which is true, and each sets **its own** row to off. The write sets {Ana}, {Bo}, {Cy} are disjoint, so no conflict is detected. Result: **0** on call.\n\n**Any serial order**, say Ana, Bo, Cy: Ana sees 3, leaves (2 left). Bo sees 2, leaves (1 left). Cy sees 1, 1 >= 2 is false, so Cy **stays**. Result: **1** on call. Every one of the 3! = 6 serial orders ends with exactly one doctor on call; only who stays differs.\n\nSo the concurrent result (0) matches no serial order: the schedule is not serializable.",
+     "code": {
+      "lang": "python",
+      "src": "from itertools import permutations\nstart = {\"Ana\": True, \"Bo\": True, \"Cy\": True}\n\ndef leave_if_ok(view, db, who):\n    if sum(view.values()) >= 2:\n        db[who] = False\n\ndb = dict(start)\nsnap = dict(start)                           # all three share one snapshot\nfor who in start:\n    leave_if_ok(snap, db, who)\nprint(\"snapshot isolation: on call =\", sum(db.values()))\n\nresults = set()\nfor order in permutations(start):\n    db = dict(start)\n    for who in order:\n        leave_if_ok(db, db, who)             # serial: each sees the latest data\n    results.add(sum(db.values()))\nprint(\"serial orders: on call =\", results)\n",
+      "output": "snapshot isolation: on call = 0\nserial orders: on call = {1}"
+     }
+    },
+    {
+     "title": "Making the conflict visible with a unique key",
+     "level": "exam",
+     "problem": "Two users try to book meeting room 4 for the 14:00 slot at the same moment. The naive code checks `SELECT ... WHERE room = 4 AND slot = '14:00'`, finds nothing, and inserts a booking row. Explain why this is write skew under snapshot isolation, then show how a `UNIQUE(room, slot)` constraint turns it into a conflict the database refuses.",
+     "solution": "**Why write skew.** Both transactions read the same (empty) set for room 4 at 14:00. Each inserts a **different new row** (different booking id), so their write sets do not overlap and snapshot isolation sees no conflict. Both commit: the room is double booked. The rule 'one booking per room and slot' spans rows that do not yet exist.\n\n**Unique key.** With `UNIQUE(room, slot)`, both inserts target the **same index entry** (4, '14:00'). The second one is a duplicate key and fails with a constraint error, whatever the isolation level. The application catches it and reports 'already booked'. The rule moved from application logic into a structure the engine checks on every write.",
+     "code": {
+      "lang": "python",
+      "src": "import sqlite3\ncon = sqlite3.connect(\":memory:\", isolation_level=None)\ncon.execute(\"CREATE TABLE bookings (id INTEGER PRIMARY KEY, room INT, slot TEXT, who TEXT, UNIQUE (room, slot))\")\nfor who in [\"U1\", \"U2\"]:\n    try:\n        con.execute(\"INSERT INTO bookings (room, slot, who) VALUES (4, '14:00', ?)\", (who,))\n        print(who, \"booked\")\n    except sqlite3.IntegrityError as e:\n        print(who, \"refused:\", e)\nprint(con.execute(\"SELECT room, slot, who FROM bookings\").fetchall())\n",
+      "output": "U1 booked\nU2 refused: UNIQUE constraint failed: bookings.room, bookings.slot\n[(4, '14:00', 'U1')]"
+     }
+    },
+    {
+     "title": "An engine that refuses the second writer",
+     "level": "tricky",
+     "problem": "Run the two-doctor case in SQLite (WAL mode): T1 and T2 both begin, both count 2 on call, T1 sets Ana off and commits, then T2 tries to set Bo off. Pure snapshot isolation would accept T2's write, since it touches a different row. What does SQLite do, and why?",
+     "solution": "SQLite allows only **one writer at a time** for the whole database, and a transaction may write only if its snapshot is still the **latest** committed state. When T2 tries to write, T1 has committed since T2's snapshot was taken, so T2's snapshot is stale and SQLite refuses the write with a busy error ('database is locked'). T2 must roll back and retry; on retry it counts **1** on call and stays.\n\nSo SQLite is serializable here, but by **coarse** means: it would also refuse T2 if T2 wanted to update a completely unrelated table. Engines with true serializable snapshot isolation achieve the same safety with finer tracking, aborting only transactions whose read and write sets actually form a dangerous pattern.",
+     "code": {
+      "lang": "python",
+      "src": "import sqlite3\nt1 = sqlite3.connect(\"ward.db\", isolation_level=None)\nt2 = sqlite3.connect(\"ward.db\", isolation_level=None)\nt1.execute(\"PRAGMA journal_mode=WAL\")\nt1.execute(\"CREATE TABLE doctors (name TEXT PRIMARY KEY, on_call INT)\")\nt1.execute(\"INSERT INTO doctors VALUES ('Ana', 1), ('Bo', 1)\")\ncount = lambda c: c.execute(\"SELECT SUM(on_call) FROM doctors\").fetchone()[0]\n\nt1.execute(\"BEGIN\"); t2.execute(\"BEGIN\")\nprint(\"T1 sees\", count(t1), \"| T2 sees\", count(t2))\nt1.execute(\"UPDATE doctors SET on_call = 0 WHERE name = 'Ana'\"); t1.execute(\"COMMIT\")\ntry:\n    t2.execute(\"UPDATE doctors SET on_call = 0 WHERE name = 'Bo'\")\nexcept sqlite3.OperationalError as e:\n    print(\"T2 write refused:\", e)\n    t2.execute(\"ROLLBACK\")\nt2.execute(\"BEGIN\")\nprint(\"T2 retry sees\", count(t2), \"-> stays on call\")\nt2.execute(\"COMMIT\")\nprint(\"on call now:\", count(t1))\n",
+      "output": "T1 sees 2 | T2 sees 2\nT2 write refused: database is locked\nT2 retry sees 1 -> stays on call\non call now: 1"
+     }
+    }
+   ],
+   "exam_angle": "Write skew appears in questions about the **limits of snapshot isolation**. Typical forms: a doctors-on-call or two-account-withdrawal trace and \"which anomaly?\"; \"why does snapshot isolation not prevent this?\"; \"which level prevents it?\" (**true Serializable**). Some ask you to distinguish it from a lost update by checking whether the two transactions wrote the same row.\n\nThe trap: answering \"Repeatable Read prevents it\" because the reads were repeatable. They were; that is the point. Every transaction saw a perfectly stable snapshot and still broke the rule. Another trap: offering a row lock on the row each transaction **writes**; the fix must cover the rows each transaction **reads**. Have ready: \"disjoint write sets, overlapping read sets, a rule spanning both\". ",
+   "practice": [
+    {
+     "q": "Accounts X = 100 and Y = 100 belong to one customer. Rule: X + Y must stay at or above 0. T1 withdraws 150 from X after checking X + Y = 200 >= 150; T2 withdraws 150 from Y after the same check. Both run on one snapshot and commit. What are X, Y and X + Y?",
+     "hint": "Each writes a different account.",
+     "solution": "T1 writes X = 100 - 150 = **-50**. T2 writes Y = 100 - 150 = **-50**. X + Y = **-100**, breaking the rule. Each check (200 >= 150) was true on the snapshot, and the writes touched different rows, so snapshot isolation saw no conflict: **write skew**. Serially, the second withdrawal would see X + Y = 50 and be refused."
+    },
+    {
+     "q": "Classify each: (a) T1 and T2 both read stock 5 and both write `stock = 5 - 1`; (b) T1 and T2 both see the username 'kim' is free and each inserts a user row 'kim' with a different id, and there is no unique constraint; (c) T1 reads A, T2 commits a new A, T1 reads A again.",
+     "hint": "Same row written, different rows written, or no write at all?",
+     "solution": "(a) Both write the **same row**: **lost update** (snapshot isolation would abort one).\n(b) Both read the same absence and insert **different rows**: **write skew** (phantom-driven). A `UNIQUE(username)` constraint fixes it.\n(c) A single row read twice with a committed change in between: **non-repeatable read**, not a write anomaly at all."
+    },
+    {
+     "q": "For the doctors example, a developer adds `SELECT * FROM doctors WHERE name = :me FOR UPDATE` before the count. Does that prevent write skew? What lock would?",
+     "hint": "Which rows must be protected, the ones you write or the ones you read?",
+     "solution": "No. Each transaction locks only **its own** row: T1 locks Ana, T2 locks Bo. The locks do not overlap, so both proceed exactly as before. To prevent it, each must lock **every row the rule reads**: `SELECT * FROM doctors WHERE shift = :s AND on_call FOR UPDATE`. Then T2 waits for T1's lock on Ana's row; after T1 commits, T2 re-reads, counts 1 and stays. (Locks must be taken in a consistent order, or the two may deadlock and one will be aborted, which is also safe if retried.)"
+    },
+    {
+     "q": "Serializable snapshot isolation looks for 'dangerous structures' of read-write dependencies. In the doctors case, describe the two dependencies between T1 and T2 and explain why their combination proves the schedule cannot be serial.",
+     "hint": "Who read something the other one later overwrote?",
+     "solution": "T1 **read** Bo's row (counting on-call doctors) and T2 later **wrote** Bo's row, so in any equivalent serial order T1 must come **before** T2 (T1 did not see T2's write): an rw-dependency T1 to T2. Symmetrically, T2 read Ana's row, which T1 wrote, so T2 must come **before** T1: T2 to T1. A transaction cannot be both before and after another, so the dependencies form a **cycle**, and no serial order matches. The engine detects this pattern and aborts one transaction."
+    }
+   ],
+   "interview": [
+    {
+     "level": "intermediate",
+     "q": "What's write skew, and why doesn't snapshot isolation prevent it?",
+     "a": "Write skew is when two concurrent transactions read an overlapping set of rows, each checks a rule that spans those rows, and each updates a **different** row, so together they break the rule. The classic case is two on-call doctors both going off call after seeing two on call. Snapshot isolation only detects **write-write** conflicts on the same row (first committer wins); here the write sets are disjoint, so nothing is detected. Preventing it needs read tracking (serializable snapshot isolation), explicit locks on the rows read, or a schema change that makes both transactions touch a shared row or constraint."
+    },
+    {
+     "level": "senior",
+     "q": "We use snapshot-based Repeatable Read everywhere. How would you find out which of our transactions are exposed to write skew?",
+     "a": "I would look for transactions that **read a set of rows, decide, then write a row outside what they wrote last time**: check-then-insert patterns (uniqueness, capacity limits, scheduling overlaps), invariants across rows (sum of balances, at least one active admin), and any validation done in application code rather than constraints. For each, I ask whether two concurrent runs could each pass the check and write different rows. Then I fix the risky ones individually: constraints where possible, a shared counter or parent row lock, or run just those transactions at Serializable with retries. Concurrency tests that pause two transactions after their reads help prove the bug."
+    },
+    {
+     "level": "basic",
+     "q": "Give a real-world example of write skew outside healthcare.",
+     "a": "Username registration without a unique constraint is a common one. Two sign-ups for 'kim' arrive together; each transaction checks that no user called 'kim' exists, sees none, and inserts its own new row. The two inserts are different rows, so there is no write-write conflict and both commit: two users named 'kim'. Others include double-booking a meeting room by checking for overlaps and then inserting, and joint accounts where two withdrawals each check the combined balance. The cleanest fix for the username case is a unique index, which turns the race into a constraint error."
+    }
+   ],
+   "remember": [
+    "Write skew: overlapping reads, disjoint writes, a rule spanning both.",
+    "Snapshot isolation stops same-row write conflicts only, so it lets write skew through.",
+    "Lock the rows you read, not just the row you write.",
+    "Better still, materialise the rule: a unique key, a constraint or a shared counter row.",
+    "True Serializable catches it by aborting one transaction; always retry."
+   ]
+  },
+  "isolation-levels": {
+   "first_principles": "Serializability is the clean goal, but in the 1970s and 1980s lock-based engines paid for it with long waits and frequent deadlocks. Many applications did not need full protection: a dashboard can tolerate a slightly odd number, a report run once a night has no competitors. So the SQL standard defined a **ladder of four levels**, each named by which **anomalies** it still allows, letting each transaction buy only the protection it needs.\n\nThe ladder's price is complexity: the standard's definitions were written with locking in mind and are loose enough that engines implement the same name differently, especially once snapshots arrived. A level name therefore tells you the minimum the standard promises, and the engine's documentation tells you what you actually get. Choosing well means matching each transaction to the anomalies it cannot survive.",
+   "intuition": "Picture four doors into a room where data is being edited. Read Uncommitted is an open doorway: you see people's unfinished edits. Read Committed is a door with a window that only shows finished work, but the view refreshes every time you glance up. Repeatable Read is a door that freezes the rows you have looked at (or the whole room, in snapshot engines) for as long as you stay. Serializable is a door with an usher who guarantees that, whatever happened inside, the outcome looks as if everyone entered one at a time, and who will send someone back out to try again if needed.",
+   "steps": [
+    "**Learn the ladder.** From weakest to strongest: **Read Uncommitted**, **Read Committed**, **Repeatable Read**, **Serializable**. Each level forbids everything the level below it forbids, plus at least one more anomaly, so moving up the ladder never takes a protection away.",
+    "**Learn the grid.** Read Uncommitted allows dirty, non-repeatable and phantom reads. Read Committed blocks dirty reads. Repeatable Read also blocks non-repeatable reads. Serializable also blocks phantoms and, by definition, every anomaly, because its result must equal some serial order.",
+    "**Add what the grid omits.** Lost update and write skew are not columns in the standard's table. Read Committed allows lost updates for app-computed writes. Snapshot-style Repeatable Read prevents lost updates but allows write skew. Only Serializable rules out both everywhere.",
+    "**Know the mechanisms.** In lock-based engines a stronger level means holding read locks longer: none, per statement, to commit, and finally range locks. In snapshot engines it means a wider snapshot (per statement, then per transaction) and finally read tracking with aborts.",
+    "**Set it per transaction.** Use `SET TRANSACTION ISOLATION LEVEL ...` before the first statement, or a `BEGIN` option where the engine supports it. Check the session default with the engine's show command, since defaults differ: Read Committed is common, Repeatable Read is the default in MySQL InnoDB.",
+    "**Choose and retry.** Pick the weakest level whose remaining anomalies your transaction cannot be hurt by. At Repeatable Read (snapshot) and Serializable, be ready for **serialization failures**: catch them and rerun the whole transaction, with a limit and backoff."
+   ],
+   "examples": [
+    {
+     "title": "One trace, four levels",
+     "level": "basic",
+     "problem": "A = 100. T1 reads A three times: (r1) at the start; (r2) after T2 has updated A to 200 but not committed; (r3) after T2 commits. What does T1 read at each level? Assume a snapshot engine for Repeatable Read and Serializable.",
+     "solution": "| Level | r1 | r2 | r3 | Why |\n|---|---|---|---|---|\n| Read Uncommitted | 100 | **200** | 200 | r2 is a dirty read |\n| Read Committed | 100 | 100 | **200** | r3 is a new statement after the commit: non-repeatable |\n| Repeatable Read | 100 | 100 | 100 | whole transaction reads the r1 snapshot |\n| Serializable | 100 | 100 | 100 | same snapshot; extra checks only matter if T1 also writes |\n\nIn a **lock-based** engine at Repeatable Read or Serializable, the values are the same 100, 100, 100, but for a different reason: T1 holds a shared lock on A from r1, so T2's update **waits** until T1 commits.",
+     "code": {
+      "lang": "python",
+      "src": "committed, pending = 100, None\nviews = {lv: [] for lv in [\"Read Uncommitted\", \"Read Committed\", \"Repeatable Read\", \"Serializable\"]}\nsnapshot = committed\n\ndef read_all():\n    for lv, out in views.items():\n        if lv == \"Read Uncommitted\":\n            out.append(pending if pending is not None else committed)\n        elif lv == \"Read Committed\":\n            out.append(committed)\n        else:\n            out.append(snapshot)\n\nread_all()                    # r1\npending = 200                 # T2 updates, not committed\nread_all()                    # r2\ncommitted, pending = 200, None   # T2 commits\nread_all()                    # r3\nfor lv, out in views.items():\n    print(f\"{lv:16}\", out)\n",
+      "output": "Read Uncommitted [100, 200, 200]\nRead Committed   [100, 100, 200]\nRepeatable Read  [100, 100, 100]\nSerializable     [100, 100, 100]"
+     }
+    },
+    {
+     "title": "Pick the weakest safe level",
+     "level": "exam",
+     "problem": "For each transaction, choose the weakest standard level that is safe and justify it:\n\n1. A dashboard shows an approximate count of active sessions.\n2. A statement generator reads 12 monthly totals for one customer with 12 separate queries and must show figures that agree with each other.\n3. A transfer reads two balances and writes both, with the rule that neither may go negative; the writes use `balance = balance - :x WHERE balance >= :x`.\n4. A scheduler checks 'no other shift overlaps this one' and inserts a shift.",
+     "solution": "1. **Read Uncommitted** (or Read Committed if the engine does not offer it). An approximate number tolerates dirty reads; no decision depends on it.\n2. **Repeatable Read**. The 12 queries must agree; at Read Committed a committed change between queries would make them disagree (non-repeatable reads). No inserts into past months are expected, so phantoms are not the concern; in a snapshot engine Repeatable Read covers them anyway.\n3. **Read Committed** is enough. Each guarded single-statement update checks and changes its row atomically, so no lost update and no negative balance; the rule is per row, so no write skew.\n4. **Serializable** (or a lock or constraint redesign). The check is over a **range** of rows that may not exist yet, then an insert of a new row: phantom-driven write skew, which only Serializable prevents among the four levels."
+    },
+    {
+     "title": "The same name, different engines",
+     "level": "tricky",
+     "problem": "A team moves an app from an engine whose default is Read Committed to one whose default is snapshot-based Repeatable Read, and from there to a lock-based engine at Repeatable Read. For each engine, say what happens when two transactions both read balance 100 and then write `100 + amount` (the lost-update pattern) and when a report counts rows twice while an insert commits.",
+     "solution": "| Engine | Lost-update pattern | Count twice with insert between |\n|---|---|---|\n| Read Committed (any) | second write **overwrites**: update lost | counts **differ** (phantom) |\n| Snapshot Repeatable Read, first-committer-wins | second writer **aborted**, must retry | counts **equal** (snapshot) |\n| Lock-based Repeatable Read | both hold shared locks on the row; each needs an exclusive lock to write, so they **deadlock**; one is aborted and must retry | counts may **differ**: phantoms allowed at this level |\n\nLessons: (1) moving between engines changes behaviour under the **same level name**, so test concurrency after a migration; (2) at stronger levels the failure mode changes from silent corruption to an **error you must retry**, so retry logic is part of the design, not an option.\n\n(Some snapshot engines, MySQL InnoDB among them, let the plain read-then-write through at Repeatable Read; that row of the table depends on the engine.)"
+    }
+   ],
+   "exam_angle": "The level-versus-anomaly grid is one of the most examined tables in databases. Expect \"which is the weakest level that prevents X\", \"which anomalies can still occur at Y\", and a trace where you name the anomaly and the level that would have blocked it. Expect a question on defaults and on how to set the level.\n\nTraps: \"Read Committed prevents non-repeatable reads\" (false); \"Serializable runs one transaction at a time\" (false: it only guarantees an equivalent serial outcome); \"Repeatable Read always allows phantoms\" (the standard **permits** them; some engines block them). Lost update and write skew are outside the standard grid, so questions about them must be answered by mechanism. Have ready the grid, top to bottom: three X, two X, one X, none.",
+   "practice": [
+    {
+     "q": "List the anomalies among dirty read, non-repeatable read and phantom that the standard allows at Read Committed, and name the weakest level that blocks all three.",
+     "hint": "Read Committed blocks exactly one.",
+     "solution": "Read Committed blocks only **dirty reads**, so it still allows **non-repeatable reads** and **phantoms**. The weakest level that blocks all three is **Serializable** (Repeatable Read still permits phantoms in the standard)."
+    },
+    {
+     "q": "Write the statement to run one transaction at Repeatable Read, and explain why it must come before the first query.",
+     "hint": "The snapshot or locks start with the first statement.",
+     "solution": "`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ;` followed by the transaction's queries (or `BEGIN` with an isolation option where supported). It must come first because the level decides how the very first read behaves: in snapshot engines the **snapshot is taken at the first query**, and in lock engines the first read already decides how long its shared locks are held. Changing the level after reading would leave the earlier reads under different rules, so engines reject or ignore a late change."
+    },
+    {
+     "q": "A transaction at Serializable fails 3% of the time with a serialization error under peak load. The team proposes dropping to Read Committed to remove the errors. What do you check first, and what is the alternative?",
+     "hint": "The errors are protecting something.",
+     "solution": "First check **what anomaly the Serializable level is preventing** in this transaction: if it reads and then writes based on what it read (limits, uniqueness, invariants across rows), dropping to Read Committed turns 3% visible errors into **silent** corruption. Alternatives: add a proper **retry loop** (rerun the whole transaction on the error, with a few attempts and jittered backoff), so users never see the 3%; reduce conflicts by keeping the transaction short and touching fewer rows; add an index so the engine tracks narrower ranges; or redesign the conflict onto one row and use a weaker level safely."
+    },
+    {
+     "q": "Fill in a 4 x 5 table of levels against anomalies (dirty, non-repeatable, phantom, lost update, write skew) for a typical snapshot-based engine in which Repeatable Read is snapshot isolation with first-committer-wins and Serializable is serializable snapshot isolation. Mark possible (X) or prevented (-).",
+     "hint": "Read Uncommitted behaves as Read Committed in such engines.",
+     "solution": "| Level | Dirty | Non-rep. | Phantom | Lost update | Write skew |\n|---|---|---|---|---|---|\n| Read Uncommitted (acts as RC) | - | X | X | X | X |\n| Read Committed | - | X | X | X | X |\n| Repeatable Read (snapshot) | - | - | - | - | X |\n| Serializable (SSI) | - | - | - | - | - |\n\nNotes: lost update at Read Committed refers to app-computed writes (a single `x = x + n` statement is safe). Repeatable Read here blocks phantoms because of the snapshot, which is stronger than the standard requires."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Name the four SQL isolation levels and what each one prevents.",
+     "a": "From weakest to strongest: **Read Uncommitted** prevents none of the three standard anomalies, so dirty reads are possible. **Read Committed** prevents dirty reads; each statement sees only committed data. **Repeatable Read** also prevents non-repeatable reads: a row you read keeps its value for the transaction. **Serializable** also prevents phantoms and, more fundamentally, guarantees the outcome equals some serial order. Stronger levels cost more waiting or more aborted transactions. Real engines vary: some block phantoms already at Repeatable Read, and the standard grid omits lost updates and write skew."
+    },
+    {
+     "level": "intermediate",
+     "q": "What isolation level does your usual database run at by default, and what bugs does that let through?",
+     "a": "Most often **Read Committed**, which is the default in several widely used engines; MySQL InnoDB defaults to Repeatable Read. I always confirm with the engine's show command because defaults are configurable. At Read Committed the bugs to design against are **lost updates** from read-modify-write code, **non-repeatable reads** and **phantoms** across statements (multi-query reports that do not add up), and **write skew** from check-then-insert logic. I handle them with atomic updates, `SELECT ... FOR UPDATE`, constraints, single-statement aggregates, or by raising the level for the few transactions that need it."
+    },
+    {
+     "level": "senior",
+     "q": "How would you design retry handling for transactions running at Serializable?",
+     "a": "Treat the **whole transaction** as the unit of retry: wrap it in a function that begins, does all reads and writes, and commits, and rerun it from the start on a serialization failure or deadlock error, never just the failed statement. Cap attempts (three to five), add jittered exponential backoff, and log the retry rate as a metric, since a rising rate signals contention. The function must have no side effects outside the database before commit, such as sending emails or calling payment APIs, or those must be idempotent. Keep transactions short so the conflict window is small."
+    }
+   ],
+   "remember": [
+    "Ladder: Read Uncommitted, Read Committed, Repeatable Read, Serializable.",
+    "Grid allows: three anomalies, two, one, none (dirty, non-repeatable, phantom).",
+    "Lost update and write skew sit outside the grid: check your engine.",
+    "Same level name, different engines, different behaviour.",
+    "Stronger levels turn silent anomalies into errors you must retry."
+   ]
+  },
+  "mvcc-snapshot": {
+   "first_principles": "With locking alone, a reader and a writer of the same row must take turns. A ten-minute report would freeze every update to the rows it touched, and every update would freeze the report. On mixed workloads, which are most workloads, that waiting dominated.\n\n**Multi-version concurrency control** (MVCC) removes the conflict between readers and writers by refusing to overwrite. Each update writes a **new version** of the row and leaves the old one in place, stamped with which transaction created and which one replaced it. A reader picks the version that was committed as of its **snapshot**, so it never waits and never sees a half-done change. The costs are storage for old versions, a cleanup process to remove versions nobody can see, and the fact that writers still conflict with writers.",
+   "intuition": "Think of a wiki page with full history. Editors never erase; they save a new revision. A reader who opened the page at 10:00 can keep reading the 10:00 revision, even while editors save new ones at 10:05 and 10:07. A reader arriving at 10:08 sees the 10:07 revision.\n\nTwo rules keep this sane. Two editors cannot both build on the same revision and both be saved silently; one is told to redo their edit on top of the other. And someone has to archive old revisions once no reader still has them open, or the history grows without limit.",
+   "steps": [
+    "**Versions instead of overwrites.** An `UPDATE` creates a new version of the row; a `DELETE` marks the current version as ended. Each version carries the id of the transaction that **created** it and, once replaced, the id of the transaction that **ended** it.",
+    "**Snapshots.** When a transaction (or, at Read Committed, a statement) starts, it records a **snapshot**: which transactions had committed at that moment. In practice: a next-id boundary plus the list of transactions still running.",
+    "**Visibility rule.** A version is visible to a snapshot if its creator had **committed** as of the snapshot, and its ender had **not** (or there is no ender). For each row the reader returns the one visible version. Uncommitted and later work is skipped, so there are no dirty reads.",
+    "**Readers and writers stop blocking.** A plain read only selects among existing versions, so it takes no row lock and never waits for a writer; a writer never waits for plain readers. Locking reads (`FOR UPDATE`) and schema changes still take locks.",
+    "**Writers still conflict.** If two concurrent transactions update the same row, only one new version can follow the old one. The second either waits for the first to finish and then aborts if the first committed (**first updater wins**), or is checked at commit (**first committer wins**). Either way, no lost update.",
+    "**Cleanup.** A version that no running snapshot can see is garbage. Background processes remove it (vacuum, purge). A single long-running transaction keeps an old snapshot alive, so nothing newer than it can be cleaned: tables and indexes **bloat** and scans slow down.",
+    "**Snapshot isolation.** Reading the whole transaction from one snapshot gives **snapshot isolation**: no dirty reads, no non-repeatable reads, no phantoms in what you see, no lost updates. It still allows **write skew**, so it is not fully serializable."
+   ],
+   "examples": [
+    {
+     "title": "Applying the visibility rule",
+     "level": "basic",
+     "problem": "Row X has three versions: v1 = 10 (created by txn 5, ended by txn 9), v2 = 20 (created by 9, ended by 12), v3 = 30 (created by 12, not ended). Transactions 5 and 9 committed; 12 is still running. Snapshot S8 was taken when 8 was the next id; snapshot S13 was taken when 13 was the next id and 12 was still running. What does each snapshot read? What does txn 12 itself read?",
+     "solution": "Rule: visible if the creator committed before the snapshot, and the ender did not.\n\n**S8** (only ids up to 7 count, and they are all committed): v1's creator 5 is visible; its ender 9 is in the future for S8, so v1 is not ended. v2 and v3 were created by 9 and 12, both invisible. Reads **10**.\n\n**S13** (ids up to 12, but 12 was running): v1 ended by 9, which committed and is visible, so v1 is gone. v2 created by 9 (visible), ended by 12, which was **running**, so the end does not count: v2 is visible. v3 created by 12 is uncommitted, so invisible. Reads **20**.\n\n**Txn 12 itself** always sees its own writes: **30**.",
+     "code": {
+      "lang": "python",
+      "src": "versions = [  # (value, created_by, ended_by)\n    (10, 5, 9),\n    (20, 9, 12),\n    (30, 12, None),\n]\ncommitted = {5, 9}\n\ndef visible(txn, snap_next, running, me=None):\n    if txn is None:\n        return False\n    if txn == me:\n        return True\n    return txn < snap_next and txn not in running and txn in committed\n\ndef read(snap_next, running=(), me=None):\n    for value, made, ended in versions:\n        if visible(made, snap_next, running, me) and not visible(ended, snap_next, running, me):\n            return value\n\nprint(\"S8 reads:\", read(8))\nprint(\"S13 reads:\", read(13, running={12}))\nprint(\"txn 12 reads:\", read(13, running={12}, me=12))\n",
+      "output": "S8 reads: 10\nS13 reads: 20\ntxn 12 reads: 30"
+     }
+    },
+    {
+     "title": "What a forgotten transaction costs",
+     "level": "exam",
+     "problem": "A row is updated 500 times a minute. A developer opens a transaction in a console at 09:00, runs one SELECT, and forgets it until 11:00. Cleanup runs every minute. How many versions of that row exist at 11:00, and how many right after the session is closed and cleanup runs? What happens to a scan that reads the row?",
+     "solution": "The 09:00 snapshot can still see the version current at 09:00, and the engine cannot know which of the newer versions other snapshots need beyond that point, so cleanup cannot remove **any** version created after 09:00.\n\nUpdates between 09:00 and 11:00: 120 minutes x 500 = **60,000** new versions. Plus the one visible to the old snapshot: **60,001** versions of a single logical row.\n\nAfter the session closes, the oldest running snapshot is recent, so cleanup removes everything except the current version: **60,000** versions reclaimed, **1** left.\n\nBefore cleanup, any read that has to walk past dead versions (an index lookup landing on old entries, a sequential scan) does up to tens of thousands of times more work for that row. This is why monitoring the age of the **oldest open transaction** is a standard operational check.",
+     "code": {
+      "lang": "python",
+      "src": "per_min, minutes = 500, 120\nnew_versions = per_min * minutes\nkept = new_versions + 1\nprint(\"versions at 11:00:\", kept)\nprint(\"reclaimed after close:\", kept - 1, \"left:\", 1)\n",
+      "output": "versions at 11:00: 60001\nreclaimed after close: 60000 left: 1"
+     }
+    },
+    {
+     "title": "First committer wins, step by step",
+     "level": "tricky",
+     "problem": "X = 100, version v1. Snapshot transactions T1 and T2 both start. T1 sets X = 110 (creating v2) but has not committed. T2 then tries to set X = 120. Describe what happens under first-updater-wins and under first-committer-wins, for both outcomes of T1 (commit or abort).",
+     "solution": "**First updater wins** (lock-and-wait): T2's update finds that v1 already has a pending successor by T1, so T2 **waits** for T1.\n- If T1 **commits**: v1 was replaced by a transaction T2 could not see, so T2 is **aborted** with a serialization error. T2's retry takes a new snapshot that sees 110 and applies its change to that value.\n- If T1 **aborts**: v2 is discarded and T2 proceeds, creating its version from v1: X = **120**.\n\n**First committer wins** (validate at commit): both write private versions without waiting. At commit time each checks whether another committed transaction changed X after its snapshot.\n- If T1 commits first: T2's commit check fails and T2 is **aborted**.\n- If T1 aborts: T2 commits, X = **120**.\n\nEither way, **no lost update**: exactly one of two conflicting writers based on the same snapshot can commit. The first approach makes T2 wait, the second wastes T2's work but never blocks."
+    }
+   ],
+   "exam_angle": "Expect conceptual questions: \"why do readers not block writers under MVCC?\", \"what is a snapshot?\", \"what does MVCC cost?\" (storage and cleanup). Advanced items give version records with creator and ender ids and ask which value a snapshot sees: apply the rule **creator committed before the snapshot, ender not**. Expect \"is snapshot isolation serializable?\" (no: **write skew**), and \"which anomaly does first-committer-wins prevent?\" (**lost update**).\n\nTraps: thinking MVCC means no locks at all (writers still lock or conflict on the same row); thinking old versions disappear at commit (they stay until no snapshot needs them); and forgetting that a transaction sees its **own** uncommitted writes. Have ready: \"MVCC trades storage and cleanup for non-blocking reads.\" ",
+   "practice": [
+    {
+     "q": "Row Y has versions v1 = 'red' (created by txn 3, ended by txn 7) and v2 = 'blue' (created by txn 7, not ended). Txn 7 committed. What do a snapshot taken when the next id was 6 and a snapshot taken when the next id was 8 read?",
+     "hint": "Is txn 7 inside each snapshot?",
+     "solution": "Snapshot with next id **6**: txn 7 is in its future, so v1 is visible and not ended (its ender 7 does not count), and v2 is invisible. Reads **'red'**.\n\nSnapshot with next id **8**: txn 7 committed and counts. v1 is ended by 7, so it is invisible; v2 is created by 7 and visible. Reads **'blue'**."
+    },
+    {
+     "q": "At Read Committed in an MVCC engine, when is the snapshot taken? At Repeatable Read? Give one consequence of the difference.",
+     "hint": "Per statement or per transaction.",
+     "solution": "At **Read Committed**, a new snapshot is taken at the start of **each statement**. At **Repeatable Read**, one snapshot is taken at the **first statement** and reused for the whole transaction. Consequence: at Read Committed two `SELECT`s in one transaction can see different committed data (non-repeatable reads, phantoms); at Repeatable Read they cannot, but the transaction may be aborted if it tries to update a row someone else changed after its snapshot."
+    },
+    {
+     "q": "A table of 1 million rows gets every row updated once per hour. Cleanup keeps up normally. A replica-feeding job holds a snapshot open for 3 hours. Roughly how many dead row versions can accumulate, and what two symptoms would you expect?",
+     "hint": "Every update in those 3 hours leaves one dead version.",
+     "solution": "Each hour adds 1,000,000 new versions, each replacing one that becomes dead. For 3 hours none can be removed: about **3,000,000** dead versions on top of 1,000,000 live ones, roughly **4x** the table's normal size. Symptoms: (1) **storage growth** (table and index bloat that may persist even after cleanup, since space is reused rather than returned), and (2) **slower queries**, because scans and index lookups wade through dead versions."
+    },
+    {
+     "q": "Explain why MVCC alone does not make a database serializable, using the vocabulary of read sets and write sets.",
+     "hint": "What does the conflict check compare?",
+     "solution": "MVCC with first-committer-wins compares only **write sets**: it aborts a transaction whose write set overlaps that of a concurrent committed transaction. Serializability also depends on **read sets**: if T1 read something T2 wrote and T2 read something T1 wrote, the two must be ordered both ways, which is impossible. Plain snapshot isolation never records read sets, so it misses this pattern: **write skew**. Serializable variants of MVCC add read tracking (or locks on reads) to detect it and abort one transaction."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What problem does MVCC solve, in one or two sentences?",
+     "a": "MVCC lets readers and writers work on the same rows at the same time without blocking each other. Instead of overwriting a row, an update creates a new version, and each reader sees the newest version committed as of its **snapshot**, so a long report never waits for writers and writers never wait for it. The cost is that old versions must be kept and later cleaned up, and two writers to the same row still conflict, so one waits or is aborted."
+    },
+    {
+     "level": "intermediate",
+     "q": "Our database's disk usage keeps growing even though row counts are stable. What MVCC-related causes would you look for?",
+     "a": "Dead row versions that cleanup cannot remove. First suspect: a **long-running or idle-in-transaction session** holding an old snapshot, which prevents cleanup of every version newer than it; check the age of the oldest open transaction. Other causes: cleanup configured too lazily for a heavily updated table, a replication slot or standby feedback pinning old snapshots, or long analytic queries on the primary. Once fixed, normal cleanup makes space reusable but usually does not shrink files, so reclaiming disk may need a table rewrite, scheduled carefully because it can lock the table."
+    },
+    {
+     "level": "senior",
+     "q": "Compare lock-based Repeatable Read with MVCC snapshot isolation for a workload of long reports plus frequent small updates.",
+     "a": "With lock-based Repeatable Read, each report holds shared locks on every row it read until commit, so updates to those rows **wait** for minutes and deadlocks rise; reports are perfectly consistent but throughput suffers. With MVCC snapshot isolation, reports read a snapshot and **never block** updates; updates proceed, and reports still see one consistent point in time. The costs move elsewhere: version storage and cleanup pressure while reports run, and serialization failures for transactions that write rows changed after their snapshot. For this workload MVCC is usually the better fit, provided reports are bounded in duration or moved to a replica."
+    }
+   ],
+   "remember": [
+    "MVCC: updates make new versions; readers pick the version their snapshot can see.",
+    "Visible = creator committed before my snapshot and ender did not.",
+    "Readers and writers do not block; writers on the same row still conflict.",
+    "Old versions need cleanup; one long transaction blocks it and bloats tables.",
+    "Snapshot isolation prevents lost updates but not write skew."
+   ]
+  },
+  "schedules-serializable": {
+   "first_principles": "A database could make concurrency trivially safe by running one transaction at a time. That is a **serial schedule**, and it is always correct. It is also slow: while one transaction waits for a disk read or a network round trip, the CPU and every other user sit idle. Interleaving operations from many transactions keeps the hardware busy and response times short.\n\nThe price of interleaving is that some mixes produce results no one-at-a-time run could produce. So we need a precise test that separates the good interleavings from the bad ones without listing every possibility. **Serializability** is that test: an interleaving is acceptable when it is **equivalent** to some serial schedule. This one idea turns 'is concurrency safe?' into a question we can reason about, and the next chapter's precedence graph turns it into an algorithm.",
+   "intuition": "Think of two cooks sharing one kitchen. Each follows their own recipe in order, but their steps are interleaved: cook 1 chops, cook 2 boils water, cook 1 fries. If they never touch the same pan, every interleaving gives the same two dishes as cooking one after the other. Trouble only appears when both reach for the **same pan**, and only for the order in which they reach for it.\n\nThat is the core picture: only operations on the **same item** where at least one is a **write** have an order that matters. Every other pair of steps can be slid past each other freely. If you can slide the steps apart into two clean blocks, the kitchen behaved as if the cooks took turns.",
+   "steps": [
+    "**Operations and notation.** Model a transaction as a sequence of reads and writes on items: `R1(A)` is T1 reading A, `W2(B)` is T2 writing B. A **schedule** is one merged sequence of all operations that keeps each transaction's own order.",
+    "**Serial schedules.** A serial schedule runs whole transactions back to back. With n transactions there are **n!** serial orders: 2 for two transactions, 6 for three. Each is correct by assumption, and they may give different results; any of them is acceptable.",
+    "**Equivalence.** An interleaved schedule is acceptable if it is **equivalent** to a serial one. Equal final values are not enough, because they can match by coincidence. The robust notion compares **which values each read sees** and **who writes last**, so equivalence holds for all starting data.",
+    "**Conflicts.** Two operations **conflict** if they belong to different transactions, touch the same item, and at least one is a write: R-W, W-R or W-W. Two reads never conflict, and operations on different items never conflict. Swapping two adjacent non-conflicting operations cannot change any read or the final state.",
+    "**The swap test.** Keep swapping adjacent non-conflicting operations. If you can reach a serial schedule, the original is **conflict serializable** and therefore correct. If a pair of conflicts forces T1 before T2 and also T2 before T1, no swaps can separate them: not conflict serializable.",
+    "**From test to guarantee.** Serializable isolation promises that every schedule the engine allows is equivalent to some serial order. Engines do not test finished schedules; they prevent bad ones as they happen, with locks (two-phase locking) or with snapshot validation that aborts a transaction that would close a cycle."
+   ],
+   "examples": [
+    {
+     "title": "Transfer and interest: good and bad interleavings",
+     "level": "basic",
+     "problem": "A = 1000, B = 2000. T1 transfers 50 from A to B: R(A) W(A - 50) R(B) W(B + 50). T2 adds 10% interest to both: R(A) W(A x 1.1) R(B) W(B x 1.1). Compute the two serial results, then S1 = R1(A) W1(A) R2(A) W2(A) R1(B) W1(B) R2(B) W2(B) and S2 = R1(A) W1(A) R2(A) W2(A) R2(B) W2(B) R1(B) W1(B).",
+     "solution": "**T1 then T2**: A = 950, B = 2050, then interest: A = **1045**, B = **2255**; total 3300.\n\n**T2 then T1**: A = 1100, B = 2200, then transfer: A = **1050**, B = **2250**; total 3300.\n\n**S1**: T1 does A (950), T2 does A (1045), T1 does B (2050), T2 does B (2255). Result **1045 / 2255**, identical to T1 then T2. On each item T1 acts before T2, so it is serializable.\n\n**S2**: T1 does A (950), T2 does A (1045), T2 does B (2200), T1 does B (2250). Result **1045 / 2250**, total **3295**. Neither serial result matches, and 5 units of money have vanished. On A, T1 went first; on B, T2 went first: no single order explains both.",
+     "code": {
+      "lang": "python",
+      "src": "def run(sched):\n    db = {\"A\": 1000, \"B\": 2000}\n    reg = {}\n    f = {\"T1\": {\"A\": lambda v: v - 50, \"B\": lambda v: v + 50},\n         \"T2\": {\"A\": lambda v: v * 11 // 10, \"B\": lambda v: v * 11 // 10}}\n    for t, op, x in sched:\n        if op == \"R\":\n            reg[(t, x)] = db[x]\n        else:\n            db[x] = f[t][x](reg[(t, x)])\n    return db[\"A\"], db[\"B\"], db[\"A\"] + db[\"B\"]\n\ndef ops(t, x):\n    return [(t, \"R\", x), (t, \"W\", x)]\n\nprint(\"T1 then T2:\", run(ops(\"T1\", \"A\") + ops(\"T1\", \"B\") + ops(\"T2\", \"A\") + ops(\"T2\", \"B\")))\nprint(\"T2 then T1:\", run(ops(\"T2\", \"A\") + ops(\"T2\", \"B\") + ops(\"T1\", \"A\") + ops(\"T1\", \"B\")))\nprint(\"S1:\", run(ops(\"T1\", \"A\") + ops(\"T2\", \"A\") + ops(\"T1\", \"B\") + ops(\"T2\", \"B\")))\nprint(\"S2:\", run(ops(\"T1\", \"A\") + ops(\"T2\", \"A\") + ops(\"T2\", \"B\") + ops(\"T1\", \"B\")))\n",
+      "output": "T1 then T2: (1045, 2255, 3300)\nT2 then T1: (1050, 2250, 3300)\nS1: (1045, 2255, 3300)\nS2: (1045, 2250, 3295)"
+     }
+    },
+    {
+     "title": "Swap your way to a serial schedule",
+     "level": "exam",
+     "problem": "Is S = R1(A) W1(A) R2(A) R1(B) W2(A) W1(B) conflict serializable? Use the swap method, then confirm by listing every conflicting pair.",
+     "solution": "Goal: move T1's B operations left, past T2's A operations. Operations on different items never conflict.\n\n1. Swap `R2(A)` and `R1(B)` (different items): R1(A) W1(A) **R1(B) R2(A)** W2(A) W1(B)\n2. Swap `W2(A)` and `W1(B)`: R1(A) W1(A) R1(B) R2(A) **W1(B) W2(A)**\n3. Swap `R2(A)` and `W1(B)`: R1(A) W1(A) R1(B) **W1(B) R2(A)** W2(A)\n\nResult: R1(A) W1(A) R1(B) W1(B) R2(A) W2(A), the serial schedule **T1 then T2**. So S is conflict serializable.\n\nCheck with conflicts (same item, different transactions, at least one write): only item A is shared. Pairs: R1(A)-W2(A), W1(A)-R2(A), W1(A)-W2(A). Every one has T1 first, so every conflict points **T1 to T2**, with none pointing back: consistent with T1 then T2.",
+     "code": {
+      "lang": "python",
+      "src": "from itertools import permutations\n\ndef parse(s):\n    return [(o[0], o[1], o[3]) for o in s.split()]          # (\"R\", \"1\", \"A\")\n\ndef view(ops):\n    last, reads, count = {}, [], {}\n    for op, t, x in ops:\n        if op == \"R\":\n            k = (t, x, count.get((t, x), 0)); count[(t, x)] = k[2] + 1\n            reads.append((k, last.get(x, \"init\")))\n        else:\n            last[x] = t\n    return sorted(reads), last\n\ndef conflict_edges(ops):\n    return sorted({(t, u) for i, (a, t, x) in enumerate(ops) for b, u, y in ops[i + 1:]\n                   if x == y and t != u and \"W\" in (a, b)})\n\ns = \"R1(A) W1(A) R2(A) R1(B) W2(A) W1(B)\"\nprint(\"conflict edges:\", conflict_edges(parse(s)))\nserial = \"R1(A) W1(A) R1(B) W1(B) R2(A) W2(A)\"\nprint(\"same view as T1 then T2:\", view(parse(s)) == view(parse(serial)))\n",
+      "output": "conflict edges: [('1', '2')]\nsame view as T1 then T2: True"
+     }
+    },
+    {
+     "title": "Equal by coincidence",
+     "level": "tricky",
+     "problem": "A starts at 0. T1 sets A = A + 5; T2 sets A = A x 3. The schedule is R1(A) R2(A) W2(A) W1(A). Compare its final value with both serial orders, then repeat with A = 1. Is the schedule serializable?",
+     "solution": "With **A = 0**:\n- T1 then T2: (0 + 5) x 3 = **15**.\n- T2 then T1: 0 x 3 + 5 = **5**.\n- Schedule: both read 0; T2 writes 0; T1 writes 0 + 5 = **5**. It matches T2 then T1!\n\nWith **A = 1**:\n- T1 then T2: 6 x 3 = **18**. T2 then T1: 3 + 5 = **8**.\n- Schedule: both read 1; T2 writes 3; T1 writes 1 + 5 = **6**. Matches neither.\n\nThe match at 0 was a coincidence of the data (multiplying 0 by 3 changes nothing). Structurally, T1 read the **initial** A, while in 'T2 then T1' it would read **T2's** value: the reads differ, so the schedule is not equivalent to either serial order and is **not serializable**. This is why equivalence is defined by reads-from and final writes, never by trying one set of numbers."
+    }
+   ],
+   "exam_angle": "Typical items: define schedule, serial schedule and serializable schedule; given a schedule with starting values, compute the result and say whether it matches a serial order; list the conflicting pairs; apply the swap method; count schedules (n! serial orders; (sum of operations)! divided by the product of each transaction's operations factorial for all interleavings).\n\nThe traps: treating \"serializable\" as \"serial\" (concurrency is allowed); assuming only one serial order is correct; and deciding serializability by plugging in one set of numbers, which can match by coincidence. Have ready the conflict rule: **same item, different transactions, at least one write**, and that two reads never conflict.",
+   "practice": [
+    {
+     "q": "How many serial schedules exist for 4 transactions? How many interleavings exist for 3 transactions with 2 operations each?",
+     "hint": "Orderings of whole transactions; then arrange 6 operations with each transaction's order fixed.",
+     "solution": "Serial schedules: 4! = **24**.\n\nInterleavings: 6 operations, each transaction's 2 in fixed order: 6! / (2! x 2! x 2!) = 720 / 8 = **90**. Only 3! = 6 of them are serial."
+    },
+    {
+     "q": "List every conflicting pair in R1(X) R2(X) W2(Y) W1(X) R2(Y) R1(Y), with the order it implies.",
+     "hint": "Same item, different transactions, at least one write.",
+     "solution": "On X: R1(X)-R2(X) is two reads, **no conflict**. R2(X)-W1(X) conflicts: **T2 before T1**.\nOn Y: W2(Y)-R1(Y) conflicts: **T2 before T1**. (R2(Y) and W2(Y) are the same transaction, so they cannot conflict.)\n\nAll conflicts point T2 to T1, so the schedule is conflict serializable as **T2 then T1**."
+    },
+    {
+     "q": "Apply the swap method to R1(A) R2(A) W1(A) W2(A). Can you reach a serial schedule?",
+     "hint": "Look for two conflicts that point in opposite directions.",
+     "solution": "Conflicts: R1(A)-W2(A) forces **T1 before T2**; R2(A)-W1(A) forces **T2 before T1**; W1(A)-W2(A) forces T1 before T2. To make T1 serial-first, W1(A) must move left of R2(A), but they conflict, so they cannot be swapped. To make T2 first, W2(A) must move left of W1(A) and R1(A), which also conflict. **No serial schedule is reachable**: this is the lost update, and it is not conflict serializable."
+    },
+    {
+     "q": "With A = 1000 and B = 2000 and the transfer (T1) and interest (T2) transactions from the basic example, compute the result of R2(A) W2(A) R1(A) W1(A) R1(B) W1(B) R2(B) W2(B). Is it serializable?",
+     "hint": "Track which transaction acts first on each item.",
+     "solution": "On A, T2 acts first: 1000 x 1.1 = 1100, then T1: 1100 - 50 = **1050**. On B, T1 acts first: 2000 + 50 = 2050, then T2: 2050 x 1.1 = **2255**. Result 1050 / 2255, total **3305**. Serial results are 1045 / 2255 and 1050 / 2250 (total 3300 each). This matches neither and creates 5 units of money: on A T2 went first, on B T1 went first, so it is **not serializable**."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What does it mean for a schedule of transactions to be serializable?",
+     "a": "A schedule, the actual interleaving of operations from several transactions, is serializable if its effect is equivalent to running those transactions one after another in **some** order: every read sees the same value it would in that serial run, and the final state is the same. It does not mean the transactions really ran one at a time; they can overlap heavily. Nor does it pick a particular order, just that one exists. For two transactions both adding to a balance of 100, any correct interleaving must give 130, and the interleaving that gives 120 is not serializable."
+    },
+    {
+     "level": "intermediate",
+     "q": "Which pairs of operations conflict, and why does that definition matter?",
+     "a": "Two operations conflict when they come from **different transactions**, touch the **same item**, and **at least one is a write**: read-write, write-read or write-write. Their relative order changes either what a read sees or what value remains, so it must be respected. Two reads, or operations on different items, can be reordered freely without changing anything. That gives a practical test: if you can reorder non-conflicting operations until the schedule becomes serial, it is serializable. Equivalently, draw an edge for each conflict and check the graph for cycles, which is how lock-based and validation-based engines reason about safety."
+    },
+    {
+     "level": "senior",
+     "q": "Why is checking only the final values a poor way to test whether a concurrent execution was correct?",
+     "a": "Because values can coincide. A schedule may produce the same numbers as a serial order for particular data, for example when one transaction multiplies a zero, and different numbers for other data. Correctness must hold for **every** starting state, so equivalence is defined structurally: same reads-from relationships and same final writers, or the stronger same order of conflicting operations. In testing practice, the same lesson applies: a concurrency test that passes once with friendly data proves little. I prefer deterministic interleaving tests that pause transactions at chosen points, plus invariants checked after every run, such as totals that must be conserved."
+    }
+   ],
+   "remember": [
+    "Schedule: an interleaving that keeps each transaction's own order.",
+    "Serializable: equivalent to some serial order, not run serially.",
+    "Conflict: different transactions, same item, at least one write.",
+    "Swap non-conflicting neighbours; reaching a serial order proves serializability.",
+    "Equivalence is about reads and final writes, never one lucky set of numbers."
+   ]
+  },
+  "view-serializability": {
+   "first_principles": "Conflict serializability is easy to test, but it is a **sufficient** condition, not the exact one. It treats every write-write pair as an ordering constraint, even when the written value is overwritten before anyone reads it. Some schedules are therefore rejected although every transaction reads exactly what it would in a serial run and the final state is right.\n\n**View serializability** is the definition that asks only what matters to an observer: what each read sees, and what is left at the end. It accepts every correct schedule of this read-write model, including those with **blind writes** (writes not preceded by a read of the same item by that transaction). The cost of that precision is that testing it is **NP-complete**, so it is a yardstick for theory, not something engines enforce.",
+   "intuition": "Imagine a noticeboard that people read and pin notes on. Someone who pins a note that is covered by another note before anyone looks at it has had no visible effect at all. A strict inspector (conflict serializability) still insists on knowing the order of every pinning. A practical inspector (view serializability) only checks two things: did each reader see the note they would have seen in some one-at-a-time order, and is the final note on the board the right one?\n\nCovered-up notes are the blind writes, and they are exactly where the two inspectors disagree.",
+   "steps": [
+    "**Initial reads.** For each item, note which transactions read its **initial** value (before any write in the schedule). A view-equivalent serial schedule must have the same transactions reading the initial value.",
+    "**Reads-from.** For every other read, note **which transaction wrote** the value it saw, for example 'T3 reads A from T2'. The serial schedule must reproduce every reads-from pair exactly, so each reader sees the same writer's value.",
+    "**Final writes.** For each item, note which transaction wrote it **last**. The serial schedule must have the same final writer for every item, so the database is left in exactly the same state.",
+    "**The definition.** A schedule is **view serializable** if some serial order matches all three. Try candidate orders: constraints from reads-from usually narrow them quickly (if T3 reads from T2, then T2 comes before T3 with no other writer of that item between them).",
+    "**Relation to conflict serializability.** Every conflict-serializable schedule is view serializable. A view-serializable schedule that is not conflict serializable must contain a **blind write**, because only an unread, overwritten write can make a write-write conflict harmless.",
+    "**Why engines ignore it.** Deciding view serializability is **NP-complete**: in general you may have to try exponentially many serial orders. Conflict serializability needs only a cycle check in a graph, and locks enforce it on the fly. Engines give up the extra schedules for a cheap, safe rule."
+   ],
+   "examples": [
+    {
+     "title": "A blind write that does not matter",
+     "level": "basic",
+     "problem": "S = R2(A) W1(A) W2(A) W3(A). Is S view serializable? Is it conflict serializable?",
+     "solution": "**Collect the view facts of S.**\n- Initial reads: T2 reads the initial A.\n- Reads-from: none other.\n- Final write of A: **T3**.\n\n**Find a matching serial order.** T2 must read the initial A, so T2 must come before T1 (T1 writes A). T3 must write last. The order **T2, T1, T3** gives: T2 reads initial A, T1 and T2 write, T3 writes last. All three conditions match, so S is **view serializable**.\n\n**Conflict check.** R2(A) before W1(A): edge **T2 to T1**. W1(A) before W2(A): edge **T1 to T2**. A cycle between T1 and T2, so S is **not conflict serializable**.\n\nThe reason: W1(A) is a **blind write** that is overwritten before any read, so its order relative to T2 has no visible effect.",
+     "code": {
+      "lang": "python",
+      "src": "from itertools import permutations\n\ndef parse(s):\n    return [(o[0], o[1], o[3]) for o in s.split()]          # (\"R\", \"1\", \"A\")\n\ndef view(ops):\n    last, reads, count = {}, [], {}\n    for op, t, x in ops:\n        if op == \"R\":\n            k = (t, x, count.get((t, x), 0)); count[(t, x)] = k[2] + 1\n            reads.append((k, last.get(x, \"init\")))\n        else:\n            last[x] = t\n    return sorted(reads), last\n\ndef conflict_edges(ops):\n    return sorted({(t, u) for i, (a, t, x) in enumerate(ops) for b, u, y in ops[i + 1:]\n                   if x == y and t != u and \"W\" in (a, b)})\n\ns = parse(\"R2(A) W1(A) W2(A) W3(A)\")\ndef serial(order):\n    return [o for t in order for o in s if o[1] == t]\nmatches = [\"\".join(p) for p in permutations(\"123\") if view(serial(p)) == view(s)]\nprint(\"view-equivalent serial orders:\", matches)\nprint(\"conflict edges:\", conflict_edges(s))\n",
+      "output": "view-equivalent serial orders: ['213']\nconflict edges: [('1', '2'), ('1', '3'), ('2', '1'), ('2', '3')]"
+     }
+    },
+    {
+     "title": "Reads-from pins the order",
+     "level": "exam",
+     "problem": "S = R1(A) W2(A) R3(A) W1(A) W3(A). Find a view-equivalent serial schedule if one exists, and state whether S is conflict serializable.",
+     "solution": "**View facts of S.**\n- T1 reads the **initial** A.\n- T3 reads A **from T2** (T2's write is the last one before R3(A)).\n- Final writer of A: **T3**.\n\n**Constraints on a serial order.**\n- T1 reads initial A, so T1 comes before T2 and T3 (both write A).\n- T3 reads from T2 with no other write between: T2 must come directly before T3 among writers of A, so T1 cannot sit between T2 and T3.\n- T3 writes last.\n\nOnly **T1, T2, T3** satisfies all of them. Check: T1 reads initial, T3 reads T2's value, T3 writes last. **View serializable.**\n\n**Conflicts.** R1(A) before W2(A): T1 to T2. W2(A) before W1(A): **T2 to T1**. Cycle, so **not conflict serializable**. Again the culprit is a blind write: T2 writes A without reading it.",
+     "code": {
+      "lang": "python",
+      "src": "from itertools import permutations\n\ndef parse(s):\n    return [(o[0], o[1], o[3]) for o in s.split()]          # (\"R\", \"1\", \"A\")\n\ndef view(ops):\n    last, reads, count = {}, [], {}\n    for op, t, x in ops:\n        if op == \"R\":\n            k = (t, x, count.get((t, x), 0)); count[(t, x)] = k[2] + 1\n            reads.append((k, last.get(x, \"init\")))\n        else:\n            last[x] = t\n    return sorted(reads), last\n\ndef conflict_edges(ops):\n    return sorted({(t, u) for i, (a, t, x) in enumerate(ops) for b, u, y in ops[i + 1:]\n                   if x == y and t != u and \"W\" in (a, b)})\n\ns = parse(\"R1(A) W2(A) R3(A) W1(A) W3(A)\")\nprint(\"view of S:\", view(s))\nfor p in permutations(\"123\"):\n    order = [o for t in p for o in s if o[1] == t]\n    print(\"\".join(p), \"match\" if view(order) == view(s) else \"-\")\nprint(\"conflict edges:\", conflict_edges(s))\n",
+      "output": "view of S: ([(('1', 'A', 0), 'init'), (('3', 'A', 0), '2')], {'A': '3'})\n123 match\n132 -\n213 -\n231 -\n312 -\n321 -\nconflict edges: [('1', '2'), ('1', '3'), ('2', '1'), ('2', '3'), ('3', '1')]"
+     }
+    },
+    {
+     "title": "Blind writes are necessary, not sufficient",
+     "level": "tricky",
+     "problem": "S = R1(A) R2(B) W1(B) W2(A) W3(A) W3(B). T3 blindly writes both items last. Is S view serializable?",
+     "solution": "**View facts of S.** T1 reads initial A. T2 reads initial B. Final writer of A and of B: T3.\n\n**Try orders.** T3 must be last (final writes). That leaves T1 T2 T3 and T2 T1 T3.\n- **T1, T2, T3**: T2 reads B after T1 wrote B, so T2 reads B **from T1**, not the initial B. Fails.\n- **T2, T1, T3**: T1 reads A after T2 wrote A, so T1 reads A **from T2**, not the initial A. Fails.\n\nNo order works: **not view serializable**. T3's blind writes hide the final values of T1's and T2's writes, but they cannot hide what T1 and T2 **read**: each read the other's item before the other wrote it, which needs T1 before T2 and T2 before T1 at once.\n\nSo a blind write is required for the gap between view and conflict serializability, but its presence does not guarantee view serializability.",
+     "code": {
+      "lang": "python",
+      "src": "from itertools import permutations\n\ndef parse(s):\n    return [(o[0], o[1], o[3]) for o in s.split()]          # (\"R\", \"1\", \"A\")\n\ndef view(ops):\n    last, reads, count = {}, [], {}\n    for op, t, x in ops:\n        if op == \"R\":\n            k = (t, x, count.get((t, x), 0)); count[(t, x)] = k[2] + 1\n            reads.append((k, last.get(x, \"init\")))\n        else:\n            last[x] = t\n    return sorted(reads), last\n\ndef conflict_edges(ops):\n    return sorted({(t, u) for i, (a, t, x) in enumerate(ops) for b, u, y in ops[i + 1:]\n                   if x == y and t != u and \"W\" in (a, b)})\n\ns = parse(\"R1(A) R2(B) W1(B) W2(A) W3(A) W3(B)\")\nfor p in permutations(\"123\"):\n    order = [o for t in p for o in s if o[1] == t]\n    print(\"\".join(p), \"match\" if view(order) == view(s) else \"-\")\n",
+      "output": "123 -\n132 -\n213 -\n231 -\n312 -\n321 -"
+     }
+    }
+   ],
+   "exam_angle": "Exam questions give a schedule (often with three transactions and one item) and ask whether it is view serializable, conflict serializable, both or neither, with the equivalent serial order. The method is mechanical: list initial reads, reads-from pairs and final writers, then find an order that matches. Short-answer items ask for the definition's three conditions, the inclusion \"conflict serializable implies view serializable\", and why engines use the conflict test (view testing is **NP-complete**).\n\nThe trap: assuming that a cycle in the conflict graph means \"not serializable\" in the view sense. If the schedule has a **blind write**, check the view conditions before answering. The other trap is forgetting the final-write condition and accepting an order that leaves the wrong last value.",
+   "practice": [
+    {
+     "q": "State the three conditions for a schedule S to be view equivalent to a serial schedule S'.",
+     "hint": "Initial reads, reads-from, final writes.",
+     "solution": "1. **Initial reads**: if a transaction reads the initial value of an item in S, it reads the initial value of that item in S'.\n2. **Reads-from**: if Tj reads an item's value written by Ti in S, it reads the value written by Ti in S'.\n3. **Final writes**: for each item, the transaction performing the last write is the same in S and S'."
+    },
+    {
+     "q": "Is R1(A) W2(A) W1(A) view serializable? Is it conflict serializable?",
+     "hint": "Who must write last, and who must read the initial value?",
+     "solution": "View facts: T1 reads initial A; final writer is **T1**. Serial T1 T2: T1 reads initial, but final writer is T2. Fails. Serial T2 T1: final writer T1, but T1 reads A **from T2**. Fails. **Not view serializable.** Conflicts: R1(A)-W2(A) gives T1 to T2; W2(A)-W1(A) gives T2 to T1: a cycle, so **not conflict serializable** either. T2's write is blind, but it is not overwritten by a later blind write, so nothing hides it."
+    },
+    {
+     "q": "Give a one-sentence reason why every conflict-serializable schedule is also view serializable.",
+     "hint": "Swaps of non-conflicting operations keep reads and final writes.",
+     "solution": "Swapping adjacent non-conflicting operations never changes which write a read sees or which write is last, so the serial schedule reached by swaps has the same initial reads, reads-from pairs and final writes: it is **view equivalent**."
+    },
+    {
+     "q": "S = R2(B) W1(A) R2(A) W2(A) W3(A) R4(A). Nobody writes B. Find every view-equivalent serial order of T1 to T4.",
+     "hint": "T2 reads A from T1; T4 reads A from T3; T3 is the last writer.",
+     "solution": "View facts of S: T2 reads the **initial** B (no one writes B, so this holds in any order); T2 reads A **from T1**; T4 reads A **from T3**; the final writer of A is **T3**.\n\nConstraints: T1 must come before T2 with no other writer of A between them; T3 must come after T2 (T2's write cannot follow T3's, since T3 is the final writer); T4 must come after T3 with no writer between.\n\nThe writers must be ordered **T1, T2, T3**, and T4 must follow T3. The only order is **T1, T2, T3, T4**. S differs from it only by moving R2(B) earlier, which conflicts with nothing."
+    }
+   ],
+   "interview": [
+    {
+     "level": "intermediate",
+     "q": "What's the difference between conflict serializability and view serializability?",
+     "a": "Both define when an interleaved schedule is equivalent to a serial one. **Conflict** serializability requires that every pair of conflicting operations, same item, different transactions, at least one write, keeps an order consistent with some serial schedule; you check it with a precedence graph and a cycle test. **View** serializability only requires the same initial reads, the same reads-from pairs and the same final writers. It accepts more schedules, specifically some with **blind writes** that are overwritten unseen. The trade-off is cost: view testing is NP-complete, so engines enforce the conflict form."
+    },
+    {
+     "level": "senior",
+     "q": "If view serializability accepts more correct schedules, why don't databases use it to get more concurrency?",
+     "a": "Three reasons. First, **cost**: deciding view serializability is NP-complete, while conflict serializability is a cycle check, cheap enough to enforce incrementally with locks or validation. Second, **online use**: an engine must decide as operations arrive, without knowing future operations, and the extra schedules view serializability admits depend on later blind writes overwriting earlier ones. Third, the **gain is small**: extra schedules need blind writes, which are rare in real transactions, since most writes depend on reads. So engines take the simpler sufficient condition and accept rejecting a few correct schedules."
+    },
+    {
+     "level": "basic",
+     "q": "What is a blind write, and why does it matter in serializability theory?",
+     "a": "A blind write is a write to an item by a transaction that did not read that item first, such as `UPDATE t SET status = 'closed'` with no prior read of status. It matters because it is the only way a schedule can be view serializable but not conflict serializable: if a blind write is overwritten by another write before anyone reads it, its order relative to other writes has no visible effect, so a write-write conflict that forms a cycle can be harmless. Without blind writes, the two notions accept exactly the same schedules."
+    }
+   ],
+   "remember": [
+    "View equivalence: same initial reads, same reads-from, same final writers.",
+    "Conflict serializable implies view serializable, not the reverse.",
+    "The extra view-serializable schedules always contain blind writes.",
+    "Testing view serializability is NP-complete, so engines enforce the conflict form.",
+    "A conflict-graph cycle with blind writes present: check the view conditions before answering."
+   ]
+  },
+  "cap-eventual-consistency": {
+   "first_principles": "On one server, isolation is about transactions overlapping in time. Once data is **replicated** across machines, for durability, for read capacity, or to be near users on other continents, there is a second question: do all copies agree at every moment? Keeping them in agreement means every write must reach other replicas before it is acknowledged, which costs **latency**, and fails entirely when the network between them breaks.\n\nThe **CAP theorem** (conjectured in 2000, proved in 2002) states the hard edge: during a network **partition**, a replicated store must either refuse some requests to stay consistent, or answer them and risk returning stale or conflicting data. **Eventual consistency** is the promise systems make when they choose to keep answering: copies may disagree for a while, but they will converge once writes stop and messages get through.",
+   "intuition": "Picture two branch offices of a bank that share one ledger by phone. When the phone line goes down, a customer walks into branch 2 and asks for their balance. Branch 2 has two honest choices: say \"sorry, I cannot confirm your latest balance until the line is back\" (consistent, not available), or say \"here is the balance as of the last call\" (available, maybe stale). There is no third choice that is both always answered and always current.\n\nWhen the line is back, the branches swap notes and agree again; how they settle conflicting notes (last one wins, or merge both) is the eventual-consistency design.",
+   "steps": [
+    "**Define the three letters precisely.** **C**onsistency here means **linearizability**: every read returns the latest completed write, as if there were a single copy. **A**vailability: every request to a non-failed node gets a non-error response. **P**artition tolerance: the system keeps operating when messages between nodes are lost.",
+    "**Accept that P happens.** Cables are cut, switches fail, cloud zones lose contact. A distributed system cannot opt out of partitions, so 'pick two of three' really means: **when a partition happens, give up C or give up A**.",
+    "**CP behaviour.** A node that cannot reach a majority (or the leader) refuses reads and writes, or makes them wait. Clients see errors or timeouts, but never stale data. Fits ledgers, lock services and leader election.",
+    "**AP behaviour.** Every reachable node keeps serving. Reads may be stale, and two sides may accept conflicting writes. Fits carts, feeds, presence and counters where a brief disagreement is acceptable and downtime is not.",
+    "**Eventual consistency and conflicts.** After the partition heals, replicas exchange updates and **converge** if writes stop. Concurrent writes must be reconciled: **last-writer-wins** by timestamp (simple, but drops one write), application **merge** (a cart takes the union of items), or data types designed to merge automatically (CRDTs).",
+    "**Tune per request with quorums.** With N copies, a write waits for W acknowledgements and a read asks R replicas. If **R + W > N**, every read set overlaps every write set, so a read can find the latest value. Lower R or W gives faster, more available, possibly stale operations.",
+    "**Remember latency (PACELC).** Even with no partition, waiting for replicas costs time. PACELC: if Partition, choose A or C; Else, choose Latency or Consistency. Many systems relax consistency for speed every day, not only during failures."
+   ],
+   "examples": [
+    {
+     "title": "A partition, two choices",
+     "level": "basic",
+     "problem": "A profile is stored on replicas R1 and R2, both holding 'city = Pune'. The link between them breaks. A user updates the city to 'Lyon' through R1. Another user then reads the profile through R2. Trace the CP and AP behaviours, then what happens when the link heals.",
+     "solution": "**Write at R1.** In a **CP** design R1 must confirm the write with R2 (or a majority) before acknowledging. R2 is unreachable, so the write is **refused or blocks**. In an **AP** design R1 accepts it: R1 has 'Lyon', R2 still 'Pune'.\n\n**Read at R2.**\n- CP: R2 cannot confirm it has the latest data, so it returns an **error** (or waits). No stale data, no answer.\n- AP: R2 answers **'Pune'**, which is stale.\n\n**Heal.** AP: R1 sends its update, R2 applies it, both hold **'Lyon'**: eventual consistency. CP: the client retries the write, which now succeeds on both.\n\nThe difference is only visible **during** the partition; outside it, both designs return 'Lyon' after the write.",
+     "code": {
+      "lang": "python",
+      "src": "def scenario(mode):\n    r1, r2 = {\"city\": \"Pune\"}, {\"city\": \"Pune\"}\n    link_up = False\n    if mode == \"CP\" and not link_up:\n        write = \"refused (cannot reach R2)\"\n    else:\n        r1[\"city\"] = \"Lyon\"; write = \"accepted on R1\"\n    read = \"error: not sure it is current\" if mode == \"CP\" and not link_up else r2[\"city\"]\n    link_up = True\n    if mode == \"CP\":\n        r1[\"city\"] = r2[\"city\"] = \"Lyon\"        # client retries after healing\n    else:\n        r2.update(r1)                           # replicas exchange updates\n    return write, read, r2[\"city\"]\n\nfor mode in (\"CP\", \"AP\"):\n    w, r, after = scenario(mode)\n    print(f\"{mode}: write {w}; read at R2: {r}; after heal: {after}\")\n",
+      "output": "CP: write refused (cannot reach R2); read at R2: error: not sure it is current; after heal: Lyon\nAP: write accepted on R1; read at R2: Pune; after heal: Lyon"
+     }
+    },
+    {
+     "title": "Quorum arithmetic",
+     "level": "exam",
+     "problem": "A store keeps N = 3 copies of each key. For (W, R) = (2, 2), (1, 1) and (3, 1): does every read quorum overlap every write quorum? How many replica failures can writes survive, and how many can reads survive?",
+     "solution": "Overlap is guaranteed exactly when **R + W > N**: then a read set and a write set cannot fit into N nodes without sharing one.\n\n| W | R | R + W > 3? | Overlap | Writes survive | Reads survive |\n|---|---|---|---|---|---|\n| 2 | 2 | 4 > 3 yes | always | 3 - 2 = **1** failure | 3 - 2 = **1** failure |\n| 1 | 1 | 2 > 3 no | not always: stale reads possible | **2** failures | **2** failures |\n| 3 | 1 | 4 > 3 yes | always | **0** failures | **2** failures |\n\nThe code checks overlap by brute force: of the 3 x 3 = 9 combinations of a 2-node write set and a 2-node read set, all 9 share a node; with W = R = 1, only 3 of 9 do. Trade-off: (3, 1) gives cheap, highly available reads but any single failure blocks writes; (1, 1) is fast and available but may return stale values; (2, 2) balances both.",
+     "code": {
+      "lang": "python",
+      "src": "from itertools import combinations\nnodes = [\"n1\", \"n2\", \"n3\"]\nfor w, r in [(2, 2), (1, 1), (3, 1)]:\n    pairs = [(set(ws), set(rs)) for ws in combinations(nodes, w) for rs in combinations(nodes, r)]\n    overlap = sum(1 for ws, rs in pairs if ws & rs)\n    print(f\"W={w} R={r}: overlap {overlap}/{len(pairs)}; writes survive {3 - w}, reads survive {3 - r}\")\n",
+      "output": "W=2 R=2: overlap 9/9; writes survive 1, reads survive 1\nW=1 R=1: overlap 3/9; writes survive 2, reads survive 2\nW=3 R=1: overlap 3/3; writes survive 0, reads survive 2"
+     }
+    },
+    {
+     "title": "Last-writer-wins loses a cart item",
+     "level": "tricky",
+     "problem": "During a partition, a shopper's cart {book} is updated on two replicas: on R1 they add 'pen' at time 10; on R2 they add 'lamp' at time 12. After healing, compare last-writer-wins on the whole cart with a merge that takes the union of items. Then explain what goes wrong with the union if, on R2, the shopper had also removed 'book'.",
+     "solution": "**Last-writer-wins**: the later timestamp (12, from R2) wins the whole value: cart = **{book, lamp}**. The pen, added successfully from the user's point of view, is **silently lost**. (Clock skew makes it worse: if R2's clock ran fast, an earlier action could win.)\n\n**Union merge**: {book, pen} union {book, lamp} = **{book, lamp, pen}**. Both additions survive.\n\n**Remove plus union**: R1 has {book, pen}, R2 has {lamp} (book removed). Union gives {book, lamp, pen}: the removed **book comes back**. A plain set union cannot tell \"never added on this side\" from \"deleted\". Fixes record removals explicitly (tombstones, or an observed-remove set that tags each add so a remove deletes only the adds it saw). Eventual consistency guarantees convergence, but **what** it converges to is the merge rule's choice.",
+     "code": {
+      "lang": "python",
+      "src": "r1 = {\"items\": {\"book\", \"pen\"}, \"ts\": 10}\nr2 = {\"items\": {\"book\", \"lamp\"}, \"ts\": 12}\nlww = max(r1, r2, key=lambda r: r[\"ts\"])[\"items\"]\nprint(\"last-writer-wins:\", sorted(lww))\nprint(\"union merge:\", sorted(r1[\"items\"] | r2[\"items\"]))\nr2_removed = {\"lamp\"}                        # R2 also removed the book\nprint(\"union after a remove:\", sorted(r1[\"items\"] | r2_removed))\n",
+      "output": "last-writer-wins: ['book', 'lamp']\nunion merge: ['book', 'lamp', 'pen']\nunion after a remove: ['book', 'lamp', 'pen']"
+     }
+    }
+   ],
+   "exam_angle": "Expect: state the CAP theorem; classify a described behaviour as CP or AP; explain why \"pick any two\" is misleading (partitions are not optional); and distinguish the C in CAP (**linearizability**, replica agreement) from the C in ACID (constraints hold). Design questions describe a product (bank ledger, social feed, shopping cart, leader election) and ask which side to choose and why. Numerical items use quorums: overlap when **R + W > N**, and failures tolerated N - W for writes and N - R for reads.\n\nTraps: saying a single-node database \"chooses CA\" as if it beats the theorem (it has no partitions to tolerate); saying eventual consistency loses data (it delays agreement; data loss comes from a bad merge rule); and forgetting that the trade-off applies only **during** a partition, while PACELC covers normal running.",
+   "practice": [
+    {
+     "q": "Classify each as more naturally CP or AP and justify in one line: (a) a service that grants a distributed lock to exactly one worker; (b) a 'likes' counter on posts; (c) a bank's account ledger; (d) a user's online/offline presence indicator.",
+     "hint": "Ask what is worse: a wrong answer or no answer.",
+     "solution": "(a) **CP**: two workers holding the same lock is a correctness failure; better to refuse. (b) **AP**: a like count briefly off by a few is harmless; downtime is not. (c) **CP**: showing or spending money that is not there is worse than a short outage. (d) **AP**: presence is approximate anyway; a stale dot is fine."
+    },
+    {
+     "q": "N = 5 replicas. Choose W and R so that reads always overlap writes, writes survive 2 failures, and reads are as cheap as possible.",
+     "hint": "Writes survive N - W failures; overlap needs R + W > N.",
+     "solution": "Writes survive 2 failures: 5 - W >= 2, so **W <= 3**. Overlap needs R + W > 5, so R > 5 - W. The larger W is, the smaller R can be, so take the largest allowed W = **3**, giving R > 2, so **R = 3** (3 + 3 = 6 > 5). Reads then also survive 5 - 3 = 2 failures. Any smaller W forces a larger R: W = 2 needs R = 4."
+    },
+    {
+     "q": "A user changes their display name and immediately reloads the page, and sees the old name. The store is eventually consistent. Name the guarantee that was missing and two ways to provide it.",
+     "hint": "The user should always see their own writes.",
+     "solution": "The missing guarantee is **read-your-writes** (a session guarantee). Ways to provide it: (1) route that user's reads to the replica that took the write (or to the leader) for a short time after a write, often called **sticky sessions**; (2) have the client remember the version or timestamp of its last write and ask for a read **at least that fresh**, waiting or redirecting if the replica is behind; (3) use a read quorum overlapping the write quorum for that request."
+    },
+    {
+     "q": "Explain the PACELC refinement with one example of a system making the 'else latency' choice during normal running.",
+     "hint": "No partition, yet replicas still disagree briefly.",
+     "solution": "PACELC: **if** there is a **P**artition, choose **A**vailability or **C**onsistency; **else** (normal running) choose **L**atency or **C**onsistency. CAP only describes the partition case, but synchronous replication costs a network round trip on every write even when everything is healthy. Example: a database with **asynchronous read replicas** acknowledges a write once the primary has it and serves reads from replicas a few milliseconds behind. It chose low latency over consistency with no failure at all, which is why a read from a replica right after a write can be stale."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Explain the CAP theorem in plain terms.",
+     "a": "In a replicated data store, when the network splits so that nodes cannot talk to each other, you must choose between **consistency**, meaning every read sees the latest write as if there were one copy, and **availability**, meaning every working node still answers. You cannot have both during the split. Partitions are not optional, so the real decision is what the system does when one happens: refuse or delay requests on the cut-off side (CP), or keep answering with possibly stale data and reconcile later (AP). When there is no partition you can have both, though at a latency cost."
+    },
+    {
+     "level": "intermediate",
+     "q": "Is a single-node relational database 'CA'? How should we think about that label?",
+     "a": "The label is misleading. CAP is about **replicated** systems during a network partition; a single node has no inter-node network to partition, so the theorem does not constrain it. It is consistent and available while it runs, but if the machine fails it is unavailable, which is a fault-tolerance problem, not a CAP trade-off. As soon as you add replicas for failover or reads, you are back to choosing: asynchronous replicas favour availability and latency, risking stale reads or lost acknowledged writes on failover; synchronous replication favours consistency at the cost of latency and of blocking when the replica is unreachable."
+    },
+    {
+     "level": "senior",
+     "q": "You're designing a shopping cart on an eventually consistent store. How do you handle concurrent updates from two devices?",
+     "a": "I would avoid whole-value last-writer-wins, because it silently drops one device's change, and clock skew makes the choice arbitrary. Instead I would model the cart as a **mergeable** structure: an observed-remove set of line items, where each add carries a unique tag and a remove deletes only tags it has seen, so concurrent adds are both kept and removed items do not resurrect. Quantities can be per-item counters merged by rule. Replicas exchange state and converge deterministically. At checkout, where correctness matters, I would read with a quorum or from the leader and validate stock and price in a strongly consistent transaction."
+    }
+   ],
+   "remember": [
+    "CAP: during a partition, choose consistency or availability.",
+    "The C in CAP is linearizability, not the C in ACID.",
+    "Eventual consistency: replicas converge once writes stop; the merge rule decides the result.",
+    "Quorums overlap when R + W > N; writes survive N - W failures.",
+    "PACELC: even without partitions, you trade latency against consistency."
+   ]
+  }
+ }
+}

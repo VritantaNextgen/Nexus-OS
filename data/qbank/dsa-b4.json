@@ -1,0 +1,1021 @@
+[
+ {
+  "id": "dsa-b4-001",
+  "domain": "dsa",
+  "subtopic": "dsa.complexity",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "You must decide whether any two of 10^7 integers sum to a target, once. The array may be reordered, but extra memory is limited to O(1) words. Which approach fits best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Insert every value into a hash set and look up target - x for each x, for O(n) expected time",
+   "Sort in place with heapsort, then move two pointers inward from both ends, for O(n log n) time",
+   "Check every pair with two nested loops, which needs no extra memory at all",
+   "Binary search for target - x in the unsorted array for each x, for O(n log n) time"
+  ],
+  "correct_index": 1,
+  "explanation": "A hash set would be faster but needs O(n) extra memory, which the constraint rules out; in-place heapsort plus a two-pointer sweep needs O(1) extra space and O(n log n) time. The nested loops fit in memory but cost about 5 x 10^13 pair checks. Binary search only works on sorted data.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-002",
+  "domain": "dsa",
+  "subtopic": "dsa.trees",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A search box must suggest completions for any typed prefix over 5 million product names; names are added and removed all day, and memory must stay within a small multiple of the raw text. Which structure fits best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A hash map from each full name to its product, scanning every key for the prefix on each keystroke",
+   "A compressed trie (radix tree): walk the prefix, then list the subtree below it",
+   "A hash map from every prefix of every name to the list of matching names, built up front",
+   "An unsorted array of names that is filtered with a linear prefix check whenever a query arrives"
+  ],
+  "correct_index": 1,
+  "explanation": "A radix tree shares common prefixes, finds a prefix in time proportional to its length, and supports inserts and deletes in place; collapsing single-child chains keeps memory close to the text size. Scanning a hash map or an array costs 5 million checks per keystroke. Indexing every prefix duplicates each name once per prefix, multiplying memory many times over.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-003",
+  "domain": "dsa",
+  "subtopic": "dsa.linear",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This program runs Floyd's tortoise-and-hare algorithm on a linked list whose tail links back into the list. What does it print?",
+  "code_snippet": "class Node:\n    def __init__(self, v):\n        self.v, self.next = v, None\n\nnodes = [Node(i) for i in range(8)]\nfor a, b in zip(nodes, nodes[1:]):\n    a.next = b\nnodes[7].next = nodes[3]          # 0 -> 1 -> ... -> 7 -> 3\n\nslow = fast = nodes[0]\nwhile True:\n    slow, fast = slow.next, fast.next.next\n    if slow is fast:\n        break\nmeet = slow.v\nslow = nodes[0]\nwhile slow is not fast:\n    slow, fast = slow.next, fast.next\nstart = slow.v\nlength, p = 1, slow.next\nwhile p is not slow:\n    length, p = length + 1, p.next\nprint(meet, start, length)",
+  "code_lang": "python",
+  "options": [
+   "3 3 5",
+   "5 3 8",
+   "7 3 5",
+   "5 3 5"
+  ],
+  "correct_index": 3,
+  "explanation": "The cycle is 3 -> 4 -> 5 -> 6 -> 7 -> 3, of length 5; the tortoise enters it after 3 steps and the hare catches it at node 5 after 5 steps. Restarting one pointer from the head and moving both one step at a time makes them meet at the cycle's entry, node 3. The meeting point need not be the entry, and the cycle length excludes the three nodes before it.",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "5 3 5"
+  }
+ },
+ {
+  "id": "dsa-b4-004",
+  "domain": "dsa",
+  "subtopic": "dsa.graphs",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This dressing-order planner should never list jacket before belt (belt -> jacket is a dependency), yet it prints shirt tie jacket belt. What is the root cause?",
+  "code_snippet": "import java.util.ArrayList;\nimport java.util.List;\n\npublic class Main {\n    static String[] name = {\"shirt\", \"tie\", \"belt\", \"jacket\"};\n    static int[][] adj = {{1, 2}, {3}, {3}, {}};      // shirt->tie, shirt->belt, tie->jacket, belt->jacket\n    static boolean[] seen = new boolean[4];\n    static List<String> order = new ArrayList<>();\n\n    static void dfs(int u) {\n        seen[u] = true;\n        order.add(name[u]);\n        for (int v : adj[u]) if (!seen[v]) dfs(v);\n    }\n\n    public static void main(String[] args) {\n        dfs(0);\n        System.out.println(String.join(\" \", order));\n    }\n}",
+  "code_lang": "java",
+  "options": [
+   "It records vertices on entry; a topological order is the reverse of their finishing order",
+   "The DFS starts only from shirt, so vertices with no incoming edges elsewhere in the graph are skipped",
+   "The seen flag is set too early; it should be set after the neighbours are explored, to allow revisits",
+   "The adjacency lists are not sorted by name, and topological sorting requires the neighbours in alphabetical order"
+  ],
+  "correct_index": 0,
+  "explanation": "Preorder lists jacket as soon as it is reached through tie, before belt has been visited. Appending each vertex after its neighbours finish and then reversing the list guarantees every edge points forward: shirt belt tie jacket here. All vertices are reachable from shirt, delaying the seen flag would revisit nodes, and neighbour order only changes which valid order results.",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "shirt tie jacket belt"
+  }
+ },
+ {
+  "id": "dsa-b4-005",
+  "domain": "dsa",
+  "subtopic": "dsa.trees",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This check reports the tree below as balanced, although node 2 has a left chain of depth 2 and no right child. What is the root cause?",
+  "code_snippet": "public class Main {\n    static class Node {\n        int key;\n        Node left, right;\n        Node(int k, Node l, Node r) { key = k; left = l; right = r; }\n    }\n\n    static int height(Node n) {\n        return n == null ? 0 : 1 + Math.max(height(n.left), height(n.right));\n    }\n\n    static boolean isBalanced(Node n) {\n        if (n == null) return true;\n        return Math.abs(height(n.left) - height(n.right)) <= 1;\n    }\n\n    public static void main(String[] args) {\n        Node left = new Node(2, new Node(3, new Node(4, null, null), null), null);\n        Node right = new Node(5, null, new Node(6, null, new Node(7, null, null)));\n        System.out.println(isBalanced(new Node(1, left, right)));\n    }\n}",
+  "code_lang": "java",
+  "options": [
+   "It compares heights only at the root; every node's subtrees must also be checked, recursively",
+   "height counts nodes instead of edges, so a difference of 2 shrinks to 1 and slips through",
+   "Math.abs hides which side is taller, and a balanced tree must have its taller side on the left",
+   "The limit should be 0, since a balanced tree needs equal subtree heights at every node"
+  ],
+  "correct_index": 0,
+  "explanation": "Both root subtrees have height 3, so the root passes, but node 2 has heights 2 and 0 and node 5 has 0 and 2, so the tree is not height-balanced. A correct check also requires isBalanced(n.left) and isBalanced(n.right), ideally computing heights bottom-up in one O(n) pass. Counting nodes or edges shifts both heights equally, and AVL balance allows a difference of 1 on either side.",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "true"
+  }
+ },
+ {
+  "id": "dsa-b4-006",
+  "domain": "dsa",
+  "subtopic": "dsa.graphs",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Kahn's algorithm finishes having output fewer than V vertices. What does that tell you?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The graph is disconnected, and the vertices left over belong to a second component",
+   "Some vertices have in-degree zero, and Kahn's algorithm cannot start from such vertices",
+   "The queue was processed in the wrong order, and a different order would output every vertex",
+   "The graph has a cycle, and the vertices that were never output are on it or depend on it"
+  ],
+  "correct_index": 3,
+  "explanation": "Vertices on a cycle never reach in-degree zero, because each waits for another on the cycle, so they and everything downstream are never queued. Disconnected DAGs are handled fine, since every source starts in the queue. A topological order may vary with queue order, but every order outputs all V vertices exactly when the graph is acyclic.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-007",
+  "domain": "dsa",
+  "subtopic": "dsa.sorting",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This binary search over a sorted array of 1.5 billion ints works in tests but crashes on the full data set with a negative array index. What is the root cause?",
+  "code_snippet": "#include <stddef.h>\n\nlong find(const int *a, int n, int target) {\n    int lo = 0, hi = n - 1;\n    while (lo <= hi) {\n        int mid = (lo + hi) / 2;\n        if (a[mid] == target) return mid;\n        if (a[mid] < target) lo = mid + 1;\n        else hi = mid - 1;\n    }\n    return -1;\n}",
+  "code_lang": "c",
+  "options": [
+   "The loop condition lo <= hi lets the search run one step past the end, reading the slot after the array",
+   "Dividing by 2 rounds toward zero, so mid stays stuck below the target and drifts into negative indices",
+   "Binary search requires n to be a power of two, so arrays of other sizes eventually index out of range",
+   "lo + hi can exceed INT_MAX on large arrays and wrap negative; use lo + (hi - lo) / 2"
+  ],
+  "correct_index": 3,
+  "explanation": "With lo and hi near the top of a 1.5-billion-element array, their sum exceeds 2^31 - 1; signed overflow is undefined in C and in practice wraps to a negative mid. Computing lo + (hi - lo) / 2, or using size_t or 64-bit indices, avoids the overflow. lo <= hi with hi = n - 1 is the correct inclusive loop, and binary search works for any n.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-008",
+  "domain": "dsa",
+  "subtopic": "dsa.hashing",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This Rabin-Karp search uses base 10 and modulus 13. What does it print?",
+  "code_snippet": "text = \"7232627182793814449\"\npat = \"27182\"\nq, m = 13, len(pat)\nh = pow(10, m - 1, q)\np = t = 0\nfor i in range(m):\n    p = (10 * p + int(pat[i])) % q\n    t = (10 * t + int(text[i])) % q\nvalid, spurious = [], []\nfor s in range(len(text) - m + 1):\n    if p == t:\n        (valid if text[s:s + m] == pat else spurious).append(s)\n    if s + m < len(text):\n        t = (10 * (t - int(text[s]) * h) + int(text[s + m])) % q\nprint(\"valid\", valid, \"spurious\", spurious)",
+  "code_lang": "python",
+  "options": [
+   "valid [5] spurious []",
+   "valid [5] spurious [13]",
+   "valid [6] spurious [14]",
+   "valid [5, 13] spurious []"
+  ],
+  "correct_index": 1,
+  "explanation": "27182 mod 13 is 12, and the rolling hash also equals 12 at shift 13, where the window 81444 (81444 mod 13 = 12) is a different string, so that hit is spurious and the character check rejects it. That is why a hash match must always be confirmed, and why counting it as valid is wrong. Shifts are 0-based, so the real match starts at index 5, not 6.",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "valid [5] spurious [13]"
+  }
+ },
+ {
+  "id": "dsa-b4-009",
+  "domain": "dsa",
+  "subtopic": "dsa.paradigms",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A telemetry format sends 12 event codes whose long-run frequencies are known and fixed. You want the shortest average encoding with a prefix-free binary code. Which approach gives an optimal code?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A fixed-length 4-bit code for every symbol, since all codes then decode in exactly the same time",
+   "Sort the symbols by frequency and give the i-th most frequent symbol a codeword of i bits",
+   "Huffman coding: repeatedly merge the two least frequent symbols into a node until one tree remains",
+   "Enumerate every possible binary code tree for the 12 symbols and keep the one with the best average"
+  ],
+  "correct_index": 2,
+  "explanation": "Huffman's greedy merge is provably optimal among prefix-free codes for known symbol frequencies, and runs in O(n log n). A fixed 4-bit code ignores the skew in frequencies, and assigning lengths 1, 2, 3 and so on wastes bits once frequencies are not halving. Enumerating trees is exponential and unnecessary when the greedy choice is proven optimal.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-010",
+  "domain": "dsa",
+  "subtopic": "dsa.linear",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "An audio thread produces fixed-size sample blocks that a disk-writer thread consumes. The audio thread must never allocate memory or wait on a lock, and if the writer falls behind it is acceptable to report an overrun. Which structure fits best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A linked list of blocks guarded by a mutex, with each new block allocated as it is produced",
+   "A growable array that the writer drains completely and then shrinks after each disk write",
+   "A preallocated single-producer single-consumer ring buffer with atomic head and tail indices",
+   "A priority queue keyed by block timestamp, so the writer always takes the oldest block first"
+  ],
+  "correct_index": 2,
+  "explanation": "A fixed ring buffer allocates once, and with exactly one producer and one consumer each side updates only its own index, so neither side needs a lock and a full buffer is detected as an overrun. The linked list allocates and locks on every block, and the growable array reallocates and must be shared under a lock. Blocks already arrive in order, so a priority queue adds O(log n) work for nothing.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-011",
+  "domain": "dsa",
+  "subtopic": "dsa.hashing",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Loading 50,000 SKU objects into this HashSet takes far longer than expected, and the profile shows nearly all time inside equals. What is the root cause?",
+  "code_snippet": "import java.util.HashSet;\nimport java.util.Set;\n\npublic class Main {\n    static final class Sku {\n        final String code;\n        Sku(String code) { this.code = code; }\n        @Override public boolean equals(Object o) {\n            return o instanceof Sku && ((Sku) o).code.equals(code);\n        }\n        @Override public int hashCode() { return 1; }\n    }\n\n    public static void main(String[] args) {\n        Set<Sku> skus = new HashSet<>();\n        for (int i = 0; i < 1000; i++) skus.add(new Sku(\"SKU-\" + i));\n        System.out.println(skus.size());\n    }\n}",
+  "code_lang": "java",
+  "options": [
+   "equals is called on every element of the set during each add, which is how a HashSet always detects duplicates",
+   "Every SKU has the same hash code, so all entries share one bucket that each add searches",
+   "String.equals compares character by character, so long SKU codes make each comparison too slow",
+   "The final class prevents the JIT from inlining equals, so each virtual call costs more than the comparison"
+  ],
+  "correct_index": 1,
+  "explanation": "A constant hashCode satisfies the equals contract but puts every key in one bucket, so each insert searches a bucket holding everything inserted so far, which is quadratic overall. Returning code.hashCode() spreads the keys and restores O(1) expected adds. A HashSet normally compares only against the few entries in the target bucket, and the cost of one string comparison is not the issue.",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "1000"
+  }
+ },
+ {
+  "id": "dsa-b4-012",
+  "domain": "dsa",
+  "subtopic": "dsa.trees",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "How does a B-tree grow taller when keys are inserted?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Whenever a leaf overflows, by hanging a new child below that leaf",
+   "By rotations like an AVL tree, whenever one subtree grows deeper than its sibling",
+   "Only after periodic rebuilds, because inserts alone never change the height",
+   "Only when the root splits, so every leaf stays at the same depth as the tree grows"
+  ],
+  "correct_index": 3,
+  "explanation": "A full node splits around its median and pushes the median into its parent; splits can cascade upward, and when the root splits a new root is created above it. Height therefore increases at the top, which keeps all leaves at equal depth without rotations. Hanging nodes below a leaf would make depths uneven, which is what B-trees avoid.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-013",
+  "domain": "dsa",
+  "subtopic": "dsa.linear",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This program computes the maximum of every window of 3 consecutive values with a deque. What does it print?",
+  "code_snippet": "import java.util.ArrayDeque;\nimport java.util.ArrayList;\nimport java.util.Deque;\nimport java.util.List;\n\npublic class Main {\n    public static void main(String[] args) {\n        int[] a = {2, 7, 4, -2, 6, 1, 8, 3};\n        int k = 3;\n        Deque<Integer> dq = new ArrayDeque<>();      // indices, values decreasing\n        List<Integer> out = new ArrayList<>();\n        for (int i = 0; i < a.length; i++) {\n            if (!dq.isEmpty() && dq.peekFirst() <= i - k) dq.pollFirst();\n            while (!dq.isEmpty() && a[dq.peekLast()] <= a[i]) dq.pollLast();\n            dq.addLast(i);\n            if (i >= k - 1) out.add(a[dq.peekFirst()]);\n        }\n        System.out.println(out);\n    }\n}",
+  "code_lang": "java",
+  "options": [
+   "[7, 7, 6, 6, 8, 8]",
+   "[2, -2, -2, -2, 1, 1]",
+   "[7, 7, 7, 6, 8, 8]",
+   "[7, 7, 7, 6, 6, 8, 8]"
+  ],
+  "correct_index": 0,
+  "explanation": "The windows are [2, 7, 4], [7, 4, -2], [4, -2, 6], [-2, 6, 1], [6, 1, 8] and [1, 8, 3], whose maxima are 7, 7, 6, 6, 8, 8; the deque keeps candidate indices with decreasing values, so its front is always the current maximum, and it drops the 7 as soon as index 1 leaves the window. Eight values give exactly six full windows of 3, so a seven-item list wrongly reports the partial window [2, 7], and evicting the front one step late keeps 7 for one window too long. The list with negatives holds the window minima.",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "[7, 7, 6, 6, 8, 8]"
+  }
+ },
+ {
+  "id": "dsa-b4-014",
+  "domain": "dsa",
+  "subtopic": "dsa.paradigms",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A cargo planner picks from 300 indivisible crates, each with a weight in whole 10 kg units and a value, to maximize value within a 20,000 kg limit. The answer must be optimal. Which approach fits?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "0/1 knapsack DP over capacity in 10 kg units: 300 x 2,000 cells, about 600,000 steps",
+   "Greedy by value per kilogram, taking whole crates until the next one no longer fits",
+   "Fractional knapsack, splitting the last crate so that the plane is filled exactly",
+   "Backtracking over all 2^300 subsets of crates, keeping the best one that fits the limit"
+  ],
+  "correct_index": 0,
+  "explanation": "With capacity measured in 2,000 units, the O(nW) DP needs about 600,000 cell updates and is exact. Greedy by value density is optimal only for the fractional problem, and crates cannot be split. 2^300 subsets cannot be enumerated even with pruning on hard inputs.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-015",
+  "domain": "dsa",
+  "subtopic": "dsa.hashing",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A hot in-memory table maps 64-bit IDs to 64-bit values. Profiling shows most lookup time is cache misses while following chain pointers in a separately chained table. Which redesign best targets the misses?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Separate chaining with sorted chains, so that each chain can be binary searched instead of scanned",
+   "A balanced binary search tree keyed by ID, which keeps the lookup cost to O(log n) per probe",
+   "Separate chaining with twice as many buckets, keeping the same linked nodes for every entry",
+   "Open addressing with linear probing in one flat array, keeping the load factor around 0.5 to 0.7"
+  ],
+  "correct_index": 3,
+  "explanation": "Linear probing stores keys and values inline in one array, so a lookup usually touches one or two adjacent cache lines and no pointers; at moderate load the probe runs stay short. Sorted chains and a tree still chase a pointer per step, and a tree adds about log n misses. More buckets shorten chains but keep the miss per node.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-016",
+  "domain": "dsa",
+  "subtopic": "dsa.complexity",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this program print, and how does the count grow with n?",
+  "code_snippet": "#include <stdio.h>\n\nint main(void) {\n    int n = 100, count = 0;\n    for (int i = n; i > 0; i /= 2) {\n        for (int j = 0; j < i; j++) {\n            count++;\n        }\n    }\n    printf(\"%d\\n\", count);\n    return 0;\n}",
+  "code_lang": "c",
+  "options": [
+   "197, and the count grows as Θ(n log n)",
+   "700, and the count grows as Θ(n log n)",
+   "197, and the count grows as Θ(n)",
+   "7, and the count grows as Θ(log n)"
+  ],
+  "correct_index": 2,
+  "explanation": "The inner loop runs 100 + 50 + 25 + 12 + 6 + 3 + 1 = 197 times, a halving series that never exceeds 2n, so the work is Θ(n). Multiplying the 7 outer passes by n assumes every pass does n work, which overestimates by a log factor. 7 counts only the outer passes.",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "197"
+  }
+ },
+ {
+  "id": "dsa-b4-017",
+  "domain": "dsa",
+  "subtopic": "dsa.sorting",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "Selection sort orders these records by their number. What does the program print?",
+  "code_snippet": "public class Main {\n    public static void main(String[] args) {\n        int[] key = {4, 2, 4, 1};\n        char[] tag = {'a', 'b', 'c', 'd'};\n        for (int i = 0; i < key.length - 1; i++) {\n            int min = i;\n            for (int j = i + 1; j < key.length; j++) if (key[j] < key[min]) min = j;\n            int k = key[i]; key[i] = key[min]; key[min] = k;\n            char t = tag[i]; tag[i] = tag[min]; tag[min] = t;\n        }\n        System.out.println(new String(tag));\n    }\n}",
+  "code_lang": "java",
+  "options": [
+   "dbac",
+   "dbca",
+   "dcba",
+   "badc"
+  ],
+  "correct_index": 1,
+  "explanation": "The first pass swaps 1 (d) with the 4 at the front (a), sending a behind c; later passes leave the order alone, so the records come out d, b, c, a. The two 4s end up as c then a, the reverse of their input order, which shows that selection sort is not stable. A stable sort would print dbac.",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "dbca"
+  }
+ },
+ {
+  "id": "dsa-b4-018",
+  "domain": "dsa",
+  "subtopic": "dsa.trees",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "When a BST node with two children is deleted, its key is replaced by its in-order successor. Why does that successor never have a left child?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Successors are always leaves, because the in-order walk visits leaves before any internal node",
+   "It is the minimum of the right subtree, so a left child would hold an even smaller key",
+   "Rotations performed during deletion remove its left child before the key is copied upward",
+   "It is the parent of the deleted node, whose left side is the deleted node itself"
+  ],
+  "correct_index": 1,
+  "explanation": "The successor is found by stepping right once and then left as far as possible, so by construction it has no left child, which leaves at most one child to splice out. It can still have a right child, so it is not always a leaf. Plain BST deletion uses no rotations, and the successor lies below the deleted node, not above it.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-019",
+  "domain": "dsa",
+  "subtopic": "dsa.heaps",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A monitor keeps latencies in a heapq heap and reports heap[-1] as the worst latency. It prints 8 9: the report says 8, but the worst latency is 9. What is the root cause?",
+  "code_snippet": "import heapq\n\nh = []\nfor ms in [4, 8, 6, 9, 5]:\n    heapq.heappush(h, ms)\nprint(h[-1], max(h))",
+  "code_lang": "python",
+  "options": [
+   "heappush keeps the list sorted, but 5 was pushed last, so it shifted 9 one place away from the end",
+   "heapq is a max-heap, so the largest value is at h[0] and h[-1] holds the second largest",
+   "Negative indexing on a heap is undefined, so h[-1] returns an arbitrary element of the list",
+   "A min-heap orders only parents above children, so the last slot is just some leaf, not the maximum"
+  ],
+  "correct_index": 3,
+  "explanation": "The list is [4, 5, 6, 9, 8]: heap order puts the minimum at index 0 but leaves the leaves unordered among themselves, and 8 happens to sit last. The maximum of a min-heap needs a scan of the leaves, or a separate max-heap or running maximum. heapq is a min-heap, it never fully sorts the list, and h[-1] is simply the last list element.",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "8 9"
+  }
+ },
+ {
+  "id": "dsa-b4-020",
+  "domain": "dsa",
+  "subtopic": "dsa.sorting",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A data grid lets users click column headers to sort; clicking City and then Last name should list people by last name, with each last name's rows still in city order. Which implementation choice delivers this?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Sort on each click with in-place quicksort, which is the fastest choice for interactive sorting",
+   "Sort on each click with heapsort, since its O(n log n) worst case keeps the response time predictable",
+   "Sort on each click with a stable sort, so rows with equal keys keep the order from the previous click",
+   "Sort once by a hash of all columns together, so every click becomes a constant-time lookup"
+  ],
+  "correct_index": 2,
+  "explanation": "A stable sort leaves rows with equal last names in their current, city-sorted order, so successive clicks compose into a multi-key sort. Quicksort and heapsort can scramble equal keys and destroy the previous click's ordering, however fast they are. A hash of all columns imposes no meaningful order at all.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-021",
+  "domain": "dsa",
+  "subtopic": "dsa.heaps",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This program keeps the three largest values seen in a stream. What does it print?",
+  "code_snippet": "import heapq\n\nh = []\nfor x in [5, 1, 9, 3, 7, 8, 2]:\n    if len(h) < 3:\n        heapq.heappush(h, x)\n    else:\n        heapq.heappushpop(h, x)\nprint(sorted(h), h[0])",
+  "code_lang": "python",
+  "options": [
+   "[7, 8, 9] 7",
+   "[1, 2, 3] 1",
+   "[7, 8, 9] 9",
+   "[5, 9, 7] 5"
+  ],
+  "correct_index": 0,
+  "explanation": "A min-heap of size k keeps the k largest values: heappushpop adds the new value and evicts the smallest, so 1, 3 and 5 are pushed out as larger values arrive, and 2 is rejected immediately. The root is the smallest of the kept three, 7, which is the current third-largest value. Keeping the three smallest would need a max-heap.",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "[7, 8, 9] 7"
+  }
+ },
+ {
+  "id": "dsa-b4-022",
+  "domain": "dsa",
+  "subtopic": "dsa.sorting",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This insertion sort prints [4, 1, 2, 3] for the input [4, 2, 3, 1]. What is the root cause?",
+  "code_snippet": "def insertion_sort(a):\n    for i in range(1, len(a)):\n        key = a[i]\n        j = i - 1\n        while j > 0 and a[j] > key:\n            a[j + 1] = a[j]\n            j -= 1\n        a[j + 1] = key\n    return a\n\nprint(insertion_sort([4, 2, 3, 1]))",
+  "code_lang": "python",
+  "options": [
+   "The condition j > 0 stops before comparing with a[0], so no key can ever move into the first slot",
+   "The outer loop starts at 1 instead of 0, so the first element is never chosen as a key and stays put",
+   "a[j + 1] = key writes one slot too far right; it should write the key into a[j] instead",
+   "The comparison a[j] > key should be >=, otherwise equal neighbours stop the shifting too early"
+  ],
+  "correct_index": 0,
+  "explanation": "The inner loop must allow j to reach 0 so that a key smaller than a[0] shifts it right; with j > 0, the 4 is never compared and stays first. Changing the condition to j >= 0 sorts correctly. Starting the outer loop at 1 is right, since a one-item prefix is already sorted, and a[j + 1] is the hole left after shifting.",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "[4, 1, 2, 3]"
+  }
+ },
+ {
+  "id": "dsa-b4-023",
+  "domain": "dsa",
+  "subtopic": "dsa.paradigms",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This N-Queens counter should print 2 92 (the counts for n = 4 and n = 8) but prints 0 0. What is the root cause?",
+  "code_snippet": "def solve(n):\n    cols, d1, d2 = set(), set(), set()\n    count = 0\n    def place(r):\n        nonlocal count\n        if r == n:\n            count += 1\n            return\n        for c in range(n):\n            if c in cols or r - c in d1 or r + c in d2:\n                continue\n            cols.add(c); d1.add(r - c); d2.add(r + c)\n            place(r + 1)\n            d1.remove(r - c); d2.remove(r + c)\n    place(0)\n    return count\n\nprint(solve(4), solve(8))",
+  "code_lang": "python",
+  "options": [
+   "The diagonal keys r - c and r + c collide for different squares, so legal squares are rejected",
+   "count is declared nonlocal, so the increments go to a fresh variable and the total stays 0",
+   "The base case r == n is never reached, because the recursion stops at row n - 1",
+   "The column is never removed on backtracking, so it stays blocked for every later branch"
+  ],
+  "correct_index": 3,
+  "explanation": "Backtracking must undo every change made before the recursive call; leaving c in cols means each column tried in row 0 stays blocked, so the board runs out of columns before any row n is reached. Adding cols.remove(c) restores the counts 2 and 92. r - c and r + c uniquely identify the two diagonals, nonlocal makes count refer to the enclosing variable, and place(n) is reached once n queens fit.",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "0 0"
+  }
+ },
+ {
+  "id": "dsa-b4-024",
+  "domain": "dsa",
+  "subtopic": "dsa.linear",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This array-backed queue of capacity 4 rejects a new item after two of its four items have been dequeued. What is the root cause?",
+  "code_snippet": "#include <stdio.h>\n\n#define CAP 4\n\nint q[CAP];\nint head = 0, tail = 0;\n\nint enqueue(int x) {\n    if (tail == CAP) return 0;    /* full */\n    q[tail++] = x;\n    return 1;\n}\n\nint dequeue(void) { return q[head++]; }\n\nint main(void) {\n    for (int x = 1; x <= 4; x++) enqueue(x);\n    int a = dequeue();\n    int b = dequeue();\n    printf(\"dequeued %d %d, enqueue(5) -> %d\\n\", a, b, enqueue(5));\n    return 0;\n}",
+  "code_lang": "c",
+  "options": [
+   "dequeue returns the item before advancing head, so the two dequeued slots still count as occupied",
+   "The full test should be tail > CAP, since the queue can hold CAP + 1 items before it overflows",
+   "Global arrays cannot be reused after a read in C, so the freed slots stay locked until the program ends",
+   "head and tail never wrap, so freed front slots are never reused; advance them modulo CAP"
+  ],
+  "correct_index": 3,
+  "explanation": "After two dequeues, slots 0 and 1 are free, but tail sits at 4 and the full test looks only at tail, so the queue reports full. A circular queue advances both indices with (i + 1) % CAP and tracks fullness with a count or a sacrificed slot. Allowing tail > CAP would write past the array.",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "dequeued 1 2, enqueue(5) -> 0"
+  }
+ },
+ {
+  "id": "dsa-b4-025",
+  "domain": "dsa",
+  "subtopic": "dsa.hashing",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A public endpoint parses JSON bodies into a hash map. During an incident, a few small requests pin a CPU core for seconds each; their bodies contain tens of thousands of distinct keys that all map to the same bucket. What is the root cause and the standard mitigation?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The JSON parser leaks memory on duplicate keys, so the fix is to reject any body that repeats a key",
+   "Attackers crafted collisions for a predictable hash; use a keyed, seeded hash and cap key counts",
+   "The map's load factor threshold is too high, so the fix is to lower it so that the map resizes sooner",
+   "Tens of thousands of keys exceed what a hash map can hold, so the fix is to store them in a sorted list"
+  ],
+  "correct_index": 1,
+  "explanation": "If an attacker can predict the hash, they can send keys that all land in one bucket, turning n inserts into O(n^2) work, a hash-flooding denial of service. A keyed hash such as SipHash with a secret per-process seed makes collisions unpredictable, and limits on body size and key count bound the damage. The keys are distinct, so duplicate detection does not help, and resizing does not separate keys whose full hashes collide.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-026",
+  "domain": "dsa",
+  "subtopic": "dsa.complexity",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A recursive multiplication routine splits each input of size n into halves, makes 3 recursive calls on size n/2, and does linear work to combine them: T(n) = 3T(n/2) + Θ(n). What is its running time?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Θ(n log n)",
+   "Θ(n^(log2 3))",
+   "Θ(n^2)",
+   "Θ(n^1.5)"
+  ],
+  "correct_index": 1,
+  "explanation": "The recursion tree has 3^k nodes at depth k, each doing n/2^k work, so the levels grow by a factor of 3/2 and the leaves dominate: 3^(log2 n) = n^(log2 3), about n^1.585. Θ(n log n) would need 2 calls, and four calls would give n^2. The exponent is log2 3, about 1.585, not 1.5.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-027",
+  "domain": "dsa",
+  "subtopic": "dsa.heaps",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this program print?",
+  "code_snippet": "import java.util.Comparator;\nimport java.util.PriorityQueue;\n\npublic class Main {\n    public static void main(String[] args) {\n        Comparator<String> byLength = Comparator.comparingInt(String::length);\n        PriorityQueue<String> pq = new PriorityQueue<>(\n            byLength.reversed().thenComparing(Comparator.naturalOrder()));\n        for (String w : new String[]{\"fig\", \"banana\", \"kiwi\", \"apple\", \"date\"}) pq.add(w);\n        StringBuilder sb = new StringBuilder();\n        while (!pq.isEmpty()) sb.append(pq.poll()).append(' ');\n        System.out.println(sb.toString().trim());\n    }\n}",
+  "code_lang": "java",
+  "options": [
+   "fig banana kiwi apple date",
+   "fig date kiwi apple banana",
+   "banana apple kiwi date fig",
+   "banana apple date kiwi fig"
+  ],
+  "correct_index": 3,
+  "explanation": "The comparator orders by length descending and breaks ties alphabetically, and polling yields items in comparator order: banana (6), apple (5), date and kiwi (4, alphabetical), fig (3). reversed() applies only to the length comparator it is called on, so the tie-break stays ascending. Insertion order would appear only when iterating a plain list.",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "banana apple date kiwi fig"
+  }
+ },
+ {
+  "id": "dsa-b4-028",
+  "domain": "dsa",
+  "subtopic": "dsa.heaps",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "After heapify, a value is added with list.append, and the next heappop returns 5, although 1 is in the heap. What is the root cause?",
+  "code_snippet": "import heapq\n\nh = [9, 5, 7]\nheapq.heapify(h)\nh.append(1)\nprint(heapq.heappop(h), h)",
+  "code_lang": "python",
+  "options": [
+   "append skips the sift-up that heappush performs, so 1 stays at the bottom and the root is still 5",
+   "heapify sorted the list in descending order, so the value 1 is treated as the largest element",
+   "heappop removes the most recently added element first, then repairs the heap for the next call",
+   "A list that has been heapified becomes immutable, so the appended 1 is kept outside the heap"
+  ],
+  "correct_index": 0,
+  "explanation": "heappush appends and then sifts the new item up past larger parents; a bare append leaves 1 as a leaf under 5, and heappop simply returns the root. Every insertion into a heapq list must go through heappush, or the list must be heapified again. heapify builds a min-heap rather than a sorted list, and the list stays an ordinary mutable list.",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "5 [1, 9, 7]"
+  }
+ },
+ {
+  "id": "dsa-b4-029",
+  "domain": "dsa",
+  "subtopic": "dsa.heaps",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A server tracks idle timeouts for 1 million connections at one-second granularity; almost every timeout is reset or cancelled long before it fires. Which structure fits best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A hashed timing wheel of per-second buckets, giving O(1) insert, cancel and per-tick expiry",
+   "A binary min-heap with lazy deletion, leaving cancelled entries in place until they surface",
+   "A sorted linked list of deadlines, scanned from the head on every tick of the clock",
+   "A plain array of all connections, scanned in full once per second for expired deadlines"
+  ],
+  "correct_index": 0,
+  "explanation": "With coarse granularity, a timing wheel hashes each deadline into a slot, cancels by unlinking in O(1) and only inspects the current slot per tick. A lazily deleted heap fills with millions of stale entries because nearly every timer is reset, costing memory and O(log n) per push. A sorted list makes every insert O(n), and a full scan costs a million checks each second.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-030",
+  "domain": "dsa",
+  "subtopic": "dsa.trees",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A BST's preorder traversal is 8 3 1 6 4 7 10 14 13. What is its postorder traversal?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "1 3 4 6 7 8 10 13 14",
+   "13 14 10 7 4 6 1 3 8",
+   "1 4 7 6 3 13 14 10 8",
+   "1 4 7 6 3 10 13 14 8"
+  ],
+  "correct_index": 2,
+  "explanation": "The root is 8; keys below 8 form the left subtree 3(1, 6(4, 7)) and the rest form 10(-, 14(13)). Postorder lists both subtrees before their root: 1 4 7 6 3, then 13 14 10, then 8. The sorted list is the in-order walk, and putting 10 before 13 and 14 visits a root before its subtree.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-031",
+  "domain": "dsa",
+  "subtopic": "dsa.paradigms",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This backtracking program counts the ways to place n non-attacking queens on an n x n board. What does it print?",
+  "code_snippet": "def queens(n):\n    cols, d1, d2 = set(), set(), set()\n    count = 0\n    def place(r):\n        nonlocal count\n        if r == n:\n            count += 1\n            return\n        for c in range(n):\n            if c in cols or r - c in d1 or r + c in d2:\n                continue\n            cols.add(c); d1.add(r - c); d2.add(r + c)\n            place(r + 1)\n            cols.remove(c); d1.remove(r - c); d2.remove(r + c)\n    place(0)\n    return count\n\nprint(queens(4), queens(5), queens(6))",
+  "code_lang": "python",
+  "options": [
+   "2 10 6",
+   "1 10 4",
+   "2 5 4",
+   "2 10 4"
+  ],
+  "correct_index": 3,
+  "explanation": "The 4x4 board has 2 solutions, 5x5 has 10 and 6x6 has only 4, so the count does not grow monotonically with n. Counting the two mirror images of the 4x4 solution as one gives 1, but the program counts distinct placements. The sets record used columns and diagonals, which is what lets the search prune a row as soon as no column is safe.",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "2 10 4"
+  }
+ },
+ {
+  "id": "dsa-b4-032",
+  "domain": "dsa",
+  "subtopic": "dsa.complexity",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Binary search over n sorted items can be written recursively or with a loop. How much auxiliary space does each version use, assuming no tail-call optimization?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "O(log n) for the recursive version, one stack frame per halving, and O(1) for the loop",
+   "O(1) for both, since neither version allocates any new arrays while it searches",
+   "O(n) for the recursive version, since every element gets its own stack frame",
+   "O(log n) for both, since the loop must also remember each midpoint it has visited"
+  ],
+  "correct_index": 0,
+  "explanation": "Each recursive call halves the range and stays on the stack until the answer returns, so the depth is about log2 n frames; the loop only updates lo and hi in place. Stack frames count as space even though no array is allocated. Only log n calls ever happen, not n, and the loop never needs past midpoints.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-033",
+  "domain": "dsa",
+  "subtopic": "dsa.hashing",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "1,000 keys are inserted into a chained hash table with 250 buckets, using a hash that spreads keys uniformly. About how many entries does an unsuccessful lookup compare against?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "About 4",
+   "About 1",
+   "About 250",
+   "About 2"
+  ],
+  "correct_index": 0,
+  "explanation": "The load factor is 1,000 / 250 = 4, and an unsuccessful search scans the whole chain of its bucket, which holds 4 entries on average. A successful search scans about half of a chain plus the hit, roughly 1 + 4/2 = 3. O(1) average lookup depends on keeping this load factor bounded, not on chains of length 1.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-034",
+  "domain": "dsa",
+  "subtopic": "dsa.graphs",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A campus must connect 60 buildings with fibre so that every building can reach every other, either directly or through other buildings, at minimum total trench length. Which formulation fits?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A shortest-path tree from the data centre, found with Dijkstra's algorithm over trench lengths",
+   "A topological order of the buildings, laying trenches between consecutive buildings in that order",
+   "A minimum spanning tree over the candidate trenches, found with Kruskal's or Prim's algorithm",
+   "An exact travelling-salesman tour, so that a single loop of trench passes through every building"
+  ],
+  "correct_index": 2,
+  "explanation": "The requirement is connectivity at minimum total length, which is exactly a minimum spanning tree, computed greedily in O(E log V). A shortest-path tree minimizes each building's distance to one source and usually uses more total trench. A tour costs at least as much as a spanning tree plus one edge, and topological order applies to directed acyclic graphs, not to this.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-035",
+  "domain": "dsa",
+  "subtopic": "dsa.complexity",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This recursive binary search returns correct answers, but its cost grows like n log n in the vector's size instead of like log n. What is the root cause?",
+  "code_snippet": "#include <iostream>\n#include <vector>\n\nbool contains(std::vector<int> v, int lo, int hi, int target) {\n    if (lo > hi) return false;\n    int mid = lo + (hi - lo) / 2;\n    if (v[mid] == target) return true;\n    if (v[mid] < target) return contains(v, mid + 1, hi, target);\n    return contains(v, lo, mid - 1, target);\n}\n\nint main() {\n    std::vector<int> v = {1, 3, 5, 7, 9};\n    std::cout << contains(v, 0, 4, 7) << std::endl;\n    return 0;\n}",
+  "code_lang": "cpp",
+  "options": [
+   "lo + (hi - lo) / 2 rounds down, so the search moves by one element per call instead of halving",
+   "Recursion adds a stack frame per call, and each new frame costs time proportional to the depth",
+   "The vector is passed by value, so every call copies it; pass a const reference",
+   "Indexing v[mid] on a std::vector walks from the start, which makes each probe O(n)"
+  ],
+  "correct_index": 2,
+  "explanation": "Each call receives a full copy of the vector, so even log n calls cost O(n log n) copying and the copy dwarfs the comparisons. Passing const std::vector<int>& restores O(log n). The midpoint formula halves the range correctly and avoids overflow, frames cost O(1) each, and vector indexing is O(1).",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "1"
+  }
+ },
+ {
+  "id": "dsa-b4-036",
+  "domain": "dsa",
+  "subtopic": "dsa.trees",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This BST range query should return [6, 7, 8, 10, 13] for keys between 5 and 13, but it prints [8]. What is the root cause?",
+  "code_snippet": "class Node:\n    def __init__(self, key):\n        self.key, self.left, self.right = key, None, None\n\ndef insert(n, k):\n    if n is None:\n        return Node(k)\n    if k < n.key:\n        n.left = insert(n.left, k)\n    else:\n        n.right = insert(n.right, k)\n    return n\n\ndef in_range(n, lo, hi, out):\n    if n is None:\n        return out\n    if n.key > lo:\n        in_range(n.left, lo, hi, out)\n    if lo <= n.key <= hi:\n        out.append(n.key)\n    if n.key > hi:\n        in_range(n.right, lo, hi, out)\n    return out\n\nroot = None\nfor k in [8, 3, 10, 1, 6, 14, 4, 7, 13]:\n    root = insert(root, k)\nprint(in_range(root, 5, 13, []))",
+  "code_lang": "python",
+  "options": [
+   "The left subtree test should be n.key >= lo, so the boundary key 5 is reached",
+   "Keys are appended before the right subtree is visited, so later keys overwrite the earlier ones",
+   "The right subtree is searched only when n.key > hi, but it must be searched when n.key < hi",
+   "A range query needs a balanced tree; on an unbalanced BST it skips subtrees that are too deep"
+  ],
+  "correct_index": 2,
+  "explanation": "Larger keys live on the right, so the right subtree can only contain keys in range when the current key is below hi; the inverted test skips it at 8, losing 10 and 13, and skips it at 3, losing 6 and 7. With n.key < hi the walk visits exactly the subtrees that can overlap [lo, hi]. The left test is already correct, appends never overwrite, and balance affects speed, not results.",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "[8]"
+  }
+ },
+ {
+  "id": "dsa-b4-037",
+  "domain": "dsa",
+  "subtopic": "dsa.linear",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "The code means to remove the ID 1 from the list [1, 7, 9] and print [7, 9], but it prints [1, 9]. What is the root cause?",
+  "code_snippet": "import java.util.ArrayList;\nimport java.util.List;\n\npublic class Main {\n    public static void main(String[] args) {\n        List<Integer> ids = new ArrayList<>(List.of(1, 7, 9));\n        int target = 1;\n        ids.remove(target);\n        System.out.println(ids);\n    }\n}",
+  "code_lang": "java",
+  "options": [
+   "remove deletes the last match rather than the first, and the 1 in the list is matched against the wrong slot",
+   "An int argument picks remove(int index), so index 1 (the 7) goes; pass Integer.valueOf(target)",
+   "List.of produced an immutable list, so the copy silently ignores the removal and re-sorts the rest",
+   "ArrayList shifts the remaining elements before it deletes one, so the element after the target is lost"
+  ],
+  "correct_index": 1,
+  "explanation": "List has two overloads, remove(int index) and remove(Object o), and an int argument binds to the index version without autoboxing, so the element at index 1 is removed. Passing Integer.valueOf(target) or (Integer) target calls the value version. The ArrayList copy is mutable, and shifting happens after the removal, not instead of it.",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "[1, 9]"
+  }
+ },
+ {
+  "id": "dsa-b4-038",
+  "domain": "dsa",
+  "subtopic": "dsa.complexity",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This event processor returns events in timestamp order, but 100,000 events take minutes while 10,000 take about a second. What is the root cause?",
+  "code_snippet": "def process(events):\n    pending = list(events)\n    order = []\n    while pending:\n        e = min(pending)\n        pending.remove(e)\n        order.append(e)\n    return order\n\nprint(process([30, 10, 20]))",
+  "code_lang": "python",
+  "options": [
+   "min and remove each scan the list, so n rounds of O(n) work make it O(n^2)",
+   "append copies order every time it grows, which turns the output step into quadratic work",
+   "list(events) copies the input on every pass through the while loop, not just once at the start",
+   "Comparing timestamps is costly, so a faster comparison function would remove the slowdown"
+  ],
+  "correct_index": 0,
+  "explanation": "This is selection sort: each of the n rounds scans for the minimum and then scans again to remove it, so 10x the events costs about 100x the time. sorted(events), or a heap with heappop, makes the whole job O(n log n). append is amortized O(1), the copy happens once, and cheaper comparisons cannot change quadratic growth.",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "[10, 20, 30]"
+  }
+ },
+ {
+  "id": "dsa-b4-039",
+  "domain": "dsa",
+  "subtopic": "dsa.trees",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "Keys are inserted into an unbalanced BST. What does the program print?",
+  "code_snippet": "#include <algorithm>\n#include <iostream>\n\nstruct Node {\n    int key;\n    Node *left = nullptr, *right = nullptr;\n    explicit Node(int k) : key(k) {}\n};\n\nNode* insert(Node* n, int k) {\n    if (!n) return new Node(k);\n    if (k < n->key) n->left = insert(n->left, k);\n    else n->right = insert(n->right, k);\n    return n;\n}\n\nint height(Node* n) { return n ? 1 + std::max(height(n->left), height(n->right)) : 0; }\nint leaves(Node* n) {\n    if (!n) return 0;\n    if (!n->left && !n->right) return 1;\n    return leaves(n->left) + leaves(n->right);\n}\n\nint main() {\n    Node* root = nullptr;\n    for (int k : {8, 3, 10, 1, 6, 14, 4, 7, 13}) root = insert(root, k);\n    std::cout << \"height=\" << height(root) << \" leaves=\" << leaves(root) << std::endl;\n    return 0;\n}",
+  "code_lang": "cpp",
+  "options": [
+   "height=3 leaves=4",
+   "height=4 leaves=4",
+   "height=4 leaves=5",
+   "height=9 leaves=1"
+  ],
+  "correct_index": 1,
+  "explanation": "The longest root-to-leaf paths are 8-3-6-4 and 8-10-14-13, four nodes each, and the leaves are 1, 4, 7 and 13. Height 3 counts edges instead of nodes, but this function counts nodes. A height of 9 would need sorted input that degenerates the tree into a chain.",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "height=4 leaves=4"
+  }
+ },
+ {
+  "id": "dsa-b4-040",
+  "domain": "dsa",
+  "subtopic": "dsa.hashing",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "What does cuckoo hashing guarantee about lookups, and what does it pay for that guarantee?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A lookup is O(1) only on average, but in exchange inserts never move a key that is already stored",
+   "Lookups and inserts both touch exactly one slot, because the two hash functions never collide",
+   "A lookup checks at most two slots, but inserts may evict keys in chains and sometimes rehash",
+   "A lookup checks every slot in the key's probe chain, but deletions no longer need tombstones"
+  ],
+  "correct_index": 2,
+  "explanation": "Each key lives in one of exactly two candidate slots, so a lookup probes at most two locations, a worst-case O(1) bound. An insert that finds both slots taken evicts the occupant to its other slot, which can cascade and, on a cycle, trigger a rehash with new functions; inserts are only expected O(1). The two functions can and do collide, which is what the evictions resolve.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-041",
+  "domain": "dsa",
+  "subtopic": "dsa.hashing",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Which rule must a class's hash function follow for its objects to work as keys in a hash table?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Objects with equal hash codes must be equal, so that every collision means a duplicate key",
+   "Every object must get a unique hash code, which the table then uses as its slot directly",
+   "Objects that are equal must have equal hash codes, while unequal objects may still share one",
+   "The hash code must change whenever the object changes, so that stale entries can be detected"
+  ],
+  "correct_index": 2,
+  "explanation": "A lookup hashes the probe key to choose a bucket and then compares with equals, so equal keys must hash alike or the search goes to the wrong bucket. Collisions between unequal objects are allowed and inevitable, since there are more objects than hash values. A key whose hash changes while stored becomes unreachable, so hashes of stored keys must stay fixed.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-042",
+  "domain": "dsa",
+  "subtopic": "dsa.graphs",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Bellman-Ford runs from A on the directed edges B->C -2, A->B 4, A->C 5, C->D 3, relaxed in exactly that order each pass. What are the distances to B, C and D after the first pass, and after convergence?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "After pass 1: 4, 2, 5; final: 4, 2, 5",
+   "After pass 1: 4, 5, 8; final: 4, 5, 8",
+   "After pass 1: 4, 5, 8; final: 4, 2, 5",
+   "After pass 1: 4, 2, 8; final: 4, 2, 5"
+  ],
+  "correct_index": 2,
+  "explanation": "In pass 1, B->C is relaxed while B is still infinite, so C first gets 5 from A and D gets 8; pass 2 uses B = 4 to lower C to 2, and then D to 5. Edge order decides how fast distances settle, which is why Bellman-Ford needs up to V - 1 passes. Stopping after one pass misses the cheaper route through the negative edge.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-043",
+  "domain": "dsa",
+  "subtopic": "dsa.sorting",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In their standard array implementations, which of merge sort, insertion sort, heapsort and quicksort are stable?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Heapsort and quicksort",
+   "Merge sort and quicksort",
+   "Insertion sort and heapsort",
+   "Merge sort and insertion sort"
+  ],
+  "correct_index": 3,
+  "explanation": "Insertion sort shifts an item only past strictly larger ones, and merge sort takes from the left run on ties, so both keep equal keys in input order. Heapsort's swaps to the root and quicksort's long-distance partition swaps can reorder equal keys. Stability is a property of the algorithm, independent of speed.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-044",
+  "domain": "dsa",
+  "subtopic": "dsa.graphs",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A planning tool needs shortest travel costs between all pairs of 400 locations in a dense directed graph; some edges have negative costs (rebates), but there are no negative cycles. Which approach fits best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Floyd-Warshall, about 400^3 = 64 million simple updates, which handles negative edges",
+   "Dijkstra from each of the 400 sources with a binary heap, which is faster on dense graphs",
+   "Bellman-Ford from each of the 400 sources, which handles negative edges by design",
+   "Breadth-first search from each source, since every location is reachable in a few hops"
+  ],
+  "correct_index": 0,
+  "explanation": "Floyd-Warshall's triple loop is O(V^3), about 64 million cheap operations here, needs only the distance matrix, and is correct with negative edges when there are no negative cycles. Dijkstra can return wrong answers with negative edges unless the graph is reweighted first, as Johnson's algorithm does. Bellman-Ford from every source is O(V^2 E), about 2.5 x 10^10 here, and BFS ignores costs.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-045",
+  "domain": "dsa",
+  "subtopic": "dsa.paradigms",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "What distinguishes backtracking from plain brute-force enumeration of every candidate solution?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "It stores every solved subproblem in a table, so that no partial solution is ever built twice",
+   "It builds a solution step by step and abandons a partial candidate as soon as it violates a constraint",
+   "It always commits to the locally best choice at each step and never revisits an earlier choice",
+   "It tries every complete candidate, but in an order chosen to find the best one sooner"
+  ],
+  "correct_index": 1,
+  "explanation": "Backtracking extends partial solutions and prunes the whole subtree below any partial candidate that already breaks a constraint, which can skip the vast majority of complete candidates. Storing subproblem answers is DP, and never revisiting choices is greedy. Generating every complete candidate is the brute force that pruning avoids.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-046",
+  "domain": "dsa",
+  "subtopic": "dsa.sorting",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Counting sort runs on [3, 1, 3, 0, 2] with keys 0 to 3. After counting, the counts are turned into running totals. What is the running-total array, and where does the last 3 land in the output?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "[1, 1, 1, 2], and the last 3 lands at index 3",
+   "[1, 2, 3, 5], and the last 3 lands at index 3",
+   "[0, 1, 2, 3], and the last 3 lands at index 4",
+   "[1, 2, 3, 5], and the last 3 lands at index 4"
+  ],
+  "correct_index": 3,
+  "explanation": "The counts are [1, 1, 1, 2], and the running totals [1, 2, 3, 5] give one past the last output slot for each key. Scanning the input from the right, the last 3 takes slot 5 - 1 = 4 and the earlier 3 takes slot 3, which keeps the sort stable. No element is ever compared with another; only keys are counted.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-047",
+  "domain": "dsa",
+  "subtopic": "dsa.graphs",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "In what order does this recursive depth-first search print the vertices?",
+  "code_snippet": "#include <iostream>\n#include <vector>\n\nstd::vector<std::vector<int>> adj = {{3, 1}, {2, 4}, {}, {4}, {2}};\nstd::vector<bool> seen(5, false);\n\nvoid dfs(int u) {\n    seen[u] = true;\n    std::cout << u << \" \";\n    for (int v : adj[u])\n        if (!seen[v]) dfs(v);\n}\n\nint main() {\n    dfs(0);\n    std::cout << std::endl;\n    return 0;\n}",
+  "code_lang": "cpp",
+  "options": [
+   "0 3 1 4 2",
+   "0 1 2 4 3",
+   "0 3 4 2 1",
+   "2 4 3 1 0"
+  ],
+  "correct_index": 2,
+  "explanation": "DFS follows the first unvisited neighbour as deep as possible: 0 to 3, 3 to 4, 4 to 2; it then backtracks to 0 and reaches 1, whose neighbours are already seen. 0 3 1 4 2 is the breadth-first order, and 0 1 2 4 3 assumes neighbours are visited in ascending order rather than adjacency order. The last sequence is the postorder.",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "0 3 4 2 1"
+  }
+ },
+ {
+  "id": "dsa-b4-048",
+  "domain": "dsa",
+  "subtopic": "dsa.paradigms",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This greedy scheduler should fit 3 meetings into the room ([1,2], [3,4] and [5,6]), but it prints 1. What is the root cause?",
+  "code_snippet": "import java.util.Arrays;\nimport java.util.Comparator;\n\npublic class Main {\n    public static void main(String[] args) {\n        int[][] meetings = {{0, 10}, {1, 2}, {3, 4}, {5, 6}};\n        Arrays.sort(meetings, Comparator.comparingInt((int[] m) -> m[0]));\n        int count = 0, freeAt = Integer.MIN_VALUE;\n        for (int[] m : meetings) {\n            if (m[0] >= freeAt) {\n                count++;\n                freeAt = m[1];\n            }\n        }\n        System.out.println(count);\n    }\n}",
+  "code_lang": "java",
+  "options": [
+   "Sorting by start lets the long [0,10] meeting win first; sort by end time instead",
+   "The test m[0] >= freeAt should be m[0] > freeAt, otherwise back-to-back meetings are counted as overlapping",
+   "freeAt starts at Integer.MIN_VALUE, which makes the first comparison overflow and rejects later meetings",
+   "Greedy cannot solve interval scheduling at all; it needs dynamic programming over every subset of meetings"
+  ],
+  "correct_index": 0,
+  "explanation": "Earliest start can commit to a meeting that blocks everything else; choosing the meeting that ends earliest always leaves the most room and is provably optimal for maximizing the count. Sorting by m[1] yields 3 here. >= correctly allows a meeting to start when the previous one ends, MIN_VALUE is never used in arithmetic, and DP is needed only for weighted versions.",
+  "remediation_sim_id": "algorithm-forge",
+  "run": {
+   "stdout": "1"
+  }
+ },
+ {
+  "id": "dsa-b4-049",
+  "domain": "dsa",
+  "subtopic": "dsa.linear",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "An iterative breadth-first search keeps its frontier in a FIFO queue. What changes if the queue is replaced by a LIFO stack and nothing else is changed?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Nothing changes in the visiting order, since a stack and a queue store the same set of waiting vertices",
+   "The search dives depth-first, so a vertex may first be reached by a longer path",
+   "The search visits vertices in reverse breadth-first order, but every distance it records stays correct",
+   "The search can no longer terminate on graphs with cycles, because the stack never empties"
+  ],
+  "correct_index": 1,
+  "explanation": "The frontier's discipline decides the order: a queue finishes each distance level before the next, while a stack always expands the newest vertex, so the search dives deep and can label a vertex with a long route first. The same vertices wait, but the order differs, so stacks and queues are not interchangeable. With a visited set the search still terminates.",
+  "remediation_sim_id": "algorithm-forge"
+ },
+ {
+  "id": "dsa-b4-050",
+  "domain": "dsa",
+  "subtopic": "dsa.heaps",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "A binary heap is generalized to a d-ary heap, where each node has d children. What happens as d increases?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Every operation speeds up, because the height log_d n shrinks while each level costs the same as before",
+   "The tree gets shallower: insert and decrease-key speed up, but extract-min compares more children",
+   "Extract-min speeds up and insert slows down, because new items must be compared with all d siblings",
+   "Nothing changes asymptotically or in practice, because log_d n and log_2 n differ by a constant"
+  ],
+  "correct_index": 1,
+  "explanation": "Height is log_d n, so sift-up, used by insert and decrease-key, gets shorter; sift-down must find the smallest of d children at each level, costing d log_d n. That trade-off is why Dijkstra on dense graphs sometimes uses 4-ary or larger heaps. Insert compares only with ancestors, and the constant factor matters a lot in practice.",
+  "remediation_sim_id": "algorithm-forge"
+ }
+]

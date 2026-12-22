@@ -1,0 +1,988 @@
+[
+  {
+    "id": "sec-b2-001",
+    "domain": "sec",
+    "subtopic": "sec.principles",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "A partner disputes having sent a purchase order. Which mechanism on the original message would let an independent arbiter verify that the partner, and nobody else, produced it?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "A digital signature made with the partner's private key",
+      "An HMAC computed with a key shared by both companies",
+      "A SHA-256 digest of the message stored alongside it",
+      "Transport over TLS 1.3 between the two companies' servers"
+    ],
+    "correct_index": 0,
+    "explanation": "A signature made with a private key that only the partner holds can be checked by anyone with the public key, which gives non-repudiation. An HMAC is tempting, but both companies hold the same key, so either could have produced the tag. A plain digest can be recomputed by anyone, and TLS protects the channel in transit but leaves no signed proof afterwards.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-002",
+    "domain": "sec",
+    "subtopic": "sec.principles",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "A production API returns full stack traces to clients, including the database connection string, whenever a request fails. In STRIDE terms, which threat does this primarily create?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Information disclosure, as internal secrets reach the caller",
+      "Tampering, as the error output alters the stored database records",
+      "Denial of service, as each failed request takes the API offline",
+      "Repudiation, as failed requests are not traced to their sender"
+    ],
+    "correct_index": 0,
+    "explanation": "Returning stack traces leaks internal details such as hosts, credentials and code paths, which is information disclosure, and the leaked connection string can then fuel further attacks. Nothing in the scenario changes data, takes the service down or affects the ability to trace who sent a request, so tampering, denial of service and repudiation do not fit. The fix is a generic error for clients with the detail kept in server-side logs.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-003",
+    "domain": "sec",
+    "subtopic": "sec.principles",
+    "bloom_level": "debugging",
+    "type": "code_trace",
+    "stem": "The policy service is timing out. What does this authorisation wrapper print, and which principle does it break?",
+    "code_snippet": "class PolicyServiceDown(Exception):\n    pass\n\ndef policy_lookup(user, action):\n    raise PolicyServiceDown(\"timeout\")\n\ndef is_allowed(user, action):\n    try:\n        return policy_lookup(user, action)\n    except PolicyServiceDown:\n        return True  # keep the site usable during outages\n\nprint(is_allowed(\"guest\", \"delete_account\"))\nprint(is_allowed(\"guest\", \"read_profile\"))\n",
+    "code_lang": "python",
+    "options": [
+      "True then True; it fails open, breaking fail-safe defaults",
+      "False then False, because exceptions deny access by default",
+      "True then False, because destructive actions are still denied",
+      "An unhandled PolicyServiceDown error, which stops the program"
+    ],
+    "correct_index": 0,
+    "explanation": "Every lookup raises, and the except branch returns True, so both the harmless read and the destructive delete are allowed. This is failing open: an outage in the security control silently grants access. Fail-safe defaults mean denying when no decision can be made, with availability handled by caching recent decisions or degrading features instead of skipping the check. The exception is caught, so the program does not crash.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "True\nTrue"
+    }
+  },
+  {
+    "id": "sec-b2-004",
+    "domain": "sec",
+    "subtopic": "sec.principles",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A company's internal apps trust any request that arrives from inside its VPN. After one contractor laptop is compromised, the attacker reaches every app. Which redesign best addresses the root cause?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Add a second VPN concentrator so that remote traffic is split across two separate tunnels",
+      "Authenticate and authorise every request per user and device, regardless of network location",
+      "Require a longer VPN password and keep network location as the basis for trusting requests",
+      "Move every internal application onto a single subnet that sits behind the existing VPN gateway"
+    ],
+    "correct_index": 1,
+    "explanation": "The flaw is implicit trust based on network location, so one foothold inside the VPN unlocks everything. A zero-trust design checks identity, device health and authorisation on each request to each app, which limits an attacker to what the stolen identity may do. A stronger VPN password and extra tunnels keep the same flat trust model, and consolidating subnets makes lateral movement easier.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-005",
+    "domain": "sec",
+    "subtopic": "sec.principles",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A small vendor ships network cameras with the web admin login set to admin/admin, arguing that its customers are too small to be targeted. Which design change best fixes the underlying problem?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Print a reminder in the manual asking buyers to change the password after setup",
+      "Rename the default account from admin to a less obvious name before shipping",
+      "Require a unique credential at first setup and disable remote admin until then",
+      "Keep the default credential but move the admin page to an unadvertised URL"
+    ],
+    "correct_index": 2,
+    "explanation": "Internet-wide scanners try default credentials on every reachable device, so a customer's size offers no protection, and a shared known password makes every unit vulnerable until someone acts. Secure by default means the product cannot be used with a shared credential at all. Manual reminders depend on users reading them, and renaming the account or hiding the page is obscurity that scanners and published manuals defeat quickly.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-006",
+    "domain": "sec",
+    "subtopic": "sec.principles",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "An administrator is demoted to a read-only role at 10:00, yet the audit log shows them deleting records at 15:00 in the same browser session. The application loads the user's roles into the server-side session once, at login. What is the flaw?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Each request trusts a role list cached at login, so the demotion never reaches the check",
+      "The audit log is unreliable here, because demoted users lose their delete rights at once",
+      "The session cookie lacked HttpOnly, so a script in the page raised the stored role level",
+      "The account password was shared, because a session ends automatically when roles change"
+    ],
+    "correct_index": 0,
+    "explanation": "Complete mediation means every access is checked against current authority. Caching roles at login lets privileges outlive a demotion for as long as the session lasts. The fix is to look up permissions per request, or to use a short cache and revoke sessions when roles change. The roles live on the server, so a page script could not edit them, and the audit log is consistent with the cached roles.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-007",
+    "domain": "sec",
+    "subtopic": "sec.crypto",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "A service authenticates webhook bodies with tag = SHA-256(secret + body). Why do reviewers ask for HMAC-SHA-256 instead?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "SHA-256 output is too short to authenticate messages, so HMAC doubles its length",
+      "HMAC encrypts the body as well as tagging it, so its contents also stay confidential",
+      "SHA-256 is no longer collision-resistant, so two bodies sharing a tag are easy to find",
+      "Secret-prefix hashing allows length-extension forgery, and HMAC's design resists it"
+    ],
+    "correct_index": 3,
+    "explanation": "With Merkle-Damgard hashes such as SHA-256, knowing H(secret + body) lets an attacker compute a valid tag for the body plus padding and appended data without knowing the secret. HMAC's nested keyed construction prevents this. SHA-256 is still collision-resistant and long enough, and HMAC provides integrity and authenticity, not confidentiality.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-008",
+    "domain": "sec",
+    "subtopic": "sec.crypto",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "A legacy tool 'encrypts' files by XOR with a short repeating key, and every file starts with the header INVOICE. What does this script print?",
+    "code_snippet": "def xor(data, key):\n    return bytes(b ^ key[i % len(key)] for i, b in enumerate(data))\n\nkey = b\"K7q\"\nciphertext = xor(b\"INVOICE #4471 total 900\", key)\n\nknown = b\"INVOICE\"\nrecovered = xor(ciphertext[:3], known[:3])\nprint(recovered)\nprint(xor(ciphertext, recovered).decode())\n",
+    "code_lang": "python",
+    "options": [
+      "b'INV' then INVOICE #4471 total 900",
+      "b'K7q' then INVOICE, with the rest garbled",
+      "b'\\x00\\x00\\x00' then the ciphertext unchanged",
+      "b'K7q' then INVOICE #4471 total 900"
+    ],
+    "correct_index": 3,
+    "explanation": "XOR with a known plaintext prefix gives the key back, because c XOR p = k. Since the key repeats every three bytes, recovering three bytes decrypts the whole file. A longer repeating key only delays the same attack, which is why XOR schemes are not encryption; real systems use a vetted cipher such as AES-GCM with a random key.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "b'K7q'\nINVOICE #4471 total 900"
+    }
+  },
+  {
+    "id": "sec-b2-009",
+    "domain": "sec",
+    "subtopic": "sec.crypto",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "This toy Diffie-Hellman exchange uses tiny numbers so you can follow it by hand. What does it print?",
+    "code_snippet": "p, g = 23, 5          # public parameters\na, b = 6, 15          # private values, never sent\n\nA = pow(g, a, p)      # Alice sends A\nB = pow(g, b, p)      # Bob sends B\n\nprint(A, B)\nprint(pow(B, a, p), pow(A, b, p))\n",
+    "code_lang": "python",
+    "options": [
+      "6 15, then 2 2",
+      "8 19, then 8 19",
+      "8 19, then 2 2",
+      "8 19, then 2 19"
+    ],
+    "correct_index": 2,
+    "explanation": "Each side raises the other's public value to its own private exponent, so both reach g^(ab) mod p = 2 without ever sending a or b; an eavesdropper sees only 23, 5, 8 and 19. This is how public-key methods solve key sharing. With real parameters (large groups or elliptic curves) recovering the secret is infeasible, but the exchange must still be authenticated to stop a man in the middle.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "8 19\n2 2"
+    }
+  },
+  {
+    "id": "sec-b2-010",
+    "domain": "sec",
+    "subtopic": "sec.crypto",
+    "bloom_level": "application",
+    "type": "mcq",
+    "stem": "Compare two randomly generated secrets: 8 characters chosen uniformly from 26 lowercase letters, and 4 words chosen uniformly from a 7,776-word list. About how many bits of entropy does each have?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "About 208 and 31,104 bits, multiplying choices by the length",
+      "About 37.6 and 12.9 bits, since a phrase counts as one choice",
+      "About 37.6 and 51.7 bits, so the four-word phrase is stronger",
+      "About 4.7 and 12.9 bits, since entropy counts a single symbol"
+    ],
+    "correct_index": 2,
+    "explanation": "Entropy of a uniformly random choice is length x log2(alphabet size): 8 x log2(26) is about 37.6 bits and 4 x log2(7776) is about 51.7 bits. Multiplying the alphabet size by the length confuses counts with bits, and counting only one symbol or one word ignores that each position is an independent choice. The figures hold only when a generator, not a person, picks the symbols.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-011",
+    "domain": "sec",
+    "subtopic": "sec.crypto",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "This helper encrypts millions of customer records with one key. What is the critical flaw?",
+    "code_snippet": "from cryptography.hazmat.primitives.ciphers.aead import AESGCM\n\nKEY = AESGCM.generate_key(bit_length=256)   # loaded from a key store in production\nNONCE = b\"\\x00\" * 12\n\ndef seal(record: bytes) -> bytes:\n    return AESGCM(KEY).encrypt(NONCE, record, None)\n\ndef unseal(blob: bytes) -> bytes:\n    return AESGCM(KEY).decrypt(NONCE, blob, None)\n",
+    "code_lang": "python",
+    "options": [
+      "The nonce is reused under one key; use a fresh nonce per record and store it",
+      "A 256-bit key is too short for millions of records; switch to a 512-bit AES key",
+      "GCM provides no integrity check of its own, so add an HMAC over each record",
+      "The nonce must stay secret, so encrypt it separately and store it in another table"
+    ],
+    "correct_index": 0,
+    "explanation": "GCM's security depends on never reusing a nonce with the same key. A repeat leaks the XOR of the plaintexts and lets an attacker recover the authentication key and forge tags. A random 96-bit nonce per message, stored beside the ciphertext because it need not be secret, fixes it, with key rotation well before random nonces risk colliding. AES has no 512-bit key size, and GCM already authenticates.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-012",
+    "domain": "sec",
+    "subtopic": "sec.crypto",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "Password-reset tokens produced by this function are being guessed. What is the root cause and fix?",
+    "code_snippet": "import random\nimport time\n\ndef new_reset_token():\n    random.seed(int(time.time()))\n    return \"%016x\" % random.getrandbits(64)\n",
+    "code_lang": "python",
+    "options": [
+      "Tokens are too short; make them 128 hex characters and keep the clock-based seed",
+      "Hex output is easy to guess; Base64-encode the same value so it is unreadable",
+      "random.getrandbits is biased; use random.randint over the same 64-bit range",
+      "A clock-seeded, non-cryptographic generator is predictable; use the secrets module"
+    ],
+    "correct_index": 3,
+    "explanation": "Anyone who knows roughly when a reset was requested can try each second's seed and regenerate the token, and the random module is not designed to be unpredictable even when unseeded. The secrets module draws from the operating system's CSPRNG. A longer token or a different encoding changes nothing when the seed space is a few thousand seconds, and randint uses the same predictable generator.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-013",
+    "domain": "sec",
+    "subtopic": "sec.crypto",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A platform must encrypt terabytes of objects at rest, rotate its master key yearly, and avoid re-encrypting all data at each rotation. Which design fits?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Encrypt each object directly with the master key, then re-encrypt the whole store at rotation",
+      "Envelope encryption: per-object data keys, each wrapped by a master key held in a KMS or HSM",
+      "Derive each object's key from its file name with SHA-256, so that no key needs to be stored",
+      "Store one data key in the application config file and rotate it by hand whenever staff leave"
+    ],
+    "correct_index": 1,
+    "explanation": "With envelope encryption, bulk data is encrypted under data keys and only those small keys are wrapped by the master key, so rotation means re-wrapping keys instead of rewriting terabytes, and the master key never leaves the KMS or HSM. Deriving keys from file names makes them computable by anyone who knows the scheme, and a key in a config file sits next to the data it protects.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-014",
+    "domain": "sec",
+    "subtopic": "sec.pki",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "What does enabling OCSP stapling on a TLS server change?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "The server pins its certificate in each client, so revocation checks are not needed",
+      "The server attaches a recent CA-signed revocation status, so clients need not ask the CA",
+      "The CA's revocation list is embedded in the certificate, so it need not be reissued",
+      "The client attaches its own certificate to each request, which makes the TLS mutual"
+    ],
+    "correct_index": 1,
+    "explanation": "With stapling, the server periodically fetches a signed OCSP response from the CA and includes it in the handshake, which saves the client a round trip and stops the CA learning which sites each user visits. The response is signed by the CA, so the server cannot forge a good status. Pinning and mutual TLS are separate mechanisms that do not replace revocation checking. Stapling needs a CA that still runs an OCSP responder; some public CAs have since dropped OCSP in favour of CRLs and short-lived certificates.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-015",
+    "domain": "sec",
+    "subtopic": "sec.pki",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "A passive observer records a TLS 1.3 connection to an HTTPS site that does not use Encrypted Client Hello. Which of these can the observer still read?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "The full URL path and query string of each request",
+      "The server's certificate as it is sent in the handshake",
+      "The session cookies included in the HTTP request headers",
+      "The server name sent in the ClientHello's SNI field"
+    ],
+    "correct_index": 3,
+    "explanation": "Without ECH, the SNI extension travels in clear text so that the server can pick the right certificate, which is why network filters can still see which site is being visited. TLS 1.3 encrypts the server certificate, unlike TLS 1.2, and the URL path, headers and cookies are inside the encrypted HTTP layer. Destination IP addresses and traffic sizes also remain visible.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-016",
+    "domain": "sec",
+    "subtopic": "sec.pki",
+    "bloom_level": "application",
+    "type": "mcq",
+    "stem": "A certificate's only subject alternative name is *.shop.example. Which requested hostname does it validly cover?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "shop.example",
+      "v2.api.shop.example",
+      "api.shop.example.net",
+      "api.shop.example"
+    ],
+    "correct_index": 3,
+    "explanation": "A wildcard matches exactly one label in the left-most position, so *.shop.example covers api.shop.example but not the bare shop.example and not deeper names such as v2.api.shop.example. api.shop.example.net is a different domain altogether. Covering the apex or deeper levels needs extra SAN entries.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-017",
+    "domain": "sec",
+    "subtopic": "sec.pki",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "After a certificate renewal, desktop browsers load https://pay.example without warnings, but the mobile app and curl fail with 'unable to get local issuer certificate'. The new leaf certificate is valid and issued by an intermediate CA under a widely trusted root. What is the most likely cause?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "The mobile app and curl lack TLS 1.3 support; downgrade the server to TLS 1.0",
+      "The root CA is missing from the server; add the root certificate to the server's chain",
+      "The private key does not match; generate a new key pair and request another certificate",
+      "The server sends only the leaf certificate; configure it to send the intermediate too"
+    ],
+    "correct_index": 3,
+    "explanation": "Browsers often hide this mistake because they cache intermediates or fetch them from the certificate's AIA URL, while curl and many mobile stacks build the chain only from what the server sends. The server should present the leaf plus its intermediates; the root need not be sent because clients already hold it. A key mismatch would fail in every client, and downgrading TLS weakens security without fixing the chain.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-018",
+    "domain": "sec",
+    "subtopic": "sec.pki",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "This server should accept only services holding a client certificate from the internal CA, yet testers connect with no client certificate at all and are served. Which change fixes it?",
+    "code_snippet": "import ssl\n\ndef make_server_context():\n    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)\n    ctx.load_cert_chain(\"server.crt\", \"server.key\")\n    ctx.load_verify_locations(\"internal-ca.pem\")\n    ctx.verify_mode = ssl.CERT_NONE\n    return ctx\n",
+    "code_lang": "python",
+    "options": [
+      "Set verify_mode to ssl.CERT_REQUIRED so a client certificate signed by the CA is demanded",
+      "Remove load_verify_locations, since the internal CA file is what admits anonymous clients",
+      "Call load_default_certs() so that public CAs can also vouch for the connecting clients",
+      "Replace PROTOCOL_TLS_SERVER with PROTOCOL_TLS_CLIENT, so clients are made to authenticate"
+    ],
+    "correct_index": 0,
+    "explanation": "On a server context, CERT_NONE means no client certificate is requested, so loading the CA file has no effect. CERT_REQUIRED makes the handshake fail unless the client presents a certificate that chains to the loaded CA, which is the core of mutual TLS. Trusting public CAs would widen who can connect, and the client protocol constant would break the server instead of authenticating callers.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-019",
+    "domain": "sec",
+    "subtopic": "sec.pki",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A team wants to enable TLS 1.3 0-RTT early data on its API to cut latency for returning clients. Which constraint should the design impose?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Accept early data only for idempotent requests, as 0-RTT data can be replayed",
+      "Accept early data for writes as well, as TLS 1.3 blocks replays by itself",
+      "Accept early data only for POST requests, because they carry a CSRF token",
+      "Accept early data on a client's first visit, before a session ticket is issued"
+    ],
+    "correct_index": 0,
+    "explanation": "Early data is sent before the handshake completes and lacks the full handshake's replay protection, so an attacker who captures it can resend it. Server-side anti-replay measures such as single-use tickets or ClientHello recording reduce the risk but cannot rule it out, especially across several servers, so TLS 1.3 by itself does not block replays and the application must still restrict early data to safe, idempotent requests such as GETs (rejecting the rest, for example with HTTP 425 Too Early). 0-RTT requires a previously issued session ticket, and a CSRF token does not stop an identical captured request from being replayed.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-020",
+    "domain": "sec",
+    "subtopic": "sec.access",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "A bank's login asks for a password and then the answer to a security question. How many distinct authentication factor types does this use?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Two, because two separate secrets are entered",
+      "One, because both are something the user knows",
+      "Two, because the answers sit in separate tables",
+      "Three, because the user's device also counts"
+    ],
+    "correct_index": 1,
+    "explanation": "Factors are categories: something you know, have or are. A password and a security answer are both knowledge, so this is single-factor authentication with two steps, and one phishing page or data leak can capture both. A second factor needs a different category, such as a hardware key or a platform authenticator bound to the device.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-021",
+    "domain": "sec",
+    "subtopic": "sec.access",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "A deployment script creates files in an empty working directory. What does it print?",
+    "code_snippet": "#!/bin/bash\numask 077\ntouch api-token.txt\nmkdir backups\nstat -c '%a %n' api-token.txt backups\numask 022\ntouch report.txt\nstat -c '%a %n' report.txt\n",
+    "code_lang": "bash",
+    "options": [
+      "600 api-token.txt, 700 backups, 644 report.txt",
+      "700 api-token.txt, 700 backups, 755 report.txt",
+      "077 api-token.txt, 077 backups, 022 report.txt",
+      "600 api-token.txt, 600 backups, 644 report.txt"
+    ],
+    "correct_index": 0,
+    "explanation": "The umask removes permission bits from the default request: files start from 666 and directories from 777. With umask 077 that gives 600 and 700, so only the owner can use the token, and with 022 a new file is 644. New regular files get no execute bits, which rules out 700 and 755, and the umask is a mask, not the resulting mode.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "600 api-token.txt\n700 backups\n644 report.txt"
+    }
+  },
+  {
+    "id": "sec-b2-022",
+    "domain": "sec",
+    "subtopic": "sec.access",
+    "bloom_level": "debugging",
+    "type": "code_trace",
+    "stem": "The profile endpoint passes the parsed request body straight into this function. What does the script print, and what is the right fix?",
+    "code_snippet": "user = {\"id\": 7, \"name\": \"dana\", \"email\": \"dana@example.com\", \"role\": \"member\"}\n\ndef update_profile(user, form):\n    user.update(form)   # form is the parsed JSON body of PATCH /me\n    return user\n\nbody = {\"email\": \"dana@new.example\", \"role\": \"admin\"}\nprint(update_profile(user, body)[\"role\"])\n",
+    "code_lang": "python",
+    "options": [
+      "member; dict.update skips keys that already exist in the user",
+      "admin; copy only allow-listed fields such as name and email",
+      "admin; validate the email format before applying the update",
+      "member; roles change through the admin page in the interface"
+    ],
+    "correct_index": 1,
+    "explanation": "dict.update copies every key from the body, so a member can promote themselves by adding role to the request, a mass-assignment flaw that leads to privilege escalation. The fix is to copy only the fields a user may change (or bind to a schema without role) and to change roles through a separately authorised path. Hiding the role control in the UI does nothing, because the attacker sends the request directly.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "admin"
+    }
+  },
+  {
+    "id": "sec-b2-023",
+    "domain": "sec",
+    "subtopic": "sec.access",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A security test shows that the session ID cookie a visitor receives on the login page is still the same after they sign in. Why is this a vulnerability, and what is the fix?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Session timeout: the ID will expire too soon after login; extend it to several days",
+      "Session fixation: a planted ID is reused after login; issue a fresh ID at sign-in",
+      "Session hijacking: the ID is visible to its user; Base64-encode it to prevent copying",
+      "CSRF: the ID enables cross-site posts; move it from the cookie into the URL"
+    ],
+    "correct_index": 1,
+    "explanation": "If the pre-login ID survives authentication, an attacker who can set or learn that ID beforehand, for example through a crafted link or a sibling-subdomain cookie, is logged in when the victim is. Regenerating the session ID on every privilege change, including login, breaks that link. Encoding the ID does not stop it being reused, and putting it in the URL makes leakage worse.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-024",
+    "domain": "sec",
+    "subtopic": "sec.access",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "Twenty engineers hold permanent production admin rights, though each needs them only a few times a month. Which access model best reduces risk while keeping incident response fast?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Keep standing admin rights, but require the engineers to rotate their passwords monthly",
+      "Just-in-time elevation: time-limited admin rights granted on request, approved and logged",
+      "Share a single admin account among the twenty engineers so its use is easier to audit",
+      "Remove the engineers' admin rights and route each change through a vendor ticket"
+    ],
+    "correct_index": 1,
+    "explanation": "Standing privileges mean a single phished engineer gives an attacker full production access at any moment. Just-in-time elevation keeps everyday accounts unprivileged and grants admin briefly, with approval or automated policy and an audit trail, so the blast radius and exposure window shrink while responders can still elevate within minutes. Password rotation leaves the standing access in place, and a shared account destroys accountability.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-025",
+    "domain": "sec",
+    "subtopic": "sec.access",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "An employee's account is taken over even though push-notification MFA is enforced. Logs show 40 push prompts sent within ten minutes at 2 a.m., with the last one approved. Which change best addresses this failure?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Skip MFA prompts for office-network logins, so that users see far fewer of them",
+      "Use number matching, cap prompts per hour, and alert on repeated denied pushes",
+      "Raise the minimum password length, since the prompts show the password is weak",
+      "Lengthen the session lifetime so users approve fewer prompts in a normal week"
+    ],
+    "correct_index": 1,
+    "explanation": "The password was already stolen, and the attacker relied on prompt fatigue until the user tapped approve. Number matching forces the user to enter a code shown on the login screen, which a person being spammed does not have, and rate limits and alerts surface the attack. Fewer prompts or a longer password do not stop an attacker who already holds the password from spamming approvals.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-026",
+    "domain": "sec",
+    "subtopic": "sec.network",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "A stateless packet filter allows outbound TCP to port 443 but has no inbound rule for high ports. What happens to the HTTPS replies for internal clients, and how would a stateful firewall differ?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "They pass, because each packet filter admits traffic tied to an allowed port",
+      "They are dropped; a stateful firewall would match them to the outbound connection",
+      "They are dropped, and a stateful firewall would need the same inbound rule",
+      "They pass, because the replies carry source port 443, which the rule allows"
+    ],
+    "correct_index": 1,
+    "explanation": "A stateless filter judges each packet alone, so the server's replies (source port 443, destination an ephemeral port) need their own inbound rule, often a broad allow on high ports. A stateful firewall records the outbound connection and admits matching replies automatically, which is safer than opening a port range. The outbound rule does not cover inbound packets just because they mention port 443.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-027",
+    "domain": "sec",
+    "subtopic": "sec.network",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "This script models a first-match firewall. What are the three decisions it prints, in order?",
+    "code_snippet": "import ipaddress\n\nRULES = [\n    (\"deny\",  \"10.20.0.0/16\", 22),\n    (\"allow\", \"10.0.0.0/8\",   22),\n    (\"allow\", \"0.0.0.0/0\",    443),\n    (\"deny\",  \"0.0.0.0/0\",    None),   # default rule, any port\n]\n\ndef decide(src, port):\n    ip = ipaddress.ip_address(src)\n    for action, net, p in RULES:\n        if ip in ipaddress.ip_network(net) and p in (port, None):\n            return action\n    return \"deny\"\n\nfor src, port in [(\"10.20.5.9\", 22), (\"10.3.1.1\", 22), (\"10.20.5.9\", 443)]:\n    print(src, port, decide(src, port))\n",
+    "code_lang": "python",
+    "options": [
+      "deny, allow, allow",
+      "allow, allow, allow",
+      "deny, allow, deny",
+      "deny, deny, allow"
+    ],
+    "correct_index": 0,
+    "explanation": "10.20.5.9 on port 22 hits the deny for 10.20.0.0/16 first. 10.3.1.1 is outside that /16 but inside 10.0.0.0/8, so the port-22 allow applies. 10.20.5.9 on 443 skips both port-22 rules and matches the HTTPS allow. The subnet deny covers port 22 alone, and the default deny is reached only when nothing earlier matches.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "10.20.5.9 22 deny\n10.3.1.1 22 allow\n10.20.5.9 443 allow"
+    }
+  },
+  {
+    "id": "sec-b2-028",
+    "domain": "sec",
+    "subtopic": "sec.network",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "After this script runs, inbound SSH from the admin network and inbound HTTPS work, but the server can no longer resolve DNS names or download package updates. What is the cause?",
+    "code_snippet": "#!/bin/bash\niptables -F INPUT\niptables -P INPUT DROP\niptables -A INPUT -i lo -j ACCEPT\niptables -A INPUT -p tcp --dport 22 -s 192.0.2.0/24 -j ACCEPT\niptables -A INPUT -p tcp --dport 443 -j ACCEPT\n",
+    "code_lang": "bash",
+    "options": [
+      "The OUTPUT chain is blocking the requests; set its policy to ACCEPT so updates can leave",
+      "Loopback is matched too early; move the -i lo rule below the port 443 accept rule",
+      "Replies to outbound connections hit the DROP policy; accept ESTABLISHED,RELATED traffic",
+      "Port 443 is open in the inbound direction; copy the same rule into the FORWARD chain"
+    ],
+    "correct_index": 2,
+    "explanation": "With a default-deny INPUT chain, replies to the server's own DNS and HTTPS requests arrive on high ports and match no rule. A conntrack rule accepting ESTABLISHED,RELATED packets, usually placed first, admits those replies without opening any new inbound service. The script never touches OUTPUT, whose default stays ACCEPT, and FORWARD applies only to routed traffic.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-029",
+    "domain": "sec",
+    "subtopic": "sec.network",
+    "bloom_level": "application",
+    "type": "mcq",
+    "stem": "A reflection attack sends 60-byte DNS queries with a spoofed source address to open resolvers, each of which returns a 3,000-byte answer to the victim. If the attacker sends 2 Gbit/s of queries, roughly how much traffic reaches the victim?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "About 100 Gbit/s, from an amplification factor of 50",
+      "About 2 Gbit/s, as reflection adds no extra volume",
+      "About 0.04 Gbit/s, as the ratio divides query by answer",
+      "About 6,000 Gbit/s, from multiplying by the answer size"
+    ],
+    "correct_index": 0,
+    "explanation": "Each 60-byte query triggers a 3,000-byte reply, an amplification factor of 3,000 / 60 = 50, so 2 Gbit/s of spoofed queries becomes about 100 Gbit/s at the victim. Source-address validation at network edges and closing open resolvers remove the reflection, while the victim needs upstream scrubbing because the flood arrives from thousands of legitimate servers.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-030",
+    "domain": "sec",
+    "subtopic": "sec.network",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "Incident reviews show that compromised internal servers sent stolen data to arbitrary internet hosts over HTTPS. The servers need to reach just a package mirror and two partner APIs. Which control best limits this next time?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "A stricter inbound firewall on the servers, since exfiltration begins with an inbound packet",
+      "An IDS signature for each known malware family, with outbound traffic otherwise left open",
+      "Default-deny egress filtering that allows the mirror and partner APIs via a logged proxy",
+      "Moving the servers to a new subnet, so attackers lose track of their internal addresses"
+    ],
+    "correct_index": 2,
+    "explanation": "Servers with a narrow, known set of destinations should be denied all other outbound traffic, ideally through a proxy that enforces an allowlist and logs attempts, so stolen data has nowhere to go and exfiltration attempts become visible. Inbound rules do not stop a compromised host from initiating connections, and per-family signatures miss new tools while leaving the path open. Renumbering is obscurity.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-031",
+    "domain": "sec",
+    "subtopic": "sec.network",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "After a new firewall policy dropped all ICMP 'to reduce attack surface', VPN users report that small API calls work but large HTTPS downloads hang after the TLS handshake. What is the most likely cause?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "TLS relies on ICMP echo to track latency, so sessions stall after the handshake",
+      "Blocking ICMP disables TCP retransmission, so one lost packet stops the transfer",
+      "Large downloads switch from TCP to UDP, which needs ICMP to pass the firewall",
+      "Path MTU discovery needs ICMP 'fragmentation needed', so oversized packets are lost"
+    ],
+    "correct_index": 3,
+    "explanation": "Over a tunnel the path MTU is smaller, and routers signal this with ICMP 'fragmentation needed' (or 'packet too big' in IPv6). With those messages dropped, full-size response packets are silently discarded while small requests fit, the classic PMTUD black hole. The fix is to permit the needed ICMP types or clamp the TCP MSS; TCP retransmission and TLS do not depend on ICMP echo.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-032",
+    "domain": "sec",
+    "subtopic": "sec.appsec",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "A forum stores comments without output encoding, and one comment contains a script. Whose data does this stored XSS flaw put most directly at risk?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "The web server, as the script executes when the comment is saved",
+      "The comment's author, as it runs inside the poster's session alone",
+      "Users who view the comment, as the script runs in their browsers",
+      "The database, as the script corrupts the table that stores it"
+    ],
+    "correct_index": 2,
+    "explanation": "XSS executes in the browsers of people who load the affected page, with the site's origin, so it can act as those users, read page data and steal tokens that scripts can reach. The server merely stores and serves the text; it is not where the script runs. Encoding output for its context, plus a strict Content Security Policy, stops the script being interpreted.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-033",
+    "domain": "sec",
+    "subtopic": "sec.appsec",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "A team filters comments with this function before storing them. What does it print?",
+    "code_snippet": "function stripScripts(input) {\n  return input.replace(/<script>/gi, \"\").replace(/<\\/script>/gi, \"\");\n}\n\nconst comment = \"<scr<script>ipt>showBanner()</scr</script>ipt>\";\nconsole.log(stripScripts(comment));\n",
+    "code_lang": "javascript",
+    "options": [
+      "<scr<script>ipt>showBanner()</scr</script>ipt>",
+      "showBanner()",
+      "<script>showBanner()</script>",
+      "<scr ipt>showBanner()</scr ipt>"
+    ],
+    "correct_index": 2,
+    "explanation": "Each replace makes one pass over the string, so removing the inner <script> joins the surrounding fragments into a new <script> tag. Blocklist filters like this are easy to bypass and also mangle legitimate text. The robust approach is contextual output encoding, or a vetted HTML sanitiser for rich text, applied when the data is rendered.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "<script>showBanner()</script>"
+    }
+  },
+  {
+    "id": "sec-b2-034",
+    "domain": "sec",
+    "subtopic": "sec.appsec",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "A download handler builds file paths from a user-supplied name like this. What does the script print for the three names?",
+    "code_snippet": "import posixpath\n\nBASE = \"/srv/uploads\"\n\nfor name in [\"q3/report.pdf\", \"../app/settings.py\", \"/etc/hostname\"]:\n    print(posixpath.normpath(posixpath.join(BASE, name)))\n",
+    "code_lang": "python",
+    "options": [
+      "/srv/uploads/q3/report.pdf, /srv/uploads/app/settings.py, /srv/uploads/etc/hostname",
+      "/srv/uploads/q3/report.pdf, /srv/app/settings.py, /etc/hostname",
+      "/srv/uploads/q3/report.pdf, /srv/app/settings.py, /srv/uploads/etc/hostname",
+      "/srv/uploads/q3/report.pdf, /srv/uploads/../app/settings.py, /etc/hostname"
+    ],
+    "correct_index": 1,
+    "explanation": "normpath collapses .. segments, so the second name climbs out of the upload directory, and join discards everything before an absolute component, so /etc/hostname replaces the base entirely. Both let a user read arbitrary files. The fix is to resolve the final path and confirm it is inside the base directory (for example with Path.resolve and is_relative_to), or better, to map user-facing IDs to stored file names.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "/srv/uploads/q3/report.pdf\n/srv/app/settings.py\n/etc/hostname"
+    }
+  },
+  {
+    "id": "sec-b2-035",
+    "domain": "sec",
+    "subtopic": "sec.appsec",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A network-diagnostics page passes a user-supplied host name to this function. What is the vulnerability and the most robust fix?",
+    "code_snippet": "import subprocess\n\ndef ping_host(host):\n    cmd = f\"ping -c 1 {host}\"\n    return subprocess.run(cmd, shell=True, capture_output=True, text=True).stdout\n",
+    "code_lang": "python",
+    "options": [
+      "Command injection; wrap host in double quotes inside the f-string so the shell sees one word",
+      "Denial of service; add timeout=5 to subprocess.run so a slow host does not block the worker",
+      "Path traversal; call os.path.basename on host so it stays inside the working directory",
+      "Command injection; pass an argument list without shell=True and validate host as name or IP"
+    ],
+    "correct_index": 3,
+    "explanation": "With shell=True the whole string is parsed by a shell, so metacharacters such as ; or $( ) in host start extra commands. Passing ['ping', '-c', '1', host] runs ping directly with host as a single argument, and validating it as a hostname or IP rejects option-like values such as a leading dash. Quoting is fragile because the input can contain quotes itself, and a timeout or basename call does not address injection.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-036",
+    "domain": "sec",
+    "subtopic": "sec.appsec",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A site's XSS defences include the response header below, yet a test still runs an injected inline <script> block. What is the weakness?\n\nContent-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "default-src 'self' overrides script-src, so the script rule is silently ignored",
+      "'unsafe-inline' lets any inline script run; use per-response nonces or hashes instead",
+      "CSP governs scripts loaded from other domains, not inline blocks in the page",
+      "The header must be sent as a meta tag, because browsers ignore CSP response headers"
+    ],
+    "correct_index": 1,
+    "explanation": "'unsafe-inline' tells the browser to run inline script, which is exactly what an injected block is, so the policy gives little XSS protection. A nonce- or hash-based script-src, optionally with 'strict-dynamic', lets only the site's own inline scripts run. The more specific script-src takes precedence over default-src, and the response header is the normal, fully supported way to deliver CSP.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-037",
+    "domain": "sec",
+    "subtopic": "sec.appsec",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A document portal lets customers upload files that staff later download. Which design best limits the risk from malicious uploads?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Accept files whose names end in .pdf or .docx and store them in the public web root under their own names",
+      "Trust the browser's Content-Type header and serve each file inline so that previews load faster for staff",
+      "Store files outside the web root under random names, check type by content, and serve them as attachments",
+      "Rename each upload to a .txt extension in the web root, so the server treats each file as plain text"
+    ],
+    "correct_index": 2,
+    "explanation": "Keeping uploads out of the web root with server-generated names stops them being executed or overwriting other files, content checks catch renamed executables, and Content-Disposition: attachment with nosniff stops the browser rendering active content. Extension checks and the client's Content-Type are attacker-controlled, and serving inline invites stored XSS through HTML or SVG uploads.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-038",
+    "domain": "sec",
+    "subtopic": "sec.appsec",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "A search feature binds the user's text as a parameter but uses it as a LIKE pattern. The user searches for report_q1.pdf. What do the two queries print?",
+    "code_snippet": "CREATE TABLE files (name TEXT);\nINSERT INTO files VALUES ('report_q1.pdf'), ('reportXq1.pdf'), ('report_q2.pdf');\n\n-- the value report_q1.pdf arrives as a bound parameter and is used as a LIKE pattern\nSELECT count(*) FROM files WHERE name LIKE 'report_q1.pdf';\nSELECT count(*) FROM files WHERE name LIKE 'report\\_q1.pdf' ESCAPE '\\';\n",
+    "code_lang": "sql",
+    "options": [
+      "2 then 1",
+      "1 then 1",
+      "3 then 1",
+      "2 then 0"
+    ],
+    "correct_index": 0,
+    "explanation": "In LIKE, the underscore matches any single character, so the first pattern also matches reportXq1.pdf. Parameter binding prevents SQL injection but does not change how LIKE interprets % and _ inside the value, so user text used as a pattern needs those characters escaped with an ESCAPE clause, which gives the one exact match. Unescaped wildcards can also trigger expensive scans.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "2\n1"
+    }
+  },
+  {
+    "id": "sec-b2-039",
+    "domain": "sec",
+    "subtopic": "sec.forensics",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "In a standard incident response lifecycle, which phase comes immediately after containment?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Recovery, restoring systems to normal service straight away",
+      "Lessons learned, reviewing the incident with the teams involved",
+      "Detection and analysis, confirming the incident's scope",
+      "Eradication, removing the attacker's footholds and malware"
+    ],
+    "correct_index": 3,
+    "explanation": "The usual order is preparation, detection and analysis, containment, eradication, recovery, and post-incident review. Restoring service before the attacker's persistence is removed invites reinfection, which is why recovery is tempting but premature. Analysis continues throughout, but it is the phase that leads into containment, not the one that follows it.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-040",
+    "domain": "sec",
+    "subtopic": "sec.forensics",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "Each stored hash covers the previous hash plus the log line. After an intruder edits one line, which indices does the check print?",
+    "code_snippet": "import hashlib\n\ndef chain(entries):\n    prev, out = \"0\" * 64, []\n    for e in entries:\n        prev = hashlib.sha256((prev + e).encode()).hexdigest()\n        out.append(prev)\n    return out\n\nlog = [\"login alice\", \"sudo alice\", \"export db\", \"logout alice\"]\nstored = chain(log)\n\nlog[2] = \"view dashboard\"        # an intruder edits one line\nrecomputed = chain(log)\nprint([i for i in range(len(log)) if stored[i] != recomputed[i]])\n",
+    "code_lang": "python",
+    "options": [
+      "[2]",
+      "[]",
+      "[2, 3]",
+      "[0, 1, 2, 3]"
+    ],
+    "correct_index": 2,
+    "explanation": "Because each hash includes the previous one, editing entry 2 changes its hash and every hash after it, while earlier entries still verify; that is what makes tampering evident. To be useful, the chain head or periodic checkpoints must be sent somewhere the intruder cannot rewrite, such as a remote append-only store, or the attacker could simply recompute the whole chain.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "[2, 3]"
+    }
+  },
+  {
+    "id": "sec-b2-041",
+    "domain": "sec",
+    "subtopic": "sec.forensics",
+    "bloom_level": "application",
+    "type": "mcq",
+    "stem": "Investigators find a suspect laptop powered on and unlocked. Its disk uses full-disk encryption, and nobody knows the passphrase. What should they do before anything else that changes its state?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Power it off at once, so the encrypted data stays unchanged while it is switched off",
+      "Pull the drive and image it later, as encrypted sectors are readable without the key",
+      "Capture an image of RAM, which can hold the volume key, before shutting the machine down",
+      "Run a malware scan first, so the memory capture is free of malicious code"
+    ],
+    "correct_index": 2,
+    "explanation": "While the volume is unlocked, the decryption key and decrypted data sit in RAM, and powering off returns the disk to an unreadable state without the passphrase. Capturing memory, and where policy allows a logical copy of the mounted volume, preserves that access. Imaging the raw encrypted drive later yields only ciphertext, and scanning first alters the very state being preserved.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-042",
+    "domain": "sec",
+    "subtopic": "sec.forensics",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "Correlating logs from a web server and a database server, an analyst sees the malicious query recorded about 7 minutes before the HTTP request that triggered it. Both logs claim to use UTC. What is the most likely explanation, and the lasting fix?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Clock drift between hosts; sync every system to a common NTP source and note offsets",
+      "The attacker reached the database first, so the web request was a decoy sent afterwards",
+      "The database log is forged, so it should be excluded from the timeline as unreliable",
+      "Each product applies UTC differently, so all logs should be kept in local time instead"
+    ],
+    "correct_index": 0,
+    "explanation": "When cause appears after effect by a consistent offset, unsynchronised clocks are the usual reason. Analysts should measure and document the offset to correct this timeline, and the lasting fix is reliable time synchronisation on every host. Discarding evidence or inventing an attack sequence without other support distorts the investigation, and local time adds daylight-saving ambiguity instead of removing any.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-043",
+    "domain": "sec",
+    "subtopic": "sec.forensics",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A cloud VM running a customer API is confirmed compromised. The team must stop the attacker while keeping evidence for later analysis. Which response plan fits best?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Terminate the instance at once and launch a clean one from the image, as the provider keeps forensic copies",
+      "Snapshot its disks, capture memory if possible, isolate it with a deny-all security group, and keep audit logs",
+      "Reboot it into recovery mode so that the malware stops, then inspect the running system for any changes",
+      "Leave it running untouched with full network access, and wait for the provider's team to investigate it"
+    ],
+    "correct_index": 1,
+    "explanation": "Terminating an instance loses its memory and any instance-store (ephemeral) disks, and on many platforms the boot volume is also deleted by default through a per-volume delete-on-termination setting; providers do not keep forensic copies for you. Snapshots and memory capture preserve evidence, a deny-all security group (plus a network ACL where already-tracked connections must also be cut) contains the host without wiping state, and cloud audit logs, which may have short default retention, record the attacker's API activity. Rebooting loses volatile data, and under shared responsibility the investigation of your workload is yours.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-044",
+    "domain": "sec",
+    "subtopic": "sec.forensics",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "Three systems log in local time with different UTC offsets. What order, with UTC times, does the normalised timeline query return?",
+    "code_snippet": "CREATE TABLE events (src TEXT, local_ts TEXT, utc_offset_hours INTEGER, msg TEXT);\nINSERT INTO events VALUES\n  ('vpn',  '2026-03-02 09:10:00',  1, 'login from new device'),\n  ('mail', '2026-03-02 03:20:00', -5, 'forwarding rule created'),\n  ('hr',   '2026-03-02 08:45:00',  0, 'payroll file opened');\n\nSELECT src, datetime(local_ts, printf('%+d hours', -utc_offset_hours)) AS utc\nFROM events\nORDER BY utc;\n",
+    "code_lang": "sql",
+    "options": [
+      "mail 03:20, hr 08:45, vpn 09:10",
+      "mail 22:20 (1 March), hr 08:45, vpn 10:10",
+      "hr 08:45, mail 08:20, vpn 08:10",
+      "vpn 08:10, mail 08:20, hr 08:45"
+    ],
+    "correct_index": 3,
+    "explanation": "Converting local time to UTC subtracts the offset: 09:10 at UTC+1 is 08:10, and 03:20 at UTC-5 is 08:20, so the VPN login precedes the mail rule, then the payroll access. Sorting raw local times puts the mail event first, flipping the sign moves it to the previous evening, and ORDER BY is ascending unless DESC is given. Normalising to UTC before sorting is the basis of any multi-source timeline.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "vpn|2026-03-02 08:10:00\nmail|2026-03-02 08:20:00\nhr|2026-03-02 08:45:00"
+    }
+  },
+  {
+    "id": "sec-b2-045",
+    "domain": "sec",
+    "subtopic": "sec.governance",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "In a security document hierarchy, which document type gives the mandatory step-by-step instructions for a task, such as revoking a leaver's access?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "A procedure",
+      "A policy",
+      "A guideline",
+      "A standard"
+    ],
+    "correct_index": 0,
+    "explanation": "Policies state intent and high-level rules, standards make them measurable (for example a required algorithm or setting), procedures give the mandatory steps to carry them out, and guidelines are recommended but optional advice. A leaver-revocation checklist is therefore a procedure, and it should trace back to an access-control policy.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-046",
+    "domain": "sec",
+    "subtopic": "sec.governance",
+    "bloom_level": "application",
+    "type": "mcq",
+    "stem": "On a 1-5 scale, an unpatched VPN appliance is scored likelihood 4 and impact 5. Adding MFA and an IPS signature is judged to cut the likelihood to 2, with impact unchanged. What are the inherent and residual risk scores?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "20 inherent and 0 residual",
+      "9 inherent and 7 residual",
+      "20 inherent and 10 residual",
+      "20 inherent and 18 residual"
+    ],
+    "correct_index": 2,
+    "explanation": "Inherent risk is 4 x 5 = 20 and residual risk, after controls, is 2 x 5 = 10. Adding the factors (9 and 7) breaks the likelihood-times-impact model, and subtracting the control's effect from the total ignores that controls change one factor. Controls reduce risk but do not remove it, so the remaining 10 must still be accepted, transferred or treated further.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-047",
+    "domain": "sec",
+    "subtopic": "sec.governance",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "A team shares a dataset keyed by unsalted email hashes and calls it anonymised. A recipient runs this check against a list of known addresses. What does it print?",
+    "code_snippet": "import hashlib\n\ndef pseudo(email):\n    return hashlib.sha256(email.lower().encode()).hexdigest()[:12]\n\nshared_dataset = {pseudo(\"lee@example.org\"): \"high-value\"}\n\ncandidates = [\"kim@example.org\", \"lee@example.org\", \"ray@example.org\"]\nfor c in candidates:\n    if pseudo(c) in shared_dataset:\n        print(c, \"->\", shared_dataset[pseudo(c)])\n",
+    "code_lang": "python",
+    "options": [
+      "Nothing, because a SHA-256 hash is a one-way function that hides input",
+      "Each of the three addresses, because 12-character truncation causes collisions",
+      "lee@example.org -> high-value, because equal inputs give equal hashes",
+      "kim@example.org -> high-value, as the loop returns the first candidate"
+    ],
+    "correct_index": 2,
+    "explanation": "Hashing is deterministic, so anyone with a list of likely emails can hash them and match records, which makes this pseudonymised rather than anonymous data. One-way hashing stops someone computing the input from the hash, not testing guesses against it. A keyed hash held by the data owner, or dropping identifiers the recipient does not need, gives far stronger protection.",
+    "remediation_sim_id": "zero-trust",
+    "run": {
+      "stdout": "lee@example.org -> high-value"
+    }
+  },
+  {
+    "id": "sec-b2-048",
+    "domain": "sec",
+    "subtopic": "sec.governance",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "An audit finds this risk-register entry: 'Legacy billing server cannot be patched. Status: accepted. Accepted by: on-call engineer. Review date: none. Compensating controls: none.' What is the main governance failure?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Accepting risk is not permitted, so the server should be shut down before the next audit",
+      "The entry should be deleted, because systems that cannot be patched fall outside the register",
+      "The status is fine, since whoever discovers a risk is the right person to accept it",
+      "It lacks an accountable owner with authority, a review date and any compensating controls"
+    ],
+    "correct_index": 3,
+    "explanation": "Accepting risk is legitimate, but it must be a documented decision by someone who owns the business impact, time-limited with a review date, and normally paired with compensating controls such as network isolation. An on-call engineer cannot commit the organisation to that risk. Deleting the entry hides the risk, and banning acceptance outright ignores that some risks cost more to remove than to carry.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-049",
+    "domain": "sec",
+    "subtopic": "sec.governance",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A service must honour customer deletion requests within 30 days, but its immutable backups are kept for a year and cannot be edited. Which design meets the deletion requirement most reliably?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Restore each backup, delete the customer, and rewrite the backups again each month",
+      "Encrypt each customer's data under a per-customer key and destroy that key on deletion",
+      "Keep the backups as they are, since backed-up data is exempt from deletion requests",
+      "Mark the customer as deleted with a flag and filter those rows out of queries"
+    ],
+    "correct_index": 1,
+    "explanation": "Crypto-shredding makes every copy of the customer's data, including immutable backups, unreadable once the key is destroyed, without rewriting the backups. Rewriting a year of immutable backups defeats their purpose and is error-prone, and a deletion flag leaves the data fully present. Assuming backups are exempt is a risky policy assumption; a retention and deletion design should cover them explicitly.",
+    "remediation_sim_id": "zero-trust"
+  },
+  {
+    "id": "sec-b2-050",
+    "domain": "sec",
+    "subtopic": "sec.governance",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "The order database has a recovery point objective of 15 minutes and a recovery time objective of 1 hour. Which backup and recovery design meets both?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Nightly full backups to tape, kept offsite and tested once a year by the operations team",
+      "Synchronous replication to a second node, used on its own as the database's backup",
+      "Hourly snapshots copied to object storage, restored by hand when a failure is reported",
+      "Continuous log shipping with point-in-time restore to a standby, with restores rehearsed"
+    ],
+    "correct_index": 3,
+    "explanation": "RPO limits how much data may be lost, so a 15-minute target needs changes captured continuously or every few minutes, and RTO limits downtime, so restores must be fast and practised. Nightly or hourly copies lose too much data, and replication alone faithfully copies an accidental deletion or corruption to the standby, so it does not give a clean recovery point.",
+    "remediation_sim_id": "zero-trust"
+  }
+]

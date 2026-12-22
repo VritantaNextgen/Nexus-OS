@@ -1,0 +1,982 @@
+[
+  {
+    "id": "os-b4-001",
+    "domain": "os",
+    "subtopic": "os.process",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "What is a zombie process, and what does it still consume?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "A process stuck in an endless loop after its parent died; it keeps consuming CPU time until it is sent SIGKILL",
+      "A process that was swapped out entirely; it keeps its memory on disk and returns to RAM when it is scheduled",
+      "A process whose parent has exited; it keeps running normally and holds all of its memory and open files",
+      "An exited process whose status the parent has not yet collected; it holds only a table entry and its PID"
+    ],
+    "correct_index": 3,
+    "explanation": "After exit the kernel frees a process's memory and files but keeps a small entry with its PID and exit status until the parent calls wait. Zombies use no CPU, but enough of them can exhaust PIDs or the process table. A running process whose parent died is an orphan, which init adopts, not a zombie.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-002",
+    "domain": "os",
+    "subtopic": "os.process",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "What does this program print?",
+    "code_snippet": "#include <stdio.h>\n#include <fcntl.h>\n#include <unistd.h>\n#include <sys/wait.h>\n\nint main(void) {\n    int fd = open(\"log.txt\", O_CREAT | O_WRONLY | O_TRUNC, 0644);\n    if (fork() == 0) {\n        write(fd, \"child\\n\", 6);\n        _exit(0);\n    }\n    wait(NULL);\n    write(fd, \"parent\\n\", 7);\n    close(fd);\n\n    char buf[64];\n    int in = open(\"log.txt\", O_RDONLY);\n    ssize_t n = read(in, buf, sizeof buf);\n    fwrite(buf, 1, n, stdout);\n    return 0;\n}\n",
+    "code_lang": "c",
+    "options": [
+      "parent only, as its write overwrites the child's line",
+      "child, then parent, as both writes share one file offset",
+      "parentchild, as the child's bytes follow the parent's",
+      "child only, as the parent's write fails after the exit"
+    ],
+    "correct_index": 1,
+    "explanation": "A descriptor inherited across fork refers to the same open file description, so parent and child share one file offset. The child's write moves the offset to 6, and the parent's write continues from there. Overwriting would happen only if each process had called open separately, and the child's exit closes only its own descriptor.",
+    "remediation_sim_id": "kernel-command",
+    "run": {
+      "stdout": "child\nparent"
+    }
+  },
+  {
+    "id": "os-b4-003",
+    "domain": "os",
+    "subtopic": "os.process",
+    "bloom_level": "debugging",
+    "type": "code_trace",
+    "stem": "A deploy script sets three variables and then runs a child script. The child reports an empty z. What does this reduced version print?",
+    "code_snippet": "x=outer\nz=plain\nexport y=exported\n( x=sub; echo \"subshell: $x\" )\necho \"after: $x\"\nbash -c 'echo \"child: y=$y z=$z\"'\n",
+    "code_lang": "bash",
+    "options": [
+      "subshell: sub, after: sub, then child: y=exported z=plain",
+      "subshell: sub, after: outer, then child: y=exported z=plain",
+      "subshell: sub, after: outer, then child: y=exported z=",
+      "subshell: outer, after: outer, then child: y= z="
+    ],
+    "correct_index": 2,
+    "explanation": "A ( ) subshell is a forked copy of the shell, so its assignment to x is lost when it exits. A new bash process started with bash -c inherits only the environment, which contains exported variables such as y but not plain shell variables such as z. Exporting z (or passing it as an argument) fixes the child; the subshell does see the parent's variables, because fork copies them.",
+    "remediation_sim_id": "kernel-command",
+    "run": {
+      "stdout": "subshell: sub\nafter: outer\nchild: y=exported z="
+    }
+  },
+  {
+    "id": "os-b4-004",
+    "domain": "os",
+    "subtopic": "os.process",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "On a CI runner with plenty of free memory, jobs start failing with \"bash: fork: retry: Resource temporarily unavailable\". ps shows 4,096 processes owned by the ci user, most of them sleeping copies of a test helper. What is the most likely cause?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "The runner has run out of RAM for new stacks, so fork fails until swap space is added to the host",
+      "The user has hit its process-count limit (ulimit -u or the cgroup pids.max) because helpers are leaking",
+      "The kernel has run out of PIDs for the whole system, so only a reboot can make new process IDs available",
+      "The bash binary is corrupt, so fork fails intermittently until bash is reinstalled from the packages"
+    ],
+    "correct_index": 1,
+    "explanation": "fork returns EAGAIN when a per-user (RLIMIT_NPROC) or cgroup (pids.max) process limit is reached, and 4,096 processes owned by one user points to such a limit with leaked helpers filling it. The fix is to find why the helpers never exit, and raise the limit only if the load is legitimate. Memory is free, other users are unaffected, and the message is not a sign of a damaged binary.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-005",
+    "domain": "os",
+    "subtopic": "os.process",
+    "bloom_level": "debugging",
+    "type": "code_trace",
+    "stem": "Run interactively, this program prints both lines, but when its output is redirected to a file or pipe the child's line is missing. What does it print to a pipe?",
+    "code_snippet": "#include <stdio.h>\n#include <unistd.h>\n#include <sys/wait.h>\n\nint main(void) {\n    if (fork() == 0) {\n        printf(\"child done\\n\");\n        _exit(0);\n    }\n    wait(NULL);\n    printf(\"parent done\\n\");\n    return 0;\n}\n",
+    "code_lang": "c",
+    "options": [
+      "child done, then parent done, because wait orders the output of the two lines",
+      "parent done only, because _exit skips flushing the child's full stdio buffer",
+      "parent done, then child done, because the parent's buffer is flushed earlier",
+      "Nothing, because a pipe discards output written by a process before it exits"
+    ],
+    "correct_index": 1,
+    "explanation": "On a terminal stdout is line-buffered, so the newline flushes the child's text immediately; to a pipe or file it is fully buffered, and _exit ends the child without flushing stdio. Calling exit (or fflush before _exit) writes the line. wait would order the output correctly if the bytes were ever written.",
+    "remediation_sim_id": "kernel-command",
+    "run": {
+      "stdout": "parent done"
+    }
+  },
+  {
+    "id": "os-b4-006",
+    "domain": "os",
+    "subtopic": "os.process",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A team is writing a new long-running Linux service. How should it handle running in the background and recovering from crashes?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Double-fork into the background, write a PID file, and have a cron job restart it if that PID disappears",
+      "Start it from rc.local with nohup and an ampersand, so that it detaches and survives every logout",
+      "Run it inside a detached terminal multiplexer session, so an operator can reattach and restart it",
+      "Stay in the foreground, log to stdout, and let a systemd unit with Restart=on-failure supervise it"
+    ],
+    "correct_index": 3,
+    "explanation": "A supervisor that started the process sees its exit directly, restarts it, captures its logs and manages its cgroup, so the service needs no daemonising code. PID files can go stale and be reused by unrelated processes, and polling from cron detects failures late. nohup or a terminal session provides no restart policy at all.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-007",
+    "domain": "os",
+    "subtopic": "os.threads",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "ps -eLf shows twelve lines with the same PID 4100 but different LWP numbers. What are they?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Twelve child processes forked by 4100, which the kernel lists under their parent's PID",
+      "Twelve zombie entries left by process 4100, which share its PID until they are reaped",
+      "Twelve copies of the same program started by different users at exactly the same time",
+      "Twelve threads of one process: kernel tasks with their own IDs, sharing a thread group"
+    ],
+    "correct_index": 3,
+    "explanation": "On Linux each thread is a kernel task with its own thread ID (shown as LWP), and all threads of a process share the thread group ID that user space calls the PID. Child processes get their own PIDs, zombies too keep their own PIDs, and separate runs of a program are separate processes.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-008",
+    "domain": "os",
+    "subtopic": "os.threads",
+    "bloom_level": "application",
+    "type": "mcq",
+    "stem": "A busy service performs about 20,000 context switches per second on one core, and each switch costs about 5 microseconds of direct CPU time. Roughly what share of that core goes to switching?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "About 1%",
+      "About 0.1%",
+      "About 50%",
+      "About 10%"
+    ],
+    "correct_index": 3,
+    "explanation": "20,000 x 5 microseconds = 100,000 microseconds = 0.1 s per second, about 10% of the core, before counting the indirect cost of cold caches and TLB misses afterwards. 1% and 0.1% slip a factor of 10 or 100 in the unit conversion, which is why context switches are not free.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-009",
+    "domain": "os",
+    "subtopic": "os.threads",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "What does this script print?",
+    "code_snippet": "from concurrent.futures import ThreadPoolExecutor\nimport time\n\ndef job(n):\n    time.sleep(n / 10)\n    return n * n\n\nwith ThreadPoolExecutor(max_workers=3) as ex:\n    print(list(ex.map(job, [3, 1, 2])))\n",
+    "code_lang": "python",
+    "options": [
+      "[1, 4, 9]",
+      "[3, 1, 2]",
+      "[9, 4, 1]",
+      "[9, 1, 4]"
+    ],
+    "correct_index": 3,
+    "explanation": "Executor.map runs the calls concurrently but yields results in the order of the inputs, waiting for each in turn, so the output matches [3, 1, 2] squared. The jobs finish in the order 1, 2, 3, which tempts the [1, 4, 9] answer; use as_completed when completion order is wanted.",
+    "remediation_sim_id": "kernel-command",
+    "run": {
+      "stdout": "[9, 1, 4]"
+    }
+  },
+  {
+    "id": "os-b4-010",
+    "domain": "os",
+    "subtopic": "os.threads",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "After several days, this server's pthread_create starts failing with EAGAIN, and /proc/PID/maps shows thousands of 8 MiB stack mappings, although only a few requests are in flight. What is wrong?",
+    "code_snippet": "#include <pthread.h>\n\nvoid *handle(void *conn);\n\nvoid on_accept(void *conn) {\n    pthread_t t;\n    pthread_create(&t, NULL, handle, conn);\n    /* the handler cleans up its own connection */\n}\n",
+    "code_lang": "c",
+    "options": [
+      "The handler never closes its connection, so each socket buffer is mapped as an 8 MiB region in the process",
+      "Each thread allocates its own 8 MiB heap at creation, and those heaps are freed only when the process exits",
+      "pthread_t t goes out of scope at return, which leaks the running thread; making t a static variable fixes it",
+      "The threads are joinable but never joined, so each keeps its stack; detach them or use a pool"
+    ],
+    "correct_index": 3,
+    "explanation": "A joinable thread that exits keeps its stack and descriptor until someone joins it, much like a zombie process, so the server leaks one stack per request until creation fails. Calling pthread_detach (or creating the threads detached) frees them on exit, and a bounded pool avoids the per-request cost entirely. Threads share one heap, and the pthread_t variable is just a handle.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-011",
+    "domain": "os",
+    "subtopic": "os.threads",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A CPU-bound image service on a 16-core host was changed from 16 to 2,000 worker threads to \"use the hardware better\". Throughput fell by 30%, and vmstat shows hundreds of thousands of context switches per second. What explains this?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Far more runnable threads than cores adds switching and cache misses, not compute; size the pool near 16",
+      "Linux schedules only the first 16 threads of a process, so the other 1,984 just wait in the queue doing nothing",
+      "Each extra thread gets its own copy of the heap, so the memory bandwidth spent on copying slows down the service",
+      "The 2,000 threads all run in parallel, so they overheat the CPU and force it to throttle its clock speed down"
+    ],
+    "correct_index": 0,
+    "explanation": "With CPU-bound work, only 16 threads can run at once; the rest just force more switches, and each switch evicts cache and TLB state the next thread needs. A pool sized to the core count keeps every core busy with warm caches. The scheduler does run all threads in turn, and threads share the heap.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-012",
+    "domain": "os",
+    "subtopic": "os.threads",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A low-latency web service keeps a session cache in memory that every request reads and updates. The code is trusted, and lookups must cost microseconds. Which concurrency model fits best?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Separate worker processes, each with its own private copy of the cache",
+      "Threads in one process sharing the cache, protected by fine-grained locks",
+      "Separate worker processes that ask a master process over a pipe per lookup",
+      "One single-threaded process that handles every request one after another"
+    ],
+    "correct_index": 1,
+    "explanation": "Threads share the address space, so every worker sees the same cache with only locking overhead, which suits trusted code that needs fast shared state. Private per-process copies drift out of sync, a pipe round trip per lookup adds a context switch or two to every request, and one thread cannot use the other cores. Processes would win if isolation from crashes mattered more than shared state.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-013",
+    "domain": "os",
+    "subtopic": "os.sched",
+    "bloom_level": "application",
+    "type": "mcq",
+    "stem": "Two CPU-bound processes share one core under Linux's fair scheduler, one at nice 0 (weight 1024) and one at nice 5 (weight 335). Roughly how is the CPU split?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "About 50% and 50%",
+      "About 95% and 5%",
+      "About 75% and 25%",
+      "About 67% and 33%"
+    ],
+    "correct_index": 2,
+    "explanation": "CPU time is shared in proportion to weight: 1024 / (1024 + 335) is about 75%, leaving about 25% for the nice 5 process. Each nice step changes the weight by about 1.25x, so 5 steps give roughly a 3x ratio, not the 2x of the 67/33 answer. Nice values set relative shares; they neither give equal time nor nearly starve the lower-priority process.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-014",
+    "domain": "os",
+    "subtopic": "os.sched",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "Why can shortest-remaining-time-first (SRTF) starve a long job?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "SRTF never preempts a running job, so a long job blocks every later arrival until it is completely done",
+      "SRTF lowers a job's priority every time it is preempted, until the job reaches a level that is never run",
+      "Each new short arrival preempts the long job, so a steady stream of short jobs can keep postponing it",
+      "SRTF gives each job one fixed time slice, and a long job needs more slices than the scheduler hands out"
+    ],
+    "correct_index": 2,
+    "explanation": "SRTF always runs the job with the least remaining time, so as long as shorter jobs keep arriving the long one never becomes the shortest. That is starvation, which aging or a cap on waiting time prevents. Never preempting is non-preemptive SJF, and demotion between levels describes a multilevel feedback queue.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-015",
+    "domain": "os",
+    "subtopic": "os.sched",
+    "bloom_level": "application",
+    "type": "mcq",
+    "stem": "A highest-response-ratio-next scheduler picks the job with the largest (waiting time + burst) / burst. At t = 20 the CPU frees up, and the ready jobs are A (waited 6, burst 3), B (waited 9, burst 9) and C (waited 4, burst 1). Which job runs next?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "A, with a ratio of 3.0",
+      "B, with a ratio of 2.0",
+      "C, with a ratio of 5.0",
+      "B, because it waited longest"
+    ],
+    "correct_index": 2,
+    "explanation": "The ratios are A (6 + 3) / 3 = 3.0, B (9 + 9) / 9 = 2.0 and C (4 + 1) / 1 = 5.0, so C runs. HRRN favours short jobs like SJF, but a job's ratio grows as it waits, so long jobs are not starved; picking the longest wait alone is FCFS-like reasoning.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-016",
+    "domain": "os",
+    "subtopic": "os.sched",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "For an interactive text editor, which scheduling metric matters most to the user?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Response time: the delay from an input event until the program first responds",
+      "Throughput: the number of processes the system completes in each second of time",
+      "Turnaround time: the delay from a process's creation until it finally terminates",
+      "CPU utilisation: the share of time that the CPU spends running any user process"
+    ],
+    "correct_index": 0,
+    "explanation": "A user perceives how quickly a keystroke is answered, which is response time, and schedulers favour interactive tasks that block quickly to keep it low. Throughput and utilisation matter for batch servers, and an editor's turnaround time is the whole editing session, which nobody wants shortened.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-017",
+    "domain": "os",
+    "subtopic": "os.sched",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A start-up script runs taskset -c 0 ./launcher, and the launcher starts all 40 service processes. On a 16-core host, top shows core 0 at 100% and the other 15 cores nearly idle, with long run queues. What is wrong?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "CPU affinity is inherited across fork and exec, so every service is pinned to core 0; drop or widen the mask",
+      "The kernel balances load only between processes of different users, so the 40 services must run as separate users",
+      "taskset applies only to the launcher, so the services are starved by core 0 interrupts and need a higher priority",
+      "The services are all CPU-bound, and the kernel never moves a CPU-bound process off the core where it started"
+    ],
+    "correct_index": 0,
+    "explanation": "The affinity mask is part of the process state copied to children and kept across exec, so pinning the launcher pinned all 40 services to one core. Removing the taskset (or setting the mask per service) lets the scheduler spread them out. The kernel migrates CPU-bound tasks between allowed cores freely, and users do not affect load balancing.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-018",
+    "domain": "os",
+    "subtopic": "os.sched",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A render farm runs batch jobs whose lengths are known accurately from the scene files. Nobody waits interactively, and the goal is to minimise average job completion time without letting any job wait forever. Which policy fits?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Shortest job first, with aging so long jobs rise in priority over time",
+      "Round Robin with a 10 ms quantum, so every job makes steady progress",
+      "First come, first served, since it is fair and therefore also efficient",
+      "Strict priority by the submitting team, so important teams finish first"
+    ],
+    "correct_index": 0,
+    "explanation": "With known lengths SJF minimises average completion time, and aging bounds how long a big job can be passed over. A short quantum adds switching and stretches every job's completion when no one needs responsiveness. FCFS suffers the convoy effect, and strict team priority can starve lower teams.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-019",
+    "domain": "os",
+    "subtopic": "os.sync",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "Why must pthread_cond_wait be called with the associated mutex held?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Holding the mutex keeps every other thread from running, so no one can signal while the waiter sleeps",
+      "The mutex stores the queue of waiting threads, and the wait needs it held to add itself to that queue",
+      "It unlocks and sleeps in one atomic step, so no signal can slip in between the check and the sleep",
+      "The rule exists only for debugging builds; release builds ignore the mutex argument completely"
+    ],
+    "correct_index": 2,
+    "explanation": "The waiter checks the predicate under the mutex, and pthread_cond_wait atomically unlocks and blocks, so a signaller (who must take the mutex to change the predicate) cannot change it between the check and the sleep. That closes the lost-wakeup window. Other threads keep running while the mutex is released, and the waiter reacquires it before returning.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-020",
+    "domain": "os",
+    "subtopic": "os.sync",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "Three threads each pass the same barrier twice. pthread_barrier_wait returns PTHREAD_BARRIER_SERIAL_THREAD to exactly one thread per barrier cycle. What does this program print?",
+    "code_snippet": "#define _POSIX_C_SOURCE 200809L\n#include <stdio.h>\n#include <pthread.h>\n\npthread_barrier_t bar;\npthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;\nint serial = 0, passes = 0;\n\nvoid *phase(void *arg) {\n    for (int round = 0; round < 2; round++) {\n        int r = pthread_barrier_wait(&bar);\n        pthread_mutex_lock(&m);\n        passes++;\n        if (r == PTHREAD_BARRIER_SERIAL_THREAD)\n            serial++;\n        pthread_mutex_unlock(&m);\n    }\n    return NULL;\n}\n\nint main(void) {\n    pthread_t t[3];\n    pthread_barrier_init(&bar, NULL, 3);\n    for (int i = 0; i < 3; i++)\n        pthread_create(&t[i], NULL, phase, NULL);\n    for (int i = 0; i < 3; i++)\n        pthread_join(t[i], NULL);\n    printf(\"passes=%d serial=%d\\n\", passes, serial);\n    return 0;\n}\n",
+    "code_lang": "c",
+    "options": [
+      "passes=6 serial=6",
+      "passes=6 serial=3",
+      "passes=2 serial=2",
+      "passes=6 serial=2"
+    ],
+    "correct_index": 3,
+    "explanation": "Each of the 3 threads passes the barrier twice, giving 6 passes, and each of the 2 barrier cycles designates exactly one serial thread, giving 2. serial=6 assumes every returning thread is special, and serial=3 assumes one per thread rather than one per cycle. The mutex makes the counts exact.",
+    "remediation_sim_id": "kernel-command",
+    "run": {
+      "stdout": "passes=6 serial=2"
+    }
+  },
+  {
+    "id": "os-b4-021",
+    "domain": "os",
+    "subtopic": "os.sync",
+    "bloom_level": "application",
+    "type": "mcq",
+    "stem": "Thread A runs statement S1, thread B runs S2 and thread C runs S3. S2 must run after S1, and S3 after S2. Using POSIX semaphores, which setup enforces this?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Semaphores x and y start at 1; A posts x after S1, B waits on x, runs S2, posts y, and C waits on y",
+      "One semaphore s starts at 0; A posts s after S1, and both B and C wait on s before their statements",
+      "One semaphore s starts at 1; every thread waits on s before its statement and posts s afterwards",
+      "Semaphores x, y start at 0; A posts x after S1, B waits on x, runs S2, posts y, and C waits on y"
+    ],
+    "correct_index": 3,
+    "explanation": "Starting at 0 makes each wait block until the matching post, chaining S1 before S2 before S3. Starting at 1 lets B and C pass immediately. A single semaphore posted once wakes only one of B and C, and a mutex-style semaphore gives mutual exclusion but no order.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-022",
+    "domain": "os",
+    "subtopic": "os.sync",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A connection pool limits concurrency with a counting semaphore initialised to 20. After a few days of occasional database errors, every request blocks forever in sem_wait, although no queries are running. What is the bug?",
+    "code_snippet": "#include <semaphore.h>\n\nsem_t pool;   /* sem_init(&pool, 0, 20) at start-up */\n\nint run_query(const char *sql);\n\nint handle(const char *sql) {\n    sem_wait(&pool);\n    if (run_query(sql) != 0)\n        return -1;          /* error */\n    sem_post(&pool);\n    return 0;\n}\n",
+    "code_lang": "c",
+    "options": [
+      "sem_wait is not thread-safe, so concurrent callers corrupt the count and it wraps around to 0",
+      "A counting semaphore cannot exceed 1 permit in use, so the initial value of 20 is silently ignored",
+      "run_query holds the semaphore internally, so it must be called before sem_wait rather than after",
+      "The error path returns without sem_post, so each failure leaks a permit until none remain"
+    ],
+    "correct_index": 3,
+    "explanation": "Every failed query takes a permit and never returns it, so after 20 errors the count stays at 0 and all callers block. Releasing in every path, for example with a single exit point or a cleanup helper, fixes it. sem_wait and sem_post are thread-safe, and counting semaphores do support any initial value.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-023",
+    "domain": "os",
+    "subtopic": "os.sync",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A 32-thread service writes every log line while holding one global mutex, and the write goes straight to a slow network disk. Under load, throughput is barely higher than with one thread, and profiles show threads queued on the log mutex. What is the best fix?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Replace the mutex with a spinlock, so that threads waiting for the log lock never go to sleep",
+      "Raise the thread count to 128, so more threads are ready to work whenever the log lock is free",
+      "Keep only an in-memory enqueue under the lock and let one background thread do the slow writes",
+      "Remove the mutex entirely, since each write call to the log file is atomic for lines of any size"
+    ],
+    "correct_index": 2,
+    "explanation": "Holding a lock across slow I/O serialises every thread behind the disk, a lock convoy. Shrinking the critical section to a quick buffer append and moving the I/O to a dedicated writer restores parallelism. Spinning burns CPU while waiting for the same disk, more threads lengthen the queue, and large writes are not guaranteed to stay unbroken.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-024",
+    "domain": "os",
+    "subtopic": "os.sync",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A 64-core service increments a global request counter millions of times per second, and the counter is read about once per second by a metrics exporter. A single atomic counter shows heavy cache-line contention. Which design scales best?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Protect one plain counter with a mutex, so increments never conflict",
+      "Keep per-thread or per-CPU counters and sum them when the exporter reads",
+      "Use one plain counter with no synchronisation, since metrics can be rough",
+      "Keep one atomic counter but pad it to a full cache line to avoid sharing"
+    ],
+    "correct_index": 1,
+    "explanation": "Every atomic increment on one variable must own its cache line exclusively, so 64 cores serialise on that line; per-thread counters stay in each core's cache, and the rare reader pays to sum them. A mutex is slower still, an unsynchronised counter loses updates without bound, and padding helps only when different variables share a line.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-025",
+    "domain": "os",
+    "subtopic": "os.deadlock",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "Breaking the no-preemption condition means the system may take a resource away from a process that holds it. For which resources is that practical?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Mutexes protecting data, because the data stays valid whoever holds the lock",
+      "Printers in mid-job, because the pages already printed can simply be kept",
+      "CPU time and memory pages, because their state can be saved and restored later",
+      "Every kind of resource, because the kernel can always roll a process back"
+    ],
+    "correct_index": 2,
+    "explanation": "Preemption works when the holder's progress can be saved and resumed: a context switch saves CPU state, and paging saves memory contents to disk. Taking a mutex away mid-update leaves the data inconsistent, a half-printed job cannot be resumed cleanly, and general rollback exists only in transactional systems.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-026",
+    "domain": "os",
+    "subtopic": "os.deadlock",
+    "bloom_level": "application",
+    "type": "mcq",
+    "stem": "A system has 14 units of one resource type. Holdings and maximum claims are P0 4/9, P1 3/5, P2 3/8 and P3 1/4, so 3 units are free. Under Banker's algorithm, what is the largest request from P2 that can be granted right now?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "3 units",
+      "1 unit",
+      "2 units",
+      "0 units"
+    ],
+    "correct_index": 1,
+    "explanation": "Granting 1 leaves 2 free: P1 (needs 2) finishes, freeing 5, then P3 (needs 3), P0 (needs 5) and P2 (needs 4) can all finish, so the state is safe. Granting 2 leaves 1 free, and no process's remaining need fits in 1, so the state would be unsafe. Fitting within the 3 free units is necessary but not sufficient, and the current state is safe, so some grant is possible.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-027",
+    "domain": "os",
+    "subtopic": "os.deadlock",
+    "bloom_level": "application",
+    "type": "mcq",
+    "stem": "A code audit finds four paths that hold two locks at once: f takes A then B, g takes B then C, h takes C then A, and k takes A then C. Changing which single path's acquisition order removes every possible lock-order cycle?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "h, so that it takes A before C",
+      "f, so that it takes B before A",
+      "g, so that it takes C before B",
+      "k, so that it takes C before A"
+    ],
+    "correct_index": 0,
+    "explanation": "The lock-order graph has edges A to B, B to C, C to A and A to C, giving the cycles A, B, C and A, C. Reversing h to A then C removes the C-to-A edge, which both cycles use, leaving an acyclic order A, B, C. Reversing f or g still leaves the A and C cycle from h and k, and reversing k leaves A, B, C.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-028",
+    "domain": "os",
+    "subtopic": "os.deadlock",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A daemon prints a heartbeat from a SIGALRM handler driven by a 1-second interval timer. Now and then it freezes completely, and a stack trace shows the main thread blocked on malloc's internal lock inside the handler's malloc call, which had interrupted a malloc call in the main loop. What is the cause?",
+    "code_snippet": "#define _DEFAULT_SOURCE  /* declares setitimer; gives signal() BSD semantics */\n#include <stdio.h>\n#include <signal.h>\n#include <stdlib.h>\n#include <sys/time.h>\n\nstatic void on_alarm(int sig) {\n    (void)sig;\n    char *msg = malloc(32);\n    if (msg != NULL) {\n        snprintf(msg, 32, \"heartbeat\\n\");\n        fputs(msg, stdout);\n        free(msg);\n    }\n}\n\nint main(void) {\n    struct itimerval every_second = {{1, 0}, {1, 0}};\n    signal(SIGALRM, on_alarm);\n    setitimer(ITIMER_REAL, &every_second, NULL);\n    for (;;) {\n        char *p = malloc(4096);\n        free(p);\n    }\n}\n",
+    "code_lang": "c",
+    "options": [
+      "SIGALRM is delivered to every thread at once, so two handlers race on stdout and deadlock",
+      "malloc cannot be called in a loop without a sleep, so its arena lock is never released",
+      "The timer must be re-armed inside the handler, or the process stays suspended after the first signal",
+      "malloc is not async-signal-safe; the handler waits on a malloc lock its own interrupted thread holds"
+    ],
+    "correct_index": 3,
+    "explanation": "The signal interrupted malloc while it held its internal lock, and the handler's own malloc needs that lock, so the thread waits for a lock that only it, suspended underneath, can release. Handlers must call only async-signal-safe functions such as write, or just set a volatile sig_atomic_t flag that the main loop acts on. A process-directed signal goes to one thread, malloc releases its lock on every call, and an interval timer set with setitimer re-arms itself.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-029",
+    "domain": "os",
+    "subtopic": "os.deadlock",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "This script hangs forever in p.join(), although the worker has finished its computation. Smaller results work. Why?",
+    "code_snippet": "from multiprocessing import Process, Queue\n\ndef worker(q):\n    q.put([0] * 1_000_000)\n\nif __name__ == \"__main__\":\n    q = Queue()\n    p = Process(target=worker, args=(q,))\n    p.start()\n    p.join()\n    result = q.get()\n    print(len(result))\n",
+    "code_lang": "python",
+    "options": [
+      "The child waits at exit for its queued data to drain, which needs the parent's get; get before join",
+      "Queue objects cannot be passed to a Process as arguments, so the child blocks on a broken queue",
+      "join() needs a timeout argument, because without one it waits on a different condition than exit",
+      "The list is too large to pickle, so the child is stuck retrying the serialisation of its result"
+    ],
+    "correct_index": 0,
+    "explanation": "A multiprocessing Queue sends data through a pipe with a feeder thread, and a process that has put items waits at exit until they are all flushed. A large result fills the pipe, so the child waits for the parent to read while the parent waits in join for the child to exit. Draining the queue before joining breaks the cycle; passing a Queue to a Process is the intended use, and the list pickles fine.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-030",
+    "domain": "os",
+    "subtopic": "os.deadlock",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A large C codebase has about 200 mutexes taken in many combinations, and deadlocks appear once a quarter in production. Which strategy best prevents new ones?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Run Banker's algorithm before each lock call, using maximum claims estimated from past production traces",
+      "Replace every mutex with a recursive mutex, since recursive mutexes cannot participate in deadlock cycles",
+      "Give every lock a level, acquire in increasing level, and check that order at runtime in test builds",
+      "Add a five-second timeout to every lock call and continue without the lock when the timeout expires"
+    ],
+    "correct_index": 2,
+    "explanation": "A lock hierarchy removes circular wait by construction, and a runtime order checker (like the kernel's lockdep) flags violations in testing before they deadlock in production. Banker's needs exact maximum claims and adds cost to every acquisition, recursive mutexes help only a thread relocking its own lock, and proceeding without the lock breaks mutual exclusion.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-031",
+    "domain": "os",
+    "subtopic": "os.deadlock",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "Services coordinate through locks held in a shared coordination store. When a client crashes while holding a lock, every other client waits forever. Which design fixes this safely?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Locks that never expire, plus an on-call engineer who deletes a stuck lock by hand when alerted",
+      "Locks that any client may take over after waiting one minute, with no further checks on later writes",
+      "Lease-based locks that expire unless renewed, plus fencing tokens so a stale holder's writes are rejected",
+      "No locks at all, letting every client write whenever it wants and resolving conflicts by last write"
+    ],
+    "correct_index": 2,
+    "explanation": "A lease adds preemption: a crashed holder stops renewing and the lock frees itself. Because a paused holder may wake after its lease expired, each grant carries an increasing fencing token that the storage checks, so stale writes fail. Manual deletion is slow, takeover without fencing lets two holders write, and last-writer-wins silently loses updates.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-032",
+    "domain": "os",
+    "subtopic": "os.memory",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "What distinguishes a minor page fault from a major page fault?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "A minor fault finds the page in memory and only maps it; a major fault must read it from disk",
+      "A minor fault is a read of a valid page, while a major fault is any write to an invalid address",
+      "A minor fault is handled by the MMU alone, while a major fault needs the kernel to run a handler",
+      "A minor fault affects kernel pages, while a major fault affects pages in a user process's memory"
+    ],
+    "correct_index": 0,
+    "explanation": "Both trap into the kernel. In a minor fault the data is already in RAM, for example in the page cache or a shared library page, so the kernel just updates the page table; in a major fault it must wait for disk I/O, which is thousands of times slower. An access to an invalid address is a segmentation fault, not a page fault that succeeds.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-033",
+    "domain": "os",
+    "subtopic": "os.memory",
+    "bloom_level": "application",
+    "type": "mcq",
+    "stem": "A TLB lookup takes 20 ns, a memory access takes 100 ns, and the system uses a two-level page table in memory. With a 98% TLB hit ratio, what is the effective memory access time?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "122 ns",
+      "124 ns",
+      "123.6 ns",
+      "117.6 ns"
+    ],
+    "correct_index": 1,
+    "explanation": "A hit costs 20 + 100 = 120 ns; a miss costs 20 for the TLB, 200 for the two table levels and 100 for the data, 320 ns. The average is 0.98 x 120 + 0.02 x 320 = 124 ns. 122 ns assumes a single-level table, 123.6 ns drops the TLB lookup on a miss, and 117.6 ns ignores misses.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-034",
+    "domain": "os",
+    "subtopic": "os.memory",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A process works on a 2 GiB data set with random access, and its 1,536-entry TLB misses constantly with 4 KiB pages. Which change attacks the misses most directly?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Use 1 KiB pages, so more of the data set fits in each of the TLB's entries",
+      "Use 2 MiB pages, so TLB reach grows from 6 MiB to 3 GiB and covers the data",
+      "Add more RAM, so the 2 GiB data set never has to be paged out to disk",
+      "Double the TLB to 3,072 entries, which covers the data set with 4 KiB pages"
+    ],
+    "correct_index": 1,
+    "explanation": "TLB reach is entries x page size: 1,536 x 4 KiB = 6 MiB, far below 2 GiB, while 1,536 x 2 MiB = 3 GiB covers it, so most accesses hit. Doubling the entries gives only 12 MiB, smaller pages cut reach further, and RAM size has nothing to do with translation caching. The cost is coarser allocation and possible internal fragmentation.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-035",
+    "domain": "os",
+    "subtopic": "os.memory",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "What does this program print?",
+    "code_snippet": "#define _DEFAULT_SOURCE\n#include <stdio.h>\n#include <sys/mman.h>\n#include <sys/wait.h>\n#include <unistd.h>\n\nint main(void) {\n    int *sh = mmap(NULL, 4096, PROT_READ | PROT_WRITE,\n                   MAP_SHARED | MAP_ANONYMOUS, -1, 0);\n    int *pr = mmap(NULL, 4096, PROT_READ | PROT_WRITE,\n                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);\n    *sh = 1;\n    *pr = 1;\n    if (fork() == 0) {\n        *sh = 7;\n        *pr = 7;\n        _exit(0);\n    }\n    wait(NULL);\n    printf(\"shared=%d private=%d\\n\", *sh, *pr);\n    return 0;\n}\n",
+    "code_lang": "c",
+    "options": [
+      "shared=1 private=1",
+      "shared=7 private=7",
+      "shared=7 private=1",
+      "shared=1 private=7"
+    ],
+    "correct_index": 2,
+    "explanation": "A MAP_SHARED mapping keeps parent and child pointing at the same physical page after fork, so the child's write is visible to the parent. A MAP_PRIVATE mapping is copy-on-write, so the child's write lands in its own copy. That is how processes share memory deliberately even though fork normally isolates them.",
+    "remediation_sim_id": "kernel-command",
+    "run": {
+      "stdout": "shared=7 private=1"
+    }
+  },
+  {
+    "id": "os-b4-036",
+    "domain": "os",
+    "subtopic": "os.memory",
+    "bloom_level": "debugging",
+    "type": "code_trace",
+    "stem": "A developer logs &x in a parent and its forked child, sees the same address in both, and concludes the two processes share x. What does this test print?",
+    "code_snippet": "#include <stdio.h>\n#include <stdint.h>\n#include <unistd.h>\n#include <sys/wait.h>\n\nint x = 1;\n\nint main(void) {\n    int fd[2];\n    pipe(fd);\n    if (fork() == 0) {\n        x = 99;\n        uintptr_t msg[2] = {(uintptr_t)&x, (uintptr_t)x};\n        write(fd[1], msg, sizeof msg);\n        _exit(0);\n    }\n    uintptr_t got[2];\n    read(fd[0], got, sizeof got);\n    wait(NULL);\n    printf(\"same address: %d, child x=%lu, parent x=%d\\n\",\n           got[0] == (uintptr_t)&x, (unsigned long)got[1], x);\n    return 0;\n}\n",
+    "code_lang": "c",
+    "options": [
+      "same address: 1, child x=99, parent x=99",
+      "same address: 1, child x=99, parent x=1",
+      "same address: 0, child x=99, parent x=1",
+      "same address: 0, child x=99, parent x=99"
+    ],
+    "correct_index": 1,
+    "explanation": "The child is a copy of the parent's address space, so x sits at the same virtual address in both, but each process's page table maps that address to its own frame after the write. Equal pointers across processes therefore prove nothing about sharing. Programs see virtual addresses, never physical ones.",
+    "remediation_sim_id": "kernel-command",
+    "run": {
+      "stdout": "same address: 1, child x=99, parent x=1"
+    }
+  },
+  {
+    "id": "os-b4-037",
+    "domain": "os",
+    "subtopic": "os.memory",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A report service in a container with a 4 GiB memory limit is OOM-killed (exit code 137) while its heap metrics show only 2.5 GiB in use. Each run writes a 2 GiB temporary report to /tmp, which is mounted as tmpfs inside the container. What explains the kill?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "tmpfs files live in RAM and are charged to the container's cgroup, so heap plus report passes 4 GiB",
+      "The heap metrics are wrong, so the heap really reached 4 GiB; a heap dump will show the hidden leak",
+      "Exit code 137 means the disk under /tmp filled up, so the kernel killed the writer to protect the disk",
+      "The cgroup counts virtual address space rather than used memory, so the large mappings tripped the limit"
+    ],
+    "correct_index": 0,
+    "explanation": "tmpfs keeps file data in memory (or swap), and those pages are charged to the cgroup of the process that wrote them, so 2.5 GiB of heap plus 2 GiB of report crosses the 4 GiB limit. Writing to a disk-backed volume, or streaming the report, fixes it. Exit code 137 is 128 + SIGKILL, and memory cgroups count resident and page-cache memory, not virtual size.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-038",
+    "domain": "os",
+    "subtopic": "os.memory",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A 30 GiB in-memory store snapshots itself by forking a child that writes the heap to disk while the parent keeps serving writes. How much extra memory should the host reserve for snapshots?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "None, because copy-on-write shares every page between the two processes until the child exits",
+      "Enough for every page the parent dirties during the snapshot, up to the whole 30 GiB in the worst case",
+      "Exactly 30 GiB at the moment of fork, because fork copies the whole heap before the child starts",
+      "Only room for the child's page tables, because copy-on-write copies are written to disk, not RAM"
+    ],
+    "correct_index": 1,
+    "explanation": "After fork both processes share frames, but each page the parent writes during the snapshot must be copied, so the extra memory equals the number of distinct pages modified while the child runs. A write-heavy workload can approach a full copy, and huge pages make each copy larger. fork does not copy the heap up front, and the copies are made in RAM.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-039",
+    "domain": "os",
+    "subtopic": "os.replace",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "What is the trade-off of prepaging, where the kernel also loads neighbouring pages when it services a page fault?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "It removes page faults entirely, since every page is loaded before the program first touches it",
+      "It makes LRU behave like the optimal policy, because loaded neighbours are always used next",
+      "It saves faults when the neighbours get used, but wastes I/O and frames when they do not",
+      "It reduces memory use, because neighbouring pages are compressed together into a single frame"
+    ],
+    "correct_index": 2,
+    "explanation": "Loading adjacent pages in one I/O pays off for sequential access, which is why file read-ahead and fault-around exist. If the program jumps randomly, the extra pages cost I/O time and push out useful pages. It reduces faults but does not eliminate them, and it does not change which pages a policy evicts.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-040",
+    "domain": "os",
+    "subtopic": "os.replace",
+    "bloom_level": "application",
+    "type": "mcq",
+    "stem": "A process makes references at times 1 to 12 to pages 1 2 3 2 4 1 4 4 5 2 5 5. Using a working-set window of 5 references, what is the working set at time 8?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "{1, 4}",
+      "{1, 2, 3, 4}",
+      "{4}",
+      "{1, 2, 4}"
+    ],
+    "correct_index": 3,
+    "explanation": "The window at time 8 covers times 4 to 8, which reference pages 2, 4, 1, 4 and 4, so the working set is {1, 2, 4}. {1, 4} uses a window of only 4 references, {1, 2, 3, 4} counts every page referenced so far, and {4} is just the most recent page.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-041",
+    "domain": "os",
+    "subtopic": "os.replace",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "This function records the pages evicted by the optimal (MIN) policy. What does it print?",
+    "code_snippet": "def opt_victims(refs, n):\n    frames, victims = [], []\n    for i, p in enumerate(refs):\n        if p in frames:\n            continue\n        if len(frames) < n:\n            frames.append(p)\n            continue\n        future = refs[i + 1:]\n        victim = max(frames, key=lambda f: future.index(f) if f in future else len(future))\n        frames[frames.index(victim)] = p\n        victims.append(victim)\n    return victims\n\nprint(opt_victims([3, 1, 4, 1, 5, 3, 2, 4, 3, 1, 2, 4], 3))\n",
+    "code_lang": "python",
+    "options": [
+      "[1, 5, 3]",
+      "[4, 5, 3]",
+      "[3, 4, 1]",
+      "[1, 5, 2]"
+    ],
+    "correct_index": 0,
+    "explanation": "When 5 arrives the frames hold 3, 1 and 4; 3 is needed next, then 4, and 1 not until much later, so 1 goes. When 2 arrives, 5 is never used again, so it goes. When 1 returns, the remaining references are 2 and 4, so 3, which is never used again, goes. [4, 5, 3] mistakes which of 1 and 4 is needed sooner, [3, 4, 1] starts by evicting 3, the page needed soonest, which is the opposite of MIN, and [1, 5, 2] gets the last choice wrong, since 2 is needed next while 3 is never used again.",
+    "remediation_sim_id": "kernel-command",
+    "run": {
+      "stdout": "[1, 5, 3]"
+    }
+  },
+  {
+    "id": "os-b4-042",
+    "domain": "os",
+    "subtopic": "os.replace",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A database host has 64 GiB of RAM, and the database's own buffer pool was raised to 60 GiB. Since then, query latency is erratic, vmstat shows steady swap-out, and the page cache still holds many of the same data files. What is the best correction?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Shrink the buffer pool to leave headroom, or use direct I/O so the data is not cached twice",
+      "Add a larger swap partition, so the kernel has more space to hold the buffer pool pages it evicts",
+      "Raise the buffer pool to the full 64 GiB, so the database stops depending on the OS page cache at all",
+      "Switch the kernel to FIFO replacement, so the buffer pool's oldest pages are evicted ahead of the cache"
+    ],
+    "correct_index": 0,
+    "explanation": "With 60 of 64 GiB pinned by the database, the kernel, other processes and the page cache, which caches the same files again, compete for the rest, so the kernel swaps out buffer-pool pages and every access to them becomes a major fault. Leaving headroom (or bypassing the page cache with direct I/O) stops the double caching and the swapping. More swap or a bigger pool deepens the problem.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-043",
+    "domain": "os",
+    "subtopic": "os.replace",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "How does page-fault-frequency (PFF) control allocate frames to a process?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "It adds frames when the fault rate exceeds an upper bound and removes some below a lower bound",
+      "It gives every process the same number of frames and changes it only when processes start or exit",
+      "It allocates frames in proportion to program size, measured once when the process first starts",
+      "It evicts the page that will be used furthest in the future, judged from the rate of recent faults"
+    ],
+    "correct_index": 0,
+    "explanation": "PFF measures each process's fault rate directly: too many faults means too few frames, too few faults means frames to spare. If no frames are free when a process needs more, a process is suspended, which keeps the system out of thrashing. Equal and proportional allocation ignore actual behaviour, and furthest-future eviction is the optimal policy.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-044",
+    "domain": "os",
+    "subtopic": "os.replace",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A latency-critical trading process must never stall on a major page fault, even when other processes on the host cause memory pressure. Which approach guarantees that?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Lock its memory with mlockall(MCL_CURRENT | MCL_FUTURE) and pre-touch it, sized within RAM",
+      "Set vm.swappiness to 0, so the kernel never evicts any page that belongs to the process",
+      "Add a large swap area, so pages that are evicted come back from swap instead of the disk",
+      "Use LRU replacement, so the process's frequently used pages are never chosen for eviction"
+    ],
+    "correct_index": 0,
+    "explanation": "mlockall pins the current and future pages in RAM, and touching them in advance ensures they are resident before trading starts, so no eviction can cause a major fault. Low swappiness only biases reclaim and still allows file-backed pages such as code to be dropped, swap is itself a disk read, and LRU evicts pages that look idle under pressure.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-045",
+    "domain": "os",
+    "subtopic": "os.fs_admin",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "What does this script print?",
+    "code_snippet": "cd \"$(mktemp -d)\"\necho data > a\nbefore=$(stat -c %i a)\nmv a b\n[ \"$(stat -c %i b)\" = \"$before\" ] && echo \"mv: same inode\" || echo \"mv: new inode\"\ncp b c\n[ \"$(stat -c %i c)\" = \"$before\" ] && echo \"cp: same inode\" || echo \"cp: new inode\"\n",
+    "code_lang": "bash",
+    "options": [
+      "mv: new inode, then cp: new inode",
+      "mv: same inode, then cp: same inode",
+      "mv: same inode, then cp: new inode",
+      "mv: new inode, then cp: same inode"
+    ],
+    "correct_index": 2,
+    "explanation": "mv within one file system is a rename: it changes the directory entry and keeps the same inode, data and link. cp creates a fresh inode and copies the data into it. That is why renames are atomic and cheap, while moving across file systems falls back to copy-and-delete.",
+    "remediation_sim_id": "kernel-command",
+    "run": {
+      "stdout": "mv: same inode\ncp: new inode"
+    }
+  },
+  {
+    "id": "os-b4-046",
+    "domain": "os",
+    "subtopic": "os.fs_admin",
+    "bloom_level": "application",
+    "type": "code_trace",
+    "stem": "What does this script print?",
+    "code_snippet": "import os\nimport tempfile\n\nd = tempfile.mkdtemp()\npath = os.path.join(d, \"data.txt\")\nwith open(path, \"w\") as f:\n    f.write(\"still here\\n\")\n\nf = open(path)\nos.unlink(path)\nprint(os.path.exists(path), f.read().strip(), os.fstat(f.fileno()).st_nlink)\n",
+    "code_lang": "python",
+    "options": [
+      "False  0",
+      "True still here 1",
+      "False still here 0",
+      "False still here 1"
+    ],
+    "correct_index": 2,
+    "explanation": "unlink removes the only name, so the path no longer exists and the link count drops to 0, but the inode stays alive while a descriptor is open, so the data can still be read. Its blocks are freed when the last descriptor closes. Expecting an empty read assumes deleting a name destroys the data immediately.",
+    "remediation_sim_id": "kernel-command",
+    "run": {
+      "stdout": "False still here 0"
+    }
+  },
+  {
+    "id": "os-b4-047",
+    "domain": "os",
+    "subtopic": "os.fs_admin",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A proxy service starts failing with \"Too many open files\" after about a day. Its limit is 65,536, ls /proc/PID/fd | wc -l grows steadily, and ss shows tens of thousands of its sockets in CLOSE_WAIT. What is the root cause?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "The descriptor limit is too low for a proxy; raising it to a million fixes the failures for good",
+      "CLOSE_WAIT sockets are owned by the kernel, so the descriptor count reflects a kernel table leak",
+      "The peers are not closing their sockets, so the proxy must wait for them to time out before closing",
+      "The service never calls close after peers hang up, so descriptors leak; a higher limit only delays it"
+    ],
+    "correct_index": 3,
+    "explanation": "CLOSE_WAIT means the remote side has closed and the local application has not yet called close, so each one is a descriptor the service forgot to release. The steady growth confirms a leak, and a higher limit just postpones the failure. The fix is in the code path that handles a peer's close.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-048",
+    "domain": "os",
+    "subtopic": "os.fs_admin",
+    "bloom_level": "debugging",
+    "type": "scenario_debug",
+    "stem": "A new systemd service fails immediately, and systemctl status shows \"code=exited, status=203/EXEC\". The unit has ExecStart=/opt/app/run.sh. What should be checked first?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "That /opt/app/run.sh exists, is executable and has a valid #! line, since systemd could not exec it",
+      "The application's own log file, since 203 is the exit code that run.sh returned after it failed",
+      "The network, since 203/EXEC means the service started but could not reach its configured endpoint",
+      "The memory limit of the unit, since 203 is the code systemd reports after an out-of-memory kill"
+    ],
+    "correct_index": 0,
+    "explanation": "203/EXEC is systemd's own code for a failed exec of the ExecStart program, so the script never ran: a wrong path, a missing execute bit, a noexec mount or a missing or wrong interpreter line are the usual causes. The script's log will be empty, and network or memory problems produce different codes later in the start.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-049",
+    "domain": "os",
+    "subtopic": "os.fs_admin",
+    "bloom_level": "recall",
+    "type": "mcq",
+    "stem": "Under which file allocation method does reading block i of a large file require following i pointers, unless the pointer table is cached in memory?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Contiguous allocation, where the file occupies one run of adjacent blocks",
+      "Linked allocation, where each block stores the address of the next one",
+      "Indexed allocation, where an index block lists every data block address",
+      "Extent-based allocation, where the file is a short list of contiguous runs"
+    ],
+    "correct_index": 1,
+    "explanation": "With linked allocation the only way to find block i is to walk the chain from the first block, which makes random access slow; a FAT keeps the chain in a table that can be cached. Contiguous and extent-based layouts compute the address directly, and indexed allocation looks it up in the index block.",
+    "remediation_sim_id": "kernel-command"
+  },
+  {
+    "id": "os-b4-050",
+    "domain": "os",
+    "subtopic": "os.fs_admin",
+    "bloom_level": "architecture",
+    "type": "mcq",
+    "stem": "A service stores 50 million small user avatar files in a single directory on a Linux file system, and listing, backup and cleanup jobs take hours. Which layout change helps most?",
+    "code_snippet": null,
+    "code_lang": null,
+    "options": [
+      "Keep one directory but give every file a shorter name, so directory entries fit in fewer blocks",
+      "Spread files into nested subdirectories keyed by a hash prefix, such as ab/cd/<id>.png",
+      "Keep one directory and raise the inode count, so creating files no longer needs a lookup",
+      "Keep one directory and mount it with sync, so directory updates reach the disk immediately"
+    ],
+    "correct_index": 1,
+    "explanation": "Hashing into a two-level tree keeps each directory small, so lookups, listings, and parallel backup or cleanup work per subdirectory stay fast. Shorter names barely shrink a 50-million-entry directory, extra inodes do not change directory size, and sync mounts make every update slower.",
+    "remediation_sim_id": "kernel-command"
+  }
+]

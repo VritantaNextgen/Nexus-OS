@@ -1,0 +1,781 @@
+{
+ "skill": "os.deadlock",
+ "topics": {
+  "what-is-deadlock": {
+   "first_principles": "Early computers ran one job at a time, so a job never waited for another job. Once systems began running many processes and threads together, and those threads needed **exclusive** things (a lock, a file, a printer, a database row), a new failure appeared: a wait that depends on another wait. Thread 1 cannot continue until Thread 2 lets go; Thread 2 cannot continue until Thread 1 lets go. Nothing crashes, nothing logs an error, the CPU goes quiet, and the program never finishes.\n\nThe name for this is **deadlock**, and the idea of the four **Coffman conditions** exists because engineers needed a precise test: when is a standstill truly permanent, and where can design cut it? The cost of ignoring it is a silent freeze that only an outside action (a kill, a rollback, a restart) can clear.",
+   "intuition": "Picture each thread holding something in one hand and reaching for something with the other. Draw an arrow from every reaching hand to the thread that holds what it wants. If following the arrows ever brings you back to where you started, everyone on that loop is reaching for something that will never be released, because releasing it would require one of them to move first.\n\nSo deadlock is a **closed loop of waiting**. The four conditions are the ingredients that let such a loop form and stay closed: things cannot be shared, holders keep what they have while waiting, nobody can grab from a holder, and the arrows close into a ring.",
+   "steps": [
+    "**Start with exclusive resources.** A **resource** is anything a thread must hold alone for a while: a mutex, an open file for writing, a row lock. **Mutual exclusion** means a second requester must wait while the resource has an owner. Without this, nobody ever waits for anybody, so there is nothing to deadlock on.",
+    "**Add holding while waiting.** **Hold and wait** means a thread keeps what it already has while it asks for more. A transfer that locks account A and then asks for account B is doing exactly this. If threads always asked for everything in one step, a holder would never also be a waiter.",
+    "**Add no preemption.** **No preemption** means the system cannot take a resource away from its holder; the holder must release it voluntarily. Locks behave this way: the runtime will not rip a mutex from a thread because someone else wants it. If it could, any waiter could break the standoff by force.",
+    "**Close the ring.** **Circular wait** means there is a chain T1 waits for T2, T2 waits for T3, and so on, until the last waits for T1. The first three conditions make waiting possible and sticky; the ring makes it permanent, because every thread on it waits for another thread on it.",
+    "**All four, at the same time.** Deadlock can occur only when all four conditions hold together. That is a **necessary** set of conditions, so removing any single one makes deadlock impossible. With single-instance resources, the four together are also sufficient: if a ring exists, the threads in it are deadlocked.",
+    "**Separate the actual from the possible.** A deadlock is a standstill that already exists. An **unsafe state** (studied in the avoidance topic) is a state from which a deadlock could follow if requests arrive badly. A slow program is neither: waiting longer eventually helps it, while waiting longer never helps a deadlocked group."
+   ],
+   "examples": [
+    {
+     "title": "Spot the four conditions in a money transfer",
+     "level": "basic",
+     "problem": "Two threads run `transfer(from, to, amount)`, which locks `from`, then locks `to`, moves the money and unlocks both. Thread 1 runs `transfer(A, B, 10)` while Thread 2 runs `transfer(B, A, 5)`. Explain how they can freeze, naming each Coffman condition.",
+     "solution": "Bad timing: Thread 1 locks A; before it locks B, Thread 2 locks B. Now Thread 1 asks for B and Thread 2 asks for A.\n\n| Condition | Where it is in this code |\n|---|---|\n| Mutual exclusion | an account lock has one owner at a time |\n| Hold and wait | Thread 1 keeps A while asking for B; Thread 2 keeps B while asking for A |\n| No preemption | neither lock can be taken away from its owner |\n| Circular wait | T1 waits for T2 (owner of B), T2 waits for T1 (owner of A) |\n\nAll four hold, so both threads wait forever. Nothing is wrong with either call on its own; the bug is the **opposite order** of locking. The usual fix (prevention topic) is to lock the two accounts in a fixed order, for example lower account number first, which removes the circular wait."
+    },
+    {
+     "title": "Which of these is really a deadlock?",
+     "level": "exam",
+     "problem": "Decide for each case whether it is a deadlock.\n\n1. A thread has waited 40 seconds for a slow network read.\n2. Three threads: T1 holds L1 and wants L2, T2 holds L2 and wants L3, T3 holds L3 and wants L1.\n3. P1 holds the printer and wants the scanner; P2 holds the scanner and is waiting for the user to press a key.\n4. One resource type with 2 identical instances. P1 holds one and asks for one more; P2 holds the other and asks for one more. No one else uses it.",
+     "solution": "1. **Not deadlock.** The read can complete when the network answers. Slow is not stuck.\n2. **Deadlock.** Follow the waits: T1 to T2 (owner of L2), T2 to T3 (owner of L3), T3 to T1 (owner of L1). The ring closes, and each lock has one instance, so all three are stuck.\n3. **Not deadlock** (yet). P2 waits for a key press, which comes from outside the group. When it arrives, P2 can finish and release the scanner, and then P1 proceeds. A deadlock needs every member to wait for another member.\n4. **Deadlock.** Both instances are held (2 of 2), and each process needs one more. Neither can be satisfied until the other releases, and neither will release before finishing. Multiple instances do not save you when all of them are held inside the waiting group.\n\nThe test to apply each time: is every thread in the group waiting for something that only another thread **in the group** can release?"
+    },
+    {
+     "title": "A thread that deadlocks itself",
+     "level": "tricky",
+     "problem": "Can one thread deadlock on its own? A function takes a lock, then calls a helper that tries to take the same lock. Run both a plain lock and a **reentrant** lock (one that the same owner may take again, keeping a count) and compare.",
+     "solution": "With a plain (non-reentrant) lock, the second `acquire` waits for the lock's owner to release it. The owner is the waiting thread itself, so the wait can never end: a circular wait of length one. All four conditions hold: the lock is exclusive, the thread holds it while waiting, nobody can take it away, and the thread waits for itself.\n\nA reentrant lock records its owner and a hold count. When the owner asks again, the count goes from 1 to 2 and the call returns at once. The program below uses a 0.2 second timeout so it reports instead of hanging: the plain lock's second acquire fails (`False`), the reentrant one succeeds (`True`).\n\nThe lesson for code reviews: calling back into your own locked code is a classic self-deadlock; either use a reentrant lock or split the function so the helper assumes the lock is already held.",
+     "code": {
+      "lang": "python",
+      "src": "import threading\n\nplain = threading.Lock()\nplain.acquire()\nprint(\"plain lock, second acquire by same thread:\", plain.acquire(timeout=0.2))\n\nreentrant = threading.RLock()\nreentrant.acquire()\nprint(\"reentrant lock, second acquire by same thread:\", reentrant.acquire(timeout=0.2))\n",
+      "output": "plain lock, second acquire by same thread: False\nreentrant lock, second acquire by same thread: True"
+     }
+    }
+   ],
+   "exam_angle": "Expect three kinds of questions. First, **recall**: list the four Coffman conditions, often as \"which of these is NOT a necessary condition\" with a distractor such as \"starvation\" or \"preemption\" (the condition is **no** preemption). Second, **classification**: a short scenario where you must decide whether it is deadlock, starvation or merely slow. Third, **reasoning**: \"a system breaks hold and wait; can it deadlock?\" (no, because all four are needed).\n\nThe favourite trap is wording: \"a cycle in the graph means deadlock\" is true only when each resource has one instance. Another is treating an unsafe state as a deadlock. The one fact to have ready: the four conditions are **necessary together**, so breaking any one of them prevents deadlock.",
+   "practice": [
+    {
+     "q": "Name the four Coffman conditions. Which of them describe the **resource** and which describe how threads **behave**?",
+     "hint": "Ask of each one: could you change it by changing the code's request pattern?",
+     "solution": "The four are mutual exclusion, hold and wait, no preemption and circular wait.\n\n- **Mutual exclusion** and **no preemption** describe the resource and the system: can it be shared, and can it be taken away?\n- **Hold and wait** and **circular wait** describe the threads' request pattern: do they keep things while asking for more, and do their waits close into a ring?\n\nThis split explains why practical fixes target the behaviour conditions: you can change request order in code, but you usually cannot make a lock shareable."
+    },
+    {
+     "q": "P1 holds the printer and wants the scanner. P2 holds the scanner, is running a scan, and will release the scanner when the scan finishes. Is this a deadlock?",
+     "hint": "Is P2 waiting for anything held inside the group?",
+     "solution": "No. P1 waits for P2, but P2 is **not waiting** for P1 or for anything else in the group; it is making progress. When the scan finishes, P2 releases the scanner and P1 can take it. There is no ring of waits, so circular wait fails and there is no deadlock. This is ordinary blocking."
+    },
+    {
+     "q": "A resource type has 3 identical instances. Three processes each need at most 2 instances at the same time, and each takes instances one at a time. Can they deadlock? What is the smallest number of instances that makes deadlock impossible?",
+     "hint": "Give every process one fewer than its maximum and see if one more instance is left.",
+     "solution": "**Yes, with 3 instances.** If each process grabs one instance, all 3 are held, each process needs one more, and none is free: everyone waits for everyone.\n\n**Smallest safe number.** Worst case, every process holds its maximum minus one: 3 x (2 - 1) = 3 instances. One more instance lets some process reach its maximum, finish and release 2, which then lets the others finish. So 3 + 1 = **4** instances make deadlock impossible. In general, n processes each needing at most k need at least n(k - 1) + 1 instances."
+    },
+    {
+     "q": "Argue that if every thread in a finite group is blocked waiting for a resource held by another thread of the same group, there must be a circular wait.",
+     "hint": "Follow the \"waits for\" arrows; how many distinct threads can you visit?",
+     "solution": "Start at any thread T1 in the group. It waits for a resource held by some thread of the group; call it T2. T2 is also waiting, for a resource held by some T3 in the group, and so on. Each step gives a thread in the group, so the walk never stops.\n\nThe group has finitely many threads, say n. After n + 1 steps we have named n + 1 threads, so by the pigeonhole principle some thread appears twice. The part of the walk between its two appearances is a ring of threads each waiting for the next: a **circular wait**. This is why circular wait is the condition that turns \"everyone is waiting\" into a proof of a closed loop."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is a deadlock, and how would you tell it apart from a program that is just running slowly?",
+     "a": "A deadlock is a group of threads or processes in which each one waits for a resource held by another member, so none can ever proceed. The practical difference from slowness is that waiting longer never helps: a slow program eventually finishes, a deadlocked group stays stuck until something outside kills or rolls back a member. Symptoms differ too: deadlocked threads are blocked, so CPU use for them drops to about zero, and a thread dump shows each one waiting on a lock owned by another. A slow program usually shows busy CPU, I/O wait or a long queue. The caveat is that a livelock can look busy and still make no progress."
+    },
+    {
+     "level": "intermediate",
+     "q": "Walk me through the four Coffman conditions using a bug you could actually hit in a backend service.",
+     "a": "Take two requests that transfer money between the same two accounts in opposite directions, each locking the source row first and then the destination row. **Mutual exclusion**: a row lock has one owner. **Hold and wait**: each request keeps its first row while asking for the second. **No preemption**: the database will not hand a lock to someone else while its owner is alive. **Circular wait**: request 1 waits for request 2's row and vice versa. All four hold, so they block each other. The fix that scales is to lock rows in a fixed order, for example by account id, which removes the circular wait. Most databases would also detect this cycle and abort one transaction, so the code must handle a retryable deadlock error."
+    },
+    {
+     "level": "senior",
+     "q": "All request threads of a service are hung in production. How do you confirm it is a deadlock and find the cycle?",
+     "a": "First, look at the threads, not the logs: take a thread dump (or attach a debugger) and see what each blocked thread is waiting on and which thread owns that lock. Build the **wait-for** chain from those pairs; if it closes into a loop, that loop is the deadlock. Many runtimes print detected monitor cycles in their dumps. Supporting signs are near-zero CPU and a growing request queue. If the waits are on database locks, query the database's lock and transaction views instead. Capture evidence before restarting, because a restart clears it. Then fix the root cause, usually inconsistent lock order or calling out while holding a lock, and add a lock-acquisition timeout with logging so the next occurrence reports itself rather than hanging silently."
+    },
+    {
+     "level": "intermediate",
+     "q": "Can a single thread deadlock? Give a concrete case.",
+     "a": "Yes. If a thread holds a non-reentrant mutex and then calls code that tries to acquire the same mutex, it waits for the owner to release it, and the owner is itself. That is a circular wait of length one, and nothing can break it. It shows up when a public method takes a lock and calls another public method that takes the same lock. Two fixes: use a **reentrant** lock, which counts acquisitions by the same owner, or split the code into a locking public method and a private helper that assumes the lock is held. Reentrant locks hide the design smell rather than fix it, so many teams prefer the split."
+    }
+   ],
+   "remember": [
+    "Deadlock is a closed loop of waiting: every member waits for something only another member can release.",
+    "Four conditions together: mutual exclusion, hold and wait, no preemption, circular wait.",
+    "Break any one condition and deadlock becomes impossible.",
+    "Slow programs finish if you wait; deadlocked ones never do.",
+    "Unsafe is a warning about the future; deadlock is a standstill that already exists."
+   ]
+  },
+  "dining-philosophers": {
+   "first_principles": "In the 1960s, operating system designers kept meeting the same bug in different clothes: several processes, each needing two shared things, arranged so that every pair of neighbours shares one of them. Explaining it with tape drives and channels was clumsy, so the problem was turned into a story about philosophers and forks. The story stuck because it is small enough to reason about completely and still contains every ingredient of a real deadlock, plus starvation.\n\nIt exists as a **test bench**: any proposed locking rule can be tried on five philosophers before it goes into a kernel or a server. Without such a shared model, each team rediscovers the ring-of-neighbours deadlock in production. The cost of the naive solution is that it works almost always, which is exactly why the rare failure is so expensive.",
+   "intuition": "Think of the table as a **ring of dependencies**. Each fork is shared by exactly two philosophers, so the \"who waits for whom\" arrows can only point to a neighbour. If everyone takes the same side first, all arrows point the same way round the table, and a ring with every arrow pointing clockwise is a cycle.\n\nEvery fix is a way of making sure the arrows can never all point the same way round: take both forks at once (no arrow while holding), back off (arrows disappear), break the symmetry (one philosopher points the other way), or leave a seat empty (the ring cannot close).",
+   "steps": [
+    "**Set up the table.** Five philosophers P0 to P4 sit in a circle with forks f0 to f4 between them. Philosopher i uses fork i on the left and fork (i + 1) mod 5 on the right. A philosopher thinks, gets hungry, takes two forks, eats, and puts both down. Forks are locks; philosophers are threads.",
+    "**Run the naive rule.** Each philosopher takes the left fork, then the right fork. Usually one of them is slower and the others finish, so the program seems correct in testing. The danger is one specific interleaving: all five take their left fork before anyone takes a right fork.",
+    "**Watch the cycle form.** In that interleaving P0 holds f0 and waits for f1 (held by P1), P1 waits for f2 (held by P2), and so on until P4 waits for f0 (held by P0). That is a circular wait of length five, with mutual exclusion, hold and wait and no preemption all present: a deadlock.",
+    "**Fix by ordering.** Number the forks and require every philosopher to take the lower-numbered fork first. Four philosophers still take left then right, but P4 needs f4 and f0, so it takes f0 first. Now two philosophers compete for f0 first, and the arrows can no longer all point the same way round, so no cycle is possible.",
+    "**Fix by limiting seats or taking both.** A **waiter** that admits at most four philosophers at once guarantees that at least one seated philosopher can get both forks. Alternatively a philosopher takes both forks in one atomic step or none, which removes hold and wait.",
+    "**Fix by backing off, and mind starvation.** A philosopher who cannot get the second fork puts the first back and retries later. This removes the permanent wait but, if everyone retries in lockstep, gives **livelock**, and an unlucky philosopher may **starve**. Random back-off and fairness rules address those two problems."
+   ],
+   "examples": [
+    {
+     "title": "Trace the deadlock interleaving",
+     "level": "basic",
+     "problem": "With five philosophers using the naive rule (left fork first), write the table of who holds what and who waits for whom after all five have picked up their left fork, then follow the wait chain from P2.",
+     "solution": "Philosopher i holds fork i and waits for fork (i + 1) mod 5:\n\n| Philosopher | Holds | Waits for | Owner of that fork |\n|---|---|---|---|\n| P0 | f0 | f1 | P1 |\n| P1 | f1 | f2 | P2 |\n| P2 | f2 | f3 | P3 |\n| P3 | f3 | f4 | P4 |\n| P4 | f4 | f0 | P0 |\n\nFrom P2: P2 waits for P3, P3 for P4, P4 for P0, P0 for P1, P1 for P2. We are back at P2 after 5 steps, so the cycle contains all five philosophers. All forks are held (5 of 5) and every philosopher needs one more, so no fork can ever become free."
+    },
+    {
+     "title": "Prove that lower-numbered-first cannot deadlock",
+     "level": "exam",
+     "problem": "Using the rule \"take the lower-numbered fork first\", simulate the worst case where every philosopher tries to grab a first fork at the same moment, in order P0 to P4. Who gets what, and does someone always eat?",
+     "solution": "First forks under the rule: P0 wants min(0,1) = f0, P1 f1, P2 f2, P3 f3, and **P4 wants min(4,0) = f0**, not f4.\n\nGrabbing in order: P0 gets f0, P1 gets f1, P2 gets f2, P3 gets f3, and P4 finds f0 taken, so it waits **holding nothing**. Fork f4 is free.\n\nSecond forks: P3 wants f4, which is free, so P3 eats. When P3 finishes, f3 and f4 are released, P2 can take f3 and eat, and so on back down the line. The program below runs this exact schedule: P4 starts with no fork, and the eating order is P3, P2, P1, P0, P4.\n\nWhy it always works: a cycle would need some philosopher holding a higher fork while waiting for a lower one, and the rule forbids that, so the highest-numbered held fork's owner can always proceed.",
+     "code": {
+      "lang": "python",
+      "src": "n = 5\nforks = {f: None for f in range(n)}            # fork -> owner\nwant = {p: sorted([p, (p + 1) % n]) for p in range(n)}\nheld = {p: [] for p in range(n)}\n\nfor p in range(n):                             # everyone grabs a first fork\n    first = want[p][0]\n    if forks[first] is None:\n        forks[first] = p; held[p].append(first)\nprint(\"after first grab:\", {p: held[p] for p in range(n)})\n\neaten = []\nwhile len(eaten) < n:\n    for p in range(n):\n        if p in eaten:\n            continue\n        need = [f for f in want[p] if f not in held[p]]\n        if all(forks[f] is None for f in need):\n            for f in need:\n                forks[f] = p; held[p].append(f)\n            eaten.append(p)\n            for f in held[p]:\n                forks[f] = None\n            held[p] = []\n            break\n    else:\n        print(\"deadlock\"); break\nprint(\"eating order:\", eaten)\n",
+      "output": "after first grab: {0: [0], 1: [1], 2: [2], 3: [3], 4: []}\neating order: [3, 2, 1, 0, 4]"
+     }
+    },
+    {
+     "title": "Why a seat limit of four works, and three would too",
+     "level": "tricky",
+     "problem": "A waiter lets at most k philosophers sit at the table of 5 forks. Each seated philosopher takes left then right. For which k is deadlock impossible?",
+     "solution": "Deadlock needs every seated philosopher to hold exactly one fork and wait for another (anyone holding two eats and releases).\n\n- With k seated each holding one fork, k forks are held and 5 - k are free.\n- If **k = 4**, one fork is free. Count the free fork's two neighbours: at least one of them is seated (with 4 of 5 seats taken, at most one seat is empty) and holds the fork on its other side, so the free fork completes that philosopher's pair. Someone eats; no deadlock.\n- If **k = 5**, no fork is free: the naive deadlock.\n- For k = 3, 2 or 1 there are even more free forks, so also safe, but fewer philosophers can eat at once.\n\nSo any k from 1 to 4 prevents deadlock; **4** is chosen because it keeps the most concurrency. This is the n(k - 1) + 1 counting rule in disguise: 4 philosophers each needing 2 forks need 4 x 1 + 1 = 5 forks, which the table has."
+    }
+   ],
+   "exam_angle": "The dining philosophers appear in two forms. **Conceptual** questions ask which Coffman condition a given fix breaks: lower-numbered-first breaks circular wait, both-or-neither breaks hold and wait, put-back-and-retry is filed under no preemption, and the four-seat waiter stops the full ring from closing. **Code** questions show a semaphore or mutex solution and ask whether it can deadlock or starve; trace the \"everyone grabs left at once\" interleaving every time.\n\nThe trap: \"adding a short sleep between the two picks fixes it\". It only makes the bad interleaving rarer. A second trap is claiming that a deadlock-free solution is also starvation-free; ordering prevents deadlock but a philosopher can still lose every race. The one fact to have ready: one asymmetric philosopher is enough to break the cycle.",
+   "practice": [
+    {
+     "q": "Which Coffman condition does each fix break: (a) take both forks atomically, (b) lower-numbered fork first, (c) put the first fork back if the second is busy?",
+     "hint": "Ask what each fix makes impossible: holding while waiting, a ring, or keeping a fork forever.",
+     "solution": "(a) **Hold and wait**: a philosopher never holds one fork while waiting for another.\n(b) **Circular wait**: a global order means waits always point from lower to higher forks, so they cannot close into a ring.\n(c) **No preemption**, in the textbook's filing: the held fork is given up when progress is blocked, as if it were taken away. It removes permanent waiting but invites livelock if everyone retries together."
+    },
+    {
+     "q": "With 6 philosophers and 6 forks, philosopher i takes fork i first, then fork (i + 1) mod 6, except that every **even** philosopher takes the right fork first. Can the all-grab-at-once deadlock happen?",
+     "hint": "Look at what two neighbours i and i + 1 grab first.",
+     "solution": "No. Pair them: P0 (even) grabs right f1 first, P1 (odd) grabs left f1 first, so they compete for the same first fork. Likewise P2 and P3 both go for f3 first, P4 and P5 both for f5. In each pair only one wins and the loser holds nothing. So at most 3 forks (f1, f3, f5) are held as first forks, and the even forks f0, f2, f4 start free. Every winner's second fork is an even fork. Two winners may want the same one (P0 and P5 both want f0), but whoever gets it holds two forks and eats, then releases them. Someone always progresses. A ring of waits would need all six philosophers to hold one fork each, which cannot happen because each pair has a loser holding nothing."
+    },
+    {
+     "q": "A solution makes a hungry philosopher check that neither neighbour is eating, then take both forks atomically. Show that it is deadlock-free but that a philosopher can starve.",
+     "hint": "Two neighbours of P1 could take turns eating forever.",
+     "solution": "**Deadlock-free:** forks are taken two at a time or not at all, so nobody holds a fork while waiting. Hold and wait is gone.\n\n**Starvation:** consider P1 between P0 and P2. Suppose P0 eats, and just before P0 finishes, P2 starts eating; then P2 finishes just after P0 starts again. At every moment P1 checks, one of its neighbours is eating, so P1 never gets both forks, even though the system keeps making progress. Fixes add fairness: a queue of hungry philosophers, or a rule that a neighbour waiting longer gets priority (aging)."
+    },
+    {
+     "q": "Using `n(k - 1) + 1`, how many philosophers can a waiter safely admit if each needs 2 forks and the table has 7 forks? How many can eat at the same time?",
+     "hint": "Solve n x 1 + 1 at most 7 for n, but seats are limited to the 7 philosophers.",
+     "solution": "Deadlock is impossible when forks are at least n(k - 1) + 1 = n + 1. With 7 forks, n + 1 at most 7 gives **n at most 6**, so the waiter admits at most 6 of the 7.\n\nAt most floor(7 / 2) = **3** philosophers can eat at once, because each eater uses 2 of the 7 forks and neighbours cannot eat together. The seat limit is about safety; the 3 is about concurrency, and they are different numbers."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Explain the dining philosophers problem in two minutes and say why the obvious solution fails.",
+     "a": "Five philosophers sit in a ring with one fork between each pair; to eat, a philosopher needs both adjacent forks. The obvious rule is \"take the left fork, then the right\". It fails because of one interleaving: all five take their left fork at the same time, then each waits for the right fork, which the neighbour holds. That is a circular wait with all four Coffman conditions present, so nobody ever eats. It is a model for any set of threads that each need two locks shared with neighbours. The tricky part in practice is that the naive version passes most tests, because the fatal interleaving is rare."
+    },
+    {
+     "level": "intermediate",
+     "q": "Give two different fixes for the philosophers and say which deadlock condition each one removes and what it costs.",
+     "a": "First, **resource ordering**: number the forks and always take the lower number first. That breaks circular wait, costs nothing at run time and maps directly onto real lock ordering, but every code path must follow the order. Second, a **waiter or semaphore** that admits at most four of the five philosophers: a full ring cannot form, so at least one philosopher always gets both forks. It costs a little concurrency and adds a shared component that every philosopher must pass through. A third option, taking both forks atomically, removes hold and wait but needs a mechanism to check and grab two locks together. None of these alone guarantees fairness."
+    },
+    {
+     "level": "senior",
+     "q": "Your deadlock-free philosophers solution passes tests, yet one philosopher hardly ever eats under load. What is happening and how do you fix it?",
+     "a": "That is **starvation**, not deadlock: the system makes progress but one thread keeps losing the race, typically because its two neighbours alternate and one of its forks is always busy when it checks. Ordering and seat limits prevent cycles but say nothing about fairness. Fixes: use fair locks or a FIFO queue of hungry philosophers so requests are served in arrival order; give priority to whoever has waited longest (aging); or use a ticket or token scheme. Fairness costs throughput, because strict FIFO lets a fork sit idle briefly while the next in line wakes. I would measure per-philosopher wait times, add a fairness rule only where the tail is unacceptable, and confirm with a stress test."
+    }
+   ],
+   "remember": [
+    "The naive left-then-right rule deadlocks when all five pick up the left fork together.",
+    "One philosopher taking forks in the opposite order breaks the cycle.",
+    "A waiter admitting four of five makes a full ring impossible.",
+    "Deadlock-free does not mean starvation-free.",
+    "A sleep between the two picks only hides the bug."
+   ]
+  },
+  "rag-wfg": {
+   "first_principles": "Reasoning about deadlock in words breaks down after three or four threads: \"T1 holds the log lock and waits for the cache lock, which T4 holds while waiting for...\" quickly becomes unreadable. Operating systems and databases needed a representation a machine could check mechanically, and that a person could draw on a whiteboard.\n\nThe **resource allocation graph** (RAG) records holdings and requests as arrows; the **wait-for graph** collapses it to \"who waits for whom\". The payoff is that deadlock becomes a property of a picture, a **cycle**, which a standard graph search finds in time proportional to the number of nodes plus edges. The cost is bookkeeping: the system must update the graph on every acquire, release and blocked request, and with multi-instance resources a cycle is only a hint, not proof.",
+   "intuition": "Think of the RAG as a **map of debts**. An arrow from a process to a resource says \"I am owed this\"; an arrow from a resource to a process says \"this one has it\". Walking the arrows from a waiting process leads you to the resource it wants, then to whoever holds it, then to what that holder wants, and so on.\n\nIf the walk returns to its start, every debtor on the loop is waiting for another debtor on it. With one copy of each resource, nobody outside can settle the debt, so the loop is frozen. With several copies, someone off the loop might still return a spare and unlock it.",
+   "steps": [
+    "**Draw the nodes.** Each process or thread is a circle (P1, P2). Each resource type is a square (R1, R2) with one dot per **instance** (identical copy). A square with two dots means two interchangeable units, such as two printers of the same model.",
+    "**Draw request edges.** A **request edge** P -> R means P is blocked waiting for an instance of R. It points from the process to the square, because the process is reaching for the resource.",
+    "**Draw assignment edges.** An **assignment edge** R -> P means one instance of R is held by P. It starts at a dot inside the square and points to the process. When a request is granted, its request edge flips into an assignment edge; on release the assignment edge disappears.",
+    "**Look for cycles.** Follow arrows. A **cycle** such as P1 -> R2 -> P2 -> R1 -> P1 means P1 waits for R2, held by P2, which waits for R1, held by P1. If **every resource has a single instance**, a cycle is exactly a deadlock: necessary and sufficient.",
+    "**Handle multiple instances.** If a resource on the cycle has more than one instance, the cycle is necessary for deadlock but not sufficient. Some other process may hold a spare instance, finish and release it, letting a process on the cycle proceed. To decide, use the table-based detection algorithm from the detection topic.",
+    "**Collapse to a wait-for graph.** With single-instance resources, delete the squares: draw P -> Q whenever P requests a resource that Q holds. Deadlock exists exactly when this graph has a cycle. A depth-first search that marks nodes on the current path finds one in O(V + E) time, which is why databases check their lock tables this way."
+   ],
+   "examples": [
+    {
+     "title": "Read a small graph",
+     "level": "basic",
+     "problem": "Single-instance resources R1, R2, R3. Edges: R1 -> P1, P1 -> R2, R2 -> P2, P2 -> R3, R3 -> P3. Is there a deadlock? What single new edge would create one?",
+     "solution": "Translate: P1 holds R1 and wants R2; P2 holds R2 and wants R3; P3 holds R3 and wants nothing. The chain is P1 -> R2 -> P2 -> R3 -> P3, and P3 is not waiting. **No cycle, no deadlock**: P3 finishes, releases R3, P2 gets R3 and finishes, releases R2, then P1 finishes.\n\nAdding the request edge **P3 -> R1** closes the loop: P1 -> R2 -> P2 -> R3 -> P3 -> R1 -> P1. All resources have one instance, so this cycle means P1, P2 and P3 are deadlocked. The wait-for graph is P1 -> P2 -> P3 -> P1."
+    },
+    {
+     "title": "A cycle that is not a deadlock",
+     "level": "exam",
+     "problem": "R1 has **2** instances, R2 has 1. Edges: R1 -> P1, R1 -> P3, P1 -> R2, R2 -> P2, P2 -> R1. Is there a cycle? Is there a deadlock?",
+     "solution": "Both instances of R1 are assigned, one to P1 and one to P3. P1 wants R2 (held by P2), and P2 wants an instance of R1.\n\n**Cycle:** P1 -> R2 -> P2 -> R1 -> P1. Yes, through the R1 instance held by P1.\n\n**Deadlock: no.** P3 holds the other R1 instance and is **not waiting** for anything. When P3 finishes it releases its R1 instance, which is granted to P2. P2 finishes and releases R2 and its R1 instance; P1 then gets R2 and finishes.\n\nThis is the classic exam trap: with multi-instance resources, a cycle means deadlock is possible, not certain. Here a process outside the cycle breaks it."
+    },
+    {
+     "title": "Find the cycle with a depth-first search",
+     "level": "tricky",
+     "problem": "A database's wait-for graph has edges T1 -> T2, T2 -> T3, T3 -> T4, T4 -> T2, T5 -> T1. Which transactions are deadlocked, and which are only waiting behind the deadlock? Write the search.",
+     "solution": "Search from T1, tracking the current path. T1 -> T2 -> T3 -> T4, then T4 -> T2, and T2 is already on the path. The cycle is the part of the path from T2 onwards: **T2, T3, T4**.\n\nT1 and T5 are **not** in the cycle. They are blocked behind it (T1 waits for T2, T5 waits for T1), so they will stay stuck until the cycle is broken, but aborting T1 or T5 would not help. A recovery should choose its victim from {T2, T3, T4}.\n\nThe search below uses three colours: white (unseen), grey (on the current path) and black (fully explored). Meeting a grey node means a cycle. It runs in O(V + E).",
+     "code": {
+      "lang": "python",
+      "src": "graph = {\"T1\": [\"T2\"], \"T2\": [\"T3\"], \"T3\": [\"T4\"], \"T4\": [\"T2\"], \"T5\": [\"T1\"]}\n\ndef find_cycle(g):\n    color = {v: \"white\" for v in g}\n    path = []\n    def dfs(v):\n        color[v] = \"grey\"; path.append(v)\n        for w in g.get(v, []):\n            if color[w] == \"grey\":\n                return path[path.index(w):]\n            if color[w] == \"white\":\n                c = dfs(w)\n                if c:\n                    return c\n        color[v] = \"black\"; path.pop()\n        return None\n    for v in g:\n        if color[v] == \"white\":\n            c = dfs(v)\n            if c:\n                return c\n    return None\n\ncycle = find_cycle(graph)\nprint(\"deadlocked:\", cycle)\nprint(\"blocked behind it:\", sorted(v for v in graph if v not in cycle))\n",
+      "output": "deadlocked: ['T2', 'T3', 'T4']\nblocked behind it: ['T1', 'T5']"
+     }
+    }
+   ],
+   "exam_angle": "Graph questions come in three shapes: draw a RAG from a sentence description, decide from a drawn graph whether deadlock exists, or convert a RAG into a wait-for graph. Edge direction is marked strictly: request edges go process to resource, assignment edges go resource to process, and swapping them loses marks.\n\nThe trap examiners love is a cycle through a **multi-instance** resource where a process outside the cycle holds a spare instance: the right answer is \"no deadlock\". The reverse trap is a graph with no cycle at all, where the answer is \"no deadlock\" regardless of instance counts, because a cycle is always necessary. The fact to have ready: single instance plus cycle means deadlock; multiple instances plus cycle means maybe; no cycle means no deadlock.",
+   "practice": [
+    {
+     "q": "Describe in words what these edges mean: R1 -> P2, P2 -> R3, P1 -> R1.",
+     "hint": "Resource to process is held; process to resource is wanted.",
+     "solution": "R1 -> P2: P2 holds an instance of R1. P2 -> R3: P2 is blocked waiting for R3. P1 -> R1: P1 is blocked waiting for R1. So P1 waits for P2 (the holder of R1), and P2 waits for whoever holds R3."
+    },
+    {
+     "q": "Convert to a wait-for graph and decide: single-instance R1..R4; R1 -> P1, R2 -> P2, R3 -> P3, R4 -> P2; P1 -> R2, P2 -> R3, P3 -> R4.",
+     "hint": "For each request P -> R, find R's holder Q and draw P -> Q.",
+     "solution": "Holders: R1 by P1, R2 by P2, R3 by P3, R4 by P2.\n\n- P1 requests R2, held by P2: **P1 -> P2**.\n- P2 requests R3, held by P3: **P2 -> P3**.\n- P3 requests R4, held by P2: **P3 -> P2**.\n\nCycle: P2 -> P3 -> P2. All resources are single-instance, so **P2 and P3 are deadlocked**. P1 is not in the cycle but is blocked behind it."
+    },
+    {
+     "q": "R1 has 2 instances, held by P1 and P2. R2 has 1 instance, held by P3. P1 requests R2, P3 requests R1, P2 requests nothing. Is there a deadlock? Change one fact to create one.",
+     "hint": "Who could release an R1 instance?",
+     "solution": "Cycle: P1 -> R2 -> P3 -> R1 -> P1 (through P1's instance). But P2 holds the other R1 instance and is running; when it releases it, P3 gets R1, finishes and frees R2 for P1. **No deadlock.**\n\nTo create one, make P2 also wait on something in the loop, for example **P2 requests R2**. Now both R1 holders (P1 and P2) wait for R2, held by P3, which waits for R1. No process outside can release anything, so all three are deadlocked."
+    },
+    {
+     "q": "Why is a cycle in the wait-for graph always a deadlock, while a cycle in a general RAG is not? Explain in terms of what the wait-for graph assumes.",
+     "hint": "What does an edge P -> Q promise about who can unblock P?",
+     "solution": "A wait-for graph is built only for **single-instance** resources, so an edge P -> Q means \"only Q can unblock P\", since Q holds the one copy P wants. Along a cycle, every member can be unblocked only by the next member, which is itself blocked, so nobody can ever move: a deadlock.\n\nIn a general RAG a request edge P -> R with several instances means \"any holder of R, or a free instance, can unblock P\". A holder outside the cycle may release an instance, so the cycle's members are not limited to each other. The cycle shows a possible deadlock, and the table-based detection algorithm settles it."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is a wait-for graph, and how would a system use one?",
+     "a": "A wait-for graph has one node per thread or transaction and an edge P -> Q whenever P is blocked on a lock that Q holds. With single-instance locks, a cycle in it is exactly a deadlock. Databases maintain one from their lock table: when a transaction blocks, they add edges to the holders and, periodically or on each new wait, run a depth-first search for a cycle. If they find one, they pick a victim in the cycle, abort it and return a deadlock error so the client can retry. The search is linear in nodes plus edges, so it is cheap; the cost is keeping the graph current on every lock event."
+    },
+    {
+     "level": "intermediate",
+     "q": "If a resource allocation graph has a cycle, is the system deadlocked? Be precise.",
+     "a": "Only if every resource on the cycle has a single instance; then a cycle is necessary and sufficient. If some resource on the cycle has several instances, a cycle is necessary but not sufficient: a process outside the cycle may hold a spare instance and release it, letting a process on the cycle continue. Example: R1 has two units, one held by a process on the cycle and one by an independent process that will finish soon; once it releases, the cycle breaks. For the multi-instance case I would run the detection algorithm on Allocation, Request and Available tables instead of reasoning from the picture. And no cycle at all always means no deadlock."
+    },
+    {
+     "level": "senior",
+     "q": "How would you add deadlock detection to an in-house lock manager, and what would you watch out for?",
+     "a": "Keep, for each lock, its holder and a queue of waiters, and derive wait-for edges from waiter to holder. Run cycle detection either when a thread is about to block (precise, adds latency to the blocking path) or on a timer, say every second (cheap, slower to notice). On finding a cycle, choose a victim by cost, such as least work done, and fail its acquire with a retryable error. Watch-outs: the graph must be read consistently, or you report phantom cycles from half-updated state; shared or read locks mean one waiter can point at several holders; the victim choice must avoid starving the same caller repeatedly; and callers must actually handle the retry. For distributed locks the graph spans machines, so a simple timeout is often the practical substitute."
+    }
+   ],
+   "remember": [
+    "Request edge: process to resource. Assignment edge: resource to process.",
+    "No cycle means no deadlock, always.",
+    "Cycle with single-instance resources means deadlock; with multi-instance, only maybe.",
+    "Wait-for graph: drop the resources, draw P to Q when P waits for Q's lock.",
+    "Cycle search is a depth-first search: linear in nodes plus edges."
+   ]
+  },
+  "deadlock-prevention": {
+   "first_principles": "Once the Coffman conditions were known, a direct idea followed: if deadlock needs all four, design the system so that one of them can **never** hold. Then there is nothing to detect and nothing to recover from; deadlock is ruled out by construction, the way a type system rules out some bugs before the program runs.\n\nBefore such rules, teams relied on luck and testing, and a lock-order bug could sit unnoticed for years until load changed the timing. Prevention trades that risk for a **constant cost**: requesting resources earlier than needed, releasing work when a request fails, or obeying a global ordering discipline in every code path. Which cost is acceptable depends on the condition you attack, and in practice one answer dominates: order your locks.",
+   "intuition": "Picture every lock with a floor number painted on it, and a rule: while carrying locks you may only climb stairs, never go down. Two people can never block each other in a loop, because a loop would need someone to go down at some point.\n\nThe other prevention methods are different ways of making the loop impossible: carry everything you need from the start so you never stop on the stairs (no hold and wait), drop everything and restart when blocked (preemption), or remove the need to queue at all by letting people share (no mutual exclusion). Ordering wins because it costs almost nothing at run time.",
+   "steps": [
+    "**Attack mutual exclusion only when sharing is safe.** If a resource can be shared, no one waits for it. Read-only data, immutable objects and **spooling** (a printer daemon owns the printer and jobs queue as files) all work this way. Most locks exist because concurrent writes would corrupt state, so this condition usually cannot be removed.",
+    "**Attack hold and wait by asking for everything at once.** A thread requests its full set of resources in one step, or releases everything before asking again. A thread then never holds one thing while blocked on another. Cost: resources sit idle while held early, and a thread needing a popular set may wait a long time, risking starvation.",
+    "**Attack no preemption by giving things up.** If a request cannot be granted at once, the thread releases what it holds and retries later, often with `trylock` and a back-off. Alternatively the system takes a resource from a blocked thread. This suits resources whose state can be saved and restored (CPU registers, memory pages), not half-written files.",
+    "**Attack circular wait with a global order.** Give every lock a rank. A thread may acquire a lock only if its rank is higher than every lock it already holds. This is **lock ordering**, the most used technique, because it costs nothing at run time beyond following the rule.",
+    "**See why ordering works.** Suppose a cycle T1, ..., Tk existed, with Ti holding lock Li and waiting for L(i+1), and Tk waiting for L1. The rule says rank(L1) < rank(L2) < ... < rank(Lk) < rank(L1), so a number would be smaller than itself. That is impossible, so no cycle can form.",
+    "**Order objects discovered at run time.** When the locks are data (two accounts, two nodes), order by a stable unique key such as the id or the address, and handle the case where both are the same object. If a path must take a lower lock while holding a higher one, release and re-acquire in order, or use `trylock` and back off."
+   ],
+   "examples": [
+    {
+     "title": "Match each technique to the condition it breaks",
+     "level": "basic",
+     "problem": "For each design, name the Coffman condition it removes: (a) a print daemon owns the printer and users submit files; (b) a job declares and receives its tape drive and printer together at start; (c) if a thread cannot get the second lock it releases the first and retries; (d) every mutex has a level and must be taken in rising level order.",
+     "solution": "(a) **Mutual exclusion.** Users never wait for the printer itself; they write to a spool that many can use at once. Only the daemon holds the device.\n\n(b) **Hold and wait.** The job never holds one resource while waiting for another: it waits holding nothing, then gets both.\n\n(c) **No preemption.** A blocked thread gives up what it holds, which has the same effect as having it taken away.\n\n(d) **Circular wait.** A ring of waits would need someone to wait for a lower level while holding a higher one, which the rule forbids.\n\nNote what each costs: (a) only fits some devices, (b) leaves the printer idle for most of the job, (c) can livelock, (d) needs discipline in every code path."
+    },
+    {
+     "title": "Lock ordering in real threaded C code",
+     "level": "exam",
+     "problem": "Two threads move money between accounts A (id 1) and B (id 2) in opposite directions, 200,000 transfers each, one unit at a time. If each `transfer` locked `from` then `to`, the program could hang. Fix it with lock ordering and confirm that the balances are conserved.",
+     "solution": "The fix chooses `first` as the account with the lower id and `second` as the other, regardless of the transfer direction. Both threads therefore lock A before B.\n\nTrace the dangerous moment: thread 1 (A to B) locks A. Thread 2 (B to A) also wants A first, so it blocks **holding nothing**. Thread 1 then gets B, transfers, and unlocks B and A. Thread 2 wakes, locks A then B. No thread ever holds B while waiting for A, so no ring is possible.\n\nEach thread moves 200,000 units, in opposite directions, so the final balances are 1000 - 200000 + 200000 = 1000 each, total 2000. The program prints exactly that and finishes in milliseconds. Unlocking in reverse order is tidy but not required for correctness; only the acquisition order matters for deadlock.",
+     "code": {
+      "lang": "c",
+      "src": "#include <pthread.h>\n#include <stdio.h>\n\ntypedef struct { int id; long balance; pthread_mutex_t m; } Account;\n\n/* Lock two accounts in a fixed global order: lower id first. */\nstatic void transfer(Account *from, Account *to, long amount) {\n    Account *first = from->id < to->id ? from : to;\n    Account *second = from->id < to->id ? to : from;\n    pthread_mutex_lock(&first->m);\n    pthread_mutex_lock(&second->m);\n    from->balance -= amount;\n    to->balance += amount;\n    pthread_mutex_unlock(&second->m);\n    pthread_mutex_unlock(&first->m);\n}\n\nstatic Account a = {1, 1000, PTHREAD_MUTEX_INITIALIZER};\nstatic Account b = {2, 1000, PTHREAD_MUTEX_INITIALIZER};\n\nstatic void *a_to_b(void *arg) { for (int i = 0; i < 200000; i++) transfer(&a, &b, 1); return NULL; }\nstatic void *b_to_a(void *arg) { for (int i = 0; i < 200000; i++) transfer(&b, &a, 1); return NULL; }\n\nint main(void) {\n    pthread_t t1, t2;\n    pthread_create(&t1, NULL, a_to_b, NULL);\n    pthread_create(&t2, NULL, b_to_a, NULL);\n    pthread_join(t1, NULL);\n    pthread_join(t2, NULL);\n    printf(\"both threads finished: 400000 transfers, no deadlock\\n\");\n    printf(\"A=%ld B=%ld total=%ld\\n\", a.balance, b.balance, a.balance + b.balance);\n    return 0;\n}\n",
+      "output": "both threads finished: 400000 transfers, no deadlock\nA=1000 B=1000 total=2000"
+     }
+    },
+    {
+     "title": "Catch an order violation before it deadlocks",
+     "level": "tricky",
+     "problem": "A lock-order bug may never deadlock in testing, because the bad interleaving is rare. Build a checker that raises an error the moment any thread takes a lower-ranked lock while holding a higher one, even when no deadlock happens.",
+     "solution": "Each lock gets a rank. Each thread keeps a list of locks it holds (thread-local). On acquire, if any held lock has a rank greater than or equal to the new lock's rank, the order is violated and we raise at once.\n\nIn the run below, `transfer_ok` takes `accounts` (rank 1) then `audit` (rank 2): fine. `report_bad` takes `audit` then `accounts`: the checker refuses, even though there is only one thread and no actual deadlock. That is the point: the checker turns a rare timing bug into a certain, repeatable failure. Kernel and database developers run checkers of this kind in debug builds and switch them off in production, where the bookkeeping costs too much.",
+     "code": {
+      "lang": "python",
+      "src": "import threading\n\nheld = threading.local()\n\nclass RankedLock:\n    def __init__(self, name, rank):\n        self.name, self.rank, self.lock = name, rank, threading.Lock()\n    def __enter__(self):\n        mine = getattr(held, \"locks\", [])\n        for other in mine:\n            if other.rank >= self.rank:\n                raise RuntimeError(f\"order violation: {self.name}({self.rank}) \"\n                                   f\"while holding {other.name}({other.rank})\")\n        self.lock.acquire()\n        held.locks = mine + [self]\n    def __exit__(self, *exc):\n        held.locks.remove(self)\n        self.lock.release()\n\naccounts, audit = RankedLock(\"accounts\", 1), RankedLock(\"audit\", 2)\n\ndef transfer_ok():\n    with accounts:\n        with audit:\n            return \"ok\"\n\ndef report_bad():\n    with audit:\n        with accounts:\n            return \"ok\"\n\nprint(\"transfer:\", transfer_ok())\ntry:\n    report_bad()\nexcept RuntimeError as e:\n    print(\"report:\", e)\n",
+      "output": "transfer: ok\nreport: order violation: accounts(1) while holding audit(2)"
+     }
+    }
+   ],
+   "exam_angle": "Prevention questions usually give a technique and ask which condition it breaks, or give a condition and ask for a technique and its cost. Learn the table: spooling for mutual exclusion, all-at-once for hold and wait, release-and-retry for no preemption, resource ordering for circular wait.\n\nTwo traps recur. First, \"make the resource shareable\" is offered as a general cure; it rarely is, since a lock exists because sharing is unsafe. Second, students forget the **cost** column: all-at-once wastes resources and can starve, preemption can lose work and livelock. Proof questions ask why ordering prevents a cycle; the answer is the chain of strictly rising ranks that would have to return to its start. Have this ready: ordering is cheap, common and only protects the locks that are in the ranking.",
+   "practice": [
+    {
+     "q": "A job uses a tape drive for 60 minutes, then a printer for the last 5 minutes. Under all-at-once allocation, for how long is the printer held but unused, and what share of its holding time is wasted?",
+     "hint": "The printer is held from the start of the job to the end.",
+     "solution": "The job holds the printer for the whole 65 minutes but uses it for only 5. Idle holding time = 65 - 5 = **60 minutes**. Waste = 60 / 65, about **92%**. That is the classic cost of breaking hold and wait: the resource cannot serve anyone else while it sits idle."
+    },
+    {
+     "q": "Locks have ranks: config 1, cache 2, db 3, log 4. Which of these acquisition sequences obey the order: (a) cache, db, log; (b) config, log, db; (c) db then, after releasing db, cache; (d) log alone, then config while still holding log?",
+     "hint": "Only the locks held at the moment of acquiring matter.",
+     "solution": "(a) **Obeys**: 2, 3, 4 rises.\n(b) **Violates**: db (3) is taken while log (4) is held.\n(c) **Obeys**: db is released before cache is taken, so nothing is held at that moment.\n(d) **Violates**: config (1) taken while log (4) is held.\n\nThe rule compares the new lock only with locks currently held, which is why (c) is fine."
+    },
+    {
+     "q": "Write the core of `transfer(a, b)` for objects whose locking order is known only at run time, and say what happens if `a` and `b` are the same account.",
+     "hint": "Order by a stable unique key; check equality first.",
+     "solution": "Order by a stable unique key, for example the account id:\n\n```\nif a.id == b.id: return            # or lock once and treat as a no-op\nfirst, second = (a, b) if a.id < b.id else (b, a)\nlock(first); lock(second)\nmove money from a to b\nunlock(second); unlock(first)\n```\n\nIf `a` and `b` are the same account and you skip the check, the code locks the same non-reentrant mutex twice and the thread deadlocks itself. If ids could tie between different objects, add a tie-breaker (for example a global tie lock taken first), so the order stays total."
+    },
+    {
+     "q": "Prove that if all threads acquire locks in strictly increasing rank, no circular wait can form. Then explain why the proof breaks if one lock is left out of the ranking.",
+     "hint": "Assume a cycle and write the inequalities.",
+     "solution": "Assume a cycle T1, T2, ..., Tk where Ti holds Li and waits for L(i+1), and Tk holds Lk and waits for L1. Ti holds Li while requesting L(i+1), so by the rule rank(Li) < rank(L(i+1)). Chaining: rank(L1) < rank(L2) < ... < rank(Lk), and Tk holding Lk while requesting L1 gives rank(Lk) < rank(L1). Together rank(L1) < rank(L1), a contradiction. So no cycle exists.\n\nIf one lock X has no rank, the rule says nothing about acquiring X while holding others or others while holding X. A cycle can then pass through X without any inequality being violated, so the proof gives no protection for any cycle that includes X."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is lock ordering, and why does it prevent deadlock?",
+     "a": "Lock ordering means giving every lock a fixed position in a global order and always acquiring locks in increasing order. It prevents deadlock because it removes circular wait: a cycle would need some thread to wait for a lower-ranked lock while holding a higher-ranked one, which the rule forbids. For example, if every code path takes the accounts lock before the audit lock, two threads can never each hold one and wait for the other. It costs almost nothing at run time, which is why it is the default technique in kernels and servers. The caveat is coverage: any lock outside the order, or any path that breaks the rule, reopens the risk."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do you lock two objects when you only find out at run time which two they are, for example two accounts in a transfer?",
+     "a": "Impose an order on the objects themselves using a stable, unique key: account id, primary key, or the object's memory address if it never moves. Lock the smaller key first, regardless of transfer direction, so transfer(A, B) and transfer(B, A) both lock A then B. Handle the equal case explicitly, because locking the same non-reentrant mutex twice self-deadlocks. If keys can tie, add a tie-breaker lock taken first. In a database, the same idea is updating rows in primary-key order. The caveat is that the key must be total and stable: hash codes can collide, and addresses can change in runtimes that move objects."
+    },
+    {
+     "level": "senior",
+     "q": "In a large codebase with many teams, how would you keep lock ordering from eroding over time?",
+     "a": "Make the order explicit and checkable. Document a small number of lock levels (for example request state, then cache, then storage, then logging) rather than ordering hundreds of individual locks. Wrap locks in a type that records its level, and in debug and test builds check every acquisition against the locks the thread holds, failing loudly on a violation even if no deadlock occurs. Add review rules: never call unknown or user code while holding a lock, and keep critical sections small. Where a path genuinely needs a lower lock, use trylock with back-off or restructure. The trade-off is overhead and some friction, which is why the checker is usually off in production while the levels stay documented."
+    },
+    {
+     "level": "intermediate",
+     "q": "When would you use trylock with back-off instead of a strict lock order, and what new problem does it bring?",
+     "a": "When the order cannot be known in advance or a path legitimately needs a lower lock while holding a higher one, for example walking a graph of nodes in arbitrary order. The thread tries the next lock without blocking; if it fails, it releases everything, waits a short random time and starts again. That removes the no-preemption condition, so no permanent deadlock. The new problem is **livelock**: two threads can keep colliding, releasing and retrying in step, burning CPU without progress, and an unlucky thread can starve. Randomised, growing back-off and a cap on retries, after which you fall back to a global lock, keep it in check."
+    }
+   ],
+   "remember": [
+    "Prevention: make one Coffman condition impossible by design.",
+    "Lock ordering breaks circular wait and costs almost nothing at run time.",
+    "All-at-once breaks hold and wait but wastes resources.",
+    "Release-and-retry breaks no preemption but invites livelock.",
+    "An ordering only protects the locks it ranks."
+   ]
+  },
+  "safe-states-avoidance": {
+   "first_principles": "Prevention forbids patterns forever, even in runs where they would have been harmless. In the 1960s Dijkstra asked a sharper question: if the system knows the **most** each process could ever ask for, can it decide, request by request, whether granting is risky, and refuse only the risky ones?\n\nThat is **avoidance**. It lets all four Coffman conditions exist and steers around deadlock at run time. Life without it meant either strict prevention rules or living with occasional freezes. Its price is information and computation: every process must declare its maximum claim up front, and every request triggers a safety check. Because ordinary programs rarely know their maximum needs, avoidance is mostly taught and used in closed systems with known workloads, but the idea of a **safe state** is the foundation of the Banker's algorithm.",
+   "intuition": "Think of a lender with a fixed pot of money and borrowers who each have a credit limit. Borrowers finish a project only when they reach their limit, then repay everything. The lender's question before each loan is: \"If every borrower asked for the rest of their limit right now, could I still satisfy them one at a time, using repayments from those who finish first?\"\n\nIf yes, the lender is **safe**: there is an order that ends well. If no, the lender is not bankrupt yet, but a run of bad requests could leave everyone half-funded and stuck. Avoidance means never lending your way into that second situation.",
+   "steps": [
+    "**Collect the facts.** For each process the system records its **maximum claim** (the most it may ever hold), what it **holds** now, and therefore what it may **still need** (max minus held). It also knows the **free** amount: total minus everything held. With one resource type these are single numbers; with several types they become vectors.",
+    "**Define a safe sequence.** An order P_a, P_b, ... is **safe** if the first process's remaining need fits in the free amount, and each later process's need fits in the free amount plus everything returned by the processes before it. Each one can run to completion even asking for its full maximum.",
+    "**Define safe and unsafe states.** A state is **safe** if at least one safe sequence exists. It is **unsafe** if none exists. Every deadlocked state is unsafe, but an unsafe state is not yet a deadlock: processes might release early or never ask for their full maximum, and then all finish.",
+    "**Find a sequence greedily.** Repeatedly pick any unfinished process whose need fits in the free amount, pretend it finishes, and add what it holds back to free. If all processes get picked, the state is safe. Picking greedily never hurts, because finishing a process only increases the free amount.",
+    "**Apply the avoidance rule.** When a process requests k units: if k exceeds its remaining claim, it is an error; if k exceeds the free amount, it must wait. Otherwise pretend to grant, check safety, and grant only if the new state is safe; if not, undo and make the process wait.",
+    "**Know its limits.** Avoidance needs fixed maximum claims, a fixed number of processes and resources, and processes that eventually release. It denies some requests that would in fact have been fine, so it costs concurrency, and the check costs time on every request."
+   ],
+   "examples": [
+    {
+     "title": "Find a safe sequence with one resource type",
+     "level": "basic",
+     "problem": "A system has 10 identical units. P0 has max 8 and holds 3; P1 has max 4 and holds 2; P2 has max 6 and holds 3. Is the state safe?",
+     "solution": "Held = 3 + 2 + 3 = 8, so free = 10 - 8 = **2**. Remaining needs: P0 8 - 3 = 5, P1 4 - 2 = 2, P2 6 - 3 = 3.\n\n| Step | Pick | Need fits in free? | Free after it returns its holding |\n|---|---|---|---|\n| 1 | P1 | 2 at most 2: yes | 2 + 2 = 4 |\n| 2 | P2 | 3 at most 4: yes | 4 + 3 = 7 |\n| 3 | P0 | 5 at most 7: yes | 7 + 3 = 10 |\n\nSafe sequence **P1, P2, P0**, so the state is safe. Note the free amount ends at 10, the total, which is a useful arithmetic check: once everyone finishes, everything is free again."
+    },
+    {
+     "title": "Grant or deny: two requests from the same state",
+     "level": "exam",
+     "problem": "From the state above (free 2), decide each request separately by the avoidance rule: (a) P2 asks for 1 more unit; (b) P1 asks for 1 more unit.",
+     "solution": "**(a) P2 asks for 1.** Pretend: P2 holds 4, needs 2; free = 1. Needs are P0 5, P1 2, P2 2, and none fits in 1. No safe sequence, so the state would be **unsafe: deny**, and P2 waits even though a unit is free.\n\n**(b) P1 asks for 1.** Pretend: P1 holds 3, needs 1; free = 1. P1's need 1 fits: free becomes 1 + 3 = 4. P2 needs 3, fits: free 7. P0 needs 5, fits: free 10. Safe sequence P1, P2, P0, so **grant**.\n\nBoth requests are for the same single unit, and the unit is free in both cases. The difference is who would hold it: P1 is one unit from finishing and will soon return 4; P2 would still need 2 more. The program below checks both.",
+     "code": {
+      "lang": "python",
+      "src": "def safe_sequence(total, maxneed, hold):\n    free = total - sum(hold.values())\n    left, seq = set(maxneed), []\n    while left:\n        p = next((q for q in sorted(left) if maxneed[q] - hold[q] <= free), None)\n        if p is None:\n            return None, free\n        free += hold[p]\n        left.remove(p); seq.append(p)\n    return seq, free\n\ndef request(total, maxneed, hold, p, k):\n    trial = dict(hold); trial[p] += k\n    if trial[p] > maxneed[p]:\n        return \"error: exceeds declared maximum\"\n    if total - sum(trial.values()) < 0:\n        return \"wait: not enough free\"\n    seq, _ = safe_sequence(total, maxneed, trial)\n    return f\"grant, safe sequence {seq}\" if seq else \"deny: state would be unsafe\"\n\ntotal = 10\nmaxneed = {\"P0\": 8, \"P1\": 4, \"P2\": 6}\nhold = {\"P0\": 3, \"P1\": 2, \"P2\": 3}\nprint(\"current:\", safe_sequence(total, maxneed, hold)[0])\nprint(\"P2 asks 1:\", request(total, maxneed, hold, \"P2\", 1))\nprint(\"P1 asks 1:\", request(total, maxneed, hold, \"P1\", 1))\n",
+      "output": "current: ['P1', 'P2', 'P0']\nP2 asks 1: deny: state would be unsafe\nP1 asks 1: grant, safe sequence ['P1', 'P2', 'P0']"
+     }
+    },
+    {
+     "title": "Unsafe is not deadlocked",
+     "level": "tricky",
+     "problem": "Suppose the system had granted P2's request anyway, reaching the unsafe state P0 holds 3, P1 holds 2, P2 holds 4, free 1. Show a future in which every process still finishes, and one in which they deadlock.",
+     "solution": "**Happy future.** P2 declared max 6 but this time needs only the 4 it has. It finishes and returns 4: free = 1 + 4 = 5. P1 asks for 2 more (free 3), finishes, returns 4: free 7. P0 asks for its last 5 (free 2), finishes: free 10. Everyone finished; **no deadlock occurred**.\n\n**Bad future.** P2 asks for 1 more (free 0, P2 still needs 1 more). P1 asks for 1 (must wait: free 0). P0 asks for 1 (waits). Now P2 also asks for its last 1 and waits. All three wait for units that only another waiting process could return: **deadlock**.\n\nSo unsafe means \"the system can no longer **guarantee** completion\", not \"deadlock has happened\". Avoidance refuses to enter unsafe states because it cannot know which future will arrive."
+    }
+   ],
+   "exam_angle": "Avoidance questions are numeric. You get a table of max claims and current holdings, compute need and free, and either give a safe sequence or prove none exists. A second form asks whether a specific request should be granted: pretend-grant, then check. A third asks for the smallest number of units that makes every state safe for n processes each with max k: n(k - 1) + 1.\n\nThe traps: confusing **unsafe** with **deadlocked** (unsafe only means no guarantee), testing **max** instead of **need** against free, and forgetting to add the finished process's holding back. Another trap is thinking a free unit means a request must be granted. Have ready: a state is safe if some order lets everyone finish even if all ask for their full maximum.",
+   "practice": [
+    {
+     "q": "12 units. P0 max 10 holds 5, P1 max 4 holds 2, P2 max 9 holds 3. Is the state safe?",
+     "hint": "Compute free first: it is smaller than in the chapter's version.",
+     "solution": "Held = 5 + 2 + 3 = 10, free = 2. Needs: P0 5, P1 2, P2 6.\n\nP1 needs 2, fits: free 2 + 2 = 4. P0 needs 5 > 4, P2 needs 6 > 4: neither fits. **Unsafe**: no safe sequence. (Compare the chapter's state, where P2 held 2 and free was 3; one extra unit held by P2 tips the state from safe to unsafe.)"
+    },
+    {
+     "q": "Four processes each have the same maximum claim x on a resource with 9 units. What is the largest x for which every state is safe and deadlock is impossible?",
+     "hint": "Worst case: everyone holds x - 1.",
+     "solution": "Deadlock-free needs units at least 4(x - 1) + 1. So 4(x - 1) + 1 at most 9, giving 4(x - 1) at most 8, x - 1 at most 2, **x at most 3**. Check x = 3: in the worst case each holds 2, total 8, so 1 unit is free and it completes someone, who then returns 3. With x = 4 a deadlock is reachable: holdings (3, 2, 2, 2) use all 9 units, nothing is free, and every process still needs at least 1. So 4 is too large."
+    },
+    {
+     "q": "Is every safe state free of deadlock? Is every deadlock-free state safe?",
+     "hint": "One is a theorem; the other has a counterexample in this topic.",
+     "solution": "**Every safe state is deadlock-free**: a safe sequence is a way for everyone to finish, so no group is permanently stuck now.\n\n**Not every deadlock-free state is safe.** The tricky example's state (P0 3, P1 2, P2 4, free 1) has no deadlock at that moment, nobody is in a waiting cycle, yet no safe sequence exists, so it is unsafe. Safe states are a subset of deadlock-free states."
+    },
+    {
+     "q": "A process declared max 4 and holds 4, then asks for 1 more. What should an avoidance system do, and why does it matter for the whole scheme?",
+     "hint": "The safety check assumes something about the claims.",
+     "solution": "Refuse it as an **error**: the request exceeds the declared maximum. The entire safety argument assumes no process will ever need more than its claim; a safe sequence computed with claim 4 says nothing about a process that needs 5. If the system allowed it, a state it believed safe could deadlock. That is why avoidance depends on honest, fixed maximum claims, and why it suits closed systems more than general-purpose computers."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is a safe state, and how is an unsafe state different from a deadlock?",
+     "a": "A state is safe if there is at least one order of the processes in which each can obtain its full remaining maximum from what is free plus what earlier processes return, and so finish. An unsafe state has no such order. That does not mean anyone is stuck now; it means the system can no longer guarantee that everyone finishes, because some sequence of future requests could produce a deadlock. Processes might also release early and everything ends well. A deadlock is the actual standstill. So: safe implies no deadlock is possible from here if claims are honest; unsafe implies deadlock is possible but not certain."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why is deadlock avoidance rarely used in general-purpose operating systems, even though it is less restrictive than prevention?",
+     "a": "Because it needs information that ordinary programs do not have: each process must declare in advance the maximum it will ever hold of every resource type, and the set of processes and resources should be fairly fixed. A web browser cannot say how many file handles or locks it will need. Avoidance also runs a safety check on every request, which costs time with many processes, and it is conservative: it denies requests that would in fact have been fine, reducing concurrency. It fits closed systems with known jobs, such as some embedded schedulers or batch resource managers. The underlying idea still appears in admission control, where a system refuses new work it cannot guarantee to finish."
+    },
+    {
+     "level": "senior",
+     "q": "Where do you see the safe-state idea outside textbook operating systems?",
+     "a": "In **admission control**. A batch cluster scheduler that only starts a job when its full resource request can be reserved is applying the safe-state idea: it refuses to start work that could get stuck half-allocated. Connection and thread pools with fixed per-request budgets do the same: if each request may need two connections and the pool has ten, admitting more than nine concurrent requests risks every request holding one and waiting for one. Gang scheduling of distributed training jobs, which allocates all workers or none, avoids partially allocated jobs deadlocking the cluster. The trade-off is utilisation: reserving for the worst case leaves capacity idle, so systems often over-commit and pair it with detection and timeouts."
+    }
+   ],
+   "remember": [
+    "Safe: some order lets every process finish even at its full maximum.",
+    "Unsafe means no guarantee, not deadlock.",
+    "Test need, not max, against what is free.",
+    "Grant a request only if the state after granting is still safe.",
+    "n processes each needing k are deadlock-free with n(k - 1) + 1 units."
+   ]
+  },
+  "bankers-algorithm": {
+   "first_principles": "The single-number safety check stops working when there are several resource types: a process may have plenty of memory available but no free tape drive. Dijkstra generalised the check into the **Banker's algorithm**, named after a banker who must never lend so much that some customer's credit line can no longer be honoured.\n\nIt exists to answer, mechanically and for any number of resource types, one question: \"Is this state safe, and would it stay safe if I granted this request?\" Without it, avoidance would be guesswork. Its cost is real: it needs the Max matrix in advance, and each check scans n processes up to n times across m resource types, O(m x n^2) work per request, which is why it is the standard teaching algorithm more than a common production mechanism.",
+   "intuition": "Think of the check as a **game of patience with vectors**. You hold a pile of free resources, Work. Every unfinished process shows a card with what it still needs. You may play any card that fits entirely inside your pile; when you do, that process finishes and hands back everything it held, and your pile grows.\n\nThe state is safe if you can play every card. Because playing a card only ever makes the pile bigger, the order in which you play the fitting cards never traps you: if one order works, the greedy one finds a way too. A request is a question: \"If I hand this out first, can I still play all the cards?\"",
+   "steps": [
+    "**Lay out the data.** For n processes and m resource types keep: **Available** (m numbers, free per type), **Max** (n x m, the declared most each process may hold), **Allocation** (n x m, held now). Derive **Need = Max - Allocation**, element by element. Check that Available plus the column sums of Allocation equals the total of each type.",
+    "**Start the safety check.** Copy Available into a scratch vector **Work**, and mark every process unfinished. Work represents what you could hand out if processes finished in the order you are about to choose.",
+    "**Find a process that fits.** Look for an unfinished process i with Need[i] at most Work in **every** type. One type too many is enough to disqualify it. If none fits and some process is unfinished, stop: the state is **unsafe**.",
+    "**Let it finish.** Add Allocation[i] to Work (not Need, not Max: it returns what it actually holds, and it would have received and then returned its Need too, a net effect of Allocation). Mark it finished, record it in the sequence, and go back to the search.",
+    "**Conclude.** If every process finishes, the state is **safe** and the recorded order is one safe sequence. Different scanning orders may find different sequences; any one is enough. At the end Work must equal the total vector, a good arithmetic check.",
+    "**Handle a request.** For a request vector Req from process i: if Req exceeds Need[i] in any type, it is an **error**; if Req exceeds Available, the process **waits**. Otherwise pretend to grant: Available -= Req, Allocation[i] += Req, Need[i] -= Req. Run the safety check. Safe: keep it. Unsafe: undo and make it wait."
+   ],
+   "examples": [
+    {
+     "title": "A small two-type safety check",
+     "level": "basic",
+     "problem": "Two types A, B with totals (5, 3). Allocation: P0 (1,0), P1 (2,1), P2 (1,1). Max: P0 (3,2), P1 (2,2), P2 (4,3). Is the state safe?",
+     "solution": "**Available** = total - column sums = (5 - 4, 3 - 2) = **(1, 1)**.\n\n**Need = Max - Allocation**: P0 (2,2), P1 (0,1), P2 (3,2).\n\n| Step | Work before | Candidate | Need fits? | Work after adding Allocation |\n|---|---|---|---|---|\n| 1 | (1,1) | P0 (2,2) | no, A: 2 > 1 | |\n| 1 | (1,1) | P1 (0,1) | yes | (1+2, 1+1) = (3,2) |\n| 2 | (3,2) | P0 (2,2) | yes | (4,2) |\n| 3 | (4,2) | P2 (3,2) | yes | (5,3) |\n\nSafe sequence **P1, P0, P2**. Work ends at (5,3), the total, which confirms the arithmetic."
+    },
+    {
+     "title": "Three requests against the classic state",
+     "level": "exam",
+     "problem": "Use the chapter's five-process state (Available (3,3,2), Need as computed there). (a) P1 requests (1,0,2). If granted, then from the new state: (b) P4 requests (3,3,0); (c) P0 requests (0,2,0); (d) P3 requests (0,2,0).",
+     "solution": "**(a) P1 asks (1,0,2).** Need[P1] = (1,2,2), so the request is within Need, and within Available (3,3,2). Pretend: Available (2,3,0), Allocation[P1] (3,0,2), Need[P1] (0,2,0). Safety: P1 (0,2,0) fits, Work (5,3,2); P3 (0,1,1) fits, (7,4,3); P0 (7,4,3) fits, (7,5,3); P2 (6,0,0) fits, (10,5,5); P4 (4,3,1) fits, (10,5,7). **Grant.**\n\n**(b) P4 asks (3,3,0).** Within Need (4,3,1), but Available is (2,3,0) and 3 > 2 in A: **wait**, no safety check needed.\n\n**(c) P0 asks (0,2,0).** Pretend: Available (2,1,0). Needs: P0 (7,2,3), P1 (0,2,0) fails on B (2 > 1), P2 (6,0,0) fails on A, P3 (0,1,1) fails on C (1 > 0), P4 (4,3,1) fails. Nobody fits: **deny (unsafe)**, though the units are free.\n\n**(d) P3 asks (0,2,0).** Need[P3] is (0,1,1); 2 > 1 in B: **error**, it exceeds its declared claim.",
+     "code": {
+      "lang": "python",
+      "src": "import copy\n\ndef is_safe(avail, alloc, need):\n    work, n = list(avail), len(alloc)\n    done, seq = [False] * n, []\n    while len(seq) < n:\n        for i in range(n):\n            if not done[i] and all(x <= w for x, w in zip(need[i], work)):\n                work = [w + a for w, a in zip(work, alloc[i])]\n                done[i] = True; seq.append(\"P%d\" % i)\n                break\n        else:\n            return None\n    return seq\n\ndef request(i, req, avail, alloc, need):\n    if any(r > n for r, n in zip(req, need[i])):\n        return \"error: more than its Need\", None\n    if any(r > a for r, a in zip(req, avail)):\n        return \"wait: not available\", None\n    av = [a - r for a, r in zip(avail, req)]\n    al, ne = copy.deepcopy(alloc), copy.deepcopy(need)\n    al[i] = [a + r for a, r in zip(al[i], req)]\n    ne[i] = [n - r for n, r in zip(ne[i], req)]\n    seq = is_safe(av, al, ne)\n    if seq is None:\n        return \"deny: unsafe\", None\n    return \"grant, sequence \" + \" \".join(seq), (av, al, ne)\n\nalloc = [[0,1,0],[2,0,0],[3,0,2],[2,1,1],[0,0,2]]\nmx    = [[7,5,3],[3,2,2],[9,0,2],[2,2,2],[4,3,3]]\navail = [3, 3, 2]\nneed  = [[m - a for m, a in zip(mx[i], alloc[i])] for i in range(5)]\n\nmsg, state = request(1, [1, 0, 2], avail, alloc, need)\nprint(\"P1 asks (1,0,2):\", msg)\navail, alloc, need = state\nprint(\"Available now:\", avail)\nprint(\"P4 asks (3,3,0):\", request(4, [3, 3, 0], avail, alloc, need)[0])\nprint(\"P0 asks (0,2,0):\", request(0, [0, 2, 0], avail, alloc, need)[0])\nprint(\"P3 asks (0,2,0):\", request(3, [0, 2, 0], avail, alloc, need)[0])\n",
+      "output": "P1 asks (1,0,2): grant, sequence P1 P3 P0 P2 P4\nAvailable now: [2, 3, 0]\nP4 asks (3,3,0): wait: not available\nP0 asks (0,2,0): deny: unsafe\nP3 asks (0,2,0): error: more than its Need"
+     }
+    },
+    {
+     "title": "How many safe sequences are there?",
+     "level": "tricky",
+     "problem": "For the chapter's original state, the scan found P1, P3, P0, P2, P4. How many of the 5! = 120 orders are safe sequences, and which processes can go first?",
+     "solution": "With Work (3,3,2), only P1 (1,2,2) and P3 (0,1,1) fit at the start: P0 needs 7 of A, P2 needs 6 of A, P4 needs 4 of A. So every safe sequence starts with **P1 or P3**.\n\nTrying all 120 orders (the program below does it) gives **16** safe sequences. For instance P3, P4, P1, P2, P0: after P3, Work (5,4,3) and P4 (4,3,1) fits, then (5,4,5), P1 (1,2,2) fits, then (7,4,5), P2 (6,0,0) fits, then (10,4,7), and finally P0 (7,4,3) fits.\n\nThe lesson: the safety algorithm needs to find one sequence, and its greedy scan is guaranteed to find one if any exists. Exam answers that list a different valid order than the marking scheme are still correct; show the Work vector at each step so the examiner can check it.",
+     "code": {
+      "lang": "python",
+      "src": "from itertools import permutations\n\nalloc = [[0,1,0],[2,0,0],[3,0,2],[2,1,1],[0,0,2]]\nmx    = [[7,5,3],[3,2,2],[9,0,2],[2,2,2],[4,3,3]]\navail = [3, 3, 2]\nneed  = [[m - a for m, a in zip(mx[i], alloc[i])] for i in range(5)]\n\ndef safe(order):\n    work = list(avail)\n    for i in order:\n        if any(n > w for n, w in zip(need[i], work)):\n            return False\n        work = [w + a for w, a in zip(work, alloc[i])]\n    return True\n\norders = [o for o in permutations(range(5)) if safe(o)]\nprint(\"safe sequences:\", len(orders), \"of 120 orders\")\nprint(\"first processes used:\", sorted({\"P%d\" % o[0] for o in orders}))\nprint(\"example:\", \" \".join(\"P%d\" % i for i in orders[-1]))\n",
+      "output": "safe sequences: 16 of 120 orders\nfirst processes used: ['P1', 'P3']\nexample: P3 P4 P1 P2 P0"
+     }
+    }
+   ],
+   "exam_angle": "This is one of the most reliably examined algorithms in operating systems. The standard question gives Allocation, Max and Available (or the totals, from which you derive Available), asks you to compute Need, decide whether the state is safe with a safe sequence, then decide whether a given request can be granted at once.\n\nMarks are lost in predictable places: using Max instead of Need in the test, adding Need instead of Allocation back to Work, forgetting the two pre-checks (request at most Need, request at most Available) before the safety check, and subtraction slips. Show a Work column at every step. If asked for complexity, say O(m x n^2) for the safety check. Have this ready: safe sequences are often not unique, and any valid one earns the marks.",
+   "practice": [
+    {
+     "q": "Compute Need for: Max P0 (5,3,2), P1 (2,2,2), P2 (4,1,3); Allocation P0 (1,1,0), P1 (2,0,1), P2 (1,1,1).",
+     "hint": "Subtract element by element.",
+     "solution": "Need = Max - Allocation:\n\n- P0: (5-1, 3-1, 2-0) = **(4,2,2)**\n- P1: (2-2, 2-0, 2-1) = **(0,2,1)**\n- P2: (4-1, 1-1, 3-1) = **(3,0,2)**\n\nCheck: no entry is negative. A negative entry would mean a process holds more than its claim, which is an inconsistent table."
+    },
+    {
+     "q": "Using the Need from the previous problem, with Available (1,2,1): is the state safe? Give a safe sequence or show none exists.",
+     "hint": "Only one process fits at first.",
+     "solution": "Work (1,2,1). P0 (4,2,2): A fails. P1 (0,2,1): fits, Work (1,2,1) + (2,0,1) = (3,2,2). P2 (3,0,2): fits, Work (3,2,2) + (1,1,1) = (4,3,3). P0 (4,2,2): fits, Work (4,3,3) + (1,1,0) = (5,4,3).\n\nSafe sequence **P1, P2, P0**. Totals are (5,4,3), consistent with Available plus column sums of Allocation: (1+4, 2+2, 1+2) = (5,4,3)."
+    },
+    {
+     "q": "In that same state, P2 requests (1,0,1). Grant or not?",
+     "hint": "Run both pre-checks, then pretend-grant and run safety.",
+     "solution": "Pre-checks: Need[P2] (3,0,2) covers (1,0,1); Available (1,2,1) covers it. Pretend: Available (0,2,0), Allocation[P2] (2,1,2), Need[P2] (2,0,1).\n\nSafety from Work (0,2,0): P0 (4,2,2) no; P1 (0,2,1) fails on C (1 > 0); P2 (2,0,1) fails on A. Nobody fits: **unsafe, deny**. P2 waits even though the units are free."
+    },
+    {
+     "q": "Why is it correct to add Allocation[i], not Need[i], to Work when process i finishes, and what is the time complexity of one safety check with n processes and m types?",
+     "hint": "Think about what the process would receive and then return.",
+     "solution": "When process i runs to completion it first receives its remaining Need[i] from Work, then returns everything it holds, which is Allocation[i] + Need[i]. The net change to Work is -Need[i] + Allocation[i] + Need[i] = **+Allocation[i]**. Adding Need would double-count resources it never held.\n\nComplexity: each outer round finishes at least one process, so at most n rounds; each round scans up to n processes; each comparison costs m. Total **O(m x n^2)**."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Walk me through the Banker's algorithm's safety check.",
+     "a": "You have Available, Max and Allocation, and compute Need as Max minus Allocation. Copy Available into Work. Repeatedly find an unfinished process whose Need is at most Work in every resource type; pretend it runs to completion, so add its Allocation to Work, and mark it finished. If every process gets marked, the state is safe and the order you found is a safe sequence; if you get stuck with processes left, the state is unsafe. For a request, you first check it is within the process's Need and within Available, pretend to grant it, and run the same check. The safety check costs O(m x n squared) for n processes and m types."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why does a greedy choice in the Banker's safety check never lead you astray?",
+     "a": "Because finishing a process can only increase Work: it returns its Allocation, which is never negative. If a process fits now, it will still fit later, so choosing it early never blocks anyone who could have run otherwise. Formally, if some safe sequence exists and the greedy scan picks a process X that fits, you can move X to the front of that safe sequence and every later process still fits, since each sees at least as much Work as before. So a stuck greedy scan proves no safe sequence exists. This also means the scanning order affects which safe sequence you report, not whether you find one."
+    },
+    {
+     "level": "senior",
+     "q": "If you had to apply Banker's-style reasoning in a real system, what would break first and how would you adapt it?",
+     "a": "The declared maximum breaks first: real workloads cannot state a reliable worst case, and if they over-declare, the algorithm reserves capacity that sits idle, while under-declaring voids the guarantee. The fixed process set breaks second, since jobs arrive and leave continuously. In practice I would use a coarse form: per-request or per-job budgets enforced by the platform, admission control that admits a job only if its whole budget can be reserved, or all-or-nothing allocation for jobs that need several resources at once. Then I would accept some over-commitment for utilisation and back it with timeouts and detection, because the cost of strict avoidance is low utilisation."
+    }
+   ],
+   "remember": [
+    "Need = Max - Allocation, per process and per type.",
+    "A process fits only if Need is at most Work in every type.",
+    "When it finishes, add its Allocation to Work.",
+    "Before the safety check: request at most Need (else error), at most Available (else wait).",
+    "The safety check costs O(m x n squared); any valid safe sequence counts."
+   ]
+  },
+  "detection-recovery": {
+   "first_principles": "Prevention restricts every program all the time; avoidance needs maximum claims nobody can provide. Many real systems, databases above all, face workloads where neither is acceptable: transactions lock rows in whatever order the queries touch them, and nobody knows the full set in advance. The pragmatic answer is to let deadlocks happen, **notice** them, and **clean up**.\n\nBefore automatic detection, a deadlock in a database meant clients hung until someone killed sessions by hand. Detection turns that into a short, automatic event: one transaction gets an error and retries, the rest continue. The costs are bookkeeping (keeping the wait-for graph or the tables current), the check itself, and the **work thrown away** by the victim. The design questions are how often to look and whom to sacrifice.",
+   "intuition": "Think of a traffic controller watching a junction from a tower instead of installing rules at every road. Cars enter freely. Every so often the controller scans for a gridlock ring. When one appears, the controller orders the car that has travelled least distance into the junction to reverse out, and the ring unwinds.\n\nDetection is the scan; recovery is the reversing car. The scan is cheap compared with permanent rules, and reversing costs one driver some time. The controller also keeps a note of who was sent back last time, so the same small car is not sent back forever.",
+   "steps": [
+    "**Choose the bookkeeping.** With single-instance resources, keep a **wait-for graph** and look for a cycle. With multi-instance resources, keep three tables: **Available** (free per type), **Allocation** (held per process) and **Request** (what each blocked process is asking for right now, not a future maximum).",
+    "**Run the detection algorithm.** Copy Available into Work. Mark processes holding nothing as finished (they cannot be part of a deadlock). Repeatedly find an unfinished process whose **Request** fits in Work, assume it completes, and add its Allocation to Work. Any process still unfinished at the end is **deadlocked**. It is the Banker's safety loop with Request in place of Need.",
+    "**Decide when to run it.** Checking on every blocked request finds deadlocks at once and identifies the request that closed the cycle, but adds cost to every wait. Checking on a timer (for example every second) or when CPU use drops is cheaper but lets a deadlock and the queue behind it grow meanwhile.",
+    "**Recover by aborting.** Abort **all** deadlocked processes (simple, wasteful) or abort **one at a time**, re-running detection after each, until the cycle is gone. Aborting releases everything the victim held, and a database also undoes the victim's changes so data stays consistent.",
+    "**Choose the victim by cost.** Common factors: least work done (cheapest to redo), fewest resources held, lowest priority, and how close it is to finishing. Prefer a victim whose removal breaks the most cycles. Count **past rollbacks** in the cost, or the same small transaction may be chosen every time and **starve**.",
+    "**Recover by preempting and rolling back.** Instead of killing, take resources from a victim and **roll it back** to a **checkpoint** (a saved state) or to its start, then let it run again later. This needs resources whose state can be saved and a program that can be restarted, which is why databases (with undo logs) do it well and ordinary programs do not."
+   ],
+   "examples": [
+    {
+     "title": "Pick a fair victim",
+     "level": "basic",
+     "problem": "A database finds the cycle T1 -> T2 -> T3 -> T1. Work done so far (seconds): T1 40, T2 5, T3 12. Times each has already been rolled back: T1 0, T2 2, T3 0. The rule is cost = work done + 20 x previous rollbacks. Who is the victim? Who would it be without the rollback term?",
+     "solution": "Costs with the rule:\n\n| Transaction | Work | Rollbacks | Cost = work + 20 x rollbacks |\n|---|---|---|---|\n| T1 | 40 | 0 | 40 |\n| T2 | 5 | 2 | 5 + 40 = 45 |\n| T3 | 12 | 0 | 12 |\n\nVictim: **T3** (lowest cost, 12).\n\nWithout the rollback term the costs are just 40, 5 and 12, so **T2** would be chosen, for the third time. A short transaction that keeps colliding would be sacrificed forever: starvation. The penalty term makes repeated victims progressively more expensive to choose."
+    },
+    {
+     "title": "Run the detection algorithm and try each victim",
+     "level": "exam",
+     "problem": "Five processes, three types A, B, C (totals 7, 2, 6). Available (0,0,0). Allocation: P0 (0,1,0), P1 (2,0,0), P2 (3,0,3), P3 (2,1,1), P4 (0,0,2). Current Requests: P0 (0,0,0), P1 (2,0,2), P2 (0,0,0), P3 (1,0,0), P4 (0,0,2). (a) Is anyone deadlocked? (b) P2 now requests (0,0,1). Who is deadlocked? (c) Which single abort resolves it?",
+     "solution": "**(a)** Work (0,0,0). Scan in order, continuing round the list: P0 requests nothing: Work (0,1,0). P1 (2,0,2) no. P2 requests nothing: Work (3,1,3). P3 (1,0,0) yes: Work (5,2,4). P4 (0,0,2) yes: Work (5,2,6). Next pass: P1 (2,0,2) yes: Work (7,2,6). Everyone finishes: **no deadlock**. Note that Requests are tested against Work, not future maximums.\n\n**(b)** With P2 requesting (0,0,1): P0 finishes, Work (0,1,0). P1 needs C = 2, P2 needs C = 1, P3 needs A = 1, P4 needs C = 2, and Work has A = 0, C = 0. Nobody else fits: **P1, P2, P3 and P4 are deadlocked**.\n\n**(c)** Aborting any one of P1 to P4 frees enough. For example abort P1: Work (0,1,0) + (2,0,0) = (2,1,0); P3 (1,0,0) fits, Work (4,2,1); P2 (0,0,1) fits, (7,2,4); P4 fits, (7,2,6). The program confirms every single abort resolves it, so the choice falls to cost.",
+     "code": {
+      "lang": "python",
+      "src": "def detect(avail, alloc, req, aborted=()):\n    work = list(avail)\n    for v in aborted:                       # an aborted process frees what it held\n        work = [w + a for w, a in zip(work, alloc[v])]\n    n = len(alloc)\n    done = [i in aborted or not any(alloc[i]) for i in range(n)]\n    changed = True\n    while changed:\n        changed = False\n        for i in range(n):\n            if not done[i] and all(r <= w for r, w in zip(req[i], work)):\n                work = [w + a for w, a in zip(work, alloc[i])]\n                done[i] = True; changed = True\n    return [\"P%d\" % i for i in range(n) if not done[i]]\n\nalloc = [[0,1,0],[2,0,0],[3,0,3],[2,1,1],[0,0,2]]\nreq   = [[0,0,0],[2,0,2],[0,0,0],[1,0,0],[0,0,2]]\navail = [0, 0, 0]\nprint(\"deadlocked:\", detect(avail, alloc, req) or \"none\")\n\nreq[2] = [0, 0, 1]                          # P2 now asks for one more C\nstuck = detect(avail, alloc, req)\nprint(\"after P2 asks (0,0,1):\", stuck)\nfor v in (1, 2, 3, 4):\n    left = detect(avail, alloc, req, aborted=(v,))\n    print(\"abort P%d ->\" % v, left or \"resolved\")\n",
+      "output": "deadlocked: none\nafter P2 asks (0,0,1): ['P1', 'P2', 'P3', 'P4']\nabort P1 -> resolved\nabort P2 -> resolved\nabort P3 -> resolved\nabort P4 -> resolved"
+     }
+    },
+    {
+     "title": "When a timeout stands in for detection",
+     "level": "tricky",
+     "problem": "A distributed lock service cannot see one global wait-for graph, so it aborts any transaction that has waited for a lock longer than a timeout. A batch job that holds a lock for 8 s while doing legitimate work causes other transactions to be aborted at a 5 s timeout. What went wrong, and how would you set the timeout?",
+     "solution": "A timeout is a **guess** at detection: \"waited too long, probably deadlocked\". Here nothing was deadlocked; the waiters were blocked behind a long but progressing holder. They were **false positives**, aborted and retried for no reason, wasting their work and adding load.\n\nTrade-off:\n- **Short timeout** (5 s): real deadlocks clear fast, but any holder longer than 5 s causes spurious aborts.\n- **Long timeout** (60 s): few false positives, but a real deadlock freezes its participants for a minute and the queue behind them grows.\n\nPractical answer: set the timeout above the longest **legitimate** hold time you observe (say, the 99.9th percentile, here more than 8 s), keep long holders out of hot locks (move the batch job's work outside the critical section), and where possible add real cycle detection for the local part of the graph, using the timeout only as a backstop."
+    }
+   ],
+   "exam_angle": "Detection questions usually give Allocation, Request and Available tables and ask which processes, if any, are deadlocked. The key difference from the Banker's algorithm is that you test **Request** (what each process is asking for now) rather than Need, and the answer is a set of stuck processes rather than a yes or no about safety. A graph variant gives a wait-for graph and asks for the cycle.\n\nRecovery questions ask for victim-selection criteria and the starvation risk; mention counting previous rollbacks. Frequency questions weigh checking on every request against periodic checks. The trap is applying the Banker's logic with Max: you would then report \"unsafe\" for a system that is not deadlocked at all. Have ready: processes left unfinished by the detection loop are exactly the deadlocked ones.",
+   "practice": [
+    {
+     "q": "Name four factors a system can use when picking a deadlock victim, and the one factor that prevents starvation.",
+     "hint": "Think about wasted work, priority and fairness.",
+     "solution": "Typical factors: (1) work done so far or time to redo it; (2) number and type of resources held (releasing more helps more); (3) priority of the process; (4) how close it is to finishing; (5) how many cycles it is part of. The starvation guard is **the number of times it has already been chosen as a victim**, added to its cost so repeated victims become expensive to choose."
+    },
+    {
+     "q": "Single-instance wait-for graph: A -> B, B -> C, C -> A, C -> D, D -> E. Which processes are deadlocked, and which single abort resolves it most cheaply if every process has the same cost?",
+     "hint": "D and E are not on the cycle.",
+     "solution": "The cycle is **A -> B -> C -> A**. C also waits for D, and D waits for E; E is not waiting, so D and E are not deadlocked (E runs, then D can proceed).\n\nAborting any one of A, B or C breaks the cycle. With equal costs, C is a reasonable pick because its abort also removes its wait on D, but A or B work too. Aborting D or E does nothing for the cycle."
+    },
+    {
+     "q": "Available (1,0). Allocation: P0 (1,1), P1 (0,1), P2 (1,0). Request: P0 (0,1), P1 (1,0), P2 (0,1). Is anyone deadlocked?",
+     "hint": "Who can be satisfied with (1,0)?",
+     "solution": "Work (1,0). P0 requests (0,1): B 1 > 0, no. P1 requests (1,0): fits, Work (1,0) + (0,1) = (1,1). P0 (0,1) now fits: Work (2,2). P2 (0,1) fits: Work (3,2). All finish: **no deadlock**. The order P1, P0, P2 is one completion order."
+    },
+    {
+     "q": "A system checks for deadlock every 10 seconds. On average 3 new requests per second block behind an existing deadlock. On average, how many extra blocked requests pile up before detection, compared with checking on every blocked request?",
+     "hint": "On average a deadlock is discovered half a period after it forms.",
+     "solution": "A deadlock forms at a random moment within the 10 s period, so on average it is found **5 s** later. At 3 blocked requests per second, about 3 x 5 = **15** requests pile up behind it before the check, and up to 30 in the worst case (10 s). Checking on every blocked request finds it at the moment it forms, so roughly 0 pile up, at the price of running the check on every wait."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What does a database do when two transactions deadlock, and what should application code do about it?",
+     "a": "The database's lock manager detects the cycle in its wait-for graph, picks one transaction as the victim, usually the one cheapest to undo, rolls it back to release its locks, and returns a deadlock error to that client. The other transaction then gets its lock and continues. Application code should treat that error as **retryable**: catch it, retry the whole transaction from the start, ideally with a small random delay and a retry limit. It should not retry only the failed statement, because the rollback undid everything in the transaction. Reducing frequency is the other half: touch rows in a consistent order and keep transactions short."
+    },
+    {
+     "level": "intermediate",
+     "q": "How does the deadlock detection algorithm for multi-instance resources differ from the Banker's safety algorithm?",
+     "a": "The loop is the same: copy Available to Work, find a process whose demand fits, add its Allocation back, repeat. The difference is the demand vector and the meaning of the result. Banker's uses **Need**, the remaining maximum, and answers whether the state is safe for any future. Detection uses **Request**, what each process is blocked on now, and answers who is deadlocked at this moment: processes left unfinished are exactly the deadlocked set. Detection is optimistic, assuming a running process will finish without asking for more; if it later asks, the next detection run catches it. Both cost O(m x n squared)."
+    },
+    {
+     "level": "senior",
+     "q": "Detect-and-abort versus lock-wait timeouts: how would you choose for a database-backed service, and what would you tune?",
+     "a": "Use the database's cycle detection for deadlocks it can see, because it is precise: only actual cycles are broken, and quickly. Timeouts are for what it cannot see: waits spanning systems, such as a lock in the database held while waiting on an external service or a distributed lock. Timeouts give false positives behind long but legitimate holders, so set them above the observed tail of hold times and keep long work out of critical sections. Tune detection frequency, victim policy if exposed, and on the application side retry with jitter and a cap, with metrics on deadlock and timeout counts. A rising deadlock rate usually means inconsistent access order in new code, which is the real fix."
+    }
+   ],
+   "remember": [
+    "Detection lets deadlock happen, finds it, then breaks it.",
+    "Detection uses current Requests; Banker's uses future Needs.",
+    "Processes left unfinished by the detection loop are the deadlocked ones.",
+    "Recovery: abort or roll back a victim chosen by cost.",
+    "Count past rollbacks in the cost, or the same victim starves."
+   ]
+  },
+  "starvation-livelock": {
+   "first_principles": "Deadlock got a name and a theory first, but engineers soon found programs that were not deadlocked yet still made no progress. In one case a low-priority job sat ready for days while the system stayed busy. In another, two threads were visibly running at full CPU, each politely stepping aside for the other forever. Treating these as deadlock led to wrong fixes: breaking Coffman conditions does nothing for them.\n\nSo the field separated three failures of **progress**: **deadlock** (blocked in a cycle), **starvation** (one ready thread never served) and **livelock** (threads active but undoing each other). Each has a distinct cause and cure. The cost of confusing them is a fix that removes the symptom from one test run and leaves the real problem in production.",
+   "intuition": "Picture a revolving door. **Deadlock**: two people each push the door from opposite sides at once and freeze; nobody moves and nothing changes. **Livelock**: both see the clash, both step back, both step forward again at the same instant, forever; lots of motion, no passage. **Starvation**: the door works perfectly, a stream of people walks through, but one person keeps getting cut in front of and never enters.\n\nSo ask two questions about a stuck program: are the threads **moving** (CPU busy), and is **anyone else** making progress? Neither: deadlock. Moving, nobody progresses: livelock. Others progress, one never does: starvation.",
+   "steps": [
+    "**Define progress.** A thread makes **progress** when it completes useful steps of its task. Deadlock, livelock and starvation are three ways to lose it. **Liveness** is the name for the property that good things eventually happen, and all three are liveness failures, unlike data races, which are safety failures.",
+    "**Recognise deadlock.** Threads are blocked, waiting in a cycle, using almost no CPU. The state never changes on its own. A thread dump shows each waiting on a lock another one holds. Cure: break a Coffman condition, or detect and abort.",
+    "**Recognise starvation.** One ready thread is never chosen, because others always win: higher-priority jobs keep arriving, an unfair lock keeps handing off to newcomers, or a reader-preferring lock lets readers block a writer forever. The system as a whole progresses. Cure: **fairness**, such as FIFO queues, fair locks or **aging**.",
+    "**Use aging against starvation.** **Aging** raises a waiting job's priority as its wait grows, for example one level every few seconds. Eventually even the lowest-priority job outranks newcomers and runs. It bounds the wait: a job starting 40 levels below newcomers, aging one level every 2 ticks, waits at most about 80 ticks.",
+    "**Recognise livelock.** Threads keep running and changing state in response to each other, but the changes cancel out. Typical cause: symmetric retry logic, such as two threads that each take one lock, fail to get the second, release, and retry at the same moment. CPU is high and logs are busy, which makes it easy to misread as heavy load.",
+    "**Break livelock with asymmetry.** Add **randomised back-off** (each retry waits a random, growing time), a **tie-breaker** (lower id wins and the other yields), or bounded retries followed by a slower, safe path. Once one thread acts while the other waits, progress resumes. More retries without asymmetry only produce more of the same livelock."
+   ],
+   "examples": [
+    {
+     "title": "Classify the stall",
+     "level": "basic",
+     "problem": "Classify each: (a) a print job of priority 1 waits for days while priority 5 jobs keep arriving and printing; (b) two threads at 100% CPU, each repeatedly acquiring its first lock, failing on the second, releasing, and retrying; (c) four threads at 0% CPU, each blocked on a mutex held by the next, the last on one held by the first.",
+     "solution": "(a) **Starvation**: the system makes progress (other jobs print), one ready job never gets served. Cure: aging or fair scheduling.\n\n(b) **Livelock**: threads are active (high CPU), constantly changing state, but neither completes. Cure: random back-off or a tie-breaker.\n\n(c) **Deadlock**: blocked threads (no CPU) in a cycle of waits. Cure: lock ordering, or detection and abort.\n\nThe quickest triage uses two observations: CPU use of the stuck threads, and whether anyone else is finishing work."
+    },
+    {
+     "title": "How long until aging rescues a starving job?",
+     "level": "exam",
+     "problem": "A scheduler always runs the most urgent ready job (smaller number = more urgent; on a tie, the one that has waited longer). Every tick a new urgent job of priority 10 arrives and runs for that tick. Job L starts at priority 50. When does L run (a) without aging, (b) if its number drops by 1 every 2 ticks waited, (c) by 1 every tick?",
+     "solution": "**(a) Never.** Every tick a priority-10 job beats L's 50. L starves while the system is busy.\n\n**(b)** L must fall from 50 to 10: 40 steps of 1, one step per 2 ticks waited, so 40 x 2 = **80 ticks** of waiting. At tick 80 L's priority is 10, tying with the newcomer, and the tie goes to the longer waiter: L runs at tick 80.\n\n**(c)** One step per tick: 40 ticks, so L runs at **tick 40**.\n\nThe general bound: wait = (starting gap in priority) x (ticks per aging step). Faster aging bounds starvation more tightly but weakens priorities, because a low job overtakes urgent work sooner. The program simulates all three.",
+     "code": {
+      "lang": "python",
+      "src": "def wait_until_run(age_every):\n    low_prio, waited = 50, 0          # smaller number = more urgent\n    for tick in range(500):\n        urgent = 10                   # a new urgent job arrives every tick\n        if low_prio <= urgent:        # on a tie the longer waiter wins\n            return tick\n        waited += 1\n        if age_every and waited % age_every == 0:\n            low_prio -= 1\n    return None\n\nresult = wait_until_run(None)\nprint(\"no aging:\", \"never\" if result is None else result)\nprint(\"aging every 2 ticks:\", wait_until_run(2))\nprint(\"aging every 1 tick:\", wait_until_run(1))\n",
+      "output": "no aging: never\naging every 2 ticks: 80\naging every 1 tick: 40"
+     }
+    },
+    {
+     "title": "Livelock in retry logic, and the fix",
+     "level": "tricky",
+     "problem": "T1 needs locks A then B; T2 needs B then A. Each uses: take the first lock, `trylock` the second; on failure release the first and retry next round. Model rounds where both run in perfect lockstep, then add random back-off (each thread skips a round with probability 0.5, using a fixed seed so the run repeats).",
+     "solution": "**Lockstep.** In each round T1 takes A and T2 takes B; each then fails `trylock` on the other's lock and releases. The next round is identical. No deadlock exists (nobody blocks while holding, so no-preemption is broken), yet nobody progresses: **livelock**. After 10 rounds, no progress.\n\n**Back-off.** In each round each thread independently retries with probability 0.5. Whenever exactly one tries, it gets both locks and finishes. The chance of that in a round is 2 x 0.5 x 0.5 = 0.5, so the expected wait is 2 rounds. With seed 7 the program below finds progress in round 2.\n\nReal systems use exponential back-off with random jitter: the more often a thread collides, the wider its random waiting range, so the chance of repeated collision falls fast.",
+     "code": {
+      "lang": "python",
+      "src": "import random\n\ndef run(backoff, rounds=10, seed=7):\n    rng = random.Random(seed)\n    for r in range(1, rounds + 1):\n        t1_tries = (not backoff) or rng.random() < 0.5   # T1 wants A then B\n        t2_tries = (not backoff) or rng.random() < 0.5   # T2 wants B then A\n        if t1_tries and t2_tries:\n            continue          # each grabs its first lock, fails trylock on the second, releases\n        if t1_tries or t2_tries:\n            who = \"T1\" if t1_tries else \"T2\"\n            return f\"round {r}: {who} got both locks\"\n    return f\"no progress after {rounds} rounds\"\n\nprint(\"lockstep retry:\", run(backoff=False))\nprint(\"random back-off:\", run(backoff=True))\n",
+      "output": "lockstep retry: no progress after 10 rounds\nrandom back-off: round 2: T2 got both locks"
+     }
+    }
+   ],
+   "exam_angle": "Questions here are mostly classification and cure matching. A scenario is described (busy CPU or idle, others progressing or not) and you name deadlock, livelock or starvation, then pick its remedy: break a Coffman condition for deadlock, aging or fair queuing for starvation, randomised back-off or a tie-breaker for livelock.\n\nThe traps: \"aging prevents deadlock\" (it does not, it prevents starvation), \"deadlock and starvation are the same\" (in starvation others progress), and \"livelocked threads are blocked\" (they are running). Numeric questions ask how long aging takes: priority gap times ticks per step. Have ready: deadlock is blocked and idle, livelock is busy and useless, starvation is one thread left out while the rest move.",
+   "practice": [
+    {
+     "q": "A reader-writer lock always admits new readers while any reader holds it. Under constant read traffic, what happens to a writer, and which problem is this?",
+     "hint": "Is the system as a whole making progress?",
+     "solution": "The writer waits for all readers to leave, but new readers keep arriving and are admitted, so the read count never reaches zero. The writer may wait forever while readers progress: **starvation** of the writer. Fix: once a writer is waiting, stop admitting new readers (writer preference) or serve requests in arrival order."
+    },
+    {
+     "q": "With aging that lowers a job's priority number by 1 every 3 seconds, how long does a job starting at 127 wait at most before it outranks newcomers arriving at priority 0, assuming ties go to the older job?",
+     "hint": "Gap times seconds per step.",
+     "solution": "Gap = 127 - 0 = 127 steps. At 3 seconds per step: 127 x 3 = **381 seconds**, about 6.4 minutes. At that moment it has priority 0, ties with newcomers, and wins the tie as the older job."
+    },
+    {
+     "q": "Two threads retry a failed lock pair with a fixed 10 ms delay. Why can this still livelock, and what single change fixes it?",
+     "hint": "Does a fixed delay change the relative timing?",
+     "solution": "A fixed delay shifts both threads by the same amount, so if they collided once in lockstep, they collide again 10 ms later, indefinitely. The delay adds latency without breaking the symmetry. Make the delay **random** (jitter), ideally from a range that grows after each collision: once their retry times differ, one gets both locks."
+    },
+    {
+     "q": "Can a system be free of deadlock and livelock and still violate liveness? Give an example and a design that guarantees every thread progresses.",
+     "hint": "Think of unfair lock handoff.",
+     "solution": "Yes, through **starvation**. Example: an unfair mutex where a releasing thread that immediately re-acquires usually wins, because it is already running while waiters must be woken. A third thread may wait indefinitely though no cycle and no livelock exist.\n\nA design guaranteeing progress for each thread uses **bounded waiting**: a FIFO ticket lock (each arriving thread takes a ticket number and waits for its turn) ensures each waiter is served after at most the number of threads ahead of it. The cost is throughput: handing off to a sleeping waiter is slower than letting a running thread re-acquire."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between deadlock, livelock and starvation?",
+     "a": "All three are failures to make progress, but they look different. In **deadlock**, a group of threads is blocked in a cycle, each waiting for a resource another holds; they use no CPU and nothing changes without outside help. In **livelock**, threads are running and reacting to each other, often by releasing and retrying, but their actions cancel out, so CPU is busy and nothing completes. In **starvation**, the system makes progress but one thread never gets the CPU or lock it needs, for example a low-priority job behind constant urgent work. Cures differ: break a Coffman condition, add randomised back-off, or add fairness such as aging."
+    },
+    {
+     "level": "intermediate",
+     "q": "Where have you seen livelock in real systems, and how do you prevent it?",
+     "a": "Common cases: two threads using trylock-and-release on a pair of locks in opposite orders; optimistic concurrency where transactions keep conflicting, aborting and retrying together; network protocols where senders collide and retransmit at the same moment; and retry storms where clients retry in sync against a recovering service. The fix is always to break symmetry: exponential back-off with random jitter, a deterministic tie-breaker such as lower id wins, or a cap on retries after which you take a slower, serialised path. Monitoring helps: a high abort or retry rate with flat throughput is the signature of livelock."
+    },
+    {
+     "level": "senior",
+     "q": "How do you design a lock or scheduler that prevents starvation, and what does fairness cost you?",
+     "a": "Give every waiter **bounded waiting**: serve in arrival order with a FIFO queue or ticket lock, or use aging so wait time steadily raises priority. For reader-writer locks, stop admitting new readers once a writer is queued. The cost is throughput and latency in the common case. A fair lock must hand ownership to a sleeping waiter, which needs a context switch, while an unfair lock lets the running thread barge in and keep its cache warm; benchmarks often show unfair locks much faster under contention. So I default to unfair locks with short critical sections, measure tail latency per caller, and switch to fair or aging-based policies only where the starvation risk is real."
+    }
+   ],
+   "remember": [
+    "Deadlock: blocked in a cycle, idle CPU.",
+    "Livelock: running, reacting, no progress, busy CPU.",
+    "Starvation: others progress, one thread never does.",
+    "Aging cures starvation; it does nothing for deadlock.",
+    "Break livelock with randomness or a tie-breaker, not more retries."
+   ]
+  },
+  "ostrich-algorithm": {
+   "first_principles": "Every deadlock strategy has a price. Prevention constrains every program, avoidance demands maximum claims nobody knows, and detection adds bookkeeping to every lock and kills useful work. Designers of general-purpose operating systems asked an uncomfortable question: for deadlocks among ordinary user programs, which are rare and fixed by killing one program, is any of that worth paying on **every** operation?\n\nTheir answer was often no. The **ostrich algorithm** is the deliberate decision to do nothing systematic: accept that a deadlock may occur and let a person or a watchdog restart the affected program. It exists because engineering is about expected cost, not about eliminating every failure. Its cost is that when the rare event happens, recovery is manual and slow, which is unacceptable wherever a freeze is dangerous or expensive.",
+   "intuition": "Think of insurance. You insure your house against fire because a fire would ruin you, even though it is unlikely. You do not insure a cheap umbrella, because replacing it costs less than the premiums. The ostrich algorithm is declining insurance on the umbrella.\n\nSo the decision has two inputs: **how often** deadlock happens, and **how much** one occurrence costs, compared with the steady premium of prevention, avoidance or detection. A desktop text editor freezing once a year is an umbrella. A kernel, a bank's ledger or a pacemaker freezing even once is a house fire.",
+   "steps": [
+    "**Name the strategy honestly.** The **ostrich algorithm** means having no deadlock handling mechanism at all: no ordering rules enforced by the system, no safety checks, no detector. If a deadlock happens, the symptom is a hung program, and the remedy is an outside action such as killing and restarting it.",
+    "**Count the steady cost of the alternatives.** Prevention adds constraints to every request (ordering, all-at-once allocation). Avoidance runs a safety check on every request and needs maximum claims. Detection maintains graphs or tables on every lock event and runs periodic searches. All of these are paid whether or not a deadlock ever happens.",
+    "**Count the cost of an occurrence.** Under ostrich, each deadlock costs the downtime until someone notices, the work lost by killing, and any harm the freeze causes. Under detection, the occurrence is cheaper (automatic rollback) but not free. Under prevention, there is no occurrence.",
+    "**Compare expected costs.** Expected yearly cost of ostrich is (deadlocks per year) x (cost per deadlock). Compare it with (yearly cost of the mechanism) + (deadlocks per year) x (cost per deadlock with the mechanism). Ostrich wins when deadlocks are rare and cheap; the **break-even** rate is mechanism cost divided by the saving per incident.",
+    "**Know where it is used.** General-purpose operating systems apply it to deadlocks among user processes and their locks: the kernel does not run cycle detection on application mutexes. Within the kernel itself, though, developers use strict lock ordering, and databases use detection, because there a deadlock would hit every user.",
+    "**Do not confuse it with neglect.** Choosing ostrich is a documented decision with known assumptions: deadlocks are rare, damage is small, a restart restores service. Responsible use still adds cheap safety nets, such as watchdogs, timeouts and good diagnostics, so a rare deadlock is noticed and recovered quickly. Revisit the decision when those assumptions change."
+   ],
+   "examples": [
+    {
+     "title": "Which systems may ignore deadlock?",
+     "level": "basic",
+     "problem": "For each system, say whether the ostrich algorithm is acceptable and what to use otherwise: (a) a single-user photo viewer; (b) a database handling payments; (c) an insulin pump controller; (d) the scheduler inside an operating system kernel.",
+     "solution": "(a) **Acceptable.** A rare freeze costs the user a restart and little else. Good diagnostics are enough.\n\n(b) **Not acceptable.** Many clients share it and a freeze stops payments. Use **detection and recovery**: abort a victim transaction and let the client retry. Add consistent row ordering to reduce frequency.\n\n(c) **Not acceptable.** A freeze can harm a patient. Use **prevention** (a fixed lock order or a design with no blocking between tasks) and verify it, plus a hardware watchdog that resets the device to a safe state.\n\n(d) **Not acceptable.** A kernel deadlock hangs the whole machine. Kernels use **prevention by lock ordering**, with runtime order checkers in debug builds.\n\nThe pattern: the larger the blast radius and the harder the recovery, the less acceptable ostrich becomes."
+    },
+    {
+     "title": "Find the break-even deadlock rate",
+     "level": "exam",
+     "problem": "A service team estimates that a deadlock handled by hand costs 1,000 units (outage plus staff time). Building and running automatic detection costs 1,000 units a year, and with detection each deadlock costs only 50 units. For 0 to 4 deadlocks a year, which strategy is cheaper, and what is the break-even rate?",
+     "solution": "Ostrich: cost = 1000 x d. Detection: cost = 1000 + 50 x d.\n\n| Deadlocks per year d | Ostrich | Detection | Cheaper |\n|---|---|---|---|\n| 0 | 0 | 1000 | ostrich |\n| 1 | 1000 | 1050 | ostrich |\n| 2 | 2000 | 1100 | detection |\n| 3 | 3000 | 1150 | detection |\n| 4 | 4000 | 1200 | detection |\n\nBreak-even: 1000 d = 1000 + 50 d, so 950 d = 1000, d = 1000 / 950, about **1.05 deadlocks a year**. Below about one a year ignoring them is cheaper; above it detection pays for itself. The numbers are assumptions; the method, comparing a steady premium with expected incident cost, is the lesson.",
+     "code": {
+      "lang": "python",
+      "src": "incident_cost = 1000          # one outage handled by hand: lost sales plus staff time\ndetection_yearly = 1000       # building and running automatic detection for a year\nrecovered_cost = 50           # an incident that detection clears by itself\n\nfor per_year in range(5):\n    ostrich = per_year * incident_cost\n    detect = detection_yearly + per_year * recovered_cost\n    best = \"ostrich\" if ostrich < detect else \"detection\"\n    print(f\"{per_year} deadlocks/year: ostrich {ostrich}, detection {detect} -> {best}\")\nprint(\"break-even:\", round(detection_yearly / (incident_cost - recovered_cost), 2), \"deadlocks/year\")\n",
+      "output": "0 deadlocks/year: ostrich 0, detection 1000 -> ostrich\n1 deadlocks/year: ostrich 1000, detection 1050 -> ostrich\n2 deadlocks/year: ostrich 2000, detection 1100 -> detection\n3 deadlocks/year: ostrich 3000, detection 1150 -> detection\n4 deadlocks/year: ostrich 4000, detection 1200 -> detection\nbreak-even: 1.05 deadlocks/year"
+     }
+    },
+    {
+     "title": "When the assumptions quietly change",
+     "level": "tricky",
+     "problem": "A team chose ostrich for an internal tool: it deadlocked once a year and a restart took a minute. Two years later the tool runs a nightly batch for 30 other teams, with 8 times the threads, and nobody watches it at night. Re-examine the decision.",
+     "solution": "Both inputs have changed.\n\n- **Frequency.** Deadlock risk grows with contention. More threads competing for the same locks make the bad interleaving more likely; 8 times the threads can mean far more than 8 times the deadlocks, since the number of thread pairs grows roughly with the square (8 squared = 64 times as many pairs).\n- **Cost per occurrence.** A nightly run with no one watching means a deadlock is found in the morning: hours of delay for 30 teams instead of one minute for one user.\n\nExpected cost has grown by orders of magnitude while the mechanism cost is unchanged, so the decision no longer holds. Minimum response: add a watchdog that detects no progress and restarts the job with an alert. Better: find the lock-order bug (thread dumps from the next hang) and fix it with lock ordering. Ostrich is a decision with an expiry date."
+    }
+   ],
+   "exam_angle": "The ostrich algorithm appears as a definition question (\"what is it and why do general-purpose systems use it?\") and as a comparison of the four strategies: ignore, prevent, avoid, detect and recover. Expect a table-style answer: per-operation cost against cost per occurrence, and which kind of system suits each.\n\nThe trap is answering that general-purpose systems ignore deadlock because it **cannot** happen, or because hardware prevents it. Neither is true; deadlocks among user programs are possible and are judged rare and cheap to recover from. A second trap is saying kernels ignore deadlock internally; kernels prevent it with lock ordering. Have ready: ostrich is a cost-benefit choice, valid only when deadlocks are rare and their damage small.",
+   "practice": [
+    {
+     "q": "Give two reasons why a general-purpose operating system does not apply avoidance to user processes' locks.",
+     "hint": "What information does avoidance need, and what does it cost?",
+     "solution": "(1) **Missing information**: avoidance needs each process's maximum claim of every resource in advance, which ordinary programs cannot state. (2) **Cost**: a safety check on every lock request would slow every program, all the time, to guard against a rare event. A third reason: user-space locks are mostly managed by the program's own runtime, not by the kernel, so the kernel does not even see most of them."
+    },
+    {
+     "q": "A strategy costs 0 per year with 3,000 units per deadlock; another costs 2,000 per year with 200 per deadlock. At 0.5 deadlocks a year, which is cheaper? At what rate do they cost the same?",
+     "hint": "Write both as fixed + rate x per-incident.",
+     "solution": "At 0.5 a year: first = 0.5 x 3000 = **1,500**; second = 2000 + 0.5 x 200 = **2,100**. The first (ostrich-like) is cheaper.\n\nBreak-even: 3000 d = 2000 + 200 d, so 2800 d = 2000, d = **about 0.71 deadlocks a year**."
+    },
+    {
+     "q": "List three cheap safety nets a team should add even when it chooses the ostrich algorithm.",
+     "hint": "Think about noticing, recovering and diagnosing.",
+     "solution": "(1) A **watchdog** or health check that notices lack of progress (for example no completed requests in 60 s) and restarts the process. (2) **Timeouts** on lock acquisition and external calls, so a hang becomes an error with a log line. (3) **Diagnostics**: automatic thread dumps on a hang, so the cycle can be found and fixed with lock ordering. These keep the incident cost small, which is the assumption ostrich depends on."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the ostrich algorithm, and is it ever a responsible choice?",
+     "a": "It is the decision to have no deadlock-handling mechanism and to deal with a deadlock, if it happens, by killing or restarting what is stuck. It is responsible when deadlocks are rare and each one is cheap to recover from, because prevention, avoidance and detection all charge a cost on every operation. That is why general-purpose operating systems do not run cycle detection on applications' locks. It is not responsible where a freeze is dangerous or hits many users, such as kernels, databases or medical devices. Even when you choose it, add a watchdog and diagnostics, so a rare hang is noticed and fixed quickly."
+    },
+    {
+     "level": "intermediate",
+     "q": "Compare the four deadlock strategies by what they cost every time and what they cost when a deadlock happens.",
+     "a": "**Ignore**: nothing per operation; a manual restart and lost work per incident. **Prevention**: a design constraint on every request, such as lock ordering, cheap, or all-at-once allocation, wasteful; no incidents. **Avoidance**: maximum claims plus a safety check on every request, often impractical; no incidents, but some safe requests are delayed. **Detection and recovery**: bookkeeping on every lock event plus periodic search; each incident costs one victim's rollback and retry. In practice, kernels prevent with ordering, databases detect and abort, and general-purpose systems ignore deadlocks among user programs. The choice follows the incident rate times its cost against the steady overhead."
+    },
+    {
+     "level": "senior",
+     "q": "Your team ignores the possibility of deadlock in a service today. What would make you change that decision, and how would you change it with the least disruption?",
+     "a": "I would change it when the inputs change: the service gains many callers or a revenue path, so an incident costs more; concurrency grows, so incidents become more likely; or recovery gets slower, for example unattended overnight runs. Evidence would be hangs in incident history or thread dumps showing lock cycles. With the least disruption: first add observability and a watchdog, since they are cheap and immediately cut incident cost. Then fix the specific cycles found by ordering those locks, and add an order checker in tests. Only if locks are dynamic and unordered would I add detection with timeouts. Each step is measured, so we pay only for the protection the data justifies."
+    }
+   ],
+   "remember": [
+    "Ostrich: no mechanism; restart if a deadlock happens.",
+    "It is a cost choice: rare, cheap deadlocks versus a steady overhead.",
+    "General-purpose systems use it for user programs, not inside the kernel.",
+    "Unacceptable where a freeze is dangerous or hits many users.",
+    "Revisit it when load, users or recovery time change."
+   ]
+  }
+ }
+}

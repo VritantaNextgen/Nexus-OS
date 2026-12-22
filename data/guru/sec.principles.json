@@ -1,0 +1,1127 @@
+{
+ "skill": "sec.principles",
+ "topics": {
+  "cia-triad": {
+   "first_principles": "When computers lived in one locked room, \"security\" meant guarding the door. Once machines were shared, networked and holding money, medical records and orders, a single word stopped being useful. A manager asking \"is it secure?\" could mean \"can strangers read it?\", \"can someone change it?\" or \"will it be there on Monday?\", and each question needs a different fix. The **CIA triad** splits the vague goal into three testable ones: **confidentiality**, **integrity** and **availability**. With it you can say exactly which property an incident broke and which control should have held. The price is that the three goals compete for the same budget and sometimes pull against each other, so every system needs a deliberate choice about which leg matters most for its data.",
+   "intuition": "Picture a letter sent by post. A sealed envelope keeps strangers from reading it: that is **confidentiality**. A tamper-evident seal shows whether anyone opened and changed it: that is **integrity**. A postal service that actually delivers it, on time, is **availability**. Notice that the envelope alone does not give you the seal: someone can slit it, swap the page and glue it shut. Hiding the content and proving it is unchanged are separate jobs. Every security control you meet later is one of these three jobs done for data at rest, data moving across a network, or a running service.",
+   "steps": [
+    "**Start from an asset.** An asset is anything of value: a customer table, a payment API, a backup tape. Ask three questions of it. Who may read it? Who may change it, and how would we know if someone else did? How long can we live without it? The answers are the asset's confidentiality, integrity and availability needs, and they differ from asset to asset.",
+    "**Confidentiality** means only authorised people, programs or machines can read the data. It fails through leaks, stolen laptops, misconfigured public storage, eavesdropping on a network or someone reading over a shoulder. Typical controls are access control (who may open it), encryption (unreadable without the key) and data minimisation (what you never stored cannot leak).",
+    "**Integrity** means data is correct and changed only by permitted actions. It fails through tampering, malware, a buggy script or a human typo. Controls either **prevent** change (access rights, input validation) or **detect** it: a **hash** detects accidental change, a **MAC** (message authentication code, a keyed hash) detects deliberate change by anyone without the key, and a **digital signature** does that and also proves who signed.",
+    "**Availability** means systems and data work when needed. It fails through hardware faults, power cuts, floods of traffic (denial of service), ransomware, or an administrator's mistake. Controls are redundancy, backups, capacity, rate limits and tested recovery plans. It is often expressed as uptime: 99.9 percent over a year still allows 8.76 hours of downtime.",
+    "**Weigh the legs per asset.** A public price list needs no confidentiality but strong integrity (a wrong price costs money) and good availability. A medical record needs all three, with integrity critical because a wrong allergy can kill. An emergency dispatch system puts availability first. Spending equally on all three for every asset wastes money.",
+    "**Expect trade-offs.** Encrypting everything with one key held by one person boosts confidentiality but threatens availability if that person leaves. Strict change approval protects integrity but slows urgent fixes. Good design states the trade-off openly and picks the balance the data needs, rather than pretending all three can be maximised at once.",
+    "**Know the supporting properties.** **Authenticity** (is this really who or what it claims to be?) and **accountability** (can we trace who did it?) are not legs, but the legs depend on them: you cannot enforce confidentiality if you cannot tell who is asking. Incidents often chain: a spoofed login (authenticity) leads to a data leak (confidentiality)."
+   ],
+   "examples": [
+    {
+     "title": "Classify five incidents by the leg they break",
+     "level": "basic",
+     "problem": "For each incident, name the CIA goal that failed first:\n\n1. A backup tape with customer names falls off a courier van and is never found.\n2. A disgruntled clerk edits delivery addresses so parcels go to a friend.\n3. A storm cuts power to the only data centre for six hours.\n4. A developer accidentally runs a script that sets every product price to 0.\n5. A misconfigured cloud folder makes HR files readable by anyone with the link.",
+     "solution": "Ask \"was it read, changed, or made unusable?\"\n\n| # | What happened to the data | Goal broken |\n|---|---|---|\n| 1 | may be read by a stranger | confidentiality |\n| 2 | changed without permission | integrity |\n| 3 | service unusable | availability |\n| 4 | changed wrongly (accident still counts) | integrity |\n| 5 | readable by unauthorised people | confidentiality |\n\nTwo lessons. Incident 4 shows integrity covers accidents, not only attackers. Incident 1 is a confidentiality failure even if nobody ever reads the tape: the control (encryption of the tape) was missing, and you must treat the data as exposed."
+    },
+    {
+     "title": "What 'three nines' really allows",
+     "level": "exam",
+     "problem": "A service promises 99.9 percent availability per year. A rival promises 99.99 percent. How much downtime per year does each allow, and how much does a 99.95 percent promise allow in a 30-day month?",
+     "solution": "A year has 365 x 24 = 8,760 hours. Downtime allowed = total time x (1 - availability).\n\n- 99.9 percent: 8,760 x 0.001 = **8.76 hours** a year.\n- 99.99 percent: 8,760 x 0.0001 = 0.876 hours = **52.56 minutes** a year.\n- 99.95 percent over 30 days: 30 x 24 = 720 hours; 720 x 0.0005 = 0.36 hours = **21.6 minutes** a month.\n\nEach extra nine cuts allowed downtime by a factor of ten, and usually costs far more than ten times as much to deliver, because it needs redundancy in power, network, hardware and people.",
+     "code": {
+      "lang": "python",
+      "src": "HOURS_PER_YEAR = 365 * 24\nfor promise in (0.999, 0.9999):\n    down_h = HOURS_PER_YEAR * (1 - promise)\n    print(f\"{promise:.2%} a year: {down_h:.2f} h = {down_h * 60:.2f} min down\")\nmonth_h = 30 * 24\nprint(f\"99.95% a 30-day month: {month_h * (1 - 0.9995) * 60:.1f} min down\")\n",
+      "output": "99.90% a year: 8.76 h = 525.60 min down\n99.99% a year: 0.88 h = 52.56 min down\n99.95% a 30-day month: 21.6 min down"
+     }
+    },
+    {
+     "title": "Encrypted but still tampered: the bit-flip attack",
+     "level": "tricky",
+     "problem": "A payment message `PAY 100 TO BOB` is encrypted with a stream cipher (each byte XORed with a secret key byte). An attacker cannot read the key but knows the message format. Can they turn 100 into 900 without the key? What control stops it?",
+     "solution": "With XOR encryption, `ciphertext = plaintext XOR key`. If the attacker XORs a ciphertext byte with a value `d`, the decrypted byte becomes `plaintext XOR d`. To change the character `1` (hex 31) into `9` (hex 39) they need `d = 31 XOR 39 = 08`. They flip byte 4 of the ciphertext by 08 and never touch the key.\n\nThe receiver decrypts `PAY 900 TO BOB`. Confidentiality held (the attacker never read the key or other messages), yet integrity failed.\n\nThe fix is a MAC over the ciphertext (or an **authenticated encryption** mode, which builds the MAC in). The receiver recomputes the tag, sees it differs, and rejects the message. The program shows both halves.",
+     "code": {
+      "lang": "python",
+      "src": "import hmac, hashlib\n\nkey = bytes([0x5A, 0x13, 0xC4, 0x77, 0x21, 0x9E, 0x08, 0x3B, 0x66, 0xD0, 0x45, 0x12, 0xAB, 0x7F])\nmac_key = b\"separate-mac-key\"\nmsg = b\"PAY 100 TO BOB\"\nct = bytes(m ^ k for m, k in zip(msg, key))\ntag = hmac.new(mac_key, ct, hashlib.sha256).digest()\n\nforged = bytearray(ct)\nforged[4] ^= ord(\"1\") ^ ord(\"9\")          # flip 0x08 into the first digit\nplain = bytes(c ^ k for c, k in zip(forged, key))\nprint(\"receiver decrypts:\", plain.decode())\n\ncheck = hmac.new(mac_key, bytes(forged), hashlib.sha256).digest()\nprint(\"MAC still valid:\", hmac.compare_digest(tag, check))\n",
+      "output": "receiver decrypts: PAY 900 TO BOB\nMAC still valid: False"
+     }
+    }
+   ],
+   "exam_angle": "Expect short scenarios ending \"which goal was compromised?\" and matching questions pairing controls with goals: encryption with confidentiality, hashes, MACs and signatures with integrity, redundancy and backups with availability. The favourite trap is a message that stays encrypted but is altered: the answer is integrity, not confidentiality. A second trap is denial of service labelled as a confidentiality problem; it is availability. Ransomware is mainly availability, plus confidentiality when data is stolen first. Uptime arithmetic also appears: be ready to turn 99.9 percent into 8.76 hours a year. The one fact to have ready: **encryption hides data; it does not prove the data is unchanged**.",
+   "practice": [
+    {
+     "q": "Name the CIA goal for each: (a) an intern opens a salary spreadsheet they were never meant to see; (b) a failed disk stops the order database; (c) an intruder deletes log lines that recorded their login.",
+     "hint": "Ask whether data was read, changed, or made unusable.",
+     "solution": "(a) **Confidentiality**: data read by someone not authorised. (b) **Availability**: the service is unusable. (c) **Integrity**: the log was changed without permission. Note (c) also damages accountability, because the record of who did what is gone, which is why logs are copied to a place the intruder cannot reach."
+    },
+    {
+     "q": "A hospital's patient-record system: rank confidentiality, integrity and availability for a ward nurse looking up allergies during an emergency, and give one control for each.",
+     "hint": "Think about what kills a patient fastest.",
+     "solution": "For the emergency use case: **integrity** and **availability** come first, confidentiality close behind.\n\n- Integrity: a wrong allergy entry can kill. Control: change history with named authors, and validation on entry.\n- Availability: a record that cannot load in an emergency is useless. Control: redundant servers and a read-only offline fallback.\n- Confidentiality: still legally and ethically required. Control: role-based access with a logged \"break-glass\" override so care is never blocked but every emergency access is reviewed.\n\nThe ranking changes with context: for a records archive, confidentiality would lead."
+    },
+    {
+     "q": "A ransomware gang first copies a company's customer files, then encrypts its servers and demands payment. Which CIA goals are broken, and why does a good backup fix only one of them?",
+     "hint": "Separate the encryption step from the copying step.",
+     "solution": "- Encrypting the servers breaks **availability**: staff cannot use the data.\n- Copying the files out breaks **confidentiality**: strangers now hold customer data.\n- If the attackers also altered files, **integrity** too.\n\nA backup restores availability, because you can rebuild the servers from a clean copy. It cannot undo the theft: the copied data is already outside, so the threat to publish it remains. That is why this pattern is called double extortion and why data-loss controls and encryption at rest matter alongside backups."
+    },
+    {
+     "q": "A contract promises 99.95 percent availability per 30-day month. The service was down for 12 minutes on day 3 and 15 minutes on day 20. Was the promise met?",
+     "hint": "Compute the allowed minutes first, then add the outages.",
+     "solution": "Minutes in 30 days: 30 x 24 x 60 = 43,200. Allowed downtime: 43,200 x (1 - 0.9995) = 43,200 x 0.0005 = **21.6 minutes**.\n\nActual downtime: 12 + 15 = **27 minutes**. 27 is more than 21.6, so the promise was **missed**.\n\nAchieved availability: (43,200 - 27) / 43,200 = 43,173 / 43,200 = 0.999375, about **99.94 percent**. Each outage alone was within budget; together they were not, which is why availability is measured over the whole period."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Explain the CIA triad and give a real failure for each part.",
+     "a": "The triad is the three goals security serves. **Confidentiality**: only authorised parties read the data; a public cloud bucket full of customer records breaks it. **Integrity**: data changes only through permitted actions; an attacker editing payee bank details breaks it, and so does a buggy script corrupting rows. **Availability**: the service works when needed; a denial-of-service flood or ransomware breaks it. I use it to classify incidents and to check that each important asset has a control for the legs it needs, since a public website needs integrity and availability far more than confidentiality."
+    },
+    {
+     "level": "intermediate",
+     "q": "If traffic is already encrypted end to end, why do we still need separate integrity protection?",
+     "a": "Because encryption hides content but does not by itself detect changes. With stream ciphers or counter-mode encryption, flipping a ciphertext bit flips the same plaintext bit, so an attacker who knows the format can alter an amount without the key. Even block modes without authentication let attackers splice or replay blocks. That is why modern protocols use **authenticated encryption** such as AES-GCM or ChaCha20-Poly1305, which attaches a tag and rejects any modified message. The caveat: authentication stops tampering in transit, but replay needs sequence numbers or nonces tracked by the receiver."
+    },
+    {
+     "level": "intermediate",
+     "q": "Where does a ransomware attack sit on the CIA triad?",
+     "a": "Primarily **availability**: files and servers are encrypted so the business stops. Most current groups also steal data before encrypting, which breaks **confidentiality**, and some tamper with backups or records, which touches **integrity**. This matters for response: offline, tested backups fix availability, but they do nothing about stolen data, so you also need egress monitoring, data minimisation and encryption at rest, plus a breach-notification assessment. I would never assume a restore ends the incident."
+    },
+    {
+     "level": "senior",
+     "q": "Give an example where strengthening one leg of the triad weakens another, and explain how you would decide the balance.",
+     "a": "A common one is encryption key custody. Putting the only decryption key in a single hardware module with no escrow maximises **confidentiality**, but if that module fails, the data is gone: **availability** collapses. Another is strict change approval, which protects integrity but delays emergency fixes. I decide with the asset's impact ratings: what does an hour offline cost versus a leak versus a silent error? Then I add compensating controls, for example split-key escrow held by two officers, or a pre-approved emergency change path with review afterwards. The decision and its owner get recorded."
+    }
+   ],
+   "remember": [
+    "Confidentiality: who can read it. Integrity: can I trust it. Availability: can I use it when needed.",
+    "Encryption protects confidentiality; integrity needs a hash, MAC, signature or authenticated encryption.",
+    "Each extra nine of uptime cuts allowed downtime tenfold: 99.9 percent is 8.76 hours a year.",
+    "Weigh the three legs per asset; equal spending everywhere is waste.",
+    "Authenticity and accountability support the triad; they are not extra legs."
+   ]
+  },
+  "security-vocabulary": {
+   "first_principles": "Security teams fail as often from muddled words as from missing tools. If one engineer says \"we have a threat\" meaning an unpatched server and another hears \"someone is attacking us\", the team will pick the wrong response: one patches, the other unplugs. Budgets suffer the same way: money flows to whatever sounds scariest, not to what is most likely to cause loss. A precise vocabulary separates **what we own** (asset), **what could hurt it** (threat), **the weak point** (vulnerability), **the means** (exploit), **the damage** (impact), **the safeguard** (control) and **the number we decide with** (risk). Once each word means one thing, a finding becomes a sentence anyone can check, and fixes can be compared. The cost is discipline: you must resist calling every alarming thing a threat.",
+   "intuition": "Treat the vocabulary as one fill-in-the-blank sentence: \"A **threat** uses an **exploit** against a **vulnerability** in an **asset**, causing an **impact**; a **control** breaks one link.\" Risk exists only when every blank can be filled. Take away the vulnerability and the attacker has nothing to use. Take away the asset's value and there is little impact. Take away the threat and the weakness sits unused. Defenders rarely control the threat, so their levers are the other blanks: remove vulnerabilities, reduce the asset's exposure, cut the impact. The sentence also tells you where a control acts.",
+   "steps": [
+    "**Name the asset first.** An asset is anything of value: data, a server, a service, a reputation, staff time. Without an asset there is nothing to lose, so every analysis begins with \"what are we protecting, and what is it worth to us?\" Value can be money, legal duty, safety or trust.",
+    "**Name the threat.** A threat is anything that could cause harm: a criminal group, a careless employee, a flood, a failing disk. Some texts separate the **threat actor** (who) from the **threat event** (what happens, such as data theft). Threats can be deliberate, accidental or natural; all three count.",
+    "**Name the vulnerability.** A vulnerability is a weakness that a threat can use: unpatched software, a default password, a missing approval step, staff untrained to spot fraud. It exists whether or not anyone uses it. A **zero-day** is a vulnerability unknown to the maker, so no patch yet exists.",
+    "**Name the exploit and the impact.** An exploit is the method or code that uses the vulnerability. A public, working exploit raises likelihood sharply because less skill is needed. Impact is the damage when it works: money lost, records exposed, hours offline. Exploiting a flaw is not the same as causing loss; impact is the loss.",
+    "**Combine into risk.** Risk is the chance of harm and its size, commonly scored as **likelihood x impact** on 1 to 5 scales. An internet-facing server with a public exploit (likelihood 4) holding the customer database (impact 5) scores 20 of a possible 25. Scores rank risks; they are judgements, not measurements.",
+    "**Apply controls and read what is left.** A control (countermeasure) lowers likelihood (patching, MFA), lowers impact (encryption, backups) or shifts cost (insurance). Controls can be technical, administrative (policy, training) or physical (locks). The risk remaining after them is **residual risk**, which a named owner accepts or treats further."
+   ],
+   "examples": [
+    {
+     "title": "Label the parts of a lost-laptop incident",
+     "level": "basic",
+     "problem": "A salesperson leaves a laptop in a taxi. Its disk is not encrypted and holds a spreadsheet of 3,000 customer contacts. Label the asset, threat, vulnerability, exploit, impact and the control that would have helped most.",
+     "solution": "- **Asset**: the customer spreadsheet (and the laptop, a lesser asset).\n- **Threat**: whoever finds the laptop, possibly a thief or a curious passenger; also the accident of loss itself.\n- **Vulnerability**: no disk encryption.\n- **Exploit**: no special code at all; removing the disk and reading it in another machine is enough. Many exploits are this simple.\n- **Impact**: 3,000 people's details possibly exposed, a breach assessment, maybe notification, loss of trust.\n- **Best control**: full-disk encryption. It does not lower the likelihood of losing laptops; it cuts the **impact** to almost nothing, because a found encrypted disk is unreadable."
+    },
+    {
+     "title": "Which factor does each control move?",
+     "level": "exam",
+     "problem": "Three risks are scored on 1-5 scales. Apply one control to each and compute the new scores:\n\n- Unpatched web server, L4 I5; control: patching.\n- Unencrypted backup tapes sent off-site, L2 I4; control: encrypt the tapes.\n- Phishing leads to mailbox takeover, L5 I3; control: phishing-resistant MFA.",
+     "solution": "Decide which factor each control changes, then multiply.\n\n- Patching removes the vulnerability, so likelihood falls: 4 to 1. Score 4 x 5 = 20 becomes 1 x 5 = **5**.\n- Encryption does not stop tapes being lost, so likelihood stays 2, but a lost encrypted tape exposes nothing readable: impact 4 to 1. Score 8 becomes **2**.\n- MFA makes a stolen password insufficient, so likelihood falls 5 to 2; a successful takeover would still be as bad. Score 15 becomes **6**.\n\nExam takeaway: say *which factor* the control moves, not just that \"risk goes down\".",
+     "code": {
+      "lang": "python",
+      "src": "risks = [\n    (\"Unpatched web server\", 4, 5, \"patching\", \"likelihood\", 1),\n    (\"Unencrypted backup tapes\", 2, 4, \"encryption\", \"impact\", 1),\n    (\"Phishing mailbox takeover\", 5, 3, \"phishing-resistant MFA\", \"likelihood\", 2),\n]\nfor name, l, i, control, factor, new in risks:\n    before = l * i\n    after = new * i if factor == \"likelihood\" else l * new\n    print(f\"{name:26} {before:2} -> {after:2}  ({control} lowers {factor})\")\n",
+      "output": "Unpatched web server       20 ->  5  (patching lowers likelihood)\nUnencrypted backup tapes    8 ->  2  (encryption lowers impact)\nPhishing mailbox takeover  15 ->  6  (phishing-resistant MFA lowers likelihood)"
+     }
+    },
+    {
+     "title": "No public exploit yet: is there any risk?",
+     "level": "tricky",
+     "problem": "A vendor announces a serious flaw in the remote-access gateway your company exposes to the internet and releases a patch. No public exploit exists yet. An analyst argues the risk is zero until an exploit appears, so patching can wait for next quarter's window. Evaluate the argument.",
+     "solution": "The argument confuses **exploit** with **vulnerability**. The vulnerability exists now; the missing public exploit only lowers likelihood for the moment.\n\nThree reasons likelihood rises quickly:\n\n1. A published patch shows attackers exactly what changed. Comparing old and new code (\"patch diffing\") often yields a working exploit within days.\n2. Skilled actors may already hold a private exploit, so \"no public exploit\" is not \"no exploit\".\n3. The gateway faces the internet, so automated scanners will find it as soon as an exploit circulates.\n\nImpact is high: a remote-access gateway is a door into the internal network. So the risk is high and rising, and the right treatment is to patch urgently (or apply the vendor's workaround) rather than wait for a scheduled window."
+    }
+   ],
+   "exam_angle": "Questions test whether you keep the words apart. Typical forms: \"an unpatched server is an example of a...?\" (vulnerability), \"a ransomware gang is a...?\" (threat or threat actor), \"code that uses a buffer overflow is a...?\" (exploit), and \"risk is the product of...?\" (likelihood and impact). Scenario questions describe a flaw on an isolated machine and ask about risk: low, because likelihood and impact are low. The trap is answering \"high\" because a vulnerability exists. Another trap: saying risk can be eliminated; controls leave residual risk. Know the three control types (technical, administrative, physical) and the three ways controls act (reduce likelihood, reduce impact, transfer). The one line to have ready: **a threat exploits a vulnerability to harm an asset; risk is likelihood times impact**.",
+   "practice": [
+    {
+     "q": "Match each item to asset, threat, vulnerability or exploit: (a) the customer database; (b) an organised fraud ring; (c) an administrator account with the password `admin123`; (d) a script that tries the 1,000 most common passwords.",
+     "hint": "Who wants it, what is weak, what is the tool, what is valuable.",
+     "solution": "(a) **asset**: the valuable thing. (b) **threat** (a threat actor). (c) **vulnerability**: a weak, guessable credential. (d) **exploit**: the method that uses the weak password. Together they make a risk: the ring (b) runs the script (d) against the weak account (c) to reach the database (a)."
+    },
+    {
+     "q": "A risk scores likelihood 3 and impact 4. A backup control would drop impact to 2. The organisation treats anything scoring 8 or more as needing action. Score the risk before and after, and say whether it still needs action.",
+     "hint": "Multiply, then compare with the line.",
+     "solution": "Before: 3 x 4 = **12**, above the line of 8, so action is needed. After: likelihood unchanged at 3, impact 2, so 3 x 2 = **6**. 6 is below 8, so the residual risk can be accepted by its owner, with a review date."
+    },
+    {
+     "q": "Give one example of a threat with no vulnerability to use, and one of a vulnerability with no meaningful threat. Explain why each has low risk.",
+     "hint": "Remove one link from the threat-vulnerability-asset chain.",
+     "solution": "- **Threat without vulnerability**: password-guessing bots constantly hit a login page that enforces strong MFA and lockout. The threat is real, but there is nothing weak to use, so likelihood of success is very low.\n- **Vulnerability without threat**: an old, flawed program runs on a machine with no network connection, in a locked room, holding no data. The weakness is real, but nobody can reach it and there is little to lose.\n\nIn both cases one link of the chain is missing, so risk stays low. If either changes (the MFA is switched off, the machine is networked), the risk jumps."
+    },
+    {
+     "q": "A risk starts at likelihood 4, impact 5. Control A cuts likelihood to 2 and costs 30,000. Control B cuts impact to 3 and costs 10,000. Compute the score with A, with B and with both. If the target is a score of 10 or below, which choice reaches it most cheaply?",
+     "hint": "Each control changes only its own factor.",
+     "solution": "- Start: 4 x 5 = 20.\n- A only: 2 x 5 = **10**, cost 30,000. Meets the target exactly.\n- B only: 4 x 3 = **12**, cost 10,000. Misses.\n- Both: 2 x 3 = **6**, cost 40,000. Meets it with margin.\n\nThe cheapest choice that meets 10 or below is **A alone, at 30,000**. Both controls give a lower score and independent layers, which may be worth 10,000 more if the owner wants headroom, but B alone is not enough."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between a threat, a vulnerability and a risk?",
+     "a": "A **threat** is what could cause harm, such as a criminal group or a flood. A **vulnerability** is a weakness the threat can use, such as an unpatched VPN appliance. **Risk** is the combination: how likely the threat is to use the weakness against something valuable, and how bad the result would be, often scored likelihood times impact. For example, the same unpatched flaw is a high risk on an internet-facing payment server and a low one on an isolated test box. Defenders mostly cannot change the threat, so they work on vulnerabilities and impact."
+    },
+    {
+     "level": "intermediate",
+     "q": "A scanner just reported 400 vulnerabilities. How do you turn that list into risk decisions?",
+     "a": "I would not work the list top to bottom by severity score. First I map findings to assets and their value, then add context: is the system reachable from the internet, is the flaw being actively exploited according to public known-exploited lists, is there a public exploit, and do compensating controls exist? That gives likelihood and impact per finding, so maybe twenty land at the top. Those get owners and deadlines; the rest go into normal patch cycles. I would also look for root causes, because 400 findings usually mean a few missing processes, such as no patching for one platform."
+    },
+    {
+     "level": "senior",
+     "q": "How would you explain residual risk to an executive who asks you to make the company completely secure?",
+     "a": "I would say directly that zero risk is not on offer at any price, and that the useful question is how much risk the company chooses to carry. Then I show it concretely: here are our top five risks, the score before and after the controls we fund, and the cost of each step. The remaining score is residual risk, and someone with authority must accept it in writing with a review date. I add that attackers adapt, so residual risk drifts upward unless we review it. Framing it as a business decision, not a technical failure, usually lands well."
+    }
+   ],
+   "remember": [
+    "A threat uses an exploit against a vulnerability in an asset, causing an impact.",
+    "Risk is likelihood times impact; a flaw alone is not a risk.",
+    "Controls lower likelihood, lower impact, or transfer cost; what is left is residual risk.",
+    "No public exploit does not mean no risk: patches reveal the flaw to attackers.",
+    "Defenders rarely change the threat; they change vulnerabilities and impact."
+   ]
+  },
+  "accountability": {
+   "first_principles": "Many security disputes are not about *what* happened but *who* did it. On paper, signatures, witnesses and sealed ledgers settled that. Digital records are different: anyone can type a name, copies are perfect, and an administrator can edit a file and leave no mark. Without new mechanisms a bank could not prove a customer approved a transfer, and a company could not tell which of five engineers deleted a production table. **Accountability** (tracing each action to an actor) and **non-repudiation** (proof the actor cannot credibly deny) were built to fill that gap, using unique identities, tamper-evident logs and digital signatures. They cost storage, key management and care with privacy, because detailed logs are themselves sensitive data.",
+   "intuition": "Think like a judge hearing a dispute. The judge asks three questions in order. **Who are you?** That is identification and authentication: a unique account proven by a credential. **What exactly did you do, and when?** That is the log. **Could anyone else have produced this evidence?** That is non-repudiation: if only you hold the private key that signed it, the answer is no. Break any link and the case collapses: a shared account fails the first, a missing or editable log the second, a shared secret key the third.",
+   "steps": [
+    "**Separate the four A-words.** **Identification** is claiming an identity (typing a username). **Authentication** is proving it (password plus a second factor). **Authorisation** is deciding what that identity may do. **Accounting** (auditing) is recording what it did. Accountability needs all four, and it fails first where identities are shared.",
+    "**Give every actor a unique identity.** People, services and scripts each get their own account. A shared \"admin\" login makes every log line say \"admin did it\", which proves nothing. When a shared credential is unavoidable, check it out from a vault that records who borrowed it and when, so the log links back to a person.",
+    "**Log the right fields.** A useful audit record answers who (account and source address), what (action and object), when (timestamp from a synchronised clock), where (system), and the outcome (allowed, denied, failed). Without synchronised clocks, events on two servers cannot be put in order, which wrecks any timeline.",
+    "**Make logs tamper-evident.** Send logs off the machine to a separate store that the people being logged cannot alter, ideally append-only. A **hash chain** helps: each entry stores a hash covering the previous entry's hash, so editing one entry breaks every later link, and anchoring the latest hash somewhere separate exposes rewriting.",
+    "**Use digital signatures for non-repudiation.** A signer holds a **private key**; everyone else holds the matching **public key**. A signature made with the private key verifies with the public key, and producing one without the private key is computationally infeasible. A **MAC** cannot do this: both parties hold the same secret, so either could have made the tag.",
+    "**Defend the weak point: the key.** Non-repudiation is only as strong as key custody. If a private key sits in a plain file, the signer can plausibly claim theft. Keys kept in hardware tokens that require a PIN, trusted timestamps on signatures and prompt revocation when keys are lost make the \"it was not me\" defence much harder."
+   ],
+   "examples": [
+    {
+     "title": "Who dropped the production table?",
+     "level": "basic",
+     "problem": "Five engineers share one database login, `dbadmin`. At 02:14 someone drops the orders table. The log says `02:14 dbadmin DROP TABLE orders`. What can you prove, and what should change?",
+     "solution": "You can prove *the action* and *the time*, but not *the person*: all five could have used `dbadmin`. Accountability failed at the identification step.\n\nChanges, in order of value:\n\n1. Give each engineer a named account; disable direct use of `dbadmin`.\n2. Grant destructive rights (like dropping tables) only through a time-limited elevation that records who requested it and who approved it.\n3. Ship database audit logs to a separate store the engineers cannot edit.\n4. Synchronise clocks, so database, VPN and laptop logs line up into one timeline.\n\nAfter this, the same event would read `02:14 j.rao (elevated, approved by m.ito) DROP TABLE orders`."
+    },
+    {
+     "title": "A hash-chained audit log catches an edit",
+     "level": "exam",
+     "problem": "Build a log where each entry's hash covers the previous hash plus the entry text. Then an insider changes entry 2 from \"refund 50\" to \"refund 500\" without recomputing hashes. Show that verification finds the exact entry.",
+     "solution": "Each record stores `h_i = SHA-256(h_(i-1) + entry_i)`, starting from a fixed value. To verify, recompute every hash from the start and compare with what is stored.\n\nWhen entry 2 is edited, its recomputed hash no longer matches the stored one, so verification flags entry number 2. If the insider also recomputes hashes 2, 3 and 4, the chain looks consistent, but the final hash now differs from the copy anchored elsewhere (for example sent hourly to a separate system). That anchor is what makes rewriting the whole chain detectable.",
+     "code": {
+      "lang": "python",
+      "src": "import hashlib\n\ndef h(prev, entry):\n    return hashlib.sha256((prev + entry).encode()).hexdigest()\n\nentries = [\"login alice\", \"refund 50\", \"logout alice\", \"login bob\"]\nchain, prev = [], \"0\" * 64\nfor e in entries:\n    prev = h(prev, e)\n    chain.append([e, prev])\nanchor = chain[-1][1]            # copied to a separate system\n\nchain[1][0] = \"refund 500\"       # insider edits the text only\n\ndef first_bad(chain):\n    prev = \"0\" * 64\n    for i, (e, stored) in enumerate(chain):\n        prev = h(prev, e)\n        if prev != stored:\n            return i + 1         # entries numbered from 1\n    return None\n\nprint(\"first broken entry number:\", first_bad(chain))\n\nprev = \"0\" * 64                  # now the insider recomputes every hash\nfor row in chain:\n    prev = h(prev, row[0]); row[1] = prev\nprint(\"chain self-consistent:\", first_bad(chain) is None)\nprint(\"matches anchored head:\", chain[-1][1] == anchor)\n",
+      "output": "first broken entry number: 2\nchain self-consistent: True\nmatches anchored head: False"
+     }
+    },
+    {
+     "title": "Why the signature settles the dispute and the MAC does not",
+     "level": "tricky",
+     "problem": "A customer denies sending \"transfer 65 units\". Case 1: the bank and the customer share an HMAC key and the message carries a valid tag. Case 2: the customer signed with a private key whose public key the bank holds. Using a toy signature (textbook RSA with n = 3233, e = 17, d = 2753, numbers far too small for real use), show why only case 2 convinces a third party.",
+     "solution": "**Case 1.** The bank also holds the HMAC key, so the bank could have produced the tag. A judge cannot tell who did. The tag proves the message came from *a* key holder, not *which*.\n\n**Case 2.** Only the customer holds d = 2753. The signature on the value 65 is s = 65^2753 mod 3233 = **588**. Anyone with the public pair (n = 3233, e = 17) checks 588^17 mod 3233 = **65**, a match. The bank knows only e and n, so it cannot make 588 itself; a forged value such as 589 does not verify.\n\nReal systems sign a hash of the message with keys of 2048 bits or more (or elliptic-curve keys), and padding schemes; the toy numbers only show the shape of the argument.",
+     "code": {
+      "lang": "python",
+      "src": "n, e = 3233, 17          # public key: anyone may hold it\nd = 2753                 # private key: only the customer holds it\nm = 65                   # the message value (\"transfer 65 units\")\n\nsig = pow(m, d, n)\nprint(\"signature:\", sig)\nprint(\"verifies with public key:\", pow(sig, e, n) == m)\nprint(\"forged value 589 verifies:\", pow(589, e, n) == m)\n",
+      "output": "signature: 588\nverifies with public key: True\nforged value 589 verifies: False"
+     }
+    }
+   ],
+   "exam_angle": "Exams ask you to tell accountability from non-repudiation and to pick the mechanism that delivers each. Typical forms: \"which provides non-repudiation: hashing, MAC, symmetric encryption or digital signature?\" (signature), \"why is a shared administrator account a problem?\" (it destroys accountability), and \"which log field is essential to build a timeline across servers?\" (synchronised timestamps). The trap examiners love is the MAC: it gives integrity and origin between two key holders, but not non-repudiation, because both could have made it. Another is \"encrypting a message proves who sent it\": it does not. Know the AAA terms (authentication, authorisation, accounting) and the difference between identification and authentication. The one fact to have ready: **only a private-key signature lets a third party prove who signed**.",
+   "practice": [
+    {
+     "q": "An operations team logs in to all servers as `ops`. Which property is broken, and what is the smallest change that fixes it?",
+     "hint": "Ask whether the log can name a person.",
+     "solution": "**Accountability** is broken: every action is recorded as `ops`, so no individual can be held responsible. The smallest real fix is individual named accounts with privilege elevation (for example `sudo`) so the log records the person behind each elevated command. If `ops` must stay for a legacy reason, keep its password in a vault that records each check-out, and rotate it after use."
+    },
+    {
+     "q": "List the fields an audit record for \"approve supplier payment\" should contain, and say why each is there.",
+     "hint": "Who, what, when, where, outcome, and one more for payments.",
+     "solution": "- **Who**: the approver's unique account ID, so the action maps to a person.\n- **What**: action (\"approve payment\") plus object (payment ID, amount, payee account).\n- **When**: timestamp from a synchronised clock, with time zone.\n- **Where**: source system and network address, to spot logins from odd places.\n- **Outcome**: success or failure, so attempts are visible too.\n- **Context for payments**: the requester's ID, to prove that separation of duties held (requester and approver must differ).\n\nStore the record where neither the approver nor ordinary administrators can edit it."
+    },
+    {
+     "q": "In a hash-chained log of five entries, an attacker edits entry 3 and recomputes the hashes of entries 3, 4 and 5. The latest hash is also copied hourly to a separate server. What does a verifier detect, and when?",
+     "hint": "The chain is self-consistent; compare with the outside copy.",
+     "solution": "Recomputing from the start, every stored hash matches, because the attacker rebuilt entries 3 to 5. So the chain *alone* looks clean.\n\nBut the final hash now differs from the anchored copy taken before the edit. At the next comparison against the separate server, the mismatch reveals rewriting. Walking the chain against older anchors (if several were kept) narrows the edit to the interval after the last matching anchor. Lesson: a hash chain makes tampering detectable only if a recent head hash lives somewhere the attacker cannot reach."
+    },
+    {
+     "q": "A director claims that the private key used to sign a disputed contract was stolen. Which facts would make that claim weak, and which would make it strong?",
+     "hint": "Think about where the key lived and the time line.",
+     "solution": "**Claim weak** (non-repudiation holds):\n- The key lived in a hardware token that requires the director's PIN for each signature and never exports the key.\n- A trusted timestamp shows the signature was made before any report of loss.\n- Login logs show the director authenticating from their usual device at that time.\n\n**Claim strong** (non-repudiation fails):\n- The key was a plain file on a shared laptop or emailed around.\n- The signature was made after the director reported the key lost but before revocation was processed.\n- No PIN or second factor protected signing.\n\nNon-repudiation is a legal and procedural property, not only a mathematical one; key custody decides it."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between accountability and non-repudiation?",
+     "a": "**Accountability** is the ability to trace each action to whoever performed it, built from unique identities, authentication and audit logs. **Non-repudiation** is stronger: the evidence is good enough that the actor cannot credibly deny the action to a third party. Logs alone usually give accountability; non-repudiation normally needs a digital signature, because only the private-key holder could produce it. For example, a login log shows that user ana approved a payment, while a signature made with a hardware-held key shows it in a way ana cannot pin on an administrator who edited the log."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why does an HMAC not provide non-repudiation, when it proves the message was not changed?",
+     "a": "Because an HMAC uses one shared secret key. Both the sender and the receiver hold it, so either could have computed a valid tag. The tag proves integrity and that the message came from *a* key holder, which is enough between those two parties, but a third party cannot tell which one. A digital signature uses an asymmetric key pair: only the signer holds the private key, and anyone can verify with the public key. The caveat is that signatures move the problem to key custody, so the private key must be protected, ideally in hardware."
+    },
+    {
+     "level": "senior",
+     "q": "Design audit logging for an admin console so that a rogue administrator cannot cover their tracks.",
+     "a": "First, named admin accounts with phishing-resistant MFA, and no shared logins. Second, every action is written synchronously to a log pipeline outside the admins' control: a separate account or system with write-only ingestion, append-only or object-lock storage, and different administrators. Third, entries are hash-chained, and the head hash is periodically anchored elsewhere, so deletion or rewriting is detectable. Fourth, clocks synchronised everywhere. Fifth, alerts on log gaps and on attempts to change logging settings, since disabling logging is itself the signal. Finally, someone outside the admin team reviews privileged activity. The caveat: whoever administers the log platform needs the same treatment."
+    },
+    {
+     "level": "intermediate",
+     "q": "When a shared account truly cannot be removed, how do you keep accountability?",
+     "a": "I put the shared credential in a privileged access vault. A person must check it out under their own authenticated identity, with a stated reason; the vault records who and when, and may require approval. Ideally the session is brokered and recorded, and the password rotates automatically after each use, so nobody can keep using it later. The log then links each use of the shared account back to one human. Common cases are legacy appliances, break-glass emergency accounts and some database owners. The trade-off is extra friction, so I keep emergency access fast but reviewed afterwards."
+    }
+   ],
+   "remember": [
+    "Accountability traces actions to actors; non-repudiation stops them credibly denying it.",
+    "Shared accounts destroy accountability; give every person and service its own identity.",
+    "A MAC proves integrity between key holders; only a private-key signature convinces a third party.",
+    "Logs must live where the people they record cannot edit them.",
+    "Non-repudiation is only as strong as the custody of the private key."
+   ]
+  },
+  "threat-actors": {
+   "first_principles": "Defence costs money and attention, and no organisation can buy every control. To spend sensibly you need to know who is likely to attack and what they can do. Before threat-actor thinking, teams either guarded against an imagined genius attacker everywhere (unaffordable) or against nobody (\"we are too small to be a target\"). Both are wrong. Analysts describe an actor by **capability** (skill, tools, money, patience), **intent** (what they want: money, a cause, intelligence, revenge) and **opportunity** (what you expose to them). You cannot change an attacker's intent or skill; you can shrink their opportunity. Profiling actors costs some research and judgement, and the profile can be wrong, so it guides priorities rather than replacing basic hygiene.",
+   "intuition": "Picture a ladder. On the bottom rungs stand crowds of low-skill attackers running ready-made tools against everyone at once; there are many of them and they give up quickly when a door is locked. Higher up are organised criminal crews who pick soft targets and stay as long as there is money. Near the top stand a few patient, well-funded state teams who choose you specifically and wait months. Insiders are not on the ladder at all; they are already in the building. Your job is to make the lower rungs fail completely and make the upper rungs slow and noisy enough to be caught.",
+   "steps": [
+    "**Describe actors with three dimensions.** **Capability**: skill, tools, money, time. **Intent**: money, ideology, espionage, sabotage, revenge or fun. **Opportunity**: what of yours they can reach. A threat is serious when all three are present; removing opportunity (patching, closing services, least privilege) is the defender's main lever.",
+    "**Separate opportunistic from targeted attacks.** Opportunistic attackers scan the whole internet for any weak spot; size does not matter, reachability does. Targeted attackers pick you for your data, money or role and adapt when blocked. Most incidents are opportunistic, which is why basic hygiene stops so much.",
+    "**Know the main actor types.** **Script kiddies**: low skill, borrowed tools, curiosity or bragging. **Cybercriminal groups**: money, organised like businesses, often buying access and tools from each other. **Hacktivists**: a cause; defacements, leaks, denial of service. **Nation-states**: intelligence or disruption, very high capability and patience. **Insiders**: legitimate access.",
+    "**Treat insiders as three cases.** A **malicious** insider deliberately steals or sabotages. A **negligent** one makes a costly mistake, such as emailing data to the wrong person. A **compromised** one has had their account taken over by an outsider. Most insider incidents are the second and third kind, so controls should catch mistakes as well as malice.",
+    "**Understand advanced persistent threats.** An **APT** is a capable actor, often state-backed, that gains access quietly and stays for months, moving slowly to avoid detection. **Dwell time**, the time between intrusion and discovery, is the defender's enemy here. Against such actors, assume prevention will sometimes fail and invest in detection, segmentation and response.",
+    "**Turn profiles into priorities.** For each likely actor, write down their probable entry routes and goals, then map controls. Opportunists: patching, MFA, closing exposed services. Criminal crews: backups, email defences, payment-change verification. Insiders: least privilege, logging, prompt leaver removal. State actors: monitoring, segmentation, incident response retainers."
+   ],
+   "examples": [
+    {
+     "title": "Match each incident to its most likely actor",
+     "level": "basic",
+     "problem": "Name the most likely actor type:\n\n1. A company homepage is replaced with a protest slogan the day after a controversial announcement.\n2. Thousands of login attempts using a public list of common passwords hit every company in a region.\n3. A departing engineer downloads the full design archive to a personal drive the week before leaving.\n4. Attackers sit undetected in a defence contractor's network for nine months, quietly copying documents.\n5. Servers are encrypted and a note demands payment in cryptocurrency.",
+     "solution": "1. **Hacktivist**: motive is a cause, timing tied to the announcement, goal is publicity.\n2. **Opportunistic attacker** (script kiddie or automated criminal tooling): untargeted, low skill.\n3. **Malicious insider**: legitimate access, data movement before departure.\n4. **Nation-state / APT**: long dwell time, espionage goal, a strategic target.\n5. **Cybercriminal group**: money, ransomware.\n\nThese are the most likely labels, not certainties; behaviour can be shared across types."
+    },
+    {
+     "title": "Build a threat profile for a small online shop",
+     "level": "exam",
+     "problem": "A 12-person online shop sells craft supplies, takes card payments through a payment provider, runs a public website and uses cloud email. Which actors matter most, by what routes, and which three controls give the most protection?",
+     "solution": "**Actors that matter**, rated by capability, intent and opportunity:\n\n| Actor | Why relevant | Likely route |\n|---|---|---|\n| Opportunistic attackers | scan everything; the website is reachable | unpatched site plugins, weak admin passwords |\n| Criminal groups | money: fraud, ransomware, stolen logins | phishing, invoice fraud, stolen passwords |\n| Negligent insider | small team, shared tasks | mis-sent emails, weak passwords |\n| Nation-state | little intent toward a craft shop | low priority |\n\nCard data is handled by the payment provider, which lowers the impact of a site breach.\n\n**Top three controls**: (1) MFA on email, website admin and the payment dashboard; (2) automatic updates for the website platform and plugins; (3) a rule that any change of bank details is confirmed by phone using a number already on file. Add offline backups as the fourth."
+    },
+    {
+     "title": "The false-flag trap",
+     "level": "tricky",
+     "problem": "After an intrusion, investigators find comments in a particular language inside the malware and a protest slogan left on a server. A manager concludes, \"a hacktivist group from that country did it; we can stop there.\" What is wrong with this reasoning, and what should the response be based on?",
+     "solution": "**Attribution** (deciding who did it) is hard, and the clues named are the easiest to fake. Capable actors plant misleading strings and slogans on purpose, a technique called a **false flag**. Language in code can reflect a hired developer or reused tools.\n\nWhat matters for the defender is **behaviour**, not the label:\n\n1. Which systems were touched, which accounts were used, what data left.\n2. How the attackers got in, so that route can be closed.\n3. Whether they still have access (persistence mechanisms).\n\nResponse decisions such as resetting credentials, isolating hosts and notifying people follow from that evidence, whoever the actor is. Formal attribution can come later, if ever, and usually needs evidence beyond a single incident."
+    }
+   ],
+   "exam_angle": "Expect a table-matching question pairing actors with motives (hacktivist with cause, criminal with money, nation-state with espionage, script kiddie with curiosity) and scenario questions asking for the \"most likely\" actor. Insider questions are common: a trap option says insiders are always malicious, while most insider incidents are negligent or involve a compromised account. Another trap is \"small organisations are not attacked\"; opportunistic scanning hits everyone reachable. Know the term **advanced persistent threat**: skilled, patient, long dwell time, often state-linked. Some questions ask which control best fits an actor: least privilege and logging for insiders, patching for opportunists. The one fact to have ready: **capability, intent and opportunity together make a threat, and opportunity is the part defenders control**.",
+   "practice": [
+    {
+     "q": "Give the typical motive for: script kiddie, hacktivist, cybercriminal group, nation-state.",
+     "hint": "One word each is enough.",
+     "solution": "- Script kiddie: **curiosity or bragging**.\n- Hacktivist: **a political or social cause**.\n- Cybercriminal group: **money**.\n- Nation-state: **intelligence, disruption or strategic advantage**.\n\nRemember these are typical, not fixed: some criminal groups do work for states, and some hacktivist fronts are run by states."
+    },
+    {
+     "q": "A hospital clerk emails a spreadsheet of patient names to the wrong external address. Classify the insider type and name two controls that reduce this kind of incident.",
+     "hint": "Was there intent?",
+     "solution": "This is a **negligent insider**: legitimate access, no intent to harm.\n\nControls:\n1. **Data loss prevention** on email that warns or blocks when patient identifiers go to an outside address.\n2. **Address auto-complete limits** or a delay-send window, plus training on checking recipients.\n\nEncrypting attachments by default would also limit impact. Punishing the clerk harshly is not a control; it teaches staff to hide mistakes."
+    },
+    {
+     "q": "An attacker group has high capability and strong intent toward your company, but every system they could reach is patched, behind MFA and closely monitored. Using the capability-intent-opportunity view, explain why risk is not zero and what you would add.",
+     "hint": "Capable actors find new opportunities.",
+     "solution": "Opportunity is reduced, not removed. A capable, motivated actor will look for other routes: suppliers with access, staff targeted by spear phishing, new zero-day flaws, or physical access. So likelihood is lowered but stays real, and impact is unchanged.\n\nAdd measures that assume a breach: segmentation so one foothold reaches little, detection tuned for quiet lateral movement, privileged access reviews, supplier access controls, and a rehearsed incident response plan. The goal is to make any intrusion slow, noisy and contained."
+    },
+    {
+     "q": "Rank these four actors by priority for a regional water utility and justify: script kiddies, ransomware crews, hacktivists, nation-state teams.",
+     "hint": "Think about both intent and the impact of a successful attack.",
+     "solution": "A reasonable ranking:\n\n1. **Ransomware crews**: high intent (utilities pay to restore service), proven capability, and outages affect public health.\n2. **Nation-state teams**: lower frequency but strong strategic interest in critical infrastructure and very high impact (sabotage of treatment controls).\n3. **Hacktivists**: may target utilities over local disputes; usually defacement or denial of service, but some tamper with exposed control panels.\n4. **Script kiddies**: frequent but low skill; they matter mainly if control systems are exposed directly to the internet, which basic hygiene prevents.\n\nOther rankings can be defended; what examiners want is reasoning from intent, capability and impact, and recognition that critical infrastructure attracts state actors."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Who are the most likely attackers of a small online business, and what would you protect first?",
+     "a": "Mostly opportunistic attackers and financially motivated criminal groups. Automated tools scan for unpatched website software and try stolen passwords, and fraudsters send fake invoices or payment-change requests. Nation-states rarely care. So first I would turn on MFA for email, website administration and payment dashboards; keep the website platform and plugins patched automatically; confirm any bank-detail change by phone using a known number; and keep offline backups. Those four steps address the large majority of what actually hits small businesses. The caveat is that a business holding unusually valuable data may attract targeted attention too."
+    },
+    {
+     "level": "intermediate",
+     "q": "What makes an advanced persistent threat different from a typical ransomware crew?",
+     "a": "Mainly goal and tempo. An APT, often state-backed, wants long-term access for espionage or sabotage, so it moves slowly, blends in with legitimate tools, and may stay for months. A ransomware crew wants money quickly: it gets in, escalates privileges, steals data and encrypts, often within days. Defensively, ransomware rewards backups, fast detection of mass encryption and privilege hardening, while APTs demand behavioural detection, threat hunting and segmentation. The line is blurring, though: some crews are patient, and some states use ransomware-style attacks as cover."
+    },
+    {
+     "level": "senior",
+     "q": "Leadership asks whether we were attacked by a specific foreign state. How do you handle attribution questions?",
+     "a": "I separate what we know from what we infer. I report observed behaviour with confidence levels: entry route, tools, infrastructure, data touched. Attribution rests on overlapping evidence over time, such as reused infrastructure and techniques tracked by threat-intelligence teams, and single clues like language strings are easily planted. So I would say something like \"moderate confidence this matches a known cluster,\" not a definitive name. I also stress that our response does not depend on the label: containment, credential resets and notification follow from evidence. Public attribution is a legal and political decision for others, often with law enforcement."
+    }
+   ],
+   "remember": [
+    "Threat needs capability, intent and opportunity; defenders control opportunity.",
+    "Most attacks are opportunistic: reachable means targetable, whatever your size.",
+    "Insiders are malicious, negligent or compromised; the last two are most common.",
+    "APTs are patient and quiet; assume breach and invest in detection.",
+    "Respond to behaviour, not to an attribution label."
+   ]
+  },
+  "hacker-types": {
+   "first_principles": "The same skill can protect or harm. Someone who can find a flaw in a login page can report it so it gets fixed, or sell it, or use it. Society needed a way to tell these apart, because organisations must hire people to attack their own systems (that is how weaknesses are found before criminals find them) while the law must still punish break-ins. The answer is **authorisation**: permission from the system's owner, written down, with limits. The hat colours (white, black, grey) are shorthand for authorisation and intent. Ethical hacking, penetration testing and bug bounties are the structures that let skilled people attack systems legally. Their cost is paperwork, scoping and restraint: a tester must stop at the boundary even when the next system looks wide open.",
+   "intuition": "Think of a house key. A locksmith you hire, holding a signed work order, opens your door: lawful and helpful. A stranger who opens it at night is a burglar, whatever their reason. A neighbour who notices your back door opens with a credit card, tries it, then leaves you a note is well-meaning but still entered without asking, and could face trouble. Skill is identical in all three; the work order is what differs. In security that work order is the written **scope** and **rules of engagement**, and the ethical tester's first question is always \"am I allowed to touch this?\" ",
+   "steps": [
+    "**Start from the original meaning.** \"Hacker\" first meant a curious, skilled programmer who made systems do clever, unexpected things. In security usage it now means someone who finds ways to make systems behave as their designers did not intend. The word itself is neutral; authorisation and intent decide whether the act is legitimate.",
+    "**White hat**: works with the owner's permission to improve security. Examples are employed security testers, hired penetration testers and researchers who join a published bug bounty and follow its rules. They report privately and help fix what they find.",
+    "**Black hat**: acts without permission for personal gain, harm or disruption: stealing data, deploying ransomware, selling access to compromised networks. Intent is malicious, and the activity is criminal in most legal systems, whatever the skill involved.",
+    "**Grey hat**: acts without permission but without malicious intent, for example probing a website uninvited and then telling the owner, sometimes asking for a reward. Because no authorisation existed, the act can still break computer-misuse laws, and asking for payment after unauthorised access can look like extortion.",
+    "**Ethical hacking is a process, not a mood.** It needs: written authorisation from someone who owns the system; a **scope** naming systems, methods and dates; **rules of engagement** (what is forbidden, such as denial of service; emergency contacts; testing hours); confidential handling of any data seen; and a private report with fixes.",
+    "**Know the related labels.** **Red teams** emulate a real adversary against an organisation, with permission, to test detection and response. **Bug bounty** hunters test public programmes under published rules. **Hacktivists** are attackers with a cause, not a hat colour. The safe habit for learners: practise only on systems you own or on purpose-built practice labs."
+   ],
+   "examples": [
+    {
+     "title": "Assign the hat colour",
+     "level": "basic",
+     "problem": "Classify each person:\n\n1. A consultant tests a bank's mobile app under a signed contract and reports findings to the bank.\n2. A student finds an open admin panel on a council website, explores it, then emails the council.\n3. A criminal sells a database of stolen logins.\n4. A researcher follows a company's published bug-bounty rules, stays in scope and reports a flaw.",
+     "solution": "1. **White hat**: written authorisation and a private report.\n2. **Grey hat**: no permission (exploring the panel was unauthorised) but no harmful intent shown. The good email does not create permission after the fact.\n3. **Black hat**: no permission, profit from harm.\n4. **White hat**: the published bug-bounty rules are the owner's authorisation, provided the researcher stays inside them.\n\nThe pattern: case 4 shows that public permission can count, and case 2 shows that good intent cannot replace it."
+    },
+    {
+     "title": "Is this address inside the written scope?",
+     "level": "exam",
+     "problem": "A test contract scopes the network `203.0.113.0/28` and excludes `203.0.113.9` (a partner's server). The tester's scan finds live hosts at `.5`, `.9`, `.14` and `.16`. Which may be tested?",
+     "solution": "A `/28` network has 32 - 28 = 4 host bits, so 2^4 = **16 addresses**: `203.0.113.0` to `203.0.113.15`.\n\n- `.5`: inside the range, not excluded: **test**.\n- `.9`: inside the range but **explicitly excluded**: stop.\n- `.14`: inside the range: **test**.\n- `.16`: just outside the range (the range ends at `.15`): **stop**, even though it answered the scan.\n\nLesson: compute the range exactly and apply exclusions; a host that responds is not a host you may test.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\n\nscope = ipaddress.ip_network(\"203.0.113.0/28\")\nexcluded = {ipaddress.ip_address(\"203.0.113.9\")}\nprint(\"scope covers\", scope[0], \"to\", scope[-1], f\"({scope.num_addresses} addresses)\")\nfor host in [\"203.0.113.5\", \"203.0.113.9\", \"203.0.113.14\", \"203.0.113.16\"]:\n    ip = ipaddress.ip_address(host)\n    if ip in excluded:\n        verdict = \"STOP: excluded\"\n    elif ip in scope:\n        verdict = \"test\"\n    else:\n        verdict = \"STOP: outside scope\"\n    print(host, verdict)\n",
+      "output": "scope covers 203.0.113.0 to 203.0.113.15 (16 addresses)\n203.0.113.5 test\n203.0.113.9 STOP: excluded\n203.0.113.14 test\n203.0.113.16 STOP: outside scope"
+     }
+    },
+    {
+     "title": "The helpful pivot that breaks the contract",
+     "level": "tricky",
+     "problem": "During an authorised test of a web shop, a tester finds database credentials in a configuration file. The credentials also work on the company's HR system, which is not in scope. The tester logs in to HR \"to prove the impact\", then reports it. Was this ethical? What should they have done?",
+     "solution": "It was **not** within ethical practice, despite good intent and a real finding.\n\n1. Authorisation covered the web shop only. Logging in to HR was unauthorised access to an out-of-scope system, with personal data about staff.\n2. \"Proving impact\" does not extend scope; impact can be described from the evidence already found.\n\nCorrect actions:\n\n- Stop at the boundary. Record that the credentials exist and where.\n- If the finding is serious (live credentials that may unlock other systems), use the emergency contact in the rules of engagement immediately.\n- Report that the credentials *may* grant wider access and recommend rotating them.\n- Ask in writing for a scope extension if the client wants the reuse tested.\n\nThis keeps the tester legally protected and the client in control."
+    }
+   ],
+   "exam_angle": "Questions present a person's behaviour and ask for the label. The deciding factor is **permission**, then intent; skill never decides. The classic trap is the grey hat: someone with no permission who reports the flaw, and options tempting you to call them white hat because the outcome was good. Expect questions on what must exist before a test (written authorisation, scope, rules of engagement), what a tester does on finding something out of scope (stop and report), and the difference between a vulnerability scan, a penetration test and a bug bounty. Some questions ask what \"ethical hacking\" means in one line: authorised testing to find and fix weaknesses. The one fact to have ready: **no written permission, no test, however good the intent**.",
+   "practice": [
+    {
+     "q": "What is the single factor that separates a white hat from a grey hat?",
+     "hint": "Not skill, not outcome.",
+     "solution": "**Authorisation.** Both may have good intentions and report what they find, but the white hat acted with the owner's permission (a contract or published bug-bounty rules) and the grey hat did not."
+    },
+    {
+     "q": "List four things a written penetration-test authorisation should contain.",
+     "hint": "Who, what, when, how, and who to call.",
+     "solution": "Any four of:\n\n1. **Signatory** with authority over the systems (an owner, not just an employee who uses them).\n2. **Scope**: systems, addresses, applications, and explicit exclusions.\n3. **Dates and hours** of testing.\n4. **Rules of engagement**: allowed and forbidden techniques (for example no denial of service, no social engineering of staff unless agreed).\n5. **Emergency contacts** and a stop procedure.\n6. **Data handling**: how any data seen is protected and destroyed.\n7. **Reporting** format and recipients."
+    },
+    {
+     "q": "A scope reads `198.51.100.64/27`. Is `198.51.100.95` in scope? Is `198.51.100.96`? Show the range.",
+     "hint": "A /27 has 5 host bits.",
+     "solution": "5 host bits give 2^5 = 32 addresses. The range starts at `.64` and ends at 64 + 32 - 1 = **`.95`**.\n\n- `198.51.100.95`: the last address of the range, so **in scope** (it is the broadcast address, so usually no host answers there, but it is in the range).\n- `198.51.100.96`: the first address of the next block, so **out of scope**."
+    },
+    {
+     "q": "A grey-hat researcher finds a flaw in a public site and offers to \"share the details for a fee.\" Explain the legal and ethical problems and what a responsible path looks like.",
+     "hint": "Combine unauthorised access with a demand.",
+     "solution": "Problems:\n\n- The original probing was **unauthorised**, which may already break computer-misuse laws.\n- Demanding money before disclosure can look like **extortion**, which turns a grey act into a serious offence.\n- Holding the flaw back leaves users exposed.\n\nResponsible path: stop testing; check whether the site has a vulnerability disclosure policy or bug bounty and report through it; otherwise report privately to the security contact with enough detail to reproduce, without demands; give a reasonable fix period before any publication; and accept that a reward, if any, is the owner's choice. Learning on owned systems and labs avoids the problem altogether."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What do white hat, black hat and grey hat mean, and what separates them?",
+     "a": "They describe authorisation and intent. A **white hat** tests with the owner's permission to improve security, for example a contracted penetration tester. A **black hat** attacks without permission for gain or harm. A **grey hat** acts without permission but without malicious intent, such as probing a site and then telling the owner. The key point is that permission, not skill or outcome, is the dividing line, so grey-hat activity can still be illegal. Professionally, everything I test is covered by written scope and rules of engagement."
+    },
+    {
+     "level": "intermediate",
+     "q": "During an engagement you find credentials that clearly unlock a system outside your scope. What do you do?",
+     "a": "I stop at the boundary and do not use them on the out-of-scope system. I document where the credentials were found and the evidence that they are live for in-scope systems. Because exposed working credentials are urgent, I use the emergency contact from the rules of engagement rather than waiting for the final report, and recommend immediate rotation. If the client wants to know how far the credentials reach, I ask for a written scope extension first. This protects the client's control over their systems and protects me legally, since \"proving impact\" is not authorisation."
+    },
+    {
+     "level": "senior",
+     "q": "How would you set up a programme that lets outside researchers report vulnerabilities to your company safely?",
+     "a": "Start with a published **vulnerability disclosure policy**: in-scope assets, how to report, what testing is forbidden (denial of service, accessing others' data, social engineering), a promise not to pursue good-faith researchers who follow the rules, and expected response times. Provide a monitored intake channel and a well-known contact file on the website. Internally, set triage owners, severity criteria and fix deadlines, and coordinate disclosure dates with researchers. Once the process runs smoothly, consider a paid bug bounty. The trade-off: bounties attract volume, including low-quality reports, so triage capacity must exist first."
+    }
+   ],
+   "remember": [
+    "Permission and intent decide the hat colour; skill does not.",
+    "Grey-hat good intentions do not make unauthorised access legal.",
+    "No written scope, no test; stop at the boundary even if the next door is open.",
+    "Report privately with fixes; publish only after the owner has had time to fix.",
+    "Practise only on systems you own or on purpose-built labs."
+   ]
+  },
+  "attack-surface": {
+   "first_principles": "Every feature, port, account and integration is a way in as well as a way to work. Early networks exposed services freely because convenience mattered and attackers were few. As automated scanning made every reachable door visible within hours, defenders learned that they could not guard what they had not listed, and that each extra door added cost forever: patching, monitoring and review. The **attack surface** is the full set of points where an attacker can try to enter or extract data; an **attack vector** is one route through one of those points. Thinking in surfaces lets you remove doors instead of only reinforcing them, which is usually cheaper. The cost is ongoing inventory work, because new features and forgotten test systems keep growing the surface.",
+   "intuition": "Imagine a castle wall. Each gate, window, drain and servants' door is a point an attacker can try. The surface is the total length of wall with openings in it; a vector is the path one attacker takes through one opening. You can thicken every door, but bricking up the drain nobody uses removes a whole problem at once. Notice also that some openings are not in the wall: the baker who delivers bread every morning (a supplier) and the guard who can be bribed (a person) are part of the surface too.",
+   "steps": [
+    "**Define the terms.** The **attack surface** is every point where an attacker could interact with your system: network services, application inputs, accounts, devices, people and suppliers. An **attack vector** is a specific route, such as \"phishing email leading to malware\" or \"SQL injection through the search form\". Surface is the set of doors; vectors are paths through them.",
+    "**Split the surface into kinds.** The **network** surface is open ports and exposed services. The **software** surface is code paths, APIs, file parsers and third-party libraries. The **human** surface is staff who can be tricked. The **physical** surface is buildings, devices and ports. The **supply chain** surface is vendors, updates and outsourced services with access.",
+    "**Inventory before you judge.** List every internet-facing host and service, every account (especially privileged and dormant ones), every API and integration, and every third party with access. Organisations often discover forgotten test servers, old subdomains and unused admin interfaces during this step; those are frequently the weakest parts.",
+    "**Remove what is not needed.** Close unused ports, delete dormant accounts, switch off unused features and modules, retire old systems and revoke supplier access that has ended. Each removal eliminates a whole set of future vulnerabilities and saves patching effort forever.",
+    "**Restrict what remains.** Put management interfaces behind a VPN or allow-list rather than the open internet; require strong authentication; apply least privilege; validate all inputs at trust boundaries; and segment networks so one compromised door does not open every room.",
+    "**Keep it current.** The surface changes with every release, new cloud resource, new hire and new supplier. Re-scan external exposure regularly, review new features for added entry points, and tie surface review into change management so new doors are deliberate, not accidental."
+   ],
+   "examples": [
+    {
+     "title": "List the vectors for a small office",
+     "level": "basic",
+     "problem": "A ten-person design studio has: a public website with a contact form, cloud email, a file-sharing service, a remote-desktop port open on its office router, staff laptops, and an office with a front door shared with other tenants. List at least six attack vectors and group them by surface type.",
+     "solution": "| Surface | Vector |\n|---|---|\n| Network | password guessing or an exploit against the exposed remote-desktop port |\n| Software | injection or spam through the contact form; flaws in the website platform |\n| Human | phishing email leading to stolen email logins; invoice fraud |\n| Supply chain | compromised file-sharing account or a malicious plugin update |\n| Physical | a visitor from the shared lobby walking in and taking a laptop |\n| Devices | a lost or stolen laptop |\n\nThe exposed remote-desktop port is the most urgent: it is directly reachable by automated attacks. Removing it (using a VPN with MFA instead) eliminates a whole vector."
+    },
+    {
+     "title": "Shrink an exposed service list",
+     "level": "exam",
+     "problem": "An external scan lists these services on a company's public addresses. Which should be closed, which restricted, and which left open? Count the exposed services before and after.",
+     "solution": "Rules applied: keep public services the business needs; move admin interfaces behind the VPN; close anything unused.\n\n- Public website (443): **keep**.\n- Mail relay (25): **keep**; the business receives mail.\n- Database admin port: **move behind the VPN**; never reachable from the open internet.\n- Remote login (22): **restrict** to the VPN.\n- Old file transfer (21), no longer used: **close**.\n- Staging site left from last year: **close** and retire it.\n\nThe program counts: six services exposed before, two left directly exposed after. Each closed service also removes its future patching burden.",
+     "code": {
+      "lang": "python",
+      "src": "exposed = [\n    (\"public website\", 443, \"needed\"),\n    (\"mail relay\", 25, \"needed\"),\n    (\"database admin\", 5432, \"admin\"),\n    (\"remote login\", 22, \"admin\"),\n    (\"old file transfer\", 21, \"unused\"),\n    (\"staging site\", 8080, \"unused\"),\n]\naction = {\"needed\": \"keep open\", \"admin\": \"move behind VPN\", \"unused\": \"close\"}\nfor name, port, kind in exposed:\n    print(f\"{name:18} port {port:<5} -> {action[kind]}\")\nleft = [s for s in exposed if s[2] == \"needed\"]\nprint(\"internet-facing before:\", len(exposed), \" after:\", len(left))\n",
+      "output": "public website     port 443   -> keep open\nmail relay         port 25    -> keep open\ndatabase admin     port 5432  -> move behind VPN\nremote login       port 22    -> move behind VPN\nold file transfer  port 21    -> close\nstaging site       port 8080  -> close\ninternet-facing before: 6  after: 2"
+     }
+    },
+    {
+     "title": "The forgotten subdomain",
+     "level": "tricky",
+     "problem": "A company patches its main website within days of every advisory. Yet attackers break in through `old-promo.example.com`, a marketing microsite from three years ago. How could this happen, and what process change prevents it?",
+     "solution": "The patching process covered only systems that were **in the inventory**. The microsite was built by an agency, never registered with IT, and left running after the campaign. Its software was never updated, so it carried years of known flaws. It probably shared a domain, maybe a database or credentials with real systems, which let attackers pivot.\n\nWhat prevents it:\n\n1. **External surface discovery**: regularly enumerate subdomains, certificates issued for the domain, and public IP ranges, and compare with the inventory.\n2. **Ownership rule**: nothing goes live without a named owner and an end date.\n3. **Decommissioning step** in every project plan.\n4. **Isolation**: marketing sites never share credentials or databases with core systems.\n\nLesson: an attacker's map of your surface is often more complete than yours unless you look from the outside too."
+    }
+   ],
+   "exam_angle": "Expect definitions (attack surface versus attack vector), \"which action most reduces the attack surface?\" (disabling an unused service, removing dormant accounts) and scenario questions listing vectors. A common trap offers \"adding a stronger firewall rule\" or \"buying an intrusion detection system\" against \"shutting down an unused service\": only removal reduces the surface; the others protect it. Another trap treats the surface as only network ports, while people, suppliers and physical access count too. Questions may ask why unused services are dangerous: they still listen, are rarely patched and are forgotten. Know the word **hardening**: reducing surface and tightening configuration. The one fact to have ready: **the cheapest door to defend is the one you removed**.",
+   "practice": [
+    {
+     "q": "Define attack surface and attack vector in one sentence each.",
+     "hint": "Set of doors versus one path.",
+     "solution": "- **Attack surface**: the total set of points where an attacker can try to enter a system or extract data from it.\n- **Attack vector**: one specific route an attack takes through one of those points, such as a phishing email or an exposed login port."
+    },
+    {
+     "q": "Which of these reduce the attack surface, and which only protect it? (a) disabling an unused printer-sharing service; (b) adding MFA to the VPN; (c) deleting 40 accounts of staff who left; (d) placing an intrusion detection sensor on the network.",
+     "hint": "Does the door still exist afterwards?",
+     "solution": "- (a) **Reduces**: a listening service is gone.\n- (b) **Protects**: the VPN door still exists, now harder to open.\n- (c) **Reduces**: 40 possible entry accounts are gone.\n- (d) **Protects** (detects): nothing is removed; attacks become more visible.\n\nBoth kinds are useful; removal is usually cheaper over time because nothing is left to maintain."
+    },
+    {
+     "q": "A web application has 25 API endpoints. Logs show 7 have had no calls in a year. Five of those 7 accept file uploads. What would you do, and why are these endpoints especially risky?",
+     "hint": "Unused and complex code paths.",
+     "solution": "Plan: confirm with product owners that the 7 are truly unused, then disable them behind a feature flag, watch for errors for a release cycle, and delete the code.\n\nWhy risky: unused endpoints are rarely tested or reviewed, so flaws survive; file-upload handlers are among the most complex input parsers (file types, sizes, paths) and a classic source of remote-code-execution bugs. Removing them shrinks the software surface by 7 of 25 endpoints, 28 percent, including five of the riskiest paths, with no loss of function."
+    },
+    {
+     "q": "Design a quarterly process for keeping an internet-facing attack surface under control in a 500-person company.",
+     "hint": "Discover, compare, own, reduce, verify.",
+     "solution": "1. **Discover from outside**: scan owned IP ranges, enumerate subdomains and certificate records, list cloud resources with public endpoints.\n2. **Compare with the inventory**: every unknown item is a finding; assign it an owner or shut it down.\n3. **Review exposure** per service: is it needed publicly? Admin interfaces move behind VPN or allow-lists.\n4. **Review accounts**: dormant, shared and third-party accounts are removed or justified.\n5. **Check suppliers** with network or data access against current contracts.\n6. **Track metrics**: count of internet-facing services, unknown assets found, and time to close them.\n7. **Feed change management** so new services cannot go public without review.\n\nBetween quarters, continuous external monitoring alerts on new exposures."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is an attack surface, and how would you reduce one?",
+     "a": "It is the full set of points where someone can try to get in or get data out: open ports and services, application inputs and APIs, accounts, devices, people and suppliers. I reduce it first by inventory, since you cannot shrink what you have not listed, then by removal: closing unused services, deleting dormant accounts, retiring old systems and features. What remains I restrict: admin interfaces behind VPN, strong authentication, least privilege, segmentation. Removal is the best value because a removed service never needs patching again."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do you find parts of your external attack surface that nobody has told you about?",
+     "a": "Look the way an attacker does. Enumerate subdomains through DNS records and public certificate logs, scan the organisation's registered IP ranges and cloud accounts for listening services, search code repositories for exposed endpoints, and check third-party services registered under the company's domains. Then compare the results with the asset inventory; anything unmatched gets an owner or is shut down. Commercial attack-surface monitoring automates this, but the principle is simple: outside-in discovery, reconciled against inside-out records. The caveat is that shadow IT keeps appearing, so it must run continuously, not once."
+    },
+    {
+     "level": "senior",
+     "q": "Product wants to expose a new public API for partners. How do you keep the attack surface growth under control?",
+     "a": "I treat the API as new surface and design it small. Expose only the operations partners actually need, with per-partner credentials and scoped permissions rather than one shared key. Put it behind a gateway with authentication, rate limits, schema validation and logging. Keep it on separate infrastructure from internal admin functions, with no direct database access. Threat-model it before build, require security tests in the pipeline, and set an owner plus a deprecation policy for old versions, because forgotten old versions are a classic weak spot. The trade-off is slower partner onboarding, which is acceptable for the reduced exposure."
+    }
+   ],
+   "remember": [
+    "Surface is the set of doors; a vector is one path through one door.",
+    "You cannot defend what you have not inventoried.",
+    "Removing an unused service beats hardening it.",
+    "People, suppliers and physical access are surface too, not only ports.",
+    "Look at your surface from outside, the way attackers do."
+   ]
+  },
+  "threat-modelling": {
+   "first_principles": "Most serious security flaws are design flaws: a missing check at a boundary, a trust assumption nobody wrote down. Finding them after release means rework, outages and breach costs; finding them on a whiteboard costs an afternoon. **Threat modelling** is the structured habit of asking, before and during building, \"what can go wrong here?\" Before it existed, security reviews happened at the end, as a test that either passed or delayed launch. By drawing the system, marking where trust changes and walking a checklist such as **STRIDE** at each risky point, teams find classes of problems early and assign fixes. The cost is time from people who understand the design, and the model goes stale unless it is updated with the system.",
+   "intuition": "Think of a map of a city with checkpoints. Data travels along roads between buildings. Some roads cross a border, from the internet into your network, from a user's browser into your server, from your app into a partner's API. Borders are where smugglers try their luck, so that is where you post guards and inspect cargo. STRIDE is the guard's checklist: is this traveller who they claim to be, has the cargo been altered, will they deny passing through, are they carrying secrets out, can they block the road, are they trying to get promoted to customs officer?",
+   "steps": [
+    "**Ask the four questions.** What are we building? What can go wrong? What are we going to do about it? Did we do a good enough job? Every method, however formal, answers these. The output is a list of threats, each with a decision: fix, mitigate, accept or transfer.",
+    "**Draw a data-flow diagram.** Use four shapes: **external entities** (users, partner systems: things you do not control), **processes** (your code), **data stores** (databases, files, queues) and **data flows** (arrows). Keep it at the level where each box is one component a team owns.",
+    "**Mark trust boundaries.** A **trust boundary** is a line where the level of trust changes: internet to web tier, web tier to database, user process to kernel, your system to a supplier's. Flows crossing a boundary get the most attention, because input from the other side may be hostile and must be checked.",
+    "**Walk STRIDE per element.** **S**poofing breaks authenticity; **T**ampering breaks integrity; **R**epudiation breaks accountability; **I**nformation disclosure breaks confidentiality; **D**enial of service breaks availability; **E**levation of privilege breaks authorisation. A common mapping: external entities face S and R; processes face all six; data stores face T, I, D (and R if they hold logs); data flows face T, I, D.",
+    "**Record and rank threats.** Write each threat as a sentence: \"an attacker on the internet replays a captured session token to impersonate a user.\" Rank by likelihood and impact, then choose a mitigation: authentication for spoofing, integrity checks or signatures for tampering, logging for repudiation, encryption and access control for disclosure, rate limits and redundancy for denial of service, authorisation checks for elevation.",
+    "**Keep the model alive.** Store the diagram and threat list with the code, revisit it whenever a new boundary, data store or integration is added, and check that each mitigation was actually built and tested. A model written once and filed is a historical document, not a control."
+   ],
+   "examples": [
+    {
+     "title": "STRIDE one boundary-crossing flow",
+     "level": "basic",
+     "problem": "A login form sends a username and password from the user's browser to the web application over the internet. Ask all six STRIDE questions about this flow and the process receiving it, and name one mitigation each.",
+     "solution": "| Threat | Question at the login flow | Mitigation |\n|---|---|---|\n| Spoofing | can someone log in as another user? | MFA, lockout or throttling on guessing |\n| Tampering | can the request be altered in transit? | TLS on every request |\n| Repudiation | can a user deny logging in? | log successes and failures with time and source address |\n| Information disclosure | can the password be read or leaked? | TLS; never log passwords; slow salted hashing in storage |\n| Denial of service | can login be flooded? | rate limits per address and per account |\n| Elevation of privilege | can a normal user get admin via the login process? | server-side role checks, never a client-supplied role field |\n\nSix questions on one arrow produced six concrete design decisions."
+    },
+    {
+     "title": "Count STRIDE threats per element for a small shop",
+     "level": "exam",
+     "problem": "A shop's diagram has: a customer browser (external entity), a web application (process), an orders database (data store), and two flows, browser to web app and web app to database. Using the per-element mapping (entity: S, R; process: S, T, R, I, D, E; store: T, I, D; flow: T, I, D), list the threat categories to consider and count them.",
+     "solution": "Apply the mapping element by element:\n\n- Browser (external entity): S, R = **2**.\n- Web application (process): all six = **6**.\n- Orders database (store): T, I, D = **3**.\n- Flow browser to web app: T, I, D = **3**.\n- Flow web app to database: T, I, D = **3**.\n\nTotal **17** threat categories to walk through. The browser-to-web flow crosses the internet trust boundary, so its three come first. The point of the mapping is coverage: nothing is skipped because it seemed boring.",
+     "code": {
+      "lang": "python",
+      "src": "MAP = {\"entity\": \"SR\", \"process\": \"STRIDE\", \"store\": \"TID\", \"flow\": \"TID\"}\nelements = [\n    (\"customer browser\", \"entity\"),\n    (\"web application\", \"process\"),\n    (\"orders database\", \"store\"),\n    (\"browser -> web app\", \"flow\"),\n    (\"web app -> database\", \"flow\"),\n]\ntotal = 0\nfor name, kind in elements:\n    letters = MAP[kind]\n    total += len(letters)\n    print(f\"{name:20} {kind:8} {' '.join(letters)}\")\nprint(\"threat categories to review:\", total)\n",
+      "output": "customer browser     entity   S R\nweb application      process  S T R I D E\norders database      store    T I D\nbrowser -> web app   flow     T I D\nweb app -> database  flow     T I D\nthreat categories to review: 17"
+     }
+    },
+    {
+     "title": "The internal flow everybody trusted",
+     "level": "tricky",
+     "problem": "A team's model draws one trust boundary, between the internet and the web tier, and marks the web-tier-to-database flow \"internal, low priority\". The database accepts any query from the web tier's network segment with a single shared password. What threat did the model miss, and how should the diagram change?",
+     "solution": "The model assumed the web tier stays trustworthy. But the web tier processes hostile internet input, so it is exactly the component most likely to be compromised. Once it is, the attacker inherits a flow to the database with full rights: **elevation of privilege** and **information disclosure** of the whole database, plus tampering.\n\nChanges:\n\n1. Draw a **second trust boundary** between web tier and database: a compromised web tier is a realistic attacker position.\n2. Apply STRIDE to that flow: the web tier should use a least-privilege database account (only the queries it needs, no schema changes), parameterised queries, and per-service credentials stored in a secrets manager.\n3. Log database access so abuse is visible.\n\nLesson: \"internal\" is not a synonym for \"trusted\"; put boundaries wherever a component handles input from a less trusted source."
+    }
+   ],
+   "exam_angle": "Questions ask you to expand STRIDE and map each letter to the property it breaks: spoofing to authenticity, tampering to integrity, repudiation to non-repudiation or accountability, information disclosure to confidentiality, denial of service to availability, elevation of privilege to authorisation. Scenario questions describe an attack and ask for its STRIDE category: a forged session token is spoofing; a user becoming admin is elevation. Expect \"which flow deserves attention first?\" (one crossing a trust boundary) and \"when is threat modelling most cost-effective?\" (during design). A trap pairs repudiation with confidentiality, or treats internal flows as automatically safe. Know the four shapes of a data-flow diagram. The one fact to have ready: **STRIDE letters map one-to-one onto the security properties they break**.",
+   "practice": [
+    {
+     "q": "Expand STRIDE and name the property each threat breaks.",
+     "hint": "Six letters, six properties.",
+     "solution": "- **S**poofing: authenticity.\n- **T**ampering: integrity.\n- **R**epudiation: non-repudiation (accountability).\n- **I**nformation disclosure: confidentiality.\n- **D**enial of service: availability.\n- **E**levation of privilege: authorisation."
+    },
+    {
+     "q": "Classify each by STRIDE: (a) an attacker changes a price field in a request before it reaches the server; (b) a customer claims they never placed an order and there is no log; (c) a normal user reaches an admin page by editing the URL; (d) an error page prints the database connection string.",
+     "hint": "Ask which property failed.",
+     "solution": "(a) **Tampering**. (b) **Repudiation**. (c) **Elevation of privilege** (a broken authorisation check). (d) **Information disclosure**."
+    },
+    {
+     "q": "A mobile app talks to a backend API, which calls a third-party payment service and stores orders in a database. Draw the trust boundaries (in words) and say which flows you would model first.",
+     "hint": "Where does control change hands?",
+     "solution": "Boundaries:\n\n1. **Phone to API**: the app runs on a device you do not control; anything it sends can be forged.\n2. **API to payment service**: you do not control the supplier; their responses must be validated and their failure handled.\n3. **API to database**: a compromised API should not mean full database control.\n\nModel first: **phone to API**, because it is reachable by anyone and the client can be reverse-engineered, so every authorisation decision must be made on the server. Next the payment flow (tampering with amounts, spoofed callbacks), then the database flow."
+    },
+    {
+     "q": "A team says, \"we threat modelled last year, so we are covered.\" Since then they added single sign-on with a partner, a file-upload feature and a message queue. What would you tell them, and which new threats are likely?",
+     "hint": "Each addition adds elements or boundaries.",
+     "solution": "The model is out of date: each change added elements and boundaries the old model never saw.\n\n- **Single sign-on with a partner**: a new trust boundary; spoofing through forged or replayed identity assertions, and elevation if role claims from the partner are trusted blindly.\n- **File upload**: tampering and elevation through malicious files (scripts, oversized files, path tricks), denial of service through huge uploads, disclosure if uploaded files are publicly readable.\n- **Message queue**: a new data store and flows; tampering or injection of messages by any producer that can reach it, and disclosure if messages hold personal data without access control.\n\nFix: update the diagram, run STRIDE on the new elements, and make model updates part of the change process for any new boundary."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is threat modelling and when in a project should it happen?",
+     "a": "It is a structured way to find how a system could be attacked by drawing it, usually as a data-flow diagram with trust boundaries, and asking what can go wrong at each element, often using STRIDE. The output is a ranked list of threats and agreed mitigations. It should happen during design, when changing the plan costs little, and then again whenever the design changes, for example a new integration or data store. Done at the end, it can only find problems that are expensive to fix."
+    },
+    {
+     "level": "intermediate",
+     "q": "Walk me through applying STRIDE to a login feature.",
+     "a": "Spoofing: credential stuffing and guessing, so MFA, throttling and breached-password checks. Tampering: requests altered in transit, so TLS everywhere and server-side validation. Repudiation: users denying logins, so log successes and failures with timestamp and source. Information disclosure: password leakage, so never log secrets, store them with a slow salted hash, and use the same error for wrong username and wrong password. Denial of service: login floods and lockout abuse, so rate limits that do not let an attacker lock out arbitrary users. Elevation: role decided from client data, so derive roles server-side from the session."
+    },
+    {
+     "level": "senior",
+     "q": "How do you make threat modelling scale across fifty product teams without a security bottleneck?",
+     "a": "I would make it lightweight and owned by the teams. Provide a one-page template with the four questions, a diagram, and a STRIDE checklist, plus pre-made threat libraries for common patterns such as login, file upload and third-party callbacks. Trigger it through the design-review or change process when a new trust boundary or sensitive data store appears, not for every small change. Train security champions in each team to facilitate, and have the central team review only high-risk designs. Track mitigations as normal backlog items and check a sample later. The trade-off is depth versus coverage; I prefer broad, good-enough coverage."
+    }
+   ],
+   "remember": [
+    "Model during design: what are we building, what can go wrong, what will we do, did we do well?",
+    "Trust boundaries are where to look first; data crossing them may be hostile.",
+    "STRIDE maps to authenticity, integrity, accountability, confidentiality, availability, authorisation.",
+    "Internal does not mean trusted; a compromised tier is a realistic attacker.",
+    "Update the model whenever a new boundary or data store appears."
+   ]
+  },
+  "defence-in-depth": {
+   "first_principles": "Every control fails sometimes. Firewalls carry misconfigured rules, software has unknown bugs, people click links, and administrators make typing errors at 2 a.m. If security rests on one control, its first failure is a full breach. **Defence in depth** grew out of military practice: several independent barriers in sequence, so an attacker must defeat each, and defenders get time and warning between them. In computing it means layering network, host, application, data and people controls, and mixing prevention with detection and response. It costs more than one control, adds complexity that can itself cause failures, and only works if the layers fail for different reasons. Badly done, it is the same weakness repeated several times.",
+   "intuition": "Think of slices of Swiss cheese stacked in a row, each with holes in random places. An attack is a needle that only gets through when holes line up in every slice. One slice with holes is easy to pass; five slices with holes in different places almost never line up. The danger is slices cut from the same block, with holes in the same places: then stacking them adds nothing. So the craft is not \"more layers\" but \"layers whose holes are in different places\", plus watching the stack so you notice when a needle gets partway through.",
+   "steps": [
+    "**Assume every control fails.** Write down for each important asset what happens if the first control is bypassed. If the answer is \"the attacker has everything\", there is no depth. The question is not whether a layer will fail but what stops the attack when it does.",
+    "**Layer by location.** Perimeter (firewall, email filter, rate limits), network (segmentation, internal monitoring), host (patching, hardening, endpoint protection), application (input validation, parameterised queries, authorisation checks), data (encryption, backups, minimisation) and people and process (training, least privilege, approvals). Each layer sees the attack in a different form.",
+    "**Layer by function.** Mix **preventive** controls (stop it), **detective** controls (notice it: logs, alerts, integrity monitoring) and **corrective or responsive** controls (limit and recover: incident response, restore from backup). A wall of prevention with no detection means a quiet breach can run for months.",
+    "**Make layers independent.** If each of three independent layers blocks 70 percent of attempts, the share passing all three is 0.3 x 0.3 x 0.3 = 2.7 percent. But if one technique, such as a stolen administrator password used everywhere, bypasses all three at once, those attempts pass at 100 percent. Different vendors, different credentials and different mechanisms keep failures from lining up.",
+    "**Pair it with secure design habits.** **Least privilege** (minimum rights), **fail secure** (on error, deny rather than allow), **secure defaults** (safe out of the box), **separation of duties** (no single person completes a critical task alone), **minimise attack surface**, and **keep it simple**, because complex systems hide mistakes. These shrink what each layer has to catch.",
+    "**Treat obscurity as a thin layer at most.** Hiding a service on an unusual port or keeping an algorithm secret may slow casual scanning, but it must never be the main defence. A design should stay secure when everything about it except the keys is known, an idea from cryptography called **Kerckhoffs's principle**."
+   ],
+   "examples": [
+    {
+     "title": "Layers for a stolen password",
+     "level": "basic",
+     "problem": "An employee's email password is phished. Describe the layers that could still stop or limit damage, from first to last.",
+     "solution": "1. **Prevent at login**: MFA means the password alone fails. Phishing-resistant MFA (hardware keys or passkeys) also defeats real-time relay sites.\n2. **Detect**: an alert on a login from a new country or impossible travel.\n3. **Limit rights**: least privilege means the mailbox cannot reach finance systems or admin consoles.\n4. **Process control**: a payment change requested from that mailbox still needs call-back verification.\n5. **Data layer**: sensitive files are encrypted and access-logged; DLP flags mass forwarding.\n6. **Respond**: a playbook revokes sessions, resets credentials and checks mailbox rules.\n\nSix layers, each failing for a different reason; the attacker must beat all of them to cause real loss."
+    },
+    {
+     "title": "The arithmetic of independent layers",
+     "level": "exam",
+     "problem": "Three layers block 90, 80 and 70 percent of attempts respectively, independently. What share of attacks passes all three? If instead each detective sensor independently catches 60 percent of intrusions, what share is caught by at least one of three sensors?",
+     "solution": "**Prevention.** An attack passes a layer with probability (1 - block rate). Independent layers multiply:\n\n(1 - 0.9) x (1 - 0.8) x (1 - 0.7) = 0.1 x 0.2 x 0.3 = **0.006**, that is 0.6 percent.\n\n**Detection.** An intrusion escapes one sensor with probability 0.4. Escaping all three: 0.4^3 = 0.064. Caught by at least one: 1 - 0.064 = **0.936**, about 93.6 percent.\n\nBoth results depend on independence; the tricky example shows what correlation does.",
+     "code": {
+      "lang": "python",
+      "src": "block = [0.9, 0.8, 0.7]\npasses = 1.0\nfor b in block:\n    passes *= (1 - b)\nprint(f\"passes all three layers: {passes:.3f} ({passes:.1%})\")\n\ncatch = 0.6\nmissed = (1 - catch) ** 3\nprint(f\"caught by at least one of three sensors: {1 - missed:.3f}\")\n",
+      "output": "passes all three layers: 0.006 (0.6%)\ncaught by at least one of three sensors: 0.936"
+     }
+    },
+    {
+     "title": "When the layers share one hole",
+     "level": "tricky",
+     "problem": "Three layers each block 70 percent independently, so 2.7 percent of attacks pass. But 20 percent of attacks use a stolen administrator credential that is accepted by all three layers (the same directory account controls the firewall, the servers and the database). What share of attacks now passes? What design change restores depth?",
+     "solution": "Split attacks into two groups:\n\n- 20 percent use the shared credential: they pass every layer, so 0.20 x 1 = 0.20.\n- 80 percent are ordinary attacks: 0.80 x 0.027 = 0.0216.\n\nTotal passing = 0.20 + 0.0216 = **0.2216**, about 22 percent, roughly eight times worse than the independent case.\n\nThe layers were not independent: one credential was a common hole. Restore depth by separating admin identities per layer, requiring phishing-resistant MFA and just-in-time elevation for each, and adding detection that alerts on admin use outside change windows. Correlated failure, not the number of layers, decides real strength.",
+     "code": {
+      "lang": "python",
+      "src": "independent = 0.3 ** 3\nshared_share = 0.20\ntotal = shared_share * 1.0 + (1 - shared_share) * independent\nprint(f\"independent layers only: {independent:.4f}\")\nprint(f\"with a shared admin credential: {total:.4f}\")\nprint(f\"times worse: {total / independent:.1f}\")\n",
+      "output": "independent layers only: 0.0270\nwith a shared admin credential: 0.2216\ntimes worse: 8.2"
+     }
+    }
+   ],
+   "exam_angle": "Expect definition questions (several independent layers so one failure is not fatal), layer-matching tables (segmentation is network, input validation is application, encryption is data, training is people), and the prevent-detect-respond triple. Arithmetic shows up: multiply the pass rates of independent layers. The classic trap is two firewalls from one vendor with the same rule set, which the question calls \"defence in depth\"; it is not, because the layers are not independent. Another is \"security through obscurity is a valid main control\"; it is at best a minor layer. Know the design principles that travel with this topic: least privilege, fail secure, secure defaults, separation of duties, keep it simple. The one fact to have ready: **depth comes from independent layers, not from the count of layers**.",
+   "practice": [
+    {
+     "q": "Place each control in a layer: (a) VLANs separating finance from guest Wi-Fi; (b) parameterised SQL queries; (c) full-disk encryption; (d) phishing awareness training; (e) a perimeter firewall.",
+     "hint": "Network, application, data, people, perimeter.",
+     "solution": "(a) **Network** (segmentation). (b) **Application**. (c) **Data**. (d) **People and process**. (e) **Perimeter**."
+    },
+    {
+     "q": "Two independent layers block 95 percent and 60 percent of attempts. What percentage of attempts passes both? Out of 10,000 attempts, how many get through?",
+     "hint": "Multiply the pass rates.",
+     "solution": "Pass rates are 0.05 and 0.40. Both: 0.05 x 0.40 = **0.02**, that is 2 percent. Of 10,000 attempts, 10,000 x 0.02 = **200** get through. A weak second layer still cut the 500 that pass the first layer to 200."
+    },
+    {
+     "q": "A system fails open: when the authentication service times out, the application lets the user in so as not to block work. Which principle is broken, and what is the safer design?",
+     "hint": "What should happen on error?",
+     "solution": "It breaks **fail secure** (also called fail safe or fail closed for access decisions). An attacker who can cause timeouts, for example by flooding the authentication service, gets in without credentials.\n\nSafer: deny access when the decision cannot be made, show a clear error, alert operators, and make the authentication service highly available (redundant instances) so failure is rare. For safety-critical cases such as fire doors, the physical rule may differ, which is why the principle is stated per system."
+    },
+    {
+     "q": "An organisation has four preventive layers and no logging or alerting. Explain, with the Swiss-cheese idea, why that is weaker than three preventive layers plus one good detection layer.",
+     "hint": "What happens to the attack that gets through?",
+     "solution": "With only prevention, an attack that finds aligned holes passes silently; nobody knows, so it can continue for months and every later step (lateral movement, data theft) also goes unseen. Each extra preventive slice reduces the pass rate but never to zero.\n\nWith a detection layer, an attacker who passes the preventive slices still has to stay invisible while working inside. Detection turns a silent breach into an incident that can be contained, cutting impact sharply. Since risk is likelihood times impact, a layer that cuts impact can be worth more than one more layer cutting likelihood. Balanced depth means prevent, detect and respond."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What does defence in depth mean in practice for a web application?",
+     "a": "Several independent layers so one failure is not a breach. For a web app: a firewall and rate limiting at the edge, segmentation so the web tier cannot reach everything, hardened and patched hosts, application controls such as input validation, parameterised queries and server-side authorisation, encryption and backups for data, plus least privilege, monitoring and an incident response plan. If an injection flaw slips through review, the database account's limited rights and monitoring still limit and reveal the damage. The caveat is independence: layers sharing one credential or library fail together."
+    },
+    {
+     "level": "intermediate",
+     "q": "How can adding more security layers make a system less secure?",
+     "a": "Three ways. First, complexity: more components mean more configuration, more patching and more places for mistakes, and some security products have had serious vulnerabilities themselves. Second, false confidence: teams may relax a layer because they assume another will catch it, so effective depth is lower than it looks. Third, correlated failure: layers sharing an identity system, admin credential or library give an attacker one key to all of them. I judge a new layer by whether it fails for a different reason than existing ones and whether we can operate it well."
+    },
+    {
+     "level": "senior",
+     "q": "How would you assess whether an organisation's layers are truly independent?",
+     "a": "I would map, for each critical asset, the path an attacker takes and the controls on it, then look for shared dependencies across those controls: the same directory or admin accounts, the same management plane, the same vendor or library, the same team approving changes. Attack-path analysis and red-team exercises reveal where one compromise unlocks several layers, for example domain admin controlling both endpoint protection and backups. Then I break the dependencies that matter most: separate admin tiers, out-of-band backup credentials, independent logging. The caveat is cost, so I prioritise the crown jewels."
+    }
+   ],
+   "remember": [
+    "Assume every control fails; ask what stops the attack next.",
+    "Independent pass rates multiply: three 70 percent layers let 2.7 percent through.",
+    "A shared credential or flaw across layers collapses depth.",
+    "Mix prevent, detect and respond; prevention alone fails silently.",
+    "Obscurity is at most a thin extra layer, never the defence."
+   ]
+  },
+  "kill-chain-attack": {
+   "first_principles": "Defenders used to think of an intrusion as one event: the attacker got in or did not. Investigations showed something else: real intrusions are campaigns of many steps, from research through delivery to quiet persistence and finally theft or damage, often spread over days or months. Each step needs something to work and leaves traces. Stage models such as the **cyber kill chain** give defenders a way to break the campaign at its weakest step and to see which steps they cannot detect. A public knowledge base of attacker behaviour, **ATT&CK**, adds detail: the goals attackers pursue and the techniques they use for each. The cost is analysis effort and the risk of treating a neat model as the literal truth, since real attackers loop, skip and repeat steps.",
+   "intuition": "Picture a relay race. The attacker must pass a baton through several runners: scout, toolmaker, courier, lock-picker, squatter, radio operator, thief. Drop the baton at any hand-off and the race ends. The defender does not need to beat every runner, only one, and preferably an early one. The kill chain is the order of runners. ATT&CK is the scouting report on each runner: all the different ways real teams have run that leg, so you can check which ones you would notice.",
+   "steps": [
+    "**Early stages: reconnaissance and weaponisation.** In **reconnaissance**, the attacker collects information: staff names, email formats, exposed services, software versions. In **weaponisation**, they prepare a tool, such as a document carrying malicious code or a phishing page. Defenders see little here, but reducing public exposure and watching for scanning and look-alike domains helps.",
+    "**Getting in: delivery and exploitation.** **Delivery** gets the weapon to the target: email, a malicious website, a USB stick, an exposed service. **Exploitation** triggers a weakness: a software flaw, or a person enabling macros. Email filtering, attachment sandboxing, awareness training, patching and disabling macros by default act here.",
+    "**Staying in: installation and command and control.** **Installation** sets up persistence: a scheduled task, a new service, a stolen credential. **Command and control** (C2) lets the implant talk back for instructions, often disguised as normal web traffic. Endpoint detection, application allow-listing, egress filtering and DNS monitoring act here.",
+    "**Payoff: actions on objectives.** The attacker does what they came for: steal data, encrypt files, sabotage. Before that they usually move laterally and escalate privileges. Defences: segmentation, least privilege, data-loss monitoring and backups. Catching an attack here is late; damage may already be done.",
+    "**ATT&CK adds detail as a matrix.** Columns are **tactics** (the attacker's goal at that moment): reconnaissance, resource development, initial access, execution, persistence, privilege escalation, defence evasion, credential access, discovery, lateral movement, collection, command and control, exfiltration, impact. Each column lists **techniques** (how the goal is reached), with sub-techniques and real-world examples.",
+    "**Use the models for coverage and communication.** Map each detection rule and control to the techniques it covers; gaps become a prioritised backlog. Tag alerts and incident reports with technique identifiers, so teams, tools and partners share one vocabulary. Use the kill chain for the story of an incident and ATT&CK for detailed planning."
+   ],
+   "examples": [
+    {
+     "title": "Place each event in the kill chain",
+     "level": "basic",
+     "problem": "Order and label these events from one intrusion:\n\n(a) the attacker's implant contacts a web server every 5 minutes for instructions; (b) staff names and email formats are collected from a public website; (c) a spreadsheet with a malicious macro is emailed to accounts staff; (d) customer data is compressed and uploaded out; (e) a macro runs and drops a program; (f) the program adds a scheduled task to survive reboots; (g) the spreadsheet is built with the macro.",
+     "solution": "| Order | Event | Stage |\n|---|---|---|\n| 1 | (b) collect names and formats | reconnaissance |\n| 2 | (g) build the macro spreadsheet | weaponisation |\n| 3 | (c) email it | delivery |\n| 4 | (e) macro runs | exploitation |\n| 5 | (f) scheduled task | installation |\n| 6 | (a) regular call-backs | command and control |\n| 7 | (d) data uploaded | actions on objectives |\n\nDefences that would break it early: blocking macros from internet files (exploitation), attachment filtering (delivery)."
+    },
+    {
+     "title": "Earliest stage where the defences bite",
+     "level": "exam",
+     "problem": "A company has these controls: email attachment sandbox (catches 50 percent of malicious attachments), macros blocked for files from the internet (stops all macro exploits on managed laptops, but 10 percent of laptops are unmanaged), and egress DNS filtering (blocks known C2 domains). For an attack using a macro attachment, at which stage is it most likely stopped, and what share of attempts still reaches the installation stage?",
+     "solution": "Trace the chain stage by stage.\n\n- **Delivery**: the sandbox stops 50 percent; 0.5 reach a mailbox.\n- **Exploitation**: macros are blocked on managed laptops (90 percent), so only attempts landing on unmanaged laptops succeed: 0.5 x 0.1 = 0.05.\n- So **5 percent** reach installation.\n\nThe single most effective stage is **exploitation** (it removes 90 percent of what arrives), and delivery comes first in time. Command and control filtering still offers a later chance for the remaining 5 percent if the domain is known. The quickest improvement is bringing the unmanaged laptops under management.",
+     "code": {
+      "lang": "python",
+      "src": "stages = [\n    (\"delivery (sandbox)\", 0.50),\n    (\"exploitation (macro block on managed laptops)\", 0.90),\n]\nalive = 1.0\nfor name, stop in stages:\n    alive *= (1 - stop)\n    print(f\"after {name}: {alive:.0%} of attempts continue\")\nprint(\"reach installation:\", f\"{alive:.0%}\")\n",
+      "output": "after delivery (sandbox): 50% of attempts continue\nafter exploitation (macro block on managed laptops): 5% of attempts continue\nreach installation: 5%"
+     }
+    },
+    {
+     "title": "A tactic is not a technique",
+     "level": "tricky",
+     "problem": "An analyst writes in a report: \"The attacker used the technique *persistence* and the tactic *scheduled task*.\" Correct the sentence and explain why the distinction matters when planning detections.",
+     "solution": "The labels are reversed. **Persistence** is the **tactic**: the goal of surviving reboots and credential changes. **Scheduled task** is a **technique**: one method of reaching that goal. Other persistence techniques include new services, startup folder entries, registry run keys and implanted accounts.\n\nCorrect sentence: \"The attacker achieved the tactic persistence using the technique scheduled task.\"\n\nWhy it matters: detections are written per technique. If the team writes one rule for scheduled tasks and marks \"persistence\" as covered, they will miss attackers who persist through a new service or a hidden account. Coverage must be counted technique by technique within each tactic."
+    }
+   ],
+   "exam_angle": "Expect a question listing the seven kill-chain stages out of order, and scenario questions asking at which stage a defence acted: an email filter acts at delivery, patching at exploitation, egress filtering at command and control. ATT&CK questions test the vocabulary: tactic is the goal (\"why\"), technique is the method (\"how\"). Traps include swapping tactic and technique, assuming the kill chain is strictly linear, and believing the last stage is the best place to defend. Some questions ask why breaking an early stage matters: every later stage is prevented. Others ask what C2 means and how it can be spotted (regular outbound connections, unusual DNS). The one fact to have ready: **stop any one stage and the chain breaks, and earlier is cheaper**.",
+   "practice": [
+    {
+     "q": "List the seven kill-chain stages in order.",
+     "hint": "From research to payoff.",
+     "solution": "1. Reconnaissance. 2. Weaponisation. 3. Delivery. 4. Exploitation. 5. Installation. 6. Command and control. 7. Actions on objectives."
+    },
+    {
+     "q": "Name the kill-chain stage where each control mainly acts: (a) patching a browser; (b) blocking outbound connections to newly registered domains; (c) awareness training on suspicious attachments; (d) backups.",
+     "hint": "Match control to the attacker step it frustrates.",
+     "solution": "(a) **Exploitation**: removes the flaw. (b) **Command and control**: implants cannot call home. (c) **Delivery** (and exploitation, since trained staff do not enable content). (d) **Actions on objectives**: limits the impact of encryption or destruction; it is a recovery control rather than a preventive one."
+    },
+    {
+     "q": "In ATT&CK terms, classify each as tactic or technique: lateral movement; pass-the-hash; exfiltration; exfiltration over a web service; credential access; brute force.",
+     "hint": "Goal versus method.",
+     "solution": "- Lateral movement: **tactic**. Pass-the-hash: **technique** (for lateral movement).\n- Exfiltration: **tactic**. Exfiltration over a web service: **technique**.\n- Credential access: **tactic**. Brute force: **technique** (for credential access)."
+    },
+    {
+     "q": "Your detection team has rules for 18 of 60 relevant techniques. Leadership wants coverage of \"the most important\" ones within a quarter. How would you choose which techniques to add?",
+     "hint": "Threat intelligence plus where detection is cheap and early.",
+     "solution": "Approach:\n\n1. **Threat-informed priority**: list the actors most likely to target you and the techniques they are reported to use; techniques used by many actors rank high.\n2. **Position in the chain**: prefer techniques that occur early or are hard to avoid, such as credential dumping, common persistence methods and remote execution tools, because catching them stops later stages.\n3. **Data availability**: start where you already collect the needed logs; add telemetry where gaps block high-priority techniques.\n4. **Test**: validate each new rule by emulating the technique safely and tuning false positives.\n\nReport coverage as \"high-priority techniques covered\" rather than a raw count; 18 of 60 (30 percent) says little about which risks remain."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the cyber kill chain and how does it help defenders?",
+     "a": "It is a seven-stage model of an intrusion: reconnaissance, weaponisation, delivery, exploitation, installation, command and control, and actions on objectives. It helps because an attacker must succeed at every stage while a defender needs to break only one, so you can place controls at each stage and favour early ones: email filtering at delivery, patching and macro blocking at exploitation, egress filtering at command and control. It also structures incident reports. The caveat is that real attacks loop and skip stages, and insider or cloud attacks fit it poorly."
+    },
+    {
+     "level": "intermediate",
+     "q": "How would you use ATT&CK to improve a security operations team's detection coverage?",
+     "a": "Map every existing detection rule to the technique it covers, giving a heat map of coverage across tactics. Overlay the techniques used by the actors most likely to target us, from threat intelligence. The intersection of \"likely\" and \"not covered\" becomes the backlog. For each, check log sources exist, write the detection, then test it with safe adversary emulation and tune it. Report coverage of prioritised techniques, not a percentage of the whole matrix, because many techniques are irrelevant to a given environment. Tagging alerts with technique IDs also speeds triage."
+    },
+    {
+     "level": "senior",
+     "q": "What are the limits of the kill chain model for modern cloud and insider threats?",
+     "a": "It was built around malware delivered to a perimeter network, so it fits poorly where there is no malware or no perimeter. A malicious insider skips reconnaissance, delivery and exploitation and starts at actions on objectives. Cloud attacks often use stolen API keys or misconfigurations, with no implant to install and no C2 channel, just legitimate API calls. Because of this I use the kill chain for narrative and ATT&CK-style behaviour mapping for detection, including cloud and identity techniques, and I emphasise identity monitoring and anomalous use of valid accounts. The model is a lens, not a law."
+    }
+   ],
+   "remember": [
+    "Recon, weaponise, deliver, exploit, install, command and control, act.",
+    "Break any one stage and the chain fails; earlier is cheaper.",
+    "Tactic is the goal, technique is the method.",
+    "Count detection coverage technique by technique, prioritised by likely actors.",
+    "Real attacks loop and skip stages; the model is a lens, not a script."
+   ]
+  },
+  "cybercrime": {
+   "first_principles": "Crime follows value. Once money, identities and business secrets moved online, theft, fraud and extortion moved with them, and the internet removed the old limits: one criminal can reach millions of victims, from another country, at almost no cost per attempt. Law enforcement struggles with borders, anonymity and scale. **Cybercrime** is crime committed against computer systems or by means of them, and it has grown into an economy with specialists: some write malware, some sell stolen logins, some rent out attack infrastructure, some launder the proceeds. Understanding that economy shows defenders where to cut profits. Parts of it trade on the **dark web**, which is not the same as the ordinary **deep web**. The cost of this knowledge is small; the cost of ignoring it is assuming you are not worth attacking.",
+   "intuition": "Think of a city's legal economy and its black market side by side. Goods stolen in one neighbourhood are fenced in another, and the thief who broke in rarely sells the goods himself. Cybercrime works the same way: one group breaks into a shop's database, a broker sells the stolen passwords, a third group tries those passwords on banks and mail services. Your organisation can be hurt by a burglary at someone else's house, because people reuse passwords. Cutting the chain anywhere, such as making stolen passwords useless with MFA, cuts the profit.",
+   "steps": [
+    "**Sort crimes by the computer's role.** Crimes **against** systems: unauthorised access, malware, denial of service, ransomware. Crimes **using** systems: fraud, phishing, identity theft, harassment, sale of illegal goods. Crimes **about data**: theft and resale of personal records or intellectual property, extortion with stolen data. One incident often mixes all three.",
+    "**See the service economy.** Specialists sell to less skilled buyers: initial access brokers sell footholds in companies; malware authors rent kits by subscription; operators rent botnets for denial of service; money mules move stolen funds. This division of labour lowers the skill needed to attack and keeps attack volume high.",
+    "**Separate the web layers.** The **surface web** is what search engines index. The **deep web** is anything not indexed, mostly ordinary: webmail, online banking, company intranets. The **dark web** is reachable only through anonymity software that routes traffic through several relays so neither visitor nor host is easily identified. It hosts both legitimate users (journalists, people evading censorship) and criminal markets.",
+    "**Follow stolen credentials.** After a breach, username and password pairs are sold or dumped. Attackers then run **credential stuffing**: automated logins with those pairs on many other sites, exploiting password reuse. A small success rate on a huge list still yields thousands of accounts. Unique passwords, MFA, breached-password checks and rate limiting cut that yield.",
+    "**Know the defender's options.** Defenders cannot police criminal markets, but they can reduce what is worth stealing (data minimisation), make stolen data useless (MFA, encryption, tokenised card numbers), watch for their own leaked data through threat-intelligence monitoring, report crimes to law enforcement, and preserve evidence properly for any prosecution."
+   ],
+   "examples": [
+    {
+     "title": "Sort the incidents into crime types",
+     "level": "basic",
+     "problem": "Classify each as a crime against systems, using systems, or about data:\n\n1. A gang floods a betting site with traffic during a big match unless it pays.\n2. Fake online shop takes payments and never ships.\n3. An employee copies a competitor's source code from a former employer's server.\n4. Stolen medical records are offered for sale on a dark-web market.",
+     "solution": "1. **Against systems**: denial of service, used for extortion.\n2. **Using systems**: online fraud.\n3. **About data** (intellectual-property theft) and **against systems** (unauthorised access to the server).\n4. **About data**: trade in stolen personal records.\n\nOverlaps are normal; classification helps choose controls (availability defences for 1, consumer protection and payment controls for 2, access revocation and monitoring for 3, minimisation and breach response for 4)."
+    },
+    {
+     "title": "Spot credential stuffing in a login log",
+     "level": "exam",
+     "problem": "A login log shows attempts by source address. One address tried 6 different usernames with 5 failures and 1 success; another tried 2 attempts on one username with 1 failure. Write a rule that flags credential stuffing and explain the numbers it uses.",
+     "solution": "Credential stuffing has a signature: **one source, many different usernames, mostly failures** (because only reused passwords work). A single user mistyping a password shows the opposite: one username, few failures.\n\nRule: flag a source if it tried at least 5 distinct usernames and the failure rate is at least 70 percent.\n\n- Address A: 6 usernames, 5 of 6 failed = 83 percent: **flag**. The one success is an account that must now be secured (reset, revoke sessions), because the attacker holds its password.\n- Address B: 1 username, 1 of 2 failed = 50 percent: normal.\n\nReal attackers spread attempts across many addresses, so production systems also watch global failure rates and breached-password matches.",
+     "code": {
+      "lang": "python",
+      "src": "log = [\n    (\"198.51.100.7\", \"ana\", False), (\"198.51.100.7\", \"bo\", False),\n    (\"198.51.100.7\", \"chen\", False), (\"198.51.100.7\", \"dev\", True),\n    (\"198.51.100.7\", \"eli\", False), (\"198.51.100.7\", \"fay\", False),\n    (\"192.0.2.44\", \"gus\", False), (\"192.0.2.44\", \"gus\", True),\n]\nby_ip = {}\nfor ip, user, ok in log:\n    users, fails, total = by_ip.get(ip, (set(), 0, 0))\n    users.add(user)\n    by_ip[ip] = (users, fails + (not ok), total + 1)\nfor ip, (users, fails, total) in by_ip.items():\n    rate = fails / total\n    flag = len(users) >= 5 and rate >= 0.7\n    print(f\"{ip:14} users={len(users)} fail rate={rate:.0%} stuffing={flag}\")\n",
+      "output": "198.51.100.7   users=6 fail rate=83% stuffing=True\n192.0.2.44     users=1 fail rate=50% stuffing=False"
+     }
+    },
+    {
+     "title": "Checking a password against breach lists without revealing it",
+     "level": "tricky",
+     "problem": "A sign-up page wants to refuse passwords already seen in breaches, using a public breached-password lookup service. Sending the password, or even its full hash, to an outside service would leak it. How can the check work safely?",
+     "solution": "Use a **k-anonymity range query**:\n\n1. Hash the password with SHA-1 (the format the lookup service indexes; this hash is used only for lookup, never for storing passwords).\n2. Send only the **first 5 hex characters** of the hash.\n3. The service returns every hash suffix in its list that starts with that prefix, typically several hundred.\n4. Compare the rest of your hash locally.\n\nThe service never learns which password, or even which full hash, you checked: many breached hashes share the same 5-character prefix. For `password123` the hash starts `CBFDA`; the program simulates the service and its reply (a tiny made-up breach list), finds the suffix and refuses the password, while a second password that is not on the list is accepted.",
+     "code": {
+      "lang": "python",
+      "src": "import hashlib\n\ndef sha1_upper(pw):\n    return hashlib.sha1(pw.encode()).hexdigest().upper()\n\n# simulated service: a tiny breach list; a real one holds hundreds of millions of hashes\nBREACHED = [sha1_upper(p) for p in (\"123456\", \"qwerty\", \"password123\")]\n\ndef range_query(prefix):\n    reply = {h[5:] for h in BREACHED if h[:5] == prefix}\n    # made-up suffixes standing in for other breached hashes with this prefix\n    return reply | {\"0018A45C4D1DEF81644B54AB7F969B88D65\", \"00D4F6E8FA6EECAD2A3AA415EEC418D38EC\"}\n\nfor candidate in (\"password123\", \"violet-harbour-quilt-93\"):\n    full = sha1_upper(candidate)\n    prefix, suffix = full[:5], full[5:]\n    print(\"sent to service:\", prefix)\n    print(\"breached, refuse it:\", suffix in range_query(prefix))\n",
+      "output": "sent to service: CBFDA\nbreached, refuse it: True\nsent to service: F5A39\nbreached, refuse it: False"
+     }
+    }
+   ],
+   "exam_angle": "Expect definitions that separate the web layers: deep web is simply not indexed (email, banking portals), dark web needs special anonymity software. A classic trap equates the two, or says everyone using anonymity tools is a criminal. Classification questions ask whether an incident is a crime against systems, using systems, or about data. Credential stuffing is examined as a concept: reuse of breached passwords on other sites, defended by MFA, unique passwords and rate limiting; do not confuse it with brute force, which guesses passwords rather than replaying known pairs. Questions may describe the crime-as-a-service model and ask why attack volume stays high: lower skill barriers. The one fact to have ready: **a breach elsewhere becomes your problem when passwords are reused**.",
+   "practice": [
+    {
+     "q": "Is a company's internal wiki, reachable only after login, part of the surface web, deep web or dark web?",
+     "hint": "Is it indexed? Does it need special software?",
+     "solution": "**Deep web**: not indexed by search engines because it sits behind a login, but reached with an ordinary browser. The dark web would need anonymity software and special addresses."
+    },
+    {
+     "q": "How does credential stuffing differ from brute-force password guessing, and which single control defeats both best?",
+     "hint": "Known pairs versus guesses.",
+     "solution": "- **Brute force** tries many guesses (common or all possible passwords) against one or many accounts.\n- **Credential stuffing** replays real username and password pairs stolen from other sites, betting on reuse; each pair is tried once or a few times, so per-account lockouts rarely trigger.\n\n**Multi-factor authentication** defeats both best, because a correct password alone is no longer enough. Rate limiting, breached-password checks and unique passwords help further."
+    },
+    {
+     "q": "A stuffing campaign tries 2,000,000 leaked pairs against your login page. If 0.1 percent of the pairs are valid on your site, how many accounts are taken over? With MFA on 85 percent of accounts, how many remain at risk?",
+     "hint": "Multiply, then keep the share without MFA.",
+     "solution": "Valid pairs: 2,000,000 x 0.001 = **2,000** accounts whose password works.\n\nWith MFA on 85 percent, only the 15 percent without MFA can be taken over by password alone: 2,000 x 0.15 = **300** accounts.\n\nA tiny success rate on a big list is still a large number, which is why stuffing is profitable and why MFA coverage, not just password rules, matters. Those 2,000 users should also be prompted to change their reused passwords."
+    },
+    {
+     "q": "Your threat-intelligence provider reports that 3,400 of your customers' email and password pairs appear in a newly posted dump from another company's breach. Outline your response.",
+     "hint": "Verify, protect accounts, inform, learn.",
+     "solution": "1. **Check which pairs still work** safely, by comparing hashes against your stored password hashes offline (never by logging in as the users).\n2. **Force resets** for matches and revoke their active sessions; consider step-up checks for all 3,400 accounts for a period.\n3. **Watch for stuffing**: tighten rate limits and anomaly alerts on the login page.\n4. **Tell affected customers** plainly that the leak came from another service, that you have reset their password as a precaution, and that they should use unique passwords and turn on MFA.\n5. **Push MFA** adoption and add breached-password checks at sign-up and password change.\n\nYour systems were not breached, but your customers' accounts are at real risk."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between the deep web and the dark web?",
+     "a": "The **deep web** is any content search engines do not index: webmail, online banking, intranets, paywalled pages. It is ordinary and used daily. The **dark web** is a small part reachable only through anonymity networks, using special addresses, with traffic routed through several relays so visitor and host are hard to identify. It has legitimate uses such as press freedom and censorship circumvention, and also hosts criminal markets selling stolen data and tools. For defenders it matters as a place where leaked credentials surface, which threat-intelligence monitoring can track."
+    },
+    {
+     "level": "intermediate",
+     "q": "How would you protect a consumer login page against credential stuffing?",
+     "a": "Layer it. Offer and encourage MFA, ideally passkeys, since a replayed password then fails. Check passwords against breached-password lists at sign-up and change. Rate-limit by source, device fingerprint and globally, with bot detection and challenges when failure rates spike; per-account lockout alone is weak because stuffing tries each account once. Alert on unusual success patterns, like many logins from one source, and notify users of new-device logins. When a takeover is suspected, revoke sessions and force reset. The trade-off is friction, so risk-based challenges keep normal users mostly unaffected."
+    },
+    {
+     "level": "senior",
+     "q": "Explain the crime-as-a-service model and what it means for a company's defence strategy.",
+     "a": "Cybercrime has specialised: access brokers sell footholds, developers rent ransomware to affiliates for a share of profits, others sell stolen credentials, botnet capacity or laundering. The result is that a low-skill buyer can run a sophisticated attack, so volume is high and the attackers we face use well-engineered tools. Strategically, I assume capable tooling against even a mid-sized company, prioritise the entry points brokers sell (exposed remote access, stolen credentials, unpatched edge devices) and focus on making stolen access worthless: MFA, fast patching of edge systems, and detection of valid-account misuse. Disrupting one supplier rarely ends the threat."
+    }
+   ],
+   "remember": [
+    "Cybercrime is against systems, using systems, or about data; incidents often mix them.",
+    "Deep web is unindexed and ordinary; dark web needs anonymity software.",
+    "Credential stuffing replays breached pairs; MFA and unique passwords cut its profit.",
+    "Crime as a service lowers the skill barrier, so attack volume stays high.",
+    "Make stolen data useless: minimise, encrypt, tokenise and require MFA."
+   ]
+  },
+  "money-threats": {
+   "first_principles": "Most attackers are not curious teenagers or spies; they run businesses. Once online payments, cryptocurrency and cloud computing existed, criminals found three dependable ways to turn access into money: hold data hostage (**ransomware**), steal computing power (**cryptojacking**), or trick people into paying (**fraud**, especially **business email compromise**). Each has a revenue model, costs and weak points. Defenders who understand the model can remove what makes it pay: offline backups weaken ransom leverage, resource monitoring exposes miners, and call-back verification stops fraudulent payments. The cost of these controls is modest compared with losses, but they require process discipline, not just products, because fraud often uses no malware at all.",
+   "intuition": "Picture three criminals in one street. The first changes the locks on your shop and sells you the key (ransomware), and lately also photocopies your ledgers to threaten publication. The second quietly runs an extension lead from your shop to power his own machines (cryptojacking); you only notice the electricity bill. The third sends a letter on your supplier's letterhead saying \"our bank has changed\" (fraud). Different methods, same goal: your money. For each, ask what makes the trick pay, and remove that.",
+   "steps": [
+    "**Ransomware: the model.** Attackers gain access (stolen credentials, exposed remote access, phishing), escalate privileges, find and destroy reachable backups, steal data, then encrypt systems and demand payment. Many operate as affiliates of a ransomware-as-a-service provider. **Double extortion** adds a threat to publish stolen data, so restoring from backup no longer removes all leverage.",
+    "**Ransomware: the defences.** Offline or immutable backups with tested restores; MFA on remote access and email; rapid patching of internet-facing devices; least privilege and separate admin accounts; endpoint detection that spots mass encryption; and a rehearsed response plan. Paying does not guarantee a working decryptor or deletion of stolen data, may break sanctions laws, and funds the next attack.",
+    "**Cryptojacking: the model.** Attackers run cryptocurrency-mining software on your computers or cloud accounts, often through malware, exposed container or cloud consoles, or injected website scripts that mine in visitors' browsers. The victim pays in electricity, hardware wear, slowdowns and, in the cloud, direct bills that can reach thousands within days.",
+    "**Cryptojacking: the defences.** Monitor sustained high CPU or GPU use; set cloud budget alerts and quotas; protect cloud keys and never leave management consoles exposed; patch servers; restrict outbound connections to mining pools; and use content security policy and script integrity checks on websites.",
+    "**Fraud: business email compromise.** The attacker compromises or imitates an executive's or supplier's mailbox and asks for an urgent payment or a change of bank details. It needs no malware, so filters often miss it. Email authentication (SPF, DKIM, DMARC) reduces spoofing but not compromised real accounts.",
+    "**Fraud: the defences are process.** Any change of payment details is verified by calling a number already on file, never one in the message. Payments above a threshold need two people. Staff are trained to treat urgency and secrecy as warning signs, and finance teams get a no-blame route to pause a suspicious payment."
+   ],
+   "examples": [
+    {
+     "title": "Match the money threat to its signs",
+     "level": "basic",
+     "problem": "Name the threat type behind each observation:\n\n1. Cloud bill jumps from 900 to 14,000 in a week; dozens of unfamiliar high-CPU instances in an unused region.\n2. Files on a shared drive renamed with a new extension; a text file explains how to pay.\n3. A supplier emails that its bank has changed; the reply-to address differs by one letter.\n4. Laptop fans run constantly while idle; a process with a random name uses 95 percent CPU.",
+     "solution": "1. **Cryptojacking** in the cloud (likely stolen access keys used to launch miners).\n2. **Ransomware**.\n3. **Business email compromise** / invoice fraud, using a look-alike domain.\n4. **Cryptojacking** on an endpoint.\n\nResponse differs: revoke keys and set budget alarms (1), isolate and invoke the incident plan (2), call the supplier on the known number and hold the payment (3), remove malware and find how it got in (4)."
+    },
+    {
+     "title": "What a week of cloud cryptojacking costs",
+     "level": "exam",
+     "problem": "An attacker with stolen cloud keys starts 40 large instances, each billed at 1.20 per hour, and runs them for 30 days before anyone notices. A budget alarm set at 2,000 per month would have fired once spending passed that figure. Compute the total bill and how many hours the alarm would have taken to fire.",
+     "solution": "Cost per hour: 40 x 1.20 = **48** per hour.\n\n30 days = 30 x 24 = 720 hours. Total: 48 x 720 = **34,560**.\n\nThe alarm fires when spend passes 2,000: 2,000 / 48 = 41.67, so after **42 hours** (under two days), if no other spending counted that month.\n\nA cheap control cut the loss from 34,560 to about 2,016 (42 x 48), which is the value of resource and budget monitoring against this threat.",
+     "code": {
+      "lang": "python",
+      "src": "import math\ninstances, rate = 40, 1.20\nper_hour = instances * rate\nhours = 30 * 24\nprint(f\"cost per hour: {per_hour:.2f}\")\nprint(f\"30 days unnoticed: {per_hour * hours:,.2f}\")\nalarm = 2000\nfire_after = math.ceil(alarm / per_hour)\nprint(f\"budget alarm fires after {fire_after} hours, loss about {fire_after * per_hour:,.2f}\")\n",
+      "output": "cost per hour: 48.00\n30 days unnoticed: 34,560.00\nbudget alarm fires after 42 hours, loss about 2,016.00"
+     }
+    },
+    {
+     "title": "Restore or pay? The double-extortion trap",
+     "level": "tricky",
+     "problem": "A company hit by ransomware has clean offline backups and restores all systems in 36 hours. The attackers now threaten to publish 80,000 customer records unless paid. A director argues: \"We have restored, so the incident is over.\" What is wrong, and what must still happen?",
+     "solution": "The backup fixed **availability** only. The data theft broke **confidentiality**, and backups cannot undo that.\n\nStill required:\n\n1. **Breach assessment**: which records left, whose, how sensitive. 80,000 people's data likely triggers notification duties within a short window.\n2. **Root cause and eviction**: how the attackers got in, and confirmation they no longer have access; restoring a system with the same weakness invites a repeat.\n3. **Notification** to affected people and oversight bodies as required, with advice on what they should do.\n4. **Decision on the extortion demand** with legal advice. Paying does not guarantee deletion; criminals have re-extorted victims and sold data anyway, and some payments may be illegal.\n5. **Lessons**: egress monitoring and data minimisation to reduce the next theft.\n\nThe incident ends when the attacker is out and the people affected are informed, not when servers are back."
+    }
+   ],
+   "exam_angle": "Questions describe symptoms and ask for the threat: unexplained high CPU or cloud bills point to cryptojacking; renamed, unreadable files with a note point to ransomware; urgent bank-detail changes point to business email compromise. Expect \"best control\" questions: for ransomware, offline or immutable tested backups (with MFA and patching); for fraud, out-of-band verification through a known number. The trap answers are technical controls for a process problem, or \"pay the ransom\" as a recovery plan. Double extortion is a favourite: backups do not remove the publication threat. Some questions ask which CIA goal each threat attacks: ransomware hits availability and, with theft, confidentiality; cryptojacking steals resources and degrades availability. The one fact to have ready: **verify payment changes through a channel you already trust**.",
+   "practice": [
+    {
+     "q": "What is double extortion, and why does it weaken backups as a defence?",
+     "hint": "Two threats, only one solved by restoring.",
+     "solution": "**Double extortion** means the attackers both encrypt systems and steal data first, then demand payment to decrypt *and* to not publish. Backups restore the encrypted systems (availability), but they cannot take back the stolen copy, so the threat of publication (confidentiality) remains. Backups are still essential; they are just not sufficient."
+    },
+    {
+     "q": "List three signs of cryptojacking on a server and two controls.",
+     "hint": "Resources and network.",
+     "solution": "Signs (any three): sustained high CPU or GPU with no matching workload; unknown processes or containers; outbound connections to mining-pool addresses or unusual ports; rising power, cooling or cloud costs; slow services.\n\nControls (any two): resource and budget alerts; patching and closing exposed management interfaces; egress filtering that blocks mining pools; protecting cloud keys with least privilege and rotation; endpoint detection."
+    },
+    {
+     "q": "A payment clerk receives an email from the finance director's real account (it was compromised) asking to pay 48,000 to a new supplier today and to keep it confidential. Which controls would stop this, given that email authentication passes?",
+     "hint": "The email is genuine-looking because the account is real.",
+     "solution": "Email authentication passes because the message really came from the director's mailbox, so the defence must be **process**:\n\n1. **Call-back verification** to the director on a known number (not one in the email) before any new payee or urgent payment.\n2. **Dual approval** for payments above a threshold, by a second person.\n3. **New-payee checks**: a cooling-off period or verification for first payments to a new account.\n4. **Training**: urgency plus secrecy is a classic fraud signal, and staff are explicitly permitted to delay.\n\nSeparately, the compromised mailbox needs incident response (reset, revoke sessions, check forwarding rules)."
+    },
+    {
+     "q": "A ransomware incident would cost an estimated 600,000 in downtime and recovery. Offline immutable backups cost 25,000 per year and are judged to cut the impact to 150,000. If such an incident is expected once every 5 years, compare annual expected losses with and without the backups.",
+     "hint": "Annual expected loss = impact x yearly rate.",
+     "solution": "Yearly rate = 1 / 5 = **0.2**.\n\n- Without: 600,000 x 0.2 = **120,000** a year.\n- With: 150,000 x 0.2 = 30,000, plus 25,000 cost = **55,000** a year.\n\nNet saving: 120,000 - 55,000 = **65,000** a year. The backups pay for themselves comfortably; the estimate ignores data-theft costs, which backups would not reduce."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is cryptojacking and how would you notice it?",
+     "a": "It is the unauthorised use of someone's computing power to mine cryptocurrency, through malware on endpoints or servers, scripts injected into websites, or stolen cloud credentials used to launch instances. The victim pays in power, slowdowns and, in the cloud, large bills. I would notice it through sustained unexplained CPU or GPU load, unknown processes or containers, connections to mining pools, and cloud budget or quota alerts. Budget alarms are the cheapest early warning in the cloud, often catching it within hours rather than at month-end."
+    },
+    {
+     "level": "intermediate",
+     "q": "Should a company pay a ransomware demand? How would you advise leadership?",
+     "a": "My default advice is not to plan on paying, and to build so we never need to: tested offline backups, rehearsed recovery. If it happens, the decision belongs to leadership with legal counsel, and should weigh facts: paying does not guarantee a working decryptor, decryption is often slow, stolen data may still be published or sold, it marks us as a payer, and payments to sanctioned groups can be illegal. It may still be considered when lives or the business's survival are at stake and no recovery path exists. Either way, involve law enforcement and insurers early."
+    },
+    {
+     "level": "senior",
+     "q": "How would you design controls to stop business email compromise in a finance department?",
+     "a": "Assume a mailbox will be compromised, so rely on process plus detection. Process: any new payee or bank-detail change requires call-back on a number held in the vendor master file, with dual approval and a short cooling-off for first payments; large or urgent payments need a second approver regardless of who asks. Technical: enforce DMARC and flag look-alike and external senders, require phishing-resistant MFA on finance mailboxes, alert on new forwarding rules and unusual logins. People: brief finance staff that urgency and secrecy are red flags and that delaying is always allowed. Bank-side payee name checks add another layer."
+    }
+   ],
+   "remember": [
+    "Ransomware encrypts and often steals first; backups fix only the encryption.",
+    "Cryptojacking steals computing; budget and CPU alarms catch it early.",
+    "Fraud is beaten by process: verify payment changes through a known number.",
+    "Paying a ransom guarantees nothing and funds the next attack.",
+    "Ask what makes each threat profitable, then remove that."
+   ]
+  },
+  "botnets": {
+   "first_principles": "One compromised computer is worth little to a criminal. Ten thousand, acting together, can knock a bank offline, send millions of spam emails a day, try stolen passwords from thousands of different addresses, or mine cryptocurrency at scale. As always-on broadband and cheap internet-connected devices spread, many with default passwords and no updates, attackers began collecting machines into **botnets**: networks of infected devices controlled remotely by a **bot herder** through **command and control** (C2). Botnets give attackers scale and camouflage, because traffic comes from ordinary homes and offices. Defending against them means stopping recruitment (patching, no default passwords), spotting the C2 conversation, and absorbing attacks like distributed denial of service. The cost falls partly on device owners who rarely notice they are part of one.",
+   "intuition": "Imagine a radio-controlled army. Each soldier lives an ordinary life in someone's house and occasionally tunes into a secret frequency to ask, \"any orders?\" Most days there are none. Then one message arrives and ten thousand soldiers march on the same target at once. You cannot easily stop the march, because every soldier looks like a normal citizen. But you can notice the radio habit: a device that checks in with the same distant station every few minutes, day and night, is behaving like a soldier, not a citizen.",
+   "steps": [
+    "**Infection.** Devices are recruited through software flaws, default or weak passwords (especially on cameras, routers and other IoT devices), malicious downloads and phishing. Some botnets spread like worms, each new bot scanning for more victims, so a population can grow by thousands within hours.",
+    "**Check-in and command and control.** The bot contacts its C2 to register and fetch orders. Centralised C2 uses fixed servers or domains, simple but easy to take down. To survive takedowns, herders use **domain generation algorithms** (DGA: each day the bots compute a list of domain names, and the herder registers just one), peer-to-peer meshes, or hide C2 inside ordinary web, DNS or chat traffic.",
+    "**What botnets do.** **Distributed denial of service** (DDoS): many bots flood a target; 50,000 bots each sending 2 megabits per second produce 100 gigabits per second. **Spam and phishing** from many addresses. **Credential stuffing** spread across many addresses to avoid rate limits. **Click fraud**, **cryptomining**, and **proxying** criminal traffic through home connections.",
+    "**Signs on your network.** **Beaconing**: a host connecting to the same unusual destination at regular intervals. Many DNS lookups for random-looking domain names that fail (a DGA hunting for its live domain). Unexpected outbound traffic on odd ports, or spikes of outbound traffic during an attack. Devices that should be quiet, such as printers or cameras, talking to the internet.",
+    "**Defences.** Change default passwords and patch firmware; put IoT devices on a separate network segment; block outbound traffic that is not needed (egress filtering); monitor and filter DNS; use network analytics to spot beaconing; and, for services that might be targeted, use upstream DDoS mitigation with rate limiting and traffic scrubbing.",
+    "**Takedowns are collective.** Law enforcement, researchers and registrars sometimes **sinkhole** C2 domains, redirecting them to servers that log infected machines instead of giving orders. Reverse-engineering a DGA lets defenders predict and register future domains first. Your part is to keep your devices out of botnets and help clean up when notified."
+   ],
+   "examples": [
+    {
+     "title": "Why a camera became a bot",
+     "level": "basic",
+     "problem": "A small office's security camera is reported by its internet provider as part of a botnet. It was installed three years ago, never updated, with its web interface reachable from the internet and its factory password unchanged. Explain how it was recruited and what to fix.",
+     "solution": "Recruitment path: internet-wide scanners look for exposed camera web interfaces and try known factory passwords. This camera accepted the default login, so malware was installed in seconds, without anyone targeting the office. It then joined the C2 network and waited for orders.\n\nFixes:\n\n1. Reset the camera to clear the malware, then update its firmware.\n2. Set a unique strong password.\n3. Remove internet exposure; view it through a VPN or the vendor's secured relay if needed.\n4. Place cameras and other IoT devices on a separate network segment with outbound access limited to what they need.\n5. Replace devices that no longer receive security updates."
+    },
+    {
+     "title": "Beaconing despite jitter",
+     "level": "exam",
+     "problem": "Two hosts make repeated outbound connections. Host A's gaps between connections are 58, 61, 59, 62, 60, 60 seconds. Host B's are 12, 340, 45, 900, 5, 220 seconds. Malware often adds small random **jitter** so the gaps are not identical. Which host looks like a beacon? Use the coefficient of variation (standard deviation divided by mean).",
+     "solution": "An exact-equality check fails on host A because jitter makes the gaps differ, so measure how *tightly* they cluster.\n\nHost A: mean = (58+61+59+62+60+60)/6 = 360/6 = **60**. Population standard deviation = 1.29. Coefficient of variation = 1.29 / 60 = **0.022**.\n\nHost B: mean = 1,522/6 = 253.7. Standard deviation = 313.6. Coefficient = **1.24**.\n\nA small coefficient (here under 0.1) means very regular timing: **host A** is beaconing roughly every minute. Host B looks like a human browsing. Next steps: identify the destination, check its reputation and the process making the calls.",
+     "code": {
+      "lang": "python",
+      "src": "import statistics\n\nhosts = {\"A\": [58, 61, 59, 62, 60, 60], \"B\": [12, 340, 45, 900, 5, 220]}\nfor name, gaps in hosts.items():\n    mean = statistics.mean(gaps)\n    sd = statistics.pstdev(gaps)\n    cv = sd / mean\n    print(f\"host {name}: mean {mean:.1f}s sd {sd:.2f}s cv {cv:.3f} beacon={cv < 0.1}\")\n",
+      "output": "host A: mean 60.0s sd 1.29s cv 0.022 beacon=True\nhost B: mean 253.7s sd 313.61s cv 1.236 beacon=False"
+     }
+    },
+    {
+     "title": "A domain generation algorithm, seen from both sides",
+     "level": "tricky",
+     "problem": "A bot computes three candidate C2 domains each day from the date. The herder registers only one of them. Why does blocking yesterday's live domain not help today, and how do defenders turn the algorithm against the herder?",
+     "solution": "Each day the list changes, so a blocked domain is simply abandoned and tomorrow's name is new. Blocking individual domains is always one day behind.\n\nBut the algorithm is deterministic: the same date always gives the same names. Once analysts extract it from a captured bot, they can:\n\n1. **Predict** future domains and pre-register or **sinkhole** them, so bots that connect reveal themselves and receive no orders.\n2. **Block** the whole future list in DNS filters in advance.\n3. **Detect** infected hosts by their many failed lookups of random-looking names.\n\nThe program generates the candidates for two dates; a defender running the same code knows tomorrow's names today. Real DGAs generate hundreds or thousands of names per day to make pre-registration costly.",
+     "code": {
+      "lang": "python",
+      "src": "import hashlib\n\ndef candidates(date, n=3):\n    out = []\n    for i in range(n):\n        digest = hashlib.md5(f\"{date}:{i}\".encode()).hexdigest()\n        name = \"\".join(chr(ord(\"a\") + int(ch, 16) % 26) for ch in digest[:10])\n        out.append(name + \".example\")\n    return out\n\nfor day in [\"2026-12-14\", \"2026-12-15\"]:\n    print(day, candidates(day))\n",
+      "output": "2026-12-14 ['oeeohkmfbn.example', 'fbinphilmp.example', 'eapmhfefdm.example']\n2026-12-15 ['ehjkpaagoj.example', 'ciiiencmem.example', 'mkoiekkolf.example']"
+     }
+    }
+   ],
+   "exam_angle": "Expect definitions (botnet, bot herder, command and control, zombie) and \"which observation suggests a bot?\" questions, where the answer is regular outbound connections to an unknown address, not inbound scans. A common trap offers blocking one C2 address as a fix; bots switch to backups or generated domains. Another asks why IoT devices are favoured: default passwords, rare updates, always online. DDoS arithmetic may appear: bots times bandwidth per bot. Know the C2 styles (central server, DGA, peer-to-peer, hidden in normal protocols) and defences (default-password changes, patching, segmentation, egress filtering, DNS monitoring, upstream DDoS mitigation). The one fact to have ready: **bots reveal themselves by what they send out, so watch outbound traffic**.",
+   "practice": [
+    {
+     "q": "Define bot, bot herder and command and control in one line each.",
+     "hint": "Puppet, puppeteer, strings.",
+     "solution": "- **Bot** (zombie): a compromised device that follows remote orders.\n- **Bot herder**: the attacker who controls the botnet.\n- **Command and control (C2)**: the channel and infrastructure through which bots receive orders and report back."
+    },
+    {
+     "q": "A botnet of 30,000 devices each sends 3 megabits per second at a target. What is the attack's total bandwidth in gigabits per second? Would a site with a 10 gigabit per second connection survive without help?",
+     "hint": "Multiply, then convert 1,000 megabits to 1 gigabit.",
+     "solution": "30,000 x 3 = 90,000 megabits per second = **90 gigabits per second**. That is nine times the site's 10 gigabit connection, so the link is saturated regardless of server capacity. The site needs **upstream** mitigation (its provider or a scrubbing service) that absorbs traffic before it reaches the link; local firewalls cannot help because the pipe itself is full."
+    },
+    {
+     "q": "Which network controls would stop an infected camera from being useful to a herder, even before the infection is found?",
+     "hint": "Think about what the bot needs to do.",
+     "solution": "The bot needs to reach its C2 and send attack traffic. Controls:\n\n1. **Egress filtering**: cameras may talk only to the recording server (and, if required, the vendor's update service); everything else outbound is blocked, so check-in fails.\n2. **DNS filtering**: cameras may resolve only approved names; DGA lookups fail and raise alerts.\n3. **Segmentation**: the camera network cannot reach office machines, so the bot cannot spread inside.\n4. **Rate limits** on the segment cap attack traffic.\n\nA bot that cannot phone home receives no orders."
+    },
+    {
+     "q": "Your DNS logs show one laptop issuing 400 failed lookups an hour for names like `qkzjrwmtpa.example`. Interpret this and outline the investigation.",
+     "hint": "Random-looking names that mostly fail.",
+     "solution": "Many failed lookups for random-looking names are the signature of a **domain generation algorithm**: the malware tries generated names until one resolves to its live C2.\n\nInvestigation:\n\n1. **Isolate** the laptop from the network (keep it powered for evidence).\n2. Check whether **any** lookup succeeded and what address it returned; search other hosts' logs for the same names or address to find other infections.\n3. Identify the **process** making the lookups, collect the sample, and determine how it arrived.\n4. Block the resolved C2 address and the predicted domain pattern in DNS filtering.\n5. Rebuild the laptop, reset the user's credentials, and close the entry route."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is a botnet and what are botnets used for?",
+     "a": "A botnet is a network of compromised devices, such as PCs, servers, routers and cameras, controlled remotely by an attacker through command and control. The owners usually do not know. Botnets give scale and many source addresses, so they are used for distributed denial of service, spam and phishing, credential stuffing spread across many addresses, click fraud, cryptomining and proxying criminal traffic. IoT devices are popular recruits because they often keep default passwords and rarely get updates. Defences start with changing defaults, patching and segmenting those devices."
+    },
+    {
+     "level": "intermediate",
+     "q": "How would you detect command-and-control traffic in a corporate network?",
+     "a": "Focus on outbound behaviour. Look for beaconing: regular connection intervals to the same destination, even with jitter, measured statistically. Watch DNS for high volumes of failed lookups of random-looking names, newly registered or rare domains, and unusually long or frequent queries that might tunnel data. Compare traffic against threat-intelligence lists, flag unusual ports and protocols, and check TLS metadata such as rare client fingerprints. Endpoint telemetry then ties the connection to a process. The caveat is that C2 hidden inside popular cloud services looks legitimate, so correlation with endpoint data matters."
+    },
+    {
+     "level": "senior",
+     "q": "Our public service is likely to be hit by a large botnet DDoS. How do you prepare?",
+     "a": "Assume the attack will exceed our own bandwidth, so mitigation must be upstream: an always-on or on-demand scrubbing provider or content delivery network in front of the service, and arrangements with our internet providers. Reduce what is exposed: origin servers reachable only from the mitigation provider. Add application-layer protections: caching, rate limits, bot challenges for expensive endpoints, autoscaling with cost caps. Write a runbook with contacts, decision thresholds and communications, and test it. Watch for DDoS used as a distraction during another intrusion. The trade-off is ongoing cost against outage impact, which a business impact estimate decides."
+    }
+   ],
+   "remember": [
+    "A botnet is many compromised devices obeying one herder through command and control.",
+    "IoT devices with default passwords are the easiest recruits.",
+    "Bots show themselves by outbound beaconing and odd DNS, not inbound noise.",
+    "Blocking one C2 server rarely helps; bots move, so watch behaviour.",
+    "Large DDoS must be absorbed upstream; your own link is too small."
+   ]
+  },
+  "social-engineering": {
+   "first_principles": "Technical defences improved steadily: patched software, firewalls, encryption. People did not get patched. An attacker who can persuade an employee to type a password into a fake page, read out a one-time code, or hold a door open bypasses every technical layer at once, often in minutes. **Social engineering** is manipulation of people into giving access, information or money. It works because human decision-making relies on shortcuts that are useful in daily life: we trust authority, act fast under urgency, help colleagues, and follow curiosity. Attackers exploit exactly those shortcuts. Defending costs training time, process friction (verification steps, door rules) and a culture where questioning a request is normal, even when it comes from a senior person.",
+   "intuition": "Think of a con artist's toolkit as a set of buttons on a person: **authority** (\"this is the director\"), **urgency** (\"in the next ten minutes\"), **fear** (\"your account will be closed\"), **helpfulness** (\"I'm stuck, can you help?\"), **curiosity** (\"salary review attached\") and **familiarity** (\"as we discussed\"). The attacker builds a story (a pretext) and presses two or three buttons at once, so the target acts before thinking. The defence is a pause and a second channel: whenever a request presses those buttons, slow down and check it through a route the attacker does not control.",
+   "steps": [
+    "**Understand the levers.** Social engineering uses predictable triggers: authority, urgency, scarcity, fear, helpfulness, curiosity, reciprocity (returning a favour) and social proof (\"everyone else has done it\"). A message pressing several at once, especially urgency plus secrecy plus authority, is the strongest warning sign there is.",
+    "**Know the electronic forms.** **Phishing**: mass fake messages imitating trusted senders to harvest logins or deliver malware. **Spear phishing**: tailored to one person using real details. **Whaling**: aimed at executives. **Smishing**: by text message. **Quishing**: a QR code leading to a fake page. Many lead to credential-harvesting pages that relay logins in real time, defeating one-time codes.",
+    "**Know the voice and in-person forms.** **Vishing**: phone calls, often posing as IT support or a bank, sometimes with spoofed caller ID or synthetic voices. **Pretexting**: an invented scenario (auditor, new contractor) that justifies the request. **Baiting**: tempting items such as a labelled USB stick. **Tailgating** (piggybacking): following someone through a secured door. **Quid pro quo**: offering help in exchange for access.",
+    "**Read the clues in a message.** Check the real sender address, not the display name; hover to see a link's true destination, then read its **registered domain** from right to left; look for unexpected attachments, requests for credentials or codes, changed payment details, unusual tone, and pressure to bypass normal process.",
+    "**Build process defences.** Verify requests through a channel you already trust (a known phone number, the official app). Never share passwords or one-time codes; real support never needs them. Use phishing-resistant MFA (hardware keys, passkeys), which will not work on a look-alike domain. Keep badge rules and challenge strangers politely. Provide a one-click way to report suspicious messages, and thank reporters.",
+    "**Design for the click that will happen.** Even trained people sometimes fall for a good lure. Limit what one compromised account can do (least privilege), alert on unusual logins and mailbox rules, and make reporting fast and blame-free so a mistake is contained in minutes rather than discovered in months."
+   ],
+   "examples": [
+    {
+     "title": "Name the technique",
+     "level": "basic",
+     "problem": "Identify each technique:\n\n1. A text says a parcel is held and links to a payment page.\n2. A caller claiming to be from the IT helpdesk asks for the code just sent to your phone.\n3. A man carrying boxes asks you to hold the secured door.\n4. USB sticks marked \"Bonus list 2026\" are left in the car park.\n5. An email to the finance director mentions her real conference trip and asks her to approve an attached invoice.",
+     "solution": "1. **Smishing**. 2. **Vishing** (with a pretext). 3. **Tailgating**. 4. **Baiting**. 5. **Spear phishing**, and because the target is a senior executive, **whaling**.\n\nEach uses levers: urgency (1), authority and helpfulness (2), helpfulness (3), curiosity (4), familiarity and authority (5)."
+    },
+    {
+     "title": "Read the real destination of a link",
+     "level": "exam",
+     "problem": "A message says \"Reset your password at examplebank.com\" but the links point to: (a) `https://login.examplebank.com/reset`, (b) `https://login.examplebank.com.secure-reset.example/reset`, (c) `https://examp1ebank.com/reset`. Which are safe?",
+     "solution": "Read the **hostname**, then its registered domain, from the right. The registered domain is the label just before the public suffix (such as `.com` or `.co.uk`), together with that suffix: the organisation that controls everything to its left.\n\n- (a) Hostname `login.examplebank.com`: ends in `examplebank.com`, so it belongs to the bank. **Safe**.\n- (b) Hostname ends in `secure-reset.example`. Everything to the left, including the words \"examplebank.com\", is a subdomain the attacker chose. **Not safe**.\n- (c) `examp1ebank.com` uses the digit 1 instead of the letter l: a **look-alike domain**. **Not safe**.\n\nThe program applies the right-to-left rule. Real checkers also use the public list of domain suffixes (for endings like `.co.uk`).",
+     "code": {
+      "lang": "python",
+      "src": "from urllib.parse import urlparse\n\nTRUSTED = \"examplebank.com\"\nlinks = [\n    \"https://login.examplebank.com/reset\",\n    \"https://login.examplebank.com.secure-reset.example/reset\",\n    \"https://examp1ebank.com/reset\",\n]\nfor url in links:\n    host = urlparse(url).hostname\n    ok = host == TRUSTED or host.endswith(\".\" + TRUSTED)\n    print(f\"{host:45} {'safe' if ok else 'NOT the bank'}\")\n",
+      "output": "login.examplebank.com                         safe\nlogin.examplebank.com.secure-reset.example    NOT the bank\nexamp1ebank.com                               NOT the bank"
+     }
+    },
+    {
+     "title": "The help desk that reset the wrong person",
+     "level": "tricky",
+     "problem": "An attacker phones a company's help desk, claims to be a sales manager locked out before an important client meeting, and gives the manager's name, employee number and manager's name (all found on social media and an old leaked spreadsheet). The agent resets the password and MFA enrolment. Which levers were used, why did the verification fail, and what process fixes it?",
+     "solution": "**Levers**: authority (a manager), urgency (client meeting), helpfulness (the agent wants to unblock a colleague), and a pretext supported by real details.\n\n**Why verification failed**: it relied on **knowledge factors that are not secret**: names and employee numbers appear in public profiles and leaks. Anyone can know them.\n\n**Fixes**:\n\n1. Verify identity through something the attacker lacks: call back on the number in the HR directory, a video call with ID, or approval from the person's line manager through a separate channel.\n2. Never reset MFA and password in the same call; MFA resets require stronger proof and a waiting period, with notification to the account owner on all registered channels.\n3. Give agents explicit permission to refuse urgent requests and a script for doing so.\n4. Alert on logins right after help-desk resets.\n\nThis pattern, help-desk social engineering, has been behind several large breaches."
+    }
+   ],
+   "exam_angle": "Expect technique-matching: phishing (email), spear phishing (targeted), whaling (executives), vishing (voice), smishing (text), pretexting (invented story), baiting (tempting media), tailgating (following through a door). Scenario questions ask for the correct response: refuse, verify through a known channel, and report. The trap answer often \"verifies\" by replying to the same email or calling the number in the message, which the attacker controls. Another trap trusts the display name. Questions also test which MFA resists phishing: hardware keys and passkeys, not codes that users can read out. Know the psychological levers and that tailgating is stopped by mantraps and staff culture. The one fact to have ready: **verify through a channel you already trust, never the one the request came from**.",
+   "practice": [
+    {
+     "q": "Distinguish pretexting from phishing.",
+     "hint": "Story versus channel.",
+     "solution": "**Pretexting** is building a believable invented scenario (a role and a reason) to justify a request, for example posing as an auditor who needs a staff list. **Phishing** is a delivery method: fraudulent messages imitating a trusted sender. They often combine: a phishing email usually carries a pretext. Pretexting also happens by phone or in person."
+    },
+    {
+     "q": "List five warning signs in an email that claims to be from your own IT department.",
+     "hint": "Sender, link, request, tone, process.",
+     "solution": "Any five of:\n\n1. The real sender address is external or a look-alike domain, despite an internal display name.\n2. Links whose true destination differs from the text, or whose registered domain is not your company's.\n3. A request for your password, a one-time code, or to \"verify\" your account.\n4. Urgency or threats (\"account deleted in 2 hours\").\n5. Requests to bypass normal process or keep it secret.\n6. Unexpected attachments, especially archives or documents asking to enable content.\n7. Generic greeting, unusual wording or formatting compared with real IT notices."
+    },
+    {
+     "q": "Which of these MFA methods resists a real-time phishing page that relays your login to the real site: SMS code, authenticator-app code, push approval, hardware security key? Explain.",
+     "hint": "Which one checks the website's identity itself?",
+     "solution": "Only the **hardware security key** (and passkeys built on the same standard) resists it. These methods cryptographically bind the login to the real website's domain; on a look-alike domain the key will not produce a valid response.\n\nSMS and app codes can be typed into the fake page and relayed within their validity window. Push approvals can be relayed too, and attackers also use \"push fatigue\" (sending many prompts until the user approves). They are still far better than passwords alone, but not phishing-resistant."
+    },
+    {
+     "q": "Design a 90-day plan to reduce social-engineering risk in a 300-person company, with how you would measure progress.",
+     "hint": "Controls, training, simulation, reporting, metrics.",
+     "solution": "**Days 1-30**: add an external-sender banner and look-alike domain alerts; enforce MFA, starting phishing-resistant keys for admins and finance; deploy a one-click report button; write a call-back rule for payment changes and help-desk resets.\n\n**Days 31-60**: short role-based training (finance on invoice fraud, help desk on identity verification, executives on whaling); first baseline phishing simulation; brief door-security reminder and challenge script.\n\n**Days 61-90**: second simulation with a harder lure; review reports and help-desk logs; fix process gaps found.\n\n**Measures**: report rate (rising), click and credential-entry rate (falling), time from first report to message removal (falling), MFA coverage percentage, help-desk resets passing the new verification. Never shame individuals; trend the numbers by team."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is social engineering, and how do you defend against it?",
+     "a": "It is manipulating people into giving access, information or money, through phishing, phone calls, pretexts, baiting or tailgating. It works by pressing psychological levers such as authority, urgency, fear and helpfulness. Defences are layered: training so people recognise the levers, a rule to verify unusual requests through a known channel, never sharing passwords or codes, phishing-resistant MFA, door and visitor rules, and easy blame-free reporting. Because some people will still be fooled, I also limit damage with least privilege and alerting on unusual logins."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why are one-time codes not enough against modern phishing, and what is?",
+     "a": "Because real-time phishing kits sit between the user and the real site: the victim types password and code into the fake page, the kit relays both instantly and captures the session cookie, so the attacker is logged in. SMS, app codes and push approvals can all be relayed, and push can be abused through prompt bombing. Phishing-resistant authentication, such as FIDO2 hardware keys or passkeys, binds the cryptographic response to the genuine domain, so a look-alike site gets nothing usable. Codes still stop credential stuffing; they just do not stop live relays."
+    },
+    {
+     "level": "senior",
+     "q": "How would you harden the help desk against impersonation attacks targeting password and MFA resets?",
+     "a": "Treat resets as a high-risk transaction. Remove weak verification such as names, employee numbers or birth dates. Require stronger proof: self-service reset with an existing strong factor, or a call-back to a directory number, video with ID, or manager approval through a separate channel. Never reset password and MFA together; add delays and notify all registered channels for MFA changes. Give agents authority and a script to refuse pressure. Log and alert on resets for privileged users and logins shortly after any reset. Periodically test with authorised vishing exercises. The trade-off is slower support, which I would accept for privileged and finance accounts first."
+    }
+   ],
+   "remember": [
+    "Social engineering presses levers: authority, urgency, fear, helpfulness, curiosity.",
+    "Verify through a channel you already trust, never the one in the request.",
+    "Read a link's registered domain from the right; display names are easy to fake.",
+    "Only phishing-resistant MFA (hardware keys, passkeys) beats real-time relay pages.",
+    "Make reporting fast and blame-free; someone will eventually click."
+   ]
+  }
+ }
+}

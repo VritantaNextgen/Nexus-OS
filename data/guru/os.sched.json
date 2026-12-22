@@ -1,0 +1,1224 @@
+{
+ "skill": "os.sched",
+ "topics": {
+  "types-of-os": {
+   "first_principles": "The first computers ran one program at a time while operators loaded tapes and cards, and the expensive processor sat idle between jobs. **Batch systems** fixed that by queuing jobs so the machine never waited for a human. Then people wanted to interact with programs, and waiting hours for a printout was unacceptable, so **time-sharing** switched the CPU rapidly among users. Machines that controlled physical processes needed answers by a deadline, giving **real-time** systems; networks gave **distributed** systems; cheap chips inside devices gave **embedded** systems.\n\nEach type exists because something different was scarce or precious: machine time, human attention, a deadline, reliability across machines, or battery and memory. The scheduler is where that priority becomes code. The cost is that no single design is best at all of them.",
+   "intuition": "Ask one question of any system: **whose time is precious?**\n\n- Batch: the **machine's** time, so keep the CPU busy and finish many jobs.\n- Time-sharing: the **person's** time, so respond within a fraction of a second.\n- Real-time: the **physical world's** time, so finish before the deadline every time.\n- Distributed: the **service's** availability, so keep working when one machine fails.\n- Embedded: the **device's** budget of power and memory, so stay small and predictable.\n\nThe answer predicts the scheduler: throughput-oriented queues, short time slices, deadline-driven priorities, load balancing across machines, or a tiny fixed-priority kernel.",
+   "steps": [
+    "**Batch and multiprogramming.** A batch system runs queued jobs without interaction and measures success by **throughput** and **turnaround**. **Multiprogramming** keeps several jobs in memory so that when one waits for I/O another uses the CPU. It switches only when a job blocks or ends, which is efficient but gives no response-time promise.",
+    "**Time-sharing adds the timer.** A time-sharing system interrupts the running job when its time slice ends, so every user gets the CPU within a short, bounded delay. The price is context-switch overhead and worse turnaround for long jobs. Desktop, phone and server kernels are time-sharing systems.",
+    "**Real-time means bounded, not fast.** A **hard** real-time system treats a missed deadline as failure (airbag, flight control); a **soft** one tolerates occasional misses with degraded quality (video, audio). The key quantity is the **worst-case** response time, so designers avoid anything unbounded: unpredictable caches, page faults, long non-preemptible sections.",
+    "**Distributed systems span machines.** Several computers cooperate over a network and appear as one service. They must handle partial failure (one node dies while others continue), message delays and consistent shared state. Scheduling becomes placement: which machine runs which work.",
+    "**Embedded systems live inside devices.** A router, a thermostat or an engine controller runs a fixed job with little memory and power, often with real-time needs, on a small real-time kernel or with no OS at all. Simplicity and predictability matter more than features.",
+    "**Classify by the dominant goal.** Real machines mix types: a phone runs time-shared apps and a real-time radio stack; a cluster runs batch jobs across a distributed system. In an exam or a design review, name the metric that must not fail, and the type follows."
+   ],
+   "examples": [
+    {
+     "title": "Classifying systems by the metric that matters",
+     "level": "basic",
+     "problem": "Classify each system and name its primary metric: (a) an overnight payroll run; (b) a developer's laptop shell; (c) a pacemaker; (d) video playback on a phone; (e) a database replicated across three data centres; (f) a smart thermostat.",
+     "solution": "| System | Type | Primary metric |\n|---|---|---|\n| (a) payroll run | batch | throughput, turnaround of the whole run |\n| (b) laptop shell | time-sharing | response time |\n| (c) pacemaker | hard real-time (and embedded) | every deadline met |\n| (d) video playback | soft real-time | most frames on time |\n| (e) replicated database | distributed | availability and consistency despite failures |\n| (f) thermostat | embedded | small, reliable, low power |\n\nNote (c): it is both embedded and hard real-time. Types are not exclusive; the label that matters is the one describing the failure you cannot accept."
+    },
+    {
+     "title": "Why multiprogramming raises CPU utilisation",
+     "level": "exam",
+     "problem": "Each job spends 80% of its time waiting for I/O. Assuming the waits are independent, the CPU is idle only when every job is waiting, so utilisation ≈ 1 − pⁿ with p = 0.8. Compute it for n = 1, 2, 4 and 10 jobs in memory.",
+     "solution": "With one job the CPU is busy only 20% of the time. With n jobs, the probability that all n are waiting at once is 0.8ⁿ:\n\n| n | 0.8ⁿ | utilisation 1 − 0.8ⁿ |\n|---|---|---|\n| 1 | 0.8 | 20% |\n| 2 | 0.64 | 36% |\n| 4 | 0.4096 | 59.04% |\n| 10 | 0.1074 | 89.26% |\n\nThis is why batch systems moved to multiprogramming. The model is idealised: waits are not really independent (jobs may wait for the same disk), and more jobs need more memory. But the shape is right: diminishing returns, since each extra job fills less idle time than the one before.",
+     "code": {
+      "lang": "python",
+      "src": "p = 0.8\nfor n in (1, 2, 4, 10):\n    print(n, f\"{100 * (1 - p ** n):.2f}%\")\n",
+      "output": "1 20.00%\n2 36.00%\n4 59.04%\n10 89.26%"
+     }
+    },
+    {
+     "title": "Fast on average is not real-time",
+     "level": "tricky",
+     "problem": "A control task has a 10 ms deadline. System X's measured response times (ms) are mostly about 1 ms but occasionally 50 ms; system Y always responds in 4 to 6 ms. Compute each system's mean and worst case from the samples, and say which can serve as a hard real-time platform.",
+     "solution": "From the samples in the program: X has a mean of **5.9 ms** but a worst case of **50 ms**; Y has a mean of **5.0 ms** and a worst case of **6 ms**.\n\nBy the mean, both look fine, and X even had faster typical responses (1 ms). But a hard deadline is a statement about **every** activation: X misses the 10 ms deadline whenever its 50 ms outlier happens, so it fails as a hard real-time platform. Y is slower typically yet **always** meets the deadline. Real-time is about a proven upper bound (worst-case response time), not speed. And measured samples are only evidence; certification needs an analysis that bounds the worst case, because the rarest outlier might not appear in a test run.",
+     "code": {
+      "lang": "python",
+      "src": "x = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 50, 50]\ny = [4, 5, 6, 5, 4, 6, 5, 5, 4, 6, 5, 5, 4, 6, 5, 5, 4, 6, 5, 5]\ndeadline = 10\nfor name, s in ((\"X\", x), (\"Y\", y)):\n    print(name, \"mean\", sum(s) / len(s), \"worst\", max(s), \"misses\", sum(v > deadline for v in s))\n",
+      "output": "X mean 5.9 worst 50 misses 2\nY mean 5.0 worst 6 misses 0"
+     }
+    }
+   ],
+   "exam_angle": "Questions ask you to match a scenario to a system type, distinguish multiprogramming (switch on I/O wait) from time-sharing (switch on timer) and from multiprocessing (several CPUs), and distinguish hard from soft real-time. Some ask which scheduling idea suits each type, or compute utilisation under multiprogramming with the 1 − pⁿ model.\n\nThe traps: equating real-time with fast; calling a multicore machine a distributed system (distributed means separate computers linked by a network); and thinking a desktop is real-time because it feels responsive. Have ready the \"whose time is precious\" question and the phrase \"worst case, not average\" for real-time.",
+   "practice": [
+    {
+     "q": "Classify: (a) a flight-control computer; (b) a storage service replicated across regions; (c) a queue of nightly report jobs.",
+     "hint": "Name the failure that cannot be tolerated.",
+     "solution": "(a) **Hard real-time** (also embedded): a late control output is a failure. (b) **Distributed**: the goal is availability and consistency across machines. (c) **Batch**: throughput and finishing the queue by morning."
+    },
+    {
+     "q": "Jobs wait for I/O 50% of the time. Estimate CPU utilisation with 3 jobs in memory.",
+     "hint": "1 − pⁿ.",
+     "solution": "1 − 0.5³ = 1 − 0.125 = **0.875**, so about 87.5%, compared with 50% for one job."
+    },
+    {
+     "q": "Explain the difference between multiprogramming and time-sharing using a long numerical computation and an interactive editor running together.",
+     "hint": "What makes the computation give up the CPU?",
+     "solution": "Under **pure multiprogramming**, the computation keeps the CPU until it blocks or ends; if it never does I/O, the editor waits until it finishes, possibly minutes, even though the CPU is fully used. Under **time-sharing**, a timer interrupt ends the computation's slice every few milliseconds, so the editor runs soon after each keystroke. Same utilisation, very different response time; the timer is the difference."
+    },
+    {
+     "q": "A video player must show 30 frames per second, and 2% of frames finish decoding after their display deadline. How many frames per second are dropped on average, and why is this soft rather than hard real-time?",
+     "hint": "Each frame has a deadline of 1/30 s.",
+     "solution": "30 × 0.02 = **0.6 frames per second**, about one dropped frame every 1.7 seconds. A late frame is skipped and the stream continues, so the system degrades gracefully: that is **soft** real-time. In a hard real-time system, a single miss would count as a failure of the whole system."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between a hard and a soft real-time system?",
+     "a": "In a hard real-time system a missed deadline is a failure of the system, so every deadline must be provably met: airbag deployment, flight control, industrial safety interlocks. In a soft real-time system misses reduce quality but are tolerated, such as a dropped video frame or an audio glitch. Hard systems are designed around worst-case execution times and analysed before deployment; soft systems are tuned on typical behaviour and percentiles. Neither is about raw speed: a slow but bounded system can be hard real-time, while a fast one with rare long stalls cannot."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why can't a general-purpose desktop kernel simply be used for a hard real-time controller?",
+     "a": "Because its worst-case latency is not bounded tightly enough. A general-purpose kernel optimises throughput and average responsiveness: it has sections that run with preemption or interrupts disabled, it can take page faults, it does deferred work in ways that delay a waiting task, and caches and frequency scaling add variability. A controller needs a provable bound on the time from an event to its handling. Fully preemptible kernel variants and careful configuration (locked memory, isolated cores, real-time policies) narrow the gap and suit many soft or firm uses, but certified hard systems usually use a dedicated real-time kernel."
+    },
+    {
+     "level": "senior",
+     "q": "How does the dominant goal of a machine, throughput, latency or deadlines, change how you configure scheduling on it?",
+     "a": "For throughput, such as batch analytics nodes, I want few context switches and warm caches: longer time slices, fewer runnable threads than cores times a small factor, and batch-oriented policies. For latency-sensitive services, I keep run queues short, reserve headroom, pin critical threads and steer interrupts away from them, and isolate noisy neighbours with group shares. For deadline work, I use real-time or deadline policies for the few critical threads, lock memory, isolate cores, and verify worst cases. Mixing all three on one host is where problems arise, so I separate them by cores or machines."
+    }
+   ],
+   "remember": [
+    "Ask whose time is precious: machine, person, deadline, service or device.",
+    "Multiprogramming switches on I/O waits; time-sharing adds a timer for response.",
+    "Real-time means bounded worst case, not fast average.",
+    "Hard real-time: a miss is a failure; soft: a miss lowers quality.",
+    "Distributed means separate machines over a network, not a multicore box."
+   ]
+  },
+  "scheduling-goals-metrics": {
+   "first_principles": "Whenever more processes are ready than there are CPUs, something must choose who runs. The choice is invisible when it is good and painful when it is bad: a frozen cursor, a batch run that misses the morning, a job that never finishes. Without agreed measures, \"this scheduler is better\" is an opinion.\n\nScheduling theory therefore defines precise **metrics**: per job, turnaround, waiting and response time; for the system, throughput and utilisation. With them, algorithms can be compared by arithmetic on a Gantt chart. The cost is that the metrics pull against each other. Lowering the average favours short jobs and can starve long ones; shortening response needs frequent switches that waste CPU. Choosing a scheduler means choosing which metric to sacrifice.",
+   "intuition": "Draw one job's life on a timeline: it **arrives**, sits in the ready queue, **first runs** (response time ends here), may be preempted and wait again, and finally **completes** (turnaround ends here). Every moment between arrival and completion is either running or waiting, so for a job with a single CPU burst, **turnaround = burst + waiting**.\n\nZoom out to the whole system and two more numbers appear: how busy the CPU is (utilisation) and how many jobs finish per unit time (throughput). **Little's law** ties the views together: average jobs in the system = throughput × average turnaround.",
+   "steps": [
+    "**Know the workload's shape.** Processes alternate **CPU bursts** and I/O waits. **CPU-bound** jobs have long bursts; **I/O-bound** jobs have short bursts and long waits. Exercises usually model each job as one burst with a known length and arrival time.",
+    "**Per-job formulas.** Turnaround = completion − arrival. Waiting = turnaround − burst (time ready but not running). Response = first run − arrival. For a non-preemptive scheduler, response equals waiting because a job never waits after it starts.",
+    "**System formulas.** Utilisation = busy time ÷ elapsed time. Throughput = completed jobs ÷ elapsed time. Both depend on the window you measure, so include idle gaps and state the window. A CPU that is idle while jobs wait for I/O lowers utilisation even if every job is served promptly.",
+    "**Averages, tails and fairness.** Exercises ask for averages, but users feel the worst cases: a 99th-percentile response of 2 seconds ruins an interface whose average is 50 ms. **Fairness** asks that no job waits without bound, and it often costs a little average performance.",
+    "**Expect conflicts.** Shortest-job-first minimises average waiting but can starve long jobs. Short time slices improve response but add switch overhead. Maximising throughput favours long uninterrupted runs, which hurts response. Name the goal first; then pick the algorithm.",
+    "**Count the overhead.** A context switch costs s time units of pure overhead. With a slice of length q, at most q/(q + s) of the CPU does useful work: q = 10 ms and s = 1 ms give 90.9%; q = 1 ms gives only 50%.",
+    "**Use Little's law as a cross-check.** L = λ × W: the average number of jobs present equals the throughput times the average turnaround. If a system completes 200 requests per second with an average turnaround of 50 ms, about 10 requests are in progress at any moment."
+   ],
+   "examples": [
+    {
+     "title": "Computing every metric from one schedule",
+     "level": "basic",
+     "problem": "Under FCFS: P1 arrives at 0 with burst 4, P2 at 1 with burst 3, P3 at 2 with burst 1. Draw the Gantt chart and compute each job's turnaround, waiting and response time, the averages, and the throughput.",
+     "solution": "```text\n| P1 | P2  | P3 |\n0    4     7    8\n```\n\n| Job | Arrival | Burst | Start | Finish | Turnaround | Waiting | Response |\n|---|---|---|---|---|---|---|---|\n| P1 | 0 | 4 | 0 | 4 | 4 | 0 | 0 |\n| P2 | 1 | 3 | 4 | 7 | 6 | 3 | 3 |\n| P3 | 2 | 1 | 7 | 8 | 6 | 5 | 5 |\n\nAverage turnaround 16/3 ≈ **5.33**; average waiting 8/3 ≈ **2.67**; response equals waiting here (non-preemptive). Throughput: 3 jobs in 8 units = **0.375 jobs per unit**. Utilisation 8/8 = 100% (no idle gap).",
+     "code": {
+      "lang": "python",
+      "src": "jobs = [(\"P1\", 0, 4), (\"P2\", 1, 3), (\"P3\", 2, 1)]\nt, rows = 0, []\nfor name, arr, burst in jobs:\n    start = max(t, arr)\n    t = start + burst\n    rows.append((name, start, t, t - arr, t - arr - burst, start - arr))\nfor r in rows:\n    print(*r)\nn = len(rows)\nprint(\"avg turnaround\", round(sum(r[3] for r in rows) / n, 2), \"avg waiting\", round(sum(r[4] for r in rows) / n, 2))\nprint(\"throughput\", n / t)\n",
+      "output": "P1 0 4 4 0 0\nP2 4 7 6 3 3\nP3 7 8 6 5 5\navg turnaround 5.33 avg waiting 2.67\nthroughput 0.375"
+     }
+    },
+    {
+     "title": "How much CPU the switches eat",
+     "level": "exam",
+     "problem": "A context switch costs 0.5 ms. For time slices of 1, 2, 5, 10 and 50 ms, compute the share of CPU time doing useful work, and the longest a job can wait for its first turn when 10 jobs are ready.",
+     "solution": "Useful share = q/(q + s). Each of the other 9 jobs may run one full slice plus a switch before a given job's first turn, so the bound is 9(q + s).\n\n| q (ms) | useful share | first-turn bound, 10 jobs |\n|---|---|---|\n| 1 | 66.7% | 13.5 ms |\n| 2 | 80.0% | 22.5 ms |\n| 5 | 90.9% | 49.5 ms |\n| 10 | 95.2% | 94.5 ms |\n| 50 | 99.0% | 454.5 ms |\n\nThe two columns move in opposite directions: every gain in efficiency costs responsiveness. Somewhere around 5 to 10 ms both are acceptable for this switch cost, which is why real time slices sit in the millisecond range.",
+     "code": {
+      "lang": "python",
+      "src": "s, n = 0.5, 10\nfor q in (1, 2, 5, 10, 50):\n    print(q, f\"{100 * q / (q + s):.1f}%\", (n - 1) * (q + s))\n",
+      "output": "1 66.7% 13.5\n2 80.0% 22.5\n5 90.9% 49.5\n10 95.2% 94.5\n50 99.0% 454.5"
+     }
+    },
+    {
+     "title": "Little's law checked on a Gantt chart",
+     "level": "tricky",
+     "problem": "Using the schedule of the basic example, compute the time-average number of jobs present in the system over [0, 8], and check it against throughput × average turnaround.",
+     "solution": "A job is present from its arrival to its completion. Count jobs present in each unit interval:\n\n| interval | present | count |\n|---|---|---|\n| 0–1 | P1 | 1 |\n| 1–2 | P1, P2 | 2 |\n| 2–4 | P1, P2, P3 | 3 (two units) |\n| 4–7 | P2, P3 | 2 (three units) |\n| 7–8 | P3 | 1 |\n\nTotal job-time = 1 + 2 + 6 + 6 + 1 = 16, so the average number present is 16/8 = **2**.\n\nLittle's law: λ = 3/8 jobs per unit and W = 16/3, so λW = 2. ✓ The two agree exactly because the job-time area equals the sum of the turnarounds when every job arrives and leaves within the window. In practice Little's law holds for long-run averages of almost any stable system, which makes it a powerful sanity check on measured latency and concurrency.",
+     "code": {
+      "lang": "python",
+      "src": "from fractions import Fraction as F\nlife = {\"P1\": (0, 4), \"P2\": (1, 7), \"P3\": (2, 8)}\nT = 8\narea = sum(sum(1 for (a, f) in life.values() if a <= t < f) for t in range(T))\nlam = F(len(life), T)\nW = F(sum(f - a for a, f in life.values()), len(life))\nprint(\"time-average in system:\", F(area, T), \" lambda*W:\", lam * W)\n",
+      "output": "time-average in system: 2  lambda*W: 2"
+     }
+    }
+   ],
+   "exam_angle": "Almost every scheduling question ends in these formulas: draw a Gantt chart, then tabulate completion, turnaround, waiting and response per job and average them. Some questions give the metrics and ask which algorithm produced them, or ask which metric matters for a batch, interactive or real-time system. Others compute utilisation with idle gaps, throughput over a window, or overhead from switch costs.\n\nTraps: measuring waiting from time 0 instead of from arrival; reporting turnaround as waiting; forgetting idle time in utilisation; and treating response time as equal to waiting time under a preemptive scheduler. Have ready: turnaround = completion − arrival, waiting = turnaround − burst, response = first run − arrival.",
+   "practice": [
+    {
+     "q": "A job arrives at 3, needs a burst of 4, first runs at 5 and completes at 12. Give its turnaround, waiting and response times.",
+     "hint": "Apply the three formulas.",
+     "solution": "Turnaround = 12 − 3 = **9**. Waiting = 9 − 4 = **5**. Response = 5 − 3 = **2**. Waiting exceeds response, so the job must have been preempted after first running."
+    },
+    {
+     "q": "A server completes 12 jobs in 60 seconds. What is its throughput?",
+     "hint": "Jobs per unit time.",
+     "solution": "12/60 = **0.2 jobs per second**, or 12 jobs per minute."
+    },
+    {
+     "q": "In a 40-unit run, the CPU is idle from time 10 to 14 and busy otherwise. What is the utilisation?",
+     "hint": "Busy time over elapsed time.",
+     "solution": "Busy 40 − 4 = 36 units, so 36/40 = **90%**."
+    },
+    {
+     "q": "Monitoring shows an average of 30 processes in the ready and running states, and 15 complete per second. What is the average turnaround time?",
+     "hint": "Little's law: L = λW.",
+     "solution": "W = L/λ = 30/15 = **2 seconds**. If someone claims an average turnaround of 200 ms for these numbers, the measurements are inconsistent: one of them is wrong."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between response time and turnaround time, and which matters more for an interactive application?",
+     "a": "Response time runs from a request's arrival to its first service; turnaround runs from arrival to completion. A long compile has a large turnaround however you schedule it, but its response time can still be short if it starts quickly. For interactive applications, response time matters most, because users perceive the first sign of progress; that is why time-sharing schedulers give every ready task a turn quickly even if it lengthens turnaround. For batch work, turnaround and throughput matter more and response time is irrelevant."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why might minimising average waiting time be the wrong goal for a web server?",
+     "a": "Because users and service-level objectives care about tail latency and fairness, not just the mean. A policy that always serves the shortest request first minimises the average but can starve large requests, whose latency then explodes, and those may be the expensive, important ones such as checkouts or reports. Averages also hide bimodal behaviour: an average of 80 ms can mean most at 20 ms and some at two seconds. I would track the 95th and 99th percentiles and the maximum wait, and accept a slightly worse mean to bound them."
+    },
+    {
+     "level": "senior",
+     "q": "How would you use Little's law to sanity-check a capacity claim?",
+     "a": "Little's law says the average number of requests in the system equals arrival rate times average time in the system. If a team claims 1,000 requests per second at 200 ms average latency, about 200 requests are in flight at once. If the service has a pool of 50 worker threads and each request holds a thread for its whole duration, the claim is impossible; requests would queue and latency would rise until the numbers balanced. I use it the same way on databases (connections in use) and queues, before trusting a benchmark or a dashboard."
+    }
+   ],
+   "remember": [
+    "Turnaround = completion − arrival; waiting = turnaround − burst; response = first run − arrival.",
+    "Utilisation and throughput need a stated window, idle time included.",
+    "Useful CPU share with slice q and switch cost s is q/(q + s).",
+    "Little's law: jobs in system = throughput × average turnaround.",
+    "Goals conflict: choose the metric first, then the algorithm."
+   ]
+  },
+  "preemptive-vs-non-preemptive": {
+   "first_principles": "Early personal-computer systems trusted each program to hand the CPU back voluntarily. That **cooperative** model was simple, but one program stuck in a loop froze the whole machine, and a long computation made every keystroke wait. The kernel had no way to take control back.\n\n**Preemption** gave it one: a hardware **timer interrupt** fires regularly and forces entry into the kernel, which can then switch to another process; a newly woken urgent process can also displace the running one. That bought responsiveness and protection from runaway programs. The costs are context-switch overhead and a new class of bugs: a process can be stopped between any two instructions, so data shared with others must be protected by locks or atomic operations.",
+   "intuition": "Ask **who holds the clock**. In non-preemptive scheduling, the running process decides when to give up the CPU; the kernel simply waits for it to block or finish. In preemptive scheduling, the kernel owns an alarm clock that always rings, so it is guaranteed a regular chance to decide again.\n\nEverything else follows. Response time is bounded only if the kernel can interrupt. Shared data becomes dangerous because the interruption can land in the middle of an update. And each interruption costs a context switch, so the alarm cannot ring too often.",
+   "steps": [
+    "**Know the four decision points.** The scheduler may run when a process (1) moves from running to waiting, (2) moves from running to ready, (3) moves from waiting to ready, or (4) terminates. Non-preemptive scheduling decides only at points 1 and 4; preemptive scheduling also uses points 2 and 3.",
+    "**See the mechanism.** The timer interrupt traps into the kernel; the kernel saves the running process's registers, program counter and stack pointer in its control block, runs the scheduler, loads another process's saved state, and returns into it. That save-and-restore is the **context switch**.",
+    "**Count the cost.** The direct cost is the kernel work, typically on the order of microseconds. The indirect cost is often larger: the new process finds the caches and the address-translation buffer filled with someone else's data and runs slowly until they warm up.",
+    "**Guard shared data.** If a preempted process was halfway through `count = count + 1` (load, add, store), another process can read the old value, and one update is lost. Preemptive systems need locks, atomic instructions or disabling preemption around short critical sections, including inside the kernel itself.",
+    "**Map algorithms to the two kinds.** Non-preemptive: FCFS, SJF, non-preemptive priority. Preemptive: Round Robin, SRTF (preemptive SJF), preemptive priority, and most modern general-purpose schedulers. Several algorithms exist in both forms, which exam questions exploit.",
+    "**Know where non-preemption survives.** Run-to-completion event loops, many small embedded systems, batch queues, and user-space cooperative tasks (coroutines and async functions) all rely on tasks yielding promptly. They are simpler and cheaper, and they reintroduce the old risk: one task that never yields stalls the rest."
+   ],
+   "examples": [
+    {
+     "title": "A high-priority arrival with and without preemption",
+     "level": "basic",
+     "problem": "P1 (low priority) arrives at 0 with burst 8. P2 (high priority) arrives at 2 with burst 2. Draw both Gantt charts (non-preemptive and preemptive priority) and give P2's response and both completion times.",
+     "solution": "**Non-preemptive:** P1 keeps the CPU until it finishes.\n\n```text\n| P1 (8)          | P2 |\n0                 8    10\n```\n\nP2 waits from 2 to 8: response **6**. P1 completes at 8, P2 at 10.\n\n**Preemptive:** at time 2 the kernel switches to the more urgent P2.\n\n```text\n| P1 | P2 | P1 (6)      |\n0    2    4             10\n```\n\nP2's response is **0**, and it completes at 4. P1 still completes at **10**: preemption moved P1's work later but did not change when the CPU finished all the work. One extra context switch bought the urgent job a response time of 0 instead of 6.",
+     "code": {
+      "lang": "python",
+      "src": "def run(jobs, preempt):\n    left = {n: b for n, (a, b, p) in jobs.items()}\n    t, cur, bar, done = 0, None, \"\", {}\n    while left:\n        ready = [n for n in left if jobs[n][0] <= t]\n        if cur not in left or preempt:\n            cur = min(ready, key=lambda n: jobs[n][2])   # smaller number = more urgent\n        bar += cur[-1]\n        left[cur] -= 1\n        t += 1\n        if left[cur] == 0:\n            del left[cur]\n            done[cur] = t\n    return bar, done\n\njobs = {\"P1\": (0, 8, 2), \"P2\": (2, 2, 1)}\nprint(\"non-preemptive\", run(jobs, False))\nprint(\"preemptive    \", run(jobs, True))\n",
+      "output": "non-preemptive ('1111111122', {'P1': 8, 'P2': 10})\npreemptive     ('1122111111', {'P2': 4, 'P1': 10})"
+     }
+    },
+    {
+     "title": "Switch counts and response under each policy",
+     "level": "exam",
+     "problem": "Jobs A (6), B (4) and C (2) are all ready at time 0. Compare FCFS with Round Robin (quantum 2): number of context switches between different jobs, average waiting time and average response time.",
+     "solution": "**FCFS:** A 0–6, B 6–10, C 10–12. Switches: A→B, B→C = **2**. Waiting 0, 6, 10: average **5.33**. Response equals waiting: average **5.33**.\n\n**Round Robin, q = 2:**\n\n```text\n| A | B | C | A | B | A |\n0   2   4   6   8   10  12\n```\n\nSwitches: 5. Completions A 12, B 10, C 6, so waiting A 12 − 6 = 6, B 10 − 4 = 6, C 6 − 2 = 4: average **5.33**, the same as FCFS here. Response: A 0, B 2, C 4: average **2**.\n\nPreemption did not reduce the average waiting time in this case; it reduced the **response** time from 5.33 to 2, at the cost of 3 extra switches. That is the honest trade.",
+     "code": {
+      "lang": "python",
+      "src": "from collections import deque\n\ndef rr(jobs, q):\n    left, queue, t, slices, first, fin = dict(jobs), deque(jobs), 0, [], {}, {}\n    while queue:\n        n = queue.popleft()\n        first.setdefault(n, t)\n        run = min(q, left[n])\n        t += run\n        left[n] -= run\n        slices.append(n)\n        if left[n]:\n            queue.append(n)\n        else:\n            fin[n] = t\n    switches = sum(1 for a, b in zip(slices, slices[1:]) if a != b)\n    wait = sum(fin[n] - b for n, b in jobs.items()) / len(jobs)\n    resp = sum(first.values()) / len(jobs)\n    return \"\".join(slices), switches, round(wait, 2), round(resp, 2)\n\njobs = {\"A\": 6, \"B\": 4, \"C\": 2}\nprint(\"FCFS\", rr(jobs, 100))\nprint(\"RR 2\", rr(jobs, 2))\n",
+      "output": "FCFS ('ABC', 2, 5.33, 5.33)\nRR 2 ('ABCABA', 5, 5.33, 2.0)"
+     }
+    },
+    {
+     "title": "A lost update caused by preemption",
+     "level": "tricky",
+     "problem": "Two processes each execute `count = count + 1` as three steps: load the value into a register, add 1, store it back. The shared count starts at 0. Show an interleaving, produced by a preemption, that ends with count = 1, and say what prevents it.",
+     "solution": "| step | process A | process B | count in memory |\n|---|---|---|---|\n| 1 | load (reg = 0) | | 0 |\n| | *timer preempts A* | | |\n| 2 | | load (reg = 0) | 0 |\n| 3 | | add (reg = 1) | 0 |\n| 4 | | store | 1 |\n| 5 | add (reg = 1) | | 1 |\n| 6 | store | | **1** |\n\nBoth processes incremented, yet count ends at **1**: A's stale register overwrote B's update. Under non-preemptive scheduling on one CPU this interleaving cannot happen, because A would finish all three steps before giving up the CPU. Preemption makes it possible, so the update must be made atomic: a lock around it, a hardware atomic increment, or (inside a uniprocessor kernel) briefly disabling preemption. The program replays this exact interleaving deterministically.",
+     "code": {
+      "lang": "python",
+      "src": "memory = {\"count\": 0}\nregs = {}\n\ndef step(proc, op):\n    if op == \"load\":\n        regs[proc] = memory[\"count\"]\n    elif op == \"add\":\n        regs[proc] += 1\n    else:\n        memory[\"count\"] = regs[proc]\n\nschedule = [(\"A\", \"load\"), (\"B\", \"load\"), (\"B\", \"add\"), (\"B\", \"store\"), (\"A\", \"add\"), (\"A\", \"store\")]\nfor proc, op in schedule:\n    step(proc, op)\nprint(\"after two increments, count =\", memory[\"count\"])\n",
+      "output": "after two increments, count = 1"
+     }
+    }
+   ],
+   "exam_angle": "Expect classification (which algorithms are preemptive), the four decision points, and paired Gantt charts of the same jobs under the non-preemptive and preemptive version of SJF or priority, with averages to compare. Conceptual questions ask why preemption improves response, what it costs, and why it creates race conditions.\n\nThe traps: thinking a non-preemptive scheduler never switches (it switches when a process blocks or ends); thinking preemption always lowers average waiting time (it mainly lowers response time, and can raise turnaround); and confusing SJF with SRTF. Have ready the decision points 1 and 4 versus all four.",
+   "practice": [
+    {
+     "q": "Which of FCFS, SJF, SRTF, Round Robin and preemptive priority are preemptive?",
+     "hint": "Ask whether the kernel can stop a running job that has not blocked.",
+     "solution": "**Preemptive:** SRTF, Round Robin, preemptive priority. **Non-preemptive:** FCFS and SJF (as usually defined)."
+    },
+    {
+     "q": "In the basic example, suppose P2 instead arrives at time 7. What is its response time under each policy?",
+     "hint": "P1 runs until time 8 if not preempted.",
+     "solution": "Non-preemptive: P2 waits until P1 ends at 8, response **1**. Preemptive: P2 runs at once at 7, response **0**. When the running job is nearly done, the benefit of preemption shrinks."
+    },
+    {
+     "q": "A context switch costs 0.1 ms and the time slice is 4 ms. What fraction of CPU time is switching overhead when the CPU is always busy with several jobs?",
+     "hint": "Overhead per slice divided by slice plus overhead.",
+     "solution": "0.1/(4 + 0.1) = 0.1/4.1 ≈ **2.44%**. Useful share ≈ 97.56%."
+    },
+    {
+     "q": "In a cooperative system, a program computes for 3 seconds without yielding, starting at time 0. A keystroke arrives at 0.5 s. When can the editor respond? How does that change under preemption with a 10 ms slice and these two runnable processes?",
+     "hint": "Under cooperation, the CPU is released only when the program yields.",
+     "solution": "Cooperative: the editor runs only when the computation yields, at 3.0 s, so the response is about **2.5 s**, which feels like a freeze. Preemptive: the timer ends the computation's slice within at most 10 ms, and with only two runnable processes the editor runs next, so the response is about **10 ms or less** plus a switch. The total CPU work is unchanged; only who waits, and for how long, changes."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What events can cause a modern kernel to preempt a running process?",
+     "a": "Mainly two. The periodic or programmed timer interrupt signals that the process has used its time slice, so the scheduler picks someone else. And a higher-priority task becoming runnable, for example a thread woken by completed I/O or a released lock, can trigger an immediate reschedule. In a preemptible kernel this can even happen while the process is executing kernel code, at safe points. Blocking or exiting also hands over the CPU, but that is the process giving it up voluntarily, not preemption."
+    },
+    {
+     "level": "intermediate",
+     "q": "What does a context switch actually cost, and how would you find out on a real system?",
+     "a": "The direct cost is entering the kernel, saving and restoring registers, possibly switching address spaces, and running the scheduler, typically from about a microsecond to several microseconds on current hardware. The indirect cost is often larger: the incoming task finds caches and the translation buffer filled with another task's data and runs slowly until they warm up, and switching between processes costs more than between threads of the same process. I would measure with a ping-pong benchmark between two threads, read switch counts from the scheduler's statistics, and use hardware counters for cache misses."
+    },
+    {
+     "level": "senior",
+     "q": "Async and await in user space are cooperative scheduling. What failure modes does that reintroduce, and how do you guard against them?",
+     "a": "Everything on one event loop depends on each task yielding promptly. A blocking call such as synchronous file or database access, or a CPU-heavy loop such as parsing a huge document, stalls every other task, and latency spikes across unrelated requests. Guards: run blocking and CPU-bound work in a thread or process pool; insert explicit yield points in long loops; use non-blocking libraries consistently; and monitor event-loop lag, alerting when the loop fails to tick on time. Some runtimes add their own preemption to bound this, but the discipline still matters."
+    }
+   ],
+   "remember": [
+    "Non-preemptive decides only when a process blocks or ends; preemptive can also interrupt.",
+    "The timer interrupt is what lets the kernel take the CPU back.",
+    "Preemption improves response time, costs switches, and makes shared data unsafe without locks.",
+    "SJF is non-preemptive; SRTF is its preemptive form.",
+    "Cooperative tasks (event loops) stall everything if one never yields."
+   ]
+  },
+  "fcfs-convoy": {
+   "first_principles": "The simplest fair rule for a shared resource is the one used at any shop counter: serve people in the order they arrive. **First come, first served** needs only a FIFO queue, adds and removes in O(1), never starves anyone and is impossible to game by lying about job length. Early batch systems used it, and FIFO queues still sit inside almost every scheduler, network device and disk controller.\n\nIts cost is that arrival order says nothing about job length. One long job at the front delays every short job behind it, so the **average** waiting time can be far worse than necessary, and while short I/O-bound jobs are stuck waiting, the devices they would keep busy sit idle. That pathology has a name: the **convoy effect**.",
+   "intuition": "Each job's burst is added to the waiting time of **every** job behind it. If jobs with bursts b₁, b₂, ..., bₙ all arrive at time 0 and run in that order, the total waiting time is b₁ × (n − 1) + b₂ × (n − 2) + ... + bₙ₋₁ × 1.\n\nSo the first position carries the biggest multiplier. Put a long job there and its length is charged n − 1 times. Put it last and it is charged zero times. FCFS lets chance decide who gets the big multiplier.",
+   "steps": [
+    "**Run jobs in arrival order, never interrupting.** Keep a FIFO ready queue. When the CPU is free, take the job at the head and run it to completion. Ties in arrival time are broken by a stated rule, usually the job's index.",
+    "**Compute start and finish times.** start = max(previous finish, arrival); finish = start + burst. The max matters: if the CPU finished earlier than the next arrival, it sits **idle** until that job arrives, and the Gantt chart must show the gap.",
+    "**Read off the metrics.** Waiting = start − arrival (no preemption, so a job never waits after starting). Turnaround = finish − arrival. Average each column. Utilisation must count idle gaps, and a quick check is that waiting plus burst equals turnaround for every row of the table.",
+    "**See the order sensitivity.** With bursts 6, 8, 3 at time 0, FCFS order gives average waiting 6.67; the order 3, 6, 8 gives 4.0; the worst order, 8, 6, 3, gives 7.33. Same work, nearly double the average wait, purely from order.",
+    "**Understand the convoy.** Mix one CPU-bound job with long bursts and several I/O-bound jobs with short bursts. When the long job holds the CPU, the I/O jobs finish their I/O and queue behind it; the devices go idle. When it finally blocks, the I/O jobs dash through the CPU and all block on I/O, leaving the CPU idle. CPU and devices take turns being idle instead of overlapping.",
+    "**Know where FCFS is right.** Inside each priority level of other schedulers; for jobs of similar size; where order itself matters (a printer, a log writer, a message stream that must stay in sequence); and where fairness by arrival is the requirement. It is a component, rarely the whole answer for a general CPU scheduler."
+   ],
+   "examples": [
+    {
+     "title": "FCFS with an idle gap",
+     "level": "basic",
+     "problem": "P1 arrives at 0 (burst 3), P2 at 1 (burst 5), P3 at 10 (burst 2). Draw the FCFS Gantt chart and compute waiting and turnaround times, the averages and CPU utilisation.",
+     "solution": "```text\n| P1 | P2    | idle | P3 |\n0    3       8      10   12\n```\n\n| Job | Arrival | Start | Finish | Waiting | Turnaround |\n|---|---|---|---|---|---|\n| P1 | 0 | 0 | 3 | 0 | 3 |\n| P2 | 1 | 3 | 8 | 2 | 7 |\n| P3 | 10 | 10 | 12 | 0 | 2 |\n\nAverage waiting 2/3 ≈ **0.67**; average turnaround 12/3 = **4**. The CPU is idle from 8 to 10, so utilisation is 10/12 ≈ **83.3%**. P3 does not wait at all: it arrives after the CPU has gone idle, so start = max(8, 10) = 10.",
+     "code": {
+      "lang": "python",
+      "src": "jobs = [(\"P1\", 0, 3), (\"P2\", 1, 5), (\"P3\", 10, 2)]\nt = busy = 0\nfor name, arr, burst in jobs:\n    start = max(t, arr)\n    if start > t:\n        print(f\"idle {t}-{start}\")\n    t = start + burst\n    busy += burst\n    print(name, \"start\", start, \"finish\", t, \"wait\", start - arr, \"turnaround\", t - arr)\nprint(\"utilisation\", f\"{100 * busy / t:.1f}%\")\n",
+      "output": "P1 start 0 finish 3 wait 0 turnaround 3\nP2 start 3 finish 8 wait 2 turnaround 7\nidle 8-10\nP3 start 10 finish 12 wait 0 turnaround 2\nutilisation 83.3%"
+     }
+    },
+    {
+     "title": "Four jobs with staggered arrivals",
+     "level": "exam",
+     "problem": "Under FCFS: P1 (arrival 0, burst 8), P2 (1, 4), P3 (2, 9), P4 (3, 5). Draw the Gantt chart and compute the average waiting and turnaround times.",
+     "solution": "```text\n| P1 (8)  | P2 (4) | P3 (9)    | P4 (5) |\n0         8        12          21       26\n```\n\n| Job | Arrival | Start | Finish | Waiting | Turnaround |\n|---|---|---|---|---|---|\n| P1 | 0 | 0 | 8 | 0 | 8 |\n| P2 | 1 | 8 | 12 | 7 | 11 |\n| P3 | 2 | 12 | 21 | 10 | 19 |\n| P4 | 3 | 21 | 26 | 18 | 23 |\n\nAverage waiting = (0 + 7 + 10 + 18)/4 = 35/4 = **8.75**. Average turnaround = (8 + 11 + 19 + 23)/4 = 61/4 = **15.25**. Check: each turnaround minus its burst gives the waiting time (11 − 4 = 7, and so on). P4, the second-shortest job, waits longest because two long jobs arrived just before it.",
+     "code": {
+      "lang": "python",
+      "src": "jobs = [(\"P1\", 0, 8), (\"P2\", 1, 4), (\"P3\", 2, 9), (\"P4\", 3, 5)]\nt, waits, tats = 0, [], []\nfor name, arr, burst in jobs:\n    start = max(t, arr)\n    t = start + burst\n    waits.append(start - arr)\n    tats.append(t - arr)\nprint(waits, sum(waits) / 4)\nprint(tats, sum(tats) / 4)\n",
+      "output": "[0, 7, 10, 18] 8.75\n[8, 11, 19, 23] 15.25"
+     }
+    },
+    {
+     "title": "Every order of the same three jobs",
+     "level": "tricky",
+     "problem": "Three jobs with bursts 6, 8 and 3 all arrive at time 0. Compute the FCFS average waiting time for all six possible arrival orders. Which order is best, which is worst, and why?",
+     "solution": "Average waiting = (first burst × 2 + second burst × 1)/3, since the first job delays two others and the second delays one.\n\n| order | waits | average |\n|---|---|---|\n| 6, 8, 3 | 0, 6, 14 | 6.67 |\n| 6, 3, 8 | 0, 6, 9 | 5.0 |\n| 8, 6, 3 | 0, 8, 14 | **7.33** (worst) |\n| 8, 3, 6 | 0, 8, 11 | 6.33 |\n| 3, 6, 8 | 0, 3, 9 | **4.0** (best) |\n| 3, 8, 6 | 0, 3, 11 | 4.67 |\n\nBest is shortest first; worst is longest first, nearly double. The multiplier argument explains it: the largest burst should get the smallest multiplier. FCFS has no control over this, which is exactly the opening that shortest-job-first exploits in the next topic.",
+     "code": {
+      "lang": "python",
+      "src": "from itertools import permutations\nfor order in permutations([6, 8, 3]):\n    t, waits = 0, []\n    for b in order:\n        waits.append(t)\n        t += b\n    print(order, waits, round(sum(waits) / 3, 2))\n",
+      "output": "(6, 8, 3) [0, 6, 14] 6.67\n(6, 3, 8) [0, 6, 9] 5.0\n(8, 6, 3) [0, 8, 14] 7.33\n(8, 3, 6) [0, 8, 11] 6.33\n(3, 6, 8) [0, 3, 9] 4.0\n(3, 8, 6) [0, 3, 11] 4.67"
+     }
+    }
+   ],
+   "exam_angle": "FCFS is the warm-up in nearly every scheduling question: draw the Gantt chart for jobs with given arrivals and bursts, including idle gaps, then compute average waiting and turnaround. A follow-up often reorders the jobs or switches to SJF and asks for the improvement. Conceptual questions ask for the convoy effect's definition and cause, and why FCFS is fair yet inefficient.\n\nThe traps: measuring waiting from time 0 rather than arrival; leaving out an idle gap so later start times are wrong; and calling FCFS preemptive. Have ready start = max(previous finish, arrival) and the multiplier picture of why long jobs at the front hurt.",
+   "practice": [
+    {
+     "q": "Bursts 5, 3 and 1 arrive at time 0 in that order. What is the FCFS average waiting time?",
+     "hint": "Each job waits for the sum of the bursts before it.",
+     "solution": "Waits 0, 5, 5 + 3 = 8. Average (0 + 5 + 8)/3 = 13/3 ≈ **4.33**. Reversed order (1, 3, 5) would give (0 + 1 + 4)/3 ≈ 1.67."
+    },
+    {
+     "q": "P1 arrives at 0 (burst 2), P2 at 4 (burst 3), P3 at 5 (burst 1). Draw the FCFS Gantt chart and give the average waiting time and utilisation.",
+     "hint": "Watch for the CPU running out of work.",
+     "solution": "P1 0–2, **idle 2–4**, P2 4–7, P3 7–8. Waits 0, 0, 7 − 5 = 2: average 2/3 ≈ **0.67**. Busy 6 of 8 units: utilisation **75%**."
+    },
+    {
+     "q": "For jobs that all arrive at time 0, show that FCFS average waiting time is minimised by running them in increasing order of burst.",
+     "hint": "Swap two adjacent jobs that are out of order and compare.",
+     "solution": "Suppose adjacent jobs X then Y have bursts x > y. Swapping them changes only their own waits: before, Y waited x longer than the start of the pair; after, X waits y longer. Every other job's wait is unchanged, since the pair still occupies the same total time. So the total wait falls by x − y > 0. Repeating such swaps (as bubble sort does) reaches increasing order, and no swap from there helps, so increasing order is optimal. ∎ This is the exchange argument behind SJF."
+    },
+    {
+     "q": "One CPU-bound job runs 100 ms bursts. Ten I/O-bound jobs each run 1 ms then do 10 ms of I/O on their own device. Under FCFS, roughly what fraction of time is each I/O device busy in steady state, and why?",
+     "hint": "Follow one cycle: the long burst, then the ten short ones.",
+     "solution": "Each cycle: the CPU-bound job runs 100 ms; then the ten I/O jobs run 1 ms each (10 ms) and start their I/O, which finishes within about 10 ms, long before the CPU-bound job's next 100 ms burst ends. So a cycle lasts about 110 ms, and each device is busy about 10 of those 110 ms: roughly **9%**. The I/O jobs spend most of the cycle queued behind the long job: the **convoy effect**. If short CPU bursts could jump ahead, the devices would be busy most of the time."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the convoy effect in CPU scheduling?",
+     "a": "It is what happens under first come, first served when a long CPU-bound job reaches the CPU ahead of many short jobs: they all line up behind it, like cars behind a slow truck. Average waiting time rises sharply, and if the short jobs are I/O-bound, their devices sit idle while they wait, then the CPU sits idle while they all do I/O together. Overall utilisation drops. The cure is to let short bursts go first, with shortest-job-first approximations or preemptive time slicing."
+    },
+    {
+     "level": "intermediate",
+     "q": "Where does first-in-first-out ordering still make sense in real systems, despite its weaknesses as a CPU scheduler?",
+     "a": "Where order is part of correctness or where jobs are similar in size. Message streams and logs must preserve order; a printer or a single-writer queue must too. Within one priority level of a larger scheduler, FIFO is a fair, starvation-free tie-breaker. Work queues of uniform small tasks get little from reordering and benefit from FIFO's O(1) operations and predictability. It is also resistant to gaming, because a job cannot jump ahead by misreporting its size. Its weakness appears only when job sizes vary widely."
+    },
+    {
+     "level": "senior",
+     "q": "Head-of-line blocking in network protocols is a cousin of the convoy effect. Explain the connection and the usual fixes.",
+     "a": "In both, a strict FIFO lets one slow item at the front delay everything behind it. With HTTP/1.1 pipelining, responses must return in request order, so one slow response blocks faster ones. HTTP/2 multiplexes independent streams over one connection, fixing that at the application layer, but a single lost TCP segment still stalls all streams until it is retransmitted, since TCP delivers bytes in order. QUIC runs streams over UDP with per-stream ordering, so a loss blocks only its own stream. The general fix is the same as in CPU scheduling: break one queue into independent ones."
+    }
+   ],
+   "remember": [
+    "FCFS: FIFO queue, non-preemptive, fair by arrival, starvation-free.",
+    "start = max(previous finish, arrival); show idle gaps on the Gantt chart.",
+    "A job's burst is added to the wait of every job behind it.",
+    "Convoy effect: short jobs and their devices stall behind one long CPU burst."
+   ]
+  },
+  "sjf-srtf": {
+   "first_principles": "FCFS showed that the same jobs can produce wildly different average waiting times depending only on their order. The natural question is: which order is best? The answer, provable in a few lines, is **shortest job first**, because a short job delays few others while a long job at the front delays everyone. Its preemptive form, **shortest remaining time first** (SRTF), re-decides whenever a new job arrives.\n\nBoth give the minimum possible average waiting time for their class, which makes them the yardstick other algorithms are measured against. The costs are serious. The scheduler must know burst lengths **in advance**, which it never does, so real systems predict them from history. And long jobs can **starve** if short ones keep arriving.",
+   "intuition": "Return to the multiplier picture: with all jobs present at time 0, a job in position k (counting from 1) has its burst added to the waiting time of the n − k jobs behind it. To make the total as small as possible, give the **biggest multipliers to the smallest bursts**: sort ascending.\n\nSRTF applies the same rule continuously: at every moment, the job closest to finishing is the one whose completion frees everyone else soonest. Picture an express lane that is re-sorted every time someone new joins the queue.",
+   "steps": [
+    "**Non-preemptive SJF with arrivals.** Each time the CPU becomes free, choose, among the jobs that have **already arrived**, the one with the smallest burst; break ties by arrival time. A short job that arrives one moment after a long job has started must still wait for it to finish.",
+    "**Prove optimality by exchange.** For jobs all present at time 0, take any order with adjacent jobs X then Y where X is longer. Swapping them lowers Y's wait by x and raises X's wait by y < x; everyone else is unchanged. So the total falls. Repeat until sorted: ascending order is optimal among non-preemptive schedules.",
+    "**SRTF re-decides on every arrival.** When a job arrives, compare its burst with the **remaining** time of the running job, not its original burst. If the newcomer is shorter, preempt. With known bursts, SRTF minimises average waiting time over all schedules, preemptive ones included.",
+    "**Predict the next burst.** Real schedulers estimate with an exponential average: τₙ₊₁ = α·tₙ + (1 − α)·τₙ, where tₙ is the burst just measured and τₙ the previous prediction. With α = 0.5, the last burst and all older history count equally; larger α reacts faster to change, smaller α smooths noise.",
+    "**Face starvation.** If short jobs keep arriving, a long job may never be the shortest ready job. SRTF makes this more likely than SJF, because even a long job that has started can be displaced. Remedies add waiting time into the decision.",
+    "**Use response ratio as a fix.** Highest response ratio next (HRRN) picks the job with the largest (waiting + burst)/burst. Short jobs start with high ratios, but a long job's ratio grows as it waits, so it cannot starve. It is SJF with built-in aging."
+   ],
+   "examples": [
+    {
+     "title": "Non-preemptive SJF with arrivals, compared with SRTF",
+     "level": "basic",
+     "problem": "Jobs (arrival, burst): P1 (0, 7), P2 (2, 4), P3 (4, 1), P4 (5, 4). Schedule with non-preemptive SJF, compute the average waiting time, and compare with SRTF's 3.0 for the same jobs.",
+     "solution": "At time 0 only P1 has arrived, so it runs to completion. At 7, P2, P3 and P4 are waiting with bursts 4, 1, 4: P3 goes first; then P2 and P4 tie at 4, and P2 arrived earlier.\n\n```text\n| P1 (7)       | P3 | P2 (4) | P4 (4) |\n0              7    8        12       16\n```\n\nWaiting: P1 0; P2 12 − 2 − 4 = 6; P3 8 − 4 − 1 = 3; P4 16 − 5 − 4 = 7. Average 16/4 = **4.0**.\n\nSRTF (from the chapter) preempts P1 at time 2 and gets **3.0**. The difference comes entirely from P1 being allowed to block the short jobs: preemption removes a mini convoy.",
+     "code": {
+      "lang": "python",
+      "src": "def sjf(jobs):\n    t, left, done = 0, dict(jobs), {}\n    while left:\n        ready = [n for n in left if left[n][0] <= t]\n        if not ready:\n            t = min(a for a, b in left.values())\n            continue\n        n = min(ready, key=lambda x: (left[x][1], left[x][0]))\n        a, b = left.pop(n)\n        t += b\n        done[n] = t\n    return done\n\njobs = {\"P1\": (0, 7), \"P2\": (2, 4), \"P3\": (4, 1), \"P4\": (5, 4)}\ndone = sjf(jobs)\nwaits = {n: done[n] - a - b for n, (a, b) in jobs.items()}\nprint(done)\nprint(waits, sum(waits.values()) / 4)\n",
+      "output": "{'P1': 7, 'P3': 8, 'P2': 12, 'P4': 16}\n{'P1': 0, 'P2': 6, 'P3': 3, 'P4': 7} 4.0"
+     }
+    },
+    {
+     "title": "Predicting bursts with an exponential average",
+     "level": "exam",
+     "problem": "With α = 0.5 and an initial guess τ₀ = 10, a process has actual bursts 6, 4, 6, 4, 13, 13, 13. Compute the predictions τ₁ to τ₇.",
+     "solution": "Apply τₙ₊₁ = 0.5·tₙ + 0.5·τₙ:\n\n| n | actual tₙ | prediction τₙ | next τₙ₊₁ |\n|---|---|---|---|\n| 0 | 6 | 10 | 0.5·6 + 0.5·10 = **8** |\n| 1 | 4 | 8 | **6** |\n| 2 | 6 | 6 | **6** |\n| 3 | 4 | 6 | **5** |\n| 4 | 13 | 5 | **9** |\n| 5 | 13 | 9 | **11** |\n| 6 | 13 | 11 | **12** |\n\nWhen the process changes behaviour (bursts jump to 13), the prediction lags: 9, 11, 12, closing half the gap each time. Expanding the formula shows why: τₙ₊₁ = αtₙ + (1 − α)αtₙ₋₁ + (1 − α)²αtₙ₋₂ + ..., so older bursts fade geometrically.",
+     "code": {
+      "lang": "python",
+      "src": "alpha, tau = 0.5, 10\npreds = [tau]\nfor t in [6, 4, 6, 4, 13, 13, 13]:\n    tau = alpha * t + (1 - alpha) * tau\n    preds.append(tau)\nprint(preds)\n",
+      "output": "[10, 8.0, 6.0, 6.0, 5.0, 9.0, 11.0, 12.0]"
+     }
+    },
+    {
+     "title": "Starvation under SRTF",
+     "level": "tricky",
+     "problem": "A long job (burst 10) arrives at time 0. Short jobs of burst 2 arrive at times 0, 2, 4, ..., 18. Under SRTF, when does the long job first run and when does it finish? What happens if short jobs never stop?",
+     "solution": "At every decision point a fresh short job (remaining 2) is ready, and 2 < 10, so it wins. The shorts run back to back from 0 to 20. Only at time 20, with no short job left, does the long job get the CPU: it **first runs at 20** and **finishes at 30**, waiting 20 units, twice its own length.\n\nIf short jobs kept arriving every 2 units forever, the long job would **never** run: starvation. Average waiting is minimised (the shorts never wait), which is exactly the problem with optimising one average.\n\nHRRN would fix it: at time 10, the long job's ratio is (10 + 10)/10 = 2, while a newly arrived short job's ratio is (0 + 2)/2 = 1, so the long job would run.",
+     "code": {
+      "lang": "python",
+      "src": "jobs = {\"long\": (0, 10)}\nfor k in range(10):\n    jobs[f\"s{k}\"] = (2 * k, 2)\nleft = {n: b for n, (a, b) in jobs.items()}\nt, first = 0, None\nwhile left:\n    ready = [n for n in left if jobs[n][0] <= t]\n    n = min(ready, key=lambda x: (left[x], jobs[x][0]))\n    if n == \"long\" and first is None:\n        first = t\n    left[n] -= 1\n    t += 1\n    if left[n] == 0:\n        del left[n]\n        if n == \"long\":\n            print(\"long job first runs at\", first, \"and finishes at\", t)\n",
+      "output": "long job first runs at 20 and finishes at 30"
+     }
+    }
+   ],
+   "exam_angle": "The staple is a table of jobs with arrival and burst times: schedule them with SJF and SRTF, draw both Gantt charts, and compare average waiting and turnaround times with FCFS. Other questions compute exponential-average predictions, ask which algorithm minimises average waiting time and under what assumptions, or ask why SJF cannot be implemented exactly.\n\nThe traps: choosing a job that has not yet arrived; comparing a newcomer's burst with the running job's **original** burst instead of its remaining time; forgetting tie-breaking rules; and claiming SJF minimises response time or prevents starvation (it does neither). Have ready the exchange argument in one sentence and the formula τₙ₊₁ = αtₙ + (1 − α)τₙ.",
+   "practice": [
+    {
+     "q": "Four jobs arrive at time 0 with bursts 5, 2, 8 and 1. What is the SJF average waiting time?",
+     "hint": "Sort ascending, then accumulate.",
+     "solution": "Order 1, 2, 5, 8; waits 0, 1, 3, 8. Average 12/4 = **3**. FCFS in the given order would give waits 0, 5, 7, 15: average 6.75."
+    },
+    {
+     "q": "Schedule with SRTF: P1 (0, 5), P2 (1, 2), P3 (2, 4). Ties go to the earlier arrival. Give the Gantt chart and average waiting time.",
+     "hint": "Compare remaining times at every arrival and completion.",
+     "solution": "t = 0: P1 runs. t = 1: P2 (2) < P1's remaining 4, preempt: P2 runs 1–3 (at t = 2, P3's 4 is not less than P2's remaining 1). t = 3: P1 remaining 4 ties with P3's 4; P1 arrived first, runs 3–7. P3 runs 7–11. Chart: P1 0–1, P2 1–3, P1 3–7, P3 7–11. Waits: P1 7 − 0 − 5 = 2, P2 3 − 1 − 2 = 0, P3 11 − 2 − 4 = 5. Average 7/3 ≈ **2.33**."
+    },
+    {
+     "q": "With α = 0.8 and τ = 10, the next measured burst is 2. Give the new prediction, and the one after that if the following burst is also 2.",
+     "hint": "τ = 0.8·t + 0.2·τ.",
+     "solution": "0.8 × 2 + 0.2 × 10 = **3.6**. Next: 0.8 × 2 + 0.2 × 3.6 = **2.32**. A large α tracks the recent bursts quickly."
+    },
+    {
+     "q": "At time 10, three jobs are ready: A has waited 9 with burst 3, B has waited 2 with burst 1, C has waited 20 with burst 10. Which does HRRN run, and which would SJF run?",
+     "hint": "Ratio = (waiting + burst)/burst.",
+     "solution": "Ratios: A (9 + 3)/3 = **4**, B (2 + 1)/1 = 3, C (20 + 10)/10 = 3. HRRN runs **A**. SJF would run **B**, the shortest. C's ratio grows by 0.1 per unit of waiting, so it will eventually win: no starvation."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Why does running the shortest job first minimise average waiting time?",
+     "a": "Because each job's run time is added to the waiting time of every job queued behind it. Putting a short job first adds a small amount to many waits; putting a long job first adds a large amount to many waits. An exchange argument makes it precise: if a longer job sits directly before a shorter one, swapping them reduces the shorter one's wait by more than it increases the longer one's, so the total drops. Repeating until sorted gives the optimum. It assumes known burst lengths, and it optimises the average at the expense of long jobs."
+    },
+    {
+     "level": "intermediate",
+     "q": "Shortest-job-first needs burst lengths in advance. How do real schedulers approximate it?",
+     "a": "They predict from behaviour. The classic method is an exponential average of past bursts, τ = α·last + (1 − α)·τ, which tracks a process's recent CPU usage. More commonly, schedulers infer it indirectly: a multilevel feedback queue demotes tasks that use whole time slices and keeps tasks that block quickly at high priority, so short, interactive bursts run first without explicit prediction. Fair schedulers give waking tasks that slept a lot a modest advantage. Batch systems ask users for runtime estimates and penalise or kill jobs that exceed them."
+    },
+    {
+     "level": "senior",
+     "q": "When would you deliberately avoid shortest-remaining-time scheduling even if job sizes were known exactly?",
+     "a": "When fairness or tail latency for large jobs matters, since SRTF can starve them under sustained load and their slowdown is unbounded. When preemption is expensive, such as jobs holding large caches, GPU state or locks, where switching on every arrival wastes work. When sizes are self-reported, because clients learn to understate them. And when there are service-level objectives per tenant. In those cases I use size-aware policies with aging or bounded slowdown, or fair-share scheduling, accepting a somewhat worse mean for predictable treatment of every class."
+    }
+   ],
+   "remember": [
+    "SJF: run the shortest ready burst; optimal average wait among non-preemptive orders.",
+    "SRTF: preempt when a newcomer's burst beats the running job's remaining time.",
+    "Bursts are predicted: τₙ₊₁ = α·tₙ + (1 − α)·τₙ.",
+    "SJF and SRTF can starve long jobs; HRRN's (wait + burst)/burst fixes it."
+   ]
+  },
+  "round-robin": {
+   "first_principles": "Time-sharing promised every user a responsive machine, but FCFS and SJF both let one job hold the CPU until it finished, and SJF needs knowledge nobody has. The simplest fix needs no knowledge at all: give each ready job a short, fixed turn, the **time quantum**, then move on. A timer interrupt enforces the turn, and the interrupted job goes to the back of the queue.\n\n**Round Robin** bounds how long any job waits before it runs again, which is exactly the guarantee interactive systems need, and it is fair in the simplest sense: equal turns. The costs are context switches, more of them as the quantum shrinks, and longer average turnaround than SJF, since every job's completion is stretched by everyone else's turns.",
+   "intuition": "Picture a **carousel**: n riders, each gets q seconds at the front, then rejoins the back. Any rider waits at most (n − 1)·q for the next turn, whatever the others are doing.\n\nNow shrink q towards zero (ignoring switch costs). The carousel blurs into **processor sharing**: every job runs simultaneously at 1/n of the CPU's speed. That idealisation is what fair schedulers aim for. Grow q to infinity and the carousel stops rotating: each job runs to completion, which is FCFS. Every real Round Robin lives between those two extremes, and the quantum chooses where.",
+   "steps": [
+    "**Run the mechanics.** Keep a FIFO ready queue. Take the head, run it for min(q, remaining). If it finishes or blocks early, the next job starts at once; the unused part of the quantum is not carried over. If the quantum expires, the timer preempts it and it goes to the tail.",
+    "**Fix the tie convention.** If a new job arrives at the same instant a quantum expires, which joins the queue first? The common exam convention puts the **new arrival first**, then the preempted job. State the convention you use; different conventions give different, equally valid charts.",
+    "**Bound the response time.** With n jobs in the queue, a job waits at most (n − 1)(q + s) before its next turn, where s is the switch cost. This bound holds no matter how long the other jobs are, which is the property FCFS lacks.",
+    "**Choose the quantum.** Too large and RR degenerates into FCFS, convoy included. Too small and switching dominates: useful share is q/(q + s). A common rule of thumb is that about 80% of CPU bursts should fit within one quantum, so most interactive bursts finish in their first turn.",
+    "**Expect worse turnaround on equal jobs.** Three jobs of 10 units each: FCFS completes them at 10, 20 and 30 (average 20). RR with q = 1 completes them at 28, 29 and 30 (average 29). Every job finishes near the end because all of them advance together. RR buys response time with turnaround.",
+    "**Know the variants.** Weighted Round Robin gives some jobs more turns or longer quanta. Deficit Round Robin, used for network packets of different sizes, tracks credit in bytes so each flow gets its fair share of bandwidth even with unequal packet lengths. Fair CPU schedulers generalise the same idea by accounting actual CPU time used."
+   ],
+   "examples": [
+    {
+     "title": "Round Robin with staggered arrivals",
+     "level": "basic",
+     "problem": "P1 (arrival 0, burst 5), P2 (1, 3), P3 (2, 1), quantum 2. New arrivals join the queue before a job preempted at the same instant. Draw the Gantt chart and compute each job's waiting time.",
+     "solution": "- t = 0: queue [P1]. P1 runs 0–2. P2 (t = 1) and P3 (t = 2) have arrived, so they join first: queue [P2, P3, P1].\n- P2 runs 2–4 (remaining 1): queue [P3, P1, P2].\n- P3 runs 4–5 and finishes early (burst 1): queue [P1, P2].\n- P1 runs 5–7 (remaining 1): queue [P2, P1].\n- P2 runs 7–8, finishes. P1 runs 8–9, finishes.\n\n```text\n| P1 | P2 | P3 | P1 | P2 | P1 |\n0    2    4    5    7    8    9\n```\n\nWaiting = completion − arrival − burst: P1 9 − 0 − 5 = **4**, P2 8 − 1 − 3 = **4**, P3 5 − 2 − 1 = **2**. Average 10/3 ≈ **3.33**.",
+     "code": {
+      "lang": "python",
+      "src": "from collections import deque\n\ndef rr(jobs, q):\n    order = sorted(jobs, key=lambda n: jobs[n][0])\n    left = {n: jobs[n][1] for n in jobs}\n    t, queue, admitted, fin, bar = 0, deque(), set(), {}, []\n\n    def admit(now):\n        for n in order:\n            if jobs[n][0] <= now and n not in admitted:\n                admitted.add(n)\n                queue.append(n)\n\n    admit(0)\n    while left:\n        n = queue.popleft()\n        run = min(q, left[n])\n        bar.append(f\"{n} {t}-{t + run}\")\n        t += run\n        left[n] -= run\n        admit(t)                      # arrivals join before the preempted job\n        if left[n]:\n            queue.append(n)\n        else:\n            del left[n]\n            fin[n] = t\n    return bar, {n: fin[n] - a - b for n, (a, b) in jobs.items()}\n\nbar, waits = rr({\"P1\": (0, 5), \"P2\": (1, 3), \"P3\": (2, 1)}, 2)\nprint(\" | \".join(bar))\nprint(waits, round(sum(waits.values()) / 3, 2))\n",
+      "output": "P1 0-2 | P2 2-4 | P3 4-5 | P1 5-7 | P2 7-8 | P1 8-9\n{'P1': 4, 'P2': 4, 'P3': 2} 3.33"
+     }
+    },
+    {
+     "title": "Equal jobs: RR against FCFS",
+     "level": "exam",
+     "problem": "Three jobs A, B, C, each with burst 10, arrive at time 0. Compare FCFS with Round Robin (q = 1, switch cost ignored) on average turnaround and average response time.",
+     "solution": "**FCFS:** completions 10, 20, 30, average turnaround **20**. Response (first run) 0, 10, 20, average **10**.\n\n**RR, q = 1:** the jobs alternate A, B, C, A, B, C, ... Each needs 10 turns, so the last turns are A at 27–28, B at 28–29 and C at 29–30. Completions 28, 29, 30, average turnaround **29**. Response 0, 1, 2, average **1**.\n\nRR cut average response by a factor of 10 and raised average turnaround by 45%. With equal job lengths, nobody benefits from sharing in terms of completion; everyone benefits in terms of starting. That is the right trade for interactive work and the wrong one for a batch queue.",
+     "code": {
+      "lang": "python",
+      "src": "from collections import deque\n\ndef rr(jobs, q):\n    left, queue, t, first, fin = dict(jobs), deque(jobs), 0, {}, {}\n    while queue:\n        n = queue.popleft()\n        first.setdefault(n, t)\n        run = min(q, left[n])\n        t += run\n        left[n] -= run\n        if left[n]:\n            queue.append(n)\n        else:\n            fin[n] = t\n    return fin, sum(fin.values()) / 3, sum(first.values()) / 3\n\njobs = {\"A\": 10, \"B\": 10, \"C\": 10}\nprint(\"FCFS\", rr(jobs, 10))\nprint(\"RR 1\", rr(jobs, 1))\n",
+      "output": "FCFS ({'A': 10, 'B': 20, 'C': 30}, 20.0, 10.0)\nRR 1 ({'A': 28, 'B': 29, 'C': 30}, 29.0, 1.0)"
+     }
+    },
+    {
+     "title": "Turnaround when switches are not free",
+     "level": "tricky",
+     "problem": "Five jobs, each with burst 100 ms, are ready at time 0. A context switch costs 1 ms. Compare RR with q = 10 ms against FCFS: completion times and average turnaround.",
+     "solution": "**RR:** there are 5 × 10 = 50 slices, each followed by a 1 ms switch except the last. Slice k ends at 10k + (k − 1) = 11k − 1. Each job finishes in the 10th round, in slices 46 to 50, so the completion times are 11 × 46 − 1 = **505**, then **516, 527, 538, 549** ms. Average turnaround **527 ms**.\n\n**FCFS:** only 4 switches. Completions 100, 201, 302, 403, 504 ms. Average **302 ms**.\n\nRR made the average turnaround 75% worse and spent 49 ms on switching instead of 4 ms, with no benefit, because all jobs were equally long and nobody was interactive. Round Robin's value appears only when jobs differ in length or when response time matters.",
+     "code": {
+      "lang": "python",
+      "src": "q, s, n, burst = 10, 1, 5, 100\nslices = n * burst // q\nend = lambda k: q * k + s * (k - 1)\nrr = [end(slices - n + i) for i in range(1, n + 1)]\nfcfs = [burst * i + s * (i - 1) for i in range(1, n + 1)]\nprint(\"RR  \", rr, sum(rr) / n)\nprint(\"FCFS\", fcfs, sum(fcfs) / n)\n",
+      "output": "RR   [505, 516, 527, 538, 549] 527.0\nFCFS [100, 201, 302, 403, 504] 302.0"
+     }
+    }
+   ],
+   "exam_angle": "Expect a Gantt chart for Round Robin with given arrivals and quantum, followed by average waiting and turnaround times, sometimes the number of context switches. Variants change the quantum to show convergence to FCFS, or add switch overhead. Conceptual questions ask for the effect of a very large or very small quantum and the response-time bound.\n\nThe traps: the order in the queue when an arrival coincides with a preemption (state your convention); letting a job keep the rest of a quantum after it finishes early; forgetting to count the final run of each job; and assuming RR always beats FCFS on waiting. Have ready (n − 1)·q for response and q/(q + s) for efficiency.",
+   "practice": [
+    {
+     "q": "Four jobs are in a Round Robin queue with a 20 ms quantum. At most how long does the last job wait before its first run (switch cost ignored)?",
+     "hint": "Every job ahead of it may use a full quantum.",
+     "solution": "(4 − 1) × 20 = **60 ms**."
+    },
+    {
+     "q": "P1 = 4, P2 = 6, P3 = 2, all arriving at 0 in that order, with q = 3. Draw the chart and compute the average waiting time.",
+     "hint": "P3 finishes inside its first turn.",
+     "solution": "P1 0–3, P2 3–6, P3 6–8 (done), P1 8–9 (done), P2 9–12 (done). Waiting: P1 9 − 4 = 5, P2 12 − 6 = 6, P3 8 − 2 = 6. Average 17/3 ≈ **5.67**."
+    },
+    {
+     "q": "A context switch costs 1 ms. What is the smallest quantum that keeps at least 90% of CPU time useful?",
+     "hint": "Solve q/(q + 1) ≥ 0.9.",
+     "solution": "q ≥ 0.9q + 0.9, so 0.1q ≥ 0.9 and **q ≥ 9 ms**."
+    },
+    {
+     "q": "Explain why Round Robin with a huge quantum behaves like FCFS, and why one with a tiny quantum behaves like processor sharing, using the three-job example with bursts 2, 10 and 10.",
+     "hint": "Ask whether any job is ever interrupted.",
+     "solution": "With q ≥ 10, no job is ever interrupted: each runs to completion in arrival order, which is exactly FCFS (completions 2, 12, 22). With q → 0 (and free switches), the three jobs advance together at a third of the CPU speed each: the short job finishes at 6 (it gets 2 units of service by then), and the two long jobs share the remaining time at half speed each, finishing together at 22. That is processor sharing, which favours short jobs without knowing their lengths."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How does the time quantum affect a Round Robin scheduler?",
+     "a": "It trades responsiveness against overhead. A small quantum gives every ready task a turn quickly, so the wait before running is at most about the number of other tasks times the quantum, but more of the CPU goes to context switches and cache refills. A large quantum wastes little on switching but lets long tasks hold the CPU, so Round Robin degrades towards FCFS. A common guideline is that most CPU bursts, around 80%, should finish within one quantum; general-purpose systems land in the millisecond range and tune it by measurement."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why can Round Robin give worse average turnaround than FCFS?",
+     "a": "Because it delays every job's completion to share the CPU fairly. When jobs have similar lengths, interleaving them means all of them finish near the end instead of one after another: three 10-unit jobs complete at 10, 20 and 30 under FCFS, average 20, but at 28, 29 and 30 under Round Robin with a quantum of 1, average 29. Context switches add more. Round Robin wins on response time, and on turnaround only when job lengths vary a lot, since short jobs no longer wait behind long ones."
+    },
+    {
+     "level": "senior",
+     "q": "Network schedulers use deficit Round Robin rather than plain Round Robin. What problem does that solve, and is there a CPU-scheduling analogue?",
+     "a": "Plain Round Robin over packet queues is fair in packets, not bytes: a flow sending 1,500-byte packets gets far more bandwidth than one sending 64-byte packets. Deficit Round Robin gives each queue a byte quantum per round plus a deficit counter carrying unused credit forward, so each flow gets its fair share of bytes with O(1) work per packet. The CPU analogue is that tasks which block early lose the rest of their quantum under Round Robin, so fair schedulers account actual CPU time consumed, as virtual runtime does, rather than counting turns."
+    }
+   ],
+   "remember": [
+    "Round Robin: FIFO queue plus a timer; preempted jobs go to the tail.",
+    "Response bound: at most (n − 1)(q + s) before the next turn.",
+    "Huge quantum becomes FCFS; tiny quantum becomes switch overhead.",
+    "About 80% of bursts should fit in one quantum.",
+    "RR improves response, not turnaround; equal jobs all finish late."
+   ]
+  },
+  "priority-and-aging": {
+   "first_principles": "Some work matters more than other work. Handling a disk interrupt beats updating a progress bar; a heartbeat monitor beats a backup; an interactive request beats a batch report. FCFS, SJF and Round Robin have no way to express that, so **priority scheduling** attaches a number to each process and always runs the most important ready one.\n\nPriorities can be assigned from outside (by an administrator, by the nice value) or computed from behaviour (boosting processes that block often). The cost is the danger they create: a low-priority process can wait **forever** if higher-priority work keeps arriving, which is **starvation**, and a low-priority process holding a lock can stall a high-priority one, which is **priority inversion**. Aging and priority inheritance are the standard cures.",
+   "intuition": "Think of each waiting job's effective priority as **base priority plus interest accrued on waiting time**. Without interest, a low base priority is a life sentence whenever the system is busy. With interest at any positive rate, every waiting job's effective priority eventually climbs above any fixed level, so it must run in bounded time.\n\nThe time to the top is the gap divided by the rate: a job 127 levels down that gains one level every 15 minutes is guaranteed to reach the top within 127 × 15 minutes.",
+   "steps": [
+    "**Fix the number convention.** Some systems treat a **smaller** number as more urgent (many textbooks, Unix nice values), others a larger one. Every exercise states which; read it twice. Ties are broken by FCFS or Round Robin among equals.",
+    "**Run the non-preemptive form.** When the CPU frees up, pick the highest-priority job that has arrived and run it to completion. A more urgent arrival waits for the current job to finish.",
+    "**Run the preemptive form.** When a job arrives with higher priority than the running one, preempt immediately. The preempted job returns to the ready queue and resumes later. SJF is the special case where priority is the predicted burst length, and SRTF is its preemptive form.",
+    "**Recognise starvation.** If high-priority jobs keep arriving, a low-priority job may never be selected. It is not deadlocked (it holds nothing and blocks no one); it simply always loses the comparison.",
+    "**Apply aging.** Periodically raise the priority of every job in the ready queue in proportion to how long it has waited, and reset it once the job runs. A job with a priority gap Δ and an aging rate of one level per interval r waits at most about Δ·r, provided the competing jobs are not also climbing.",
+    "**Watch for priority inversion.** A low-priority job L holds a lock; a high-priority job H blocks on that lock; a medium job M, needing no lock, preempts L. Now H waits for M, a job it outranks. **Priority inheritance** temporarily raises L to H's priority while it holds the lock, so M cannot preempt it.",
+    "**Implement it efficiently.** Real kernels keep one queue per priority level plus a bitmap of non-empty levels; finding the highest non-empty level is a single find-first-set instruction, so a pick is O(1) regardless of how many processes exist."
+   ],
+   "examples": [
+    {
+     "title": "Preemptive priority with four arrivals",
+     "level": "basic",
+     "problem": "Smaller numbers are more urgent. Jobs (arrival, burst, priority): P1 (0, 5, 3), P2 (1, 2, 1), P3 (2, 3, 2), P4 (3, 1, 4). Schedule with preemptive priority and compute waiting times.",
+     "solution": "- t = 0: only P1, runs.\n- t = 1: P2 (priority 1) beats P1 (3): preempt. P2 runs 1–3.\n- t = 2: P3 (2) arrives but P2 (1) is more urgent: continue.\n- t = 3: P2 done. Ready: P1 (3), P3 (2), P4 (4). P3 runs 3–6.\n- t = 6: P1 (3) beats P4 (4): P1 runs its remaining 4 units, 6–10. P4 runs 10–11.\n\n```text\n| P1 | P2 | P3    | P1      | P4 |\n0    1    3       6         10   11\n```\n\nWaiting: P1 10 − 0 − 5 = 5; P2 0; P3 6 − 2 − 3 = 1; P4 11 − 3 − 1 = 7. Average 13/4 = **3.25**. P4, the least urgent, waits longest despite having the shortest burst.",
+     "code": {
+      "lang": "python",
+      "src": "jobs = {\"P1\": (0, 5, 3), \"P2\": (1, 2, 1), \"P3\": (2, 3, 2), \"P4\": (3, 1, 4)}\nleft = {n: b for n, (a, b, p) in jobs.items()}\nt, bar, done = 0, [], {}\nwhile left:\n    ready = [n for n in left if jobs[n][0] <= t]\n    n = min(ready, key=lambda x: (jobs[x][2], jobs[x][0]))\n    bar.append(n[-1])\n    left[n] -= 1\n    t += 1\n    if left[n] == 0:\n        del left[n]\n        done[n] = t\nwaits = {n: done[n] - a - b for n, (a, b, p) in jobs.items()}\nprint(\"\".join(bar))\nprint(waits, sum(waits.values()) / 4)\n",
+      "output": "12233311114\n{'P1': 5, 'P2': 0, 'P3': 1, 'P4': 7} 3.25"
+     }
+    },
+    {
+     "title": "How long aging takes",
+     "level": "exam",
+     "problem": "Priorities run from 0 (most urgent) to 127. Aging lowers a waiting job's number by 1 every 15 minutes. How long until a job submitted at 127 reaches 0? What if aging runs every second?",
+     "solution": "The gap is 127 levels. At one level per 15 minutes: 127 × 15 = 1,905 minutes = **31.75 hours**. At one level per second: **127 seconds**, about 2 minutes.\n\nSo aging guarantees that the job eventually reaches the top, but the guarantee is only as good as the rate. Too slow and \"eventually\" means more than a day; too fast and priorities stop meaning anything, because every job reaches the top within seconds. Designers pick the rate so the worst-case wait matches the slowest acceptable service for low-priority work.",
+     "code": {
+      "lang": "python",
+      "src": "gap = 127\nprint(gap * 15 / 60, \"hours at one level per 15 minutes\")\nprint(gap, \"seconds at one level per second\")\n",
+      "output": "31.75 hours at one level per 15 minutes\n127 seconds at one level per second"
+     }
+    },
+    {
+     "title": "Priority inversion and inheritance",
+     "level": "tricky",
+     "problem": "L (low) arrives at 0 and needs a lock for 3 units. H (high) arrives at 1 and needs the same lock for 1 unit. M (medium) arrives at 2 and computes for 5 units without the lock. Simulate with and without priority inheritance; when does H finish?",
+     "solution": "**Without inheritance:** L runs 0–1 holding the lock. At 1, H arrives but blocks on the lock, so L continues 1–2. At 2, M arrives and outranks L: M runs 2–7. L resumes 7–8 and releases the lock. H runs 8–9. **H finishes at 9**, having waited 7 units, mostly for M, a job it outranks.\n\n**With inheritance:** at 1, H blocks on L's lock, so L inherits H's priority. At 2, M cannot preempt L. L finishes its critical section 1–3, drops back to low priority and releases the lock; H runs 3–4; then M 4–9. **H finishes at 4.**\n\n```text\nwithout: L L M M M M M L H\nwith:    L L L H M M M M M\n```\n\nA planetary lander famously reset itself repeatedly in 1997 from exactly this pattern until inheritance was switched on remotely. Inheritance bounds H's blocking to the length of L's critical section.",
+     "code": {
+      "lang": "python",
+      "src": "def simulate(inherit):\n    arrive = {\"L\": 0, \"H\": 1, \"M\": 2}\n    prio = {\"L\": 1, \"M\": 2, \"H\": 3}\n    work = {\"L\": [\"lock\"] * 3, \"H\": [\"lock\"], \"M\": [\"cpu\"] * 5}\n    owner, t, bar, done = None, 0, \"\", {}\n    while len(done) < 3:\n        live = [n for n in work if arrive[n] <= t and n not in done]\n        blocked = [n for n in live if work[n][0] == \"lock\" and owner not in (None, n)]\n        eff = dict(prio)\n        if inherit and owner and blocked:\n            eff[owner] = max(prio[owner], max(prio[b] for b in blocked))\n        n = max((x for x in live if x not in blocked), key=lambda x: eff[x])\n        if work[n][0] == \"lock\":\n            owner = n\n        work[n].pop(0)\n        bar += n\n        t += 1\n        if not work[n] or work[n][0] != \"lock\":\n            if owner == n:\n                owner = None\n        if not work[n]:\n            done[n] = t\n    return bar, done\n\nprint(\"without:\", simulate(False))\nprint(\"with:   \", simulate(True))\n",
+      "output": "without: ('LLMMMMMLH', {'M': 7, 'L': 8, 'H': 9})\nwith:    ('LLLHMMMMM', {'L': 3, 'H': 4, 'M': 9})"
+     }
+    }
+   ],
+   "exam_angle": "Expect Gantt charts for preemptive and non-preemptive priority with arrivals (sometimes with Round Robin among equal priorities), average waiting and turnaround, and conceptual questions on starvation, aging and priority inversion. Calculation questions ask how long aging takes to lift a job to the top. Comparison questions ask how starvation differs from deadlock and from inversion.\n\nThe traps: misreading the number convention; forgetting that the non-preemptive form lets the running job finish; saying aging fixes priority inversion (it addresses starvation; inversion needs inheritance or priority ceilings); and calling starvation a deadlock. Have ready: starvation is waiting forever while others progress; deadlock is a cycle where nobody progresses.",
+   "practice": [
+    {
+     "q": "All at time 0, smaller number more urgent: P1 (burst 4, priority 2), P2 (3, 1), P3 (2, 3). What is the non-preemptive priority average waiting time?",
+     "hint": "Order by priority, then accumulate bursts.",
+     "solution": "Order P2, P1, P3. Waits 0, 3, 3 + 4 = 7. Average 10/3 ≈ **3.33**."
+    },
+    {
+     "q": "Here larger numbers are more urgent. Fresh jobs arrive with priority 10. A waiting job starts at 2 and gains 1 every 5 seconds; ties go to the job that has waited longest. When does it first become eligible to win?",
+     "hint": "Gap divided by rate.",
+     "solution": "It needs 10 − 2 = 8 levels, at 5 seconds each: **40 seconds**. At that point it ties with a fresh priority-10 job and wins the tie because it has waited longer."
+    },
+    {
+     "q": "Classify each as starvation, deadlock or priority inversion: (a) two processes each hold one lock and wait for the other's; (b) a batch job has waited three hours while interactive jobs keep running; (c) a high-priority thread waits for a lock held by a low-priority thread that keeps being preempted by medium-priority work.",
+     "hint": "Who is making progress in each case?",
+     "solution": "(a) **Deadlock**: a cycle of waiting, nobody progresses. (b) **Starvation**: the system progresses, one job never gets its turn. (c) **Priority inversion**: the high-priority thread is effectively ranked below the medium-priority work."
+    },
+    {
+     "q": "In the tricky example, how long is H blocked in each case, and what bounds H's blocking under inheritance in general?",
+     "hint": "Blocking runs from H's arrival until it starts.",
+     "solution": "H arrives at 1. Without inheritance it starts at 8: blocked **7 units** (1 for L, 5 for M, 1 more for L). With inheritance it starts at 3: blocked **2 units**, exactly the remaining part of L's critical section. In general, with inheritance, H's blocking is bounded by the critical sections of lower-priority holders of the locks it needs, not by unrelated medium-priority work. Priority ceiling protocols tighten this to at most one critical section."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is starvation in priority scheduling, and how does aging prevent it?",
+     "a": "Starvation is a ready process that never gets the CPU because higher-priority work keeps arriving; the system as a whole makes progress, so nothing looks broken except that one job. Aging raises a waiting process's effective priority over time, for example one level per second spent in the ready queue, so it eventually outranks fresh arrivals and runs; its priority resets afterwards. The aging rate is a tuning choice: too slow and the guaranteed wait is uselessly long, too fast and priorities lose their meaning."
+    },
+    {
+     "level": "intermediate",
+     "q": "A high-priority thread keeps missing deadlines while a medium-priority, CPU-hungry thread runs. The high thread only waits for a lock that a low-priority thread holds. What is happening, and what fixes it?",
+     "a": "Priority inversion. The low-priority holder of the lock cannot run, because the medium-priority thread outranks it, so it never finishes its critical section and the high-priority thread stays blocked, effectively behind the medium one. The standard fix is priority inheritance: while a thread holds a lock that a higher-priority thread is waiting for, it temporarily runs at the waiter's priority. A priority ceiling protocol, where taking the lock raises the holder to a preset ceiling, also works and prevents chained blocking. Keeping critical sections short helps either way."
+    },
+    {
+     "level": "senior",
+     "q": "How would you design priority levels for a service that handles user-facing requests, background jobs and health checks?",
+     "a": "Health checks get a small, reserved, highest-priority path, because a slow health check gets a healthy node killed. User-facing requests come next. Background jobs run at the lowest level, but with guaranteed minimum capacity, through weighted shares or a reserved worker pool, so they never starve and their backlog stays bounded. I would avoid strict priority across classes without limits, add admission control so overload sheds background work first, keep lock sharing between classes minimal to avoid inversion, and monitor per-class queue times to verify the policy."
+    }
+   ],
+   "remember": [
+    "Always check whether a smaller or larger number means more urgent.",
+    "Priority scheduling can starve low-priority jobs; aging raises them over time.",
+    "Time to the top under aging = priority gap × interval per level.",
+    "Priority inversion: a medium job blocks a high one via a low lock holder; inheritance fixes it.",
+    "Starvation: others progress; deadlock: nobody in the cycle progresses."
+   ]
+  },
+  "nice-and-renice": {
+   "first_principles": "On a shared Unix machine, a user starting a long compile or backup needed a way to say \"this can wait\" without asking an administrator. The **nice value**, present since early Unix, is that voluntary discount: a number from −20 to 19 telling the scheduler how willing a process is to yield. Ordinary users may only be nicer; making a process less nice takes privilege, so nobody can grab the machine by fiat.\n\nOn modern Linux, nice values map to **weights**, and the CPU is divided among competing tasks in proportion to their weights. That makes nice simple and safe. Its costs are its limits: it only matters when tasks **compete** for the same CPU, it guarantees nothing, and it does not touch disk or memory contention.",
+   "intuition": "Picture a **weighted share of a pie**. Each runnable task on a CPU holds a weight; nice 0 is 1024, and each step of niceness divides the weight by about 1.25 (nice 1 ≈ 820, nice 5 ≈ 335, nice 10 ≈ 110, nice 19 = 15, nice −20 ≈ 88,761). A task's share is its weight divided by the total.\n\nSo two tasks one nice level apart split the CPU about 55% to 45%, a gap of roughly 10 percentage points. Alone on a CPU, any nice value gets 100%: a pie with one eater.",
+   "steps": [
+    "**Know the range and the direction.** Nice runs from −20 (least nice, largest share) to 19 (nicest, smallest share), default 0. A child process inherits its parent's nice value, so a shell started at nice 10 runs all its commands at nice 10.",
+    "**Use the commands.** `nice -n 10 cmd` starts cmd 10 levels nicer than the current shell. `renice -n 5 -p 1234` changes a running process; `-g` targets a process group and `-u` a user's processes. `ps -o pid,ni,comm` shows the NI column, and `top` can renice with the r key.",
+    "**Respect the permission rule.** An unprivileged user may raise niceness but not lower it, not even back to where it started, unless a resource limit grants that. Lowering requires root or the equivalent capability. This makes nice a one-way courtesy for ordinary users.",
+    "**Compute shares from weights.** Share = weight ÷ sum of the weights of runnable tasks on that CPU. Nice 0 against nice 10: 1024/(1024 + 110) ≈ 90.3% and 9.7%. Three tasks at nice 0, 5, 10: about 69.7%, 22.8% and 7.5%.",
+    "**Remember that contention is required.** On a machine with spare cores, a nice 19 process and a nice 0 process can each get a whole core, and nice makes no visible difference. Nice changes the split only among tasks competing for the same CPU at the same time.",
+    "**Separate nice from other controls.** Real-time policies (`chrt`, priorities 1 to 99) always beat normal tasks, whatever their nice value. `ionice` sets disk-scheduling class and priority. Control groups set per-group weights (`cpu.weight`) and hard caps (`cpu.max`), which nice cannot do."
+   ],
+   "examples": [
+    {
+     "title": "Observing nice values from a program",
+     "level": "basic",
+     "problem": "From a program, read the current nice value, become 5 levels nicer, and show that a child process inherits the new value. Print the changes relative to the starting value so the output does not depend on how the program was launched.",
+     "solution": "`os.nice(0)` returns the current nice value without changing it, and `os.nice(5)` adds 5 and returns the new value. A child started afterwards inherits the parent's value.\n\nThe program prints:\n\n- the change after `os.nice(5)`: **5**;\n- the child's nice value relative to the parent's original: **5**, showing inheritance.\n\nRaising niceness needs no privilege, so this works for any user (unless the process already sits at 15 or above, where the value is capped at 19). Lowering it again would fail for an unprivileged user, which is why the program does not try.",
+     "code": {
+      "lang": "python",
+      "src": "import os\nimport subprocess\nimport sys\n\nbase = os.nice(0)\nos.nice(5)\nprint(\"parent changed by\", os.nice(0) - base)\nchild = subprocess.run([sys.executable, \"-c\", \"import os; print(os.nice(0))\"],\n                       capture_output=True, text=True)\nprint(\"child relative to original\", int(child.stdout) - base)\n",
+      "output": "parent changed by 5\nchild relative to original 5"
+     }
+    },
+    {
+     "title": "CPU shares from nice weights",
+     "level": "exam",
+     "problem": "Three CPU-bound tasks share one CPU at nice 0, 5 and 10 (weights 1024, 335 and 110). What share does each get? What happens to the nice 0 task's share if the nice 10 task exits?",
+     "solution": "Total weight = 1024 + 335 + 110 = 1469.\n\n| nice | weight | share |\n|---|---|---|\n| 0 | 1024 | 1024/1469 ≈ **69.7%** |\n| 5 | 335 | ≈ **22.8%** |\n| 10 | 110 | ≈ **7.5%** |\n\nIf the nice 10 task exits, the total becomes 1359 and the nice 0 task gets 1024/1359 ≈ **75.3%**. Shares are relative: they depend on who else is runnable, not just on a task's own nice value.",
+     "code": {
+      "lang": "python",
+      "src": "w = {0: 1024, 5: 335, 10: 110}\ntotal = sum(w.values())\nprint({n: f\"{100 * x / total:.1f}%\" for n, x in w.items()})\nprint(\"nice 0 vs 5 only:\", f\"{100 * 1024 / (1024 + 335):.1f}%\")\n",
+      "output": "{0: '69.7%', 5: '22.8%', 10: '7.5%'}\nnice 0 vs 5 only: 75.3%"
+     }
+    },
+    {
+     "title": "Where the \"10% per level\" comes from, and when nice does nothing",
+     "level": "tricky",
+     "problem": "(a) Two CPU-bound tasks at nice 0 and nice 1 share a CPU: what is the split? (b) Tasks at nice 0 and nice 19 on a two-core idle machine: what share does each get? (c) The same two tasks pinned to one core?",
+     "solution": "**(a)** Weights 1024 and 820: 1024/1844 ≈ **55.5%** and **44.5%**. The gap is about 10 percentage points, which is the source of the rule of thumb that one nice level moves about 10% of CPU between two competitors. The weights shrink by about 1.25× per level so that this relative effect is the same at every level.\n\n**(b)** Each task gets its own core: **100% and 100%**. Nice had no effect, because nothing competed.\n\n**(c)** Pinned to one core, weights 1024 and 15: **98.6%** and **1.4%**. The nice 19 task still runs, but only in the gaps.\n\nThe lesson for diagnosis: reniced a job and saw no change? Check whether the tasks actually compete for the same CPU.",
+     "code": {
+      "lang": "python",
+      "src": "share = lambda a, b: (f\"{100 * a / (a + b):.1f}%\", f\"{100 * b / (a + b):.1f}%\")\nprint(\"nice 0 vs 1, one core :\", share(1024, 820))\nprint(\"nice 0 vs 19, one core:\", share(1024, 15))\nprint(\"nice 0 vs 19, two idle cores: 100% each\")\n",
+      "output": "nice 0 vs 1, one core : ('55.5%', '44.5%')\nnice 0 vs 19, one core: ('98.6%', '1.4%')\nnice 0 vs 19, two idle cores: 100% each"
+     }
+    }
+   ],
+   "exam_angle": "Questions test the range and default (−20 to 19, default 0), the direction (higher nice means lower priority), the permission rule (only root lowers nice), the command syntax for `nice` and `renice`, and the difference between nice and real-time priorities. Some ask for CPU shares from weights or for the effect of one nice level.\n\nThe traps: reading \"higher nice\" as \"higher priority\"; expecting an ordinary user to lower a value; believing nice 19 stops a process; and expecting nice to help when the bottleneck is disk or when tasks run on different cores. Have ready: nice is a relative weight among competitors on the same CPU.",
+   "practice": [
+    {
+     "q": "Write the command to start `./render.sh` at nice 15 from a shell running at nice 0.",
+     "hint": "nice -n.",
+     "solution": "`nice -n 15 ./render.sh`. From a shell already at nice 5, the same command would give nice 20, which is capped at 19."
+    },
+    {
+     "q": "Write the command to set every process of user bob to nice 10.",
+     "hint": "renice can target a user.",
+     "solution": "`renice -n 10 -u bob`. Run as bob, it works only if that raises his processes' niceness; lowering any of them needs root."
+    },
+    {
+     "q": "Two CPU-bound tasks at nice 0 and nice 5 share one core. What share does each get?",
+     "hint": "Weights 1024 and 335.",
+     "solution": "1024/1359 ≈ **75.3%** and 335/1359 ≈ **24.7%**, roughly 3 to 1."
+    },
+    {
+     "q": "Three CPU-bound tasks share one core at nice 0, 0 and 19. What share does each get, and what does that mean for running a backup at nice 19 during the day?",
+     "hint": "Total weight 1024 + 1024 + 15.",
+     "solution": "Total 2063. The two nice 0 tasks get 1024/2063 ≈ **49.6%** each; the nice 19 task gets 15/2063 ≈ **0.7%**. The backup barely disturbs CPU-bound work, but it still runs, and it takes the whole CPU whenever the others are idle. If it hurts other work, the cause is probably disk I/O, which nice does not control; use `ionice` with the idle class as well."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What does a process's nice value do, and who can change it in which direction?",
+     "a": "It sets the process's weight in the normal scheduler: the range is −20 to 19, default 0, and a higher value means a smaller share of CPU when tasks compete. On Linux each level changes the weight by about 1.25 times, so neighbouring levels differ by about 10% of CPU. Any user can raise the nice value of their own processes, making them nicer; lowering it needs root or the matching capability, unless a resource limit allows it. Children inherit it. It affects only CPU share among runnable competitors, not I/O or memory."
+    },
+    {
+     "level": "intermediate",
+     "q": "You reniced a batch job to 19, but the web server on the same host is still slow. What could be going on?",
+     "a": "Nice only redistributes CPU among tasks competing for the same CPU, so several things can defeat it. The bottleneck may be disk I/O, where the batch job saturates the device; `ionice` with the idle class addresses that. It may be memory pressure, with the batch job evicting the server's page cache or pushing it into swap. The server and the job may be on different cores, so CPU was never contended, or the server's threads may be blocked on locks or the network. I would check CPU run-queue lengths, I/O wait, memory and swap activity before blaming the scheduler."
+    },
+    {
+     "level": "senior",
+     "q": "How would you guarantee that a background service never uses more than a fixed fraction of CPU on a shared host?",
+     "a": "Not with nice, because nice is a relative weight: when the host is otherwise idle, a nice 19 process can still use every core. I would put the service in its own control group and set a hard quota, such as `cpu.max` with a quota and period equal to the fraction of the cores allowed, so the kernel throttles it once it uses its budget in each period. I might also confine it to specific cores with a cpuset. I would monitor its throttling statistics, since a hard cap can raise its latency, and set `cpu.weight` for proportional sharing under contention."
+    }
+   ],
+   "remember": [
+    "Nice ranges from −20 to 19, default 0; higher nice means a smaller CPU share.",
+    "Only root can lower nice; children inherit it.",
+    "Share = weight ÷ total weight; one nice level moves about 10% between two tasks.",
+    "Nice matters only when tasks compete for the same CPU.",
+    "Nice is not a cap, not real-time, and not I/O priority."
+   ]
+  },
+  "multilevel-queues": {
+   "first_principles": "Real machines run a mixture: interactive programs that need quick responses for short bursts, batch work that needs throughput, system tasks that must come first. Any single algorithm is a compromise for that mix. The first answer was the **multilevel queue**: separate fixed queues per class, each with its own algorithm, ordered by priority.\n\nBut a fixed class must be assigned in advance, and a process's behaviour changes. The **multilevel feedback queue** (MLFQ), developed in the early 1960s for one of the first time-sharing systems, lets processes **move** between levels based on observed behaviour, so the scheduler learns which jobs are short or interactive without being told. It approximates SJF with no burst knowledge. The costs: many parameters to tune, starvation of the bottom levels without a periodic boost, and programs that game the rules.",
+   "intuition": "Picture MLFQ as a **sieve**. Every job enters at the top. Jobs that use their full time slice are CPU-hungry, so they sink a level, where slices are longer and priority lower. Jobs that block quickly for I/O look interactive, so they stay near the top and get the CPU quickly whenever they wake.\n\nOver time the sieve sorts the workload by burst length, and short jobs finish while still at the top. Every so often the scheduler **stirs the sieve**, lifting everything back to the top, so sunken jobs are not forgotten and a job whose behaviour changed can float again.",
+   "steps": [
+    "**Multilevel queue: fixed classes.** Split ready processes into classes such as system, interactive and batch, each in its own queue with its own algorithm (Round Robin for interactive, FCFS for batch). Between queues use **strict priority** (a lower queue runs only when all higher ones are empty) or **time slicing** (for example 80% interactive, 20% batch). A process never changes queue.",
+    "**MLFQ rules 1 to 3.** A job in a higher queue runs before any job in a lower one. Jobs in the same queue share by Round Robin. A new job enters the **top** queue, so every job starts with the benefit of the doubt.",
+    "**MLFQ rule 4: demote on full use.** A job that uses up its time **allotment** at a level moves down one level. Lower levels usually have longer quanta (2, 4, 8, ...), so CPU-bound jobs switch less often once they have sunk, which suits them.",
+    "**Account for the allotment, not each slice.** The original rule demoted only a job that used a whole slice in one go, so a job could game it by blocking for a moment just before the slice ended and stay at the top for ever. Counting total CPU time used at a level, across slices, closes that loophole.",
+    "**MLFQ rule 5: the priority boost.** Every S time units, move every job to the top queue. This bounds starvation (a bottom job runs at least once per boost period if the top is not saturated by new arrivals) and lets a job that has turned interactive recover.",
+    "**Tune the parameters.** Number of levels, quantum per level, allotment per level and boost period all interact. A short boost period blurs the distinction between interactive and CPU-bound work; a long one lets bottom jobs wait. Practical schedulers tune these empirically, and many later designs replaced explicit levels with priorities that rise and fall by measured behaviour."
+   ],
+   "examples": [
+    {
+     "title": "Tracing MLFQ with three jobs",
+     "level": "basic",
+     "problem": "Three levels with quanta 2, 4 and 8; the bottom level is Round Robin. Jobs A (burst 3), B (burst 10) and C (burst 1) arrive at time 0 in that order and never block. Trace the schedule and give each job's completion, waiting and response time.",
+     "solution": "- Level 0, queue [A, B, C]. A runs 0–2, uses its full quantum: demoted to level 1. B runs 2–4, demoted. C runs 4–5 and finishes.\n- Level 1, queue [A, B]. A runs 5–6 and finishes (it needed only 1 more). B runs 6–10, uses its full quantum 4: demoted to level 2.\n- Level 2: B runs 10–14 and finishes.\n\n| Job | Completion | Waiting (completion − burst) | Response |\n|---|---|---|---|\n| A | 6 | 3 | 0 |\n| B | 14 | 4 | 2 |\n| C | 5 | 4 | 4 |\n\nThe long job B sank to the bottom while the short jobs finished near the top, which is the SJF-like behaviour MLFQ is designed to produce without knowing any burst lengths.",
+     "code": {
+      "lang": "python",
+      "src": "from collections import deque\nquanta = [2, 4, 8]\nleft = {\"A\": 3, \"B\": 10, \"C\": 1}\nqueues = [deque([\"A\", \"B\", \"C\"]), deque(), deque()]\nt, log, done = 0, [], {}\nwhile any(queues):\n    lv = next(i for i, q in enumerate(queues) if q)\n    n = queues[lv].popleft()\n    run = min(quanta[lv], left[n])\n    log.append(f\"{n}@L{lv} {t}-{t + run}\")\n    t += run\n    left[n] -= run\n    if left[n] == 0:\n        done[n] = t\n    else:\n        queues[min(lv + 1, 2)].append(n)\nprint(\" | \".join(log))\nprint(done)\n",
+      "output": "A@L0 0-2 | B@L0 2-4 | C@L0 4-5 | A@L1 5-6 | B@L1 6-10 | B@L2 10-14\n{'C': 5, 'A': 6, 'B': 14}"
+     }
+    },
+    {
+     "title": "Gaming the scheduler, and closing the loophole",
+     "level": "exam",
+     "problem": "Levels have quanta 10, 20 and 40. A CPU-bound hog H competes with a gamer G that runs 9 ticks and then blocks for 1 tick, just under the quantum. Over 400 ticks, how much CPU does each get under the per-slice demotion rule, and under allotment accounting?",
+     "solution": "**Per-slice rule:** G never uses a whole 10-tick slice in one go, so it is never demoted. H uses its first full slice and sinks, and from then on runs only during G's 1-tick I/O gaps. The simulation gives **G 352 ticks (88%)** and **H 48 ticks (12%)**: a program that merely issues a tiny I/O at the right moment takes almost the whole machine.\n\n**Allotment accounting:** G's 9 + 9 ticks exceed its 10-tick allotment at level 0, so it is demoted like any CPU-heavy job, and the two end up competing at the lower levels. Now **G gets 99 ticks (about 25%)** and **H 301 (about 75%)**, because G voluntarily gives up the CPU each time it blocks.\n\nThe rule change costs nothing for honest interactive jobs, whose total CPU at the top stays small, and removes the incentive to game.",
+     "code": {
+      "lang": "python",
+      "src": "from collections import deque\n\ndef mlfq(jobs, quanta, T, allot=False, boost=None):\n    # jobs: name -> (run, io): run ticks of CPU, then io ticks blocked; run None = CPU-bound\n    level = {n: 0 for n in jobs}\n    used = {n: 0 for n in jobs}\n    qs = [deque() for _ in quanta]\n    qs[0].extend(jobs)\n    left = {n: jobs[n][0] for n in jobs}\n    io_until, got = {}, {n: 0 for n in jobs}\n    cur, in_slice = None, 0\n    for t in range(T):\n        if boost and t > 0 and t % boost == 0:          # priority boost: everyone to the top\n            for n in jobs:\n                for q in qs:\n                    if n in q:\n                        q.remove(n)\n                level[n], used[n] = 0, 0\n                if n != cur and n not in io_until:\n                    qs[0].append(n)\n            in_slice = 0\n        for n, u in list(io_until.items()):             # I/O completions\n            if u <= t:\n                del io_until[n]\n                left[n] = jobs[n][0]\n                qs[level[n]].append(n)\n        top = next((i for i, q in enumerate(qs) if q), None)\n        if cur is not None and top is not None and top < level[cur]:\n            qs[level[cur]].append(cur)                  # preempted by a higher level\n            cur = None\n        if cur is None:\n            if top is None:\n                continue\n            cur, in_slice = qs[top].popleft(), 0\n        n, lv = cur, level[cur]\n        got[n] += 1\n        in_slice += 1\n        used[n] += 1\n        if left[n] is not None:\n            left[n] -= 1\n        if left[n] == 0:                                # blocks for I/O before the slice ends\n            io_until[n] = t + 1 + jobs[n][1]\n            cur = None\n            if allot and used[n] >= quanta[lv] and lv < len(quanta) - 1:\n                level[n], used[n] = lv + 1, 0\n            elif not allot:\n                used[n] = 0\n        elif in_slice >= quanta[lv]:                    # used the whole slice: demote\n            level[n] = min(lv + 1, len(quanta) - 1)\n            used[n] = 0\n            qs[level[n]].append(n)\n            cur = None\n    return got\n\njobs = {\"G\": (9, 1), \"H\": (None, 0)}\nprint(\"per-slice rule :\", mlfq(jobs, [10, 20, 40], 400, allot=False))\nprint(\"allotment rule :\", mlfq(jobs, [10, 20, 40], 400, allot=True))\n",
+      "output": "per-slice rule : {'G': 352, 'H': 48}\nallotment rule : {'G': 99, 'H': 301}"
+     }
+    },
+    {
+     "title": "Starvation at the bottom, and the boost",
+     "level": "tricky",
+     "problem": "Quanta 4, 8 and 16. Three interactive jobs each run 2 ticks then block for 2, so together they want more CPU than exists. A CPU-bound hog H competes. Over 200 ticks, how much CPU does H get without a priority boost, and with a boost every 50 ticks?",
+     "solution": "Each interactive job blocks before its quantum ends, so all three stay at level 0, and their combined demand (3 × 2 ticks per 4) exceeds the CPU, so level 0 is essentially never empty. H runs its first slice of 4 ticks at the start, is demoted, and then waits.\n\n- **No boost:** H gets **4 ticks** in 200, its first slice only. With the interactive load continuing, it would starve indefinitely.\n- **Boost every 50:** at 50, 100 and 150, H returns to level 0 and gets one 4-tick slice each time before sinking again: **16 ticks**.\n\nThe boost turns \"never\" into \"at least one slice per boost period\". The period sets the guarantee: halve it and H's share roughly doubles, but CPU-bound and interactive jobs become harder to tell apart.",
+     "code": {
+      "lang": "python",
+      "src": "from collections import deque\n\ndef mlfq(jobs, quanta, T, allot=False, boost=None):\n    # jobs: name -> (run, io): run ticks of CPU, then io ticks blocked; run None = CPU-bound\n    level = {n: 0 for n in jobs}\n    used = {n: 0 for n in jobs}\n    qs = [deque() for _ in quanta]\n    qs[0].extend(jobs)\n    left = {n: jobs[n][0] for n in jobs}\n    io_until, got = {}, {n: 0 for n in jobs}\n    cur, in_slice = None, 0\n    for t in range(T):\n        if boost and t > 0 and t % boost == 0:          # priority boost: everyone to the top\n            for n in jobs:\n                for q in qs:\n                    if n in q:\n                        q.remove(n)\n                level[n], used[n] = 0, 0\n                if n != cur and n not in io_until:\n                    qs[0].append(n)\n            in_slice = 0\n        for n, u in list(io_until.items()):             # I/O completions\n            if u <= t:\n                del io_until[n]\n                left[n] = jobs[n][0]\n                qs[level[n]].append(n)\n        top = next((i for i, q in enumerate(qs) if q), None)\n        if cur is not None and top is not None and top < level[cur]:\n            qs[level[cur]].append(cur)                  # preempted by a higher level\n            cur = None\n        if cur is None:\n            if top is None:\n                continue\n            cur, in_slice = qs[top].popleft(), 0\n        n, lv = cur, level[cur]\n        got[n] += 1\n        in_slice += 1\n        used[n] += 1\n        if left[n] is not None:\n            left[n] -= 1\n        if left[n] == 0:                                # blocks for I/O before the slice ends\n            io_until[n] = t + 1 + jobs[n][1]\n            cur = None\n            if allot and used[n] >= quanta[lv] and lv < len(quanta) - 1:\n                level[n], used[n] = lv + 1, 0\n            elif not allot:\n                used[n] = 0\n        elif in_slice >= quanta[lv]:                    # used the whole slice: demote\n            level[n] = min(lv + 1, len(quanta) - 1)\n            used[n] = 0\n            qs[level[n]].append(n)\n            cur = None\n    return got\n\njobs = {\"I1\": (2, 2), \"I2\": (2, 2), \"I3\": (2, 2), \"H\": (None, 0)}\nprint(\"no boost      :\", mlfq(jobs, [4, 8, 16], 200))\nprint(\"boost every 50:\", mlfq(jobs, [4, 8, 16], 200, boost=50))\n",
+      "output": "no boost      : {'I1': 66, 'I2': 66, 'I3': 64, 'H': 4}\nboost every 50: {'I1': 62, 'I2': 62, 'I3': 60, 'H': 16}"
+     }
+    }
+   ],
+   "exam_angle": "Expect a description or Gantt chart of a multilevel feedback queue with given quanta per level, asking at which level each job finishes and its waiting time; comparisons between a multilevel queue (fixed classes) and MLFQ (movement); and conceptual questions about why new jobs start at the top, why lower levels get longer quanta, why a boost is needed, and how a process could game the rules.\n\nThe traps: letting a lower queue run while a higher one has ready jobs under strict priority; demoting a job that blocked early; forgetting that a job finishing within its quantum does not move; and leaving out the boost. Have ready the five rules and the phrase \"demote on using the full allotment\".",
+   "practice": [
+    {
+     "q": "A multilevel queue has a system queue, an interactive queue (Round Robin) and a batch queue (FCFS) with strict priority between them. When does a batch job run?",
+     "hint": "Strict priority means lower queues wait for all higher ones.",
+     "solution": "Only when the system and interactive queues are both **empty**. A batch job running at that moment is preempted as soon as a system or interactive job becomes ready. Under constant interactive load, batch jobs can starve; time slicing between queues (for example 80/20) prevents that."
+    },
+    {
+     "q": "MLFQ with quanta 8, 16 and FCFS at the bottom. A single job with burst 30 arrives alone. How much does it run at each level?",
+     "hint": "It uses each full quantum and sinks.",
+     "solution": "Level 0: **8** (full quantum, demoted). Level 1: **16** (full, demoted). Level 2: the remaining **6**, to completion. Total 8 + 16 + 6 = 30."
+    },
+    {
+     "q": "A multilevel queue gives 80% of CPU time to the foreground queue and 20% to the background queue, and the foreground is always busy. How long does a background job needing 10 seconds of CPU take to finish?",
+     "hint": "It receives 20% of each second.",
+     "solution": "It gets 0.2 seconds of CPU per second of real time, so 10/0.2 = **50 seconds**. Time slicing between queues bounds how slow background work can get."
+    },
+    {
+     "q": "Why do lower MLFQ levels usually have longer quanta, and what goes wrong if the boost period is very short?",
+     "hint": "Think about what jobs live at the bottom.",
+     "solution": "Jobs at the bottom have shown they are CPU-bound; they gain nothing from quick turns, and longer quanta mean fewer context switches and warmer caches for them, so throughput improves. If the boost period is very short, every job is constantly lifted back to the top, so CPU-bound jobs keep competing at level 0 with interactive ones, and the scheduler loses the distinction it was learning: interactive response suffers and MLFQ degrades towards plain Round Robin."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What problem does a multilevel feedback queue solve that plain Round Robin does not?",
+     "a": "Round Robin treats every job the same, so an interactive editor waits behind CPU-bound jobs for a full rotation, and it cannot favour short jobs. A multilevel feedback queue learns from behaviour: jobs that use their whole time allotment are demoted to lower-priority levels with longer quanta, while jobs that block quickly stay high and get the CPU fast when they wake. That approximates shortest-job-first without knowing burst lengths, improving both interactive response and turnaround for short jobs. It needs a periodic priority boost so demoted jobs are not starved."
+    },
+    {
+     "level": "intermediate",
+     "q": "How can a process game a multilevel feedback queue, and how do schedulers prevent it?",
+     "a": "Under the naive rule, a job is demoted only if it uses an entire time slice in one go. A process can issue a trivial I/O or sleep just before its slice ends, look interactive, and stay at the top while consuming most of the CPU. The fix is to account total CPU time used at a level, the allotment, across all of its slices, and demote once that budget is spent, however often the process blocks. Honest interactive tasks use little CPU and stay high; the gamer is demoted like any CPU-heavy job."
+    },
+    {
+     "level": "senior",
+     "q": "A multilevel feedback queue has many tuning knobs. How would you choose the number of levels, the quanta and the boost interval for a given workload?",
+     "a": "From measured data rather than defaults. I would collect the distribution of CPU burst lengths and interactive response requirements. The top quantum should cover most interactive bursts, often around the 80th percentile, so they finish without demotion; lower levels double or quadruple it to cut switches for CPU-bound work. A few levels usually suffice. The boost interval comes from the longest acceptable wait for background work. Then I would replay a recorded workload in simulation, sweep the parameters, and check both interactive tail latency and batch throughput before deploying."
+    }
+   ],
+   "remember": [
+    "Multilevel queue: fixed classes; MLFQ: jobs move between levels by behaviour.",
+    "New jobs start at the top; using the whole allotment means demotion.",
+    "Count CPU used per level across slices, or jobs can game the rules.",
+    "A periodic boost to the top prevents starvation.",
+    "MLFQ approximates SJF without knowing burst lengths."
+   ]
+  },
+  "lottery-stride": {
+   "first_principles": "Priority answers \"who goes first\", but many systems need to answer \"who gets **how much**\": give this virtual machine 30% of the CPU, that user 20%, split a server between tenants by what they pay. Strict priority cannot express a ratio; it only orders. **Proportional-share** scheduling makes the ratio the primary goal.\n\n**Lottery scheduling**, published in the mid-1990s, does it with almost no machinery: give each job tickets in proportion to its share and hold a random draw every time slice. **Stride scheduling** achieves the same shares deterministically. The costs: lottery is only fair on average, so short runs can be noticeably unfair; stride needs per-job state and care when jobs join or leave.",
+   "intuition": "**Lottery** is a raffle held every slice: hold 75 of 100 tickets and you win about 75% of the draws, with nothing remembered between draws. **Stride** is a race of walkers where each walker's step length is inversely proportional to its tickets: big ticket holders take tiny steps. At every slice, the walker furthest **behind** gets to step. To keep up with the small steppers, a big ticket holder must step more often, exactly in proportion to its tickets.\n\nLottery's unfairness grows like the square root of the number of slices; stride's never exceeds about one step.",
+   "steps": [
+    "**Set the shares with tickets.** A job's expected share is its tickets divided by the total tickets of **runnable** jobs. A blocked job's tickets do not count, so the others' shares rise while it sleeps.",
+    "**Run the lottery.** Draw a random number from 0 to total − 1 and walk the job list, adding tickets until the running sum exceeds the draw; that job runs one slice. The cost is O(n) per draw with a list, or O(log n) with a tree of partial sums.",
+    "**Quantify the randomness.** Over n slices, a job with probability p wins a binomial number of slices: mean np, standard deviation √(np(1 − p)). With p = 0.75 and n = 100: mean 75, standard deviation about 4.33. The relative error falls like 1/√n, so lottery is fair over long periods and noisy over short ones.",
+    "**Use ticket mechanisms.** Tickets can be **transferred**: a client blocked on a server lends it its tickets, so the server works at the client's share. **Currencies** let a user divide their own tickets among their jobs without affecting other users. **Inflation** lets a trusted job raise its own tickets temporarily.",
+    "**Make it deterministic with stride.** Choose a large constant L. Each job's **stride** is L ÷ tickets, and its **pass** starts at 0. Every slice, run the job with the smallest pass, then add its stride to its pass. Break ties by a fixed rule, such as name or arrival.",
+    "**Handle joining jobs.** A job that joins with pass 0 while others have passes in the thousands would win every slice until it caught up. Start a newcomer at the current minimum pass (or a global virtual time) instead. Linux's fair scheduler faces the same problem with virtual runtime and solves it the same way."
+   ],
+   "examples": [
+    {
+     "title": "Tracing stride scheduling with three jobs",
+     "level": "basic",
+     "problem": "Jobs A, B and C hold 100, 50 and 250 tickets; L = 10,000. Compute the strides and trace 16 slices, breaking ties alphabetically. How many slices does each get?",
+     "solution": "Strides: A 10,000/100 = **100**, B **200**, C **40**. All passes start at 0.\n\nThe first slices: A (tie at 0, alphabetical) → A = 100; B (0) → B = 200; C (0) → 40; C → 80; C → 120; A (100) → 200; C (120) → 160; C → 200; then a three-way tie at 200 goes to A, then B, then C, and the pattern repeats.\n\nThe 16-slice order is **ABCCCACCABCCCACC**: A 4, B 2, C 10, exactly the ticket ratio 100 : 50 : 250 = 2 : 1 : 5. After 16 slices all three passes equal 400, which is when stride's shares are exact.",
+     "code": {
+      "lang": "python",
+      "src": "tickets = {\"A\": 100, \"B\": 50, \"C\": 250}\nL = 10_000\nstride = {n: L // t for n, t in tickets.items()}\npassv = {n: 0 for n in tickets}\norder = \"\"\nfor _ in range(16):\n    n = min(passv, key=lambda x: (passv[x], x))\n    order += n\n    passv[n] += stride[n]\nprint(stride)\nprint(order, {n: order.count(n) for n in tickets}, passv)\n",
+      "output": "{'A': 100, 'B': 200, 'C': 40}\nABCCCACCABCCCACC {'A': 4, 'B': 2, 'C': 10} {'A': 400, 'B': 400, 'C': 400}"
+     }
+    },
+    {
+     "title": "How unfair can a lottery be in 100 slices?",
+     "level": "exam",
+     "problem": "Job X holds 75 of 100 tickets. Over 100 draws, what are the mean and standard deviation of the number of slices X wins? What is the exact probability that X wins fewer than 70?",
+     "solution": "The number of wins is binomial with n = 100 and p = 0.75.\n\n- Mean: np = **75**.\n- Standard deviation: √(100 × 0.75 × 0.25) = √18.75 ≈ **4.33**.\n- P(X ≤ 69) = Σ from k = 0 to 69 of C(100, k)(0.75)ᵏ(0.25)¹⁰⁰⁻ᵏ ≈ **0.104**, computed exactly with fractions.\n\nSo about one run in ten gives X fewer than 70% of the slices instead of 75%. Over 10,000 slices the standard deviation is about 43, under 0.6% of the mean, so the lottery is very fair over long periods. For short, latency-sensitive windows, stride scheduling's deterministic bound is preferable.",
+     "code": {
+      "lang": "python",
+      "src": "from fractions import Fraction as F\nfrom math import comb, sqrt\nn, p = 100, F(3, 4)\ntail = sum(comb(n, k) * p**k * (1 - p) ** (n - k) for k in range(70))\nprint(\"mean\", n * p, \"std\", round(sqrt(n * 0.75 * 0.25), 2))\nprint(\"P(fewer than 70) =\", round(float(tail), 4))\n",
+      "output": "mean 75 std 4.33\nP(fewer than 70) = 0.1038"
+     }
+    },
+    {
+     "title": "A newcomer with pass 0 takes over",
+     "level": "tricky",
+     "problem": "A and B each hold 100 tickets (stride 10) and have run 100 slices, so both passes are 500. Job C, also with 100 tickets, joins. How many of the next 60 slices does C get if it starts at pass 0, and if it starts at the current minimum pass?",
+     "solution": "**Pass 0:** C's pass is 500 behind everyone else, so it is the minimum for the next 50 slices; it runs all of them before A and B get a turn. Then the three rotate, so of the next 60 slices C gets **53**, A 4 and B 3. A job that just arrived has grabbed the machine.\n\n**Start at the minimum pass (500):** all three passes are equal, and the slices rotate A, B, C: C gets **20 of 60**, exactly its one-third share.\n\nThe general rule for any virtual-time scheduler: a newly arriving or long-sleeping job must have its virtual time moved up close to the current minimum, or the scheduler treats its absence as credit it is owed.",
+     "code": {
+      "lang": "python",
+      "src": "def next_slices(c_start, k=60):\n    stride = {\"A\": 10, \"B\": 10, \"C\": 10}\n    passv = {\"A\": 500, \"B\": 500, \"C\": c_start}\n    order = \"\"\n    for _ in range(k):\n        n = min(passv, key=lambda x: (passv[x], x))\n        order += n\n        passv[n] += stride[n]\n    return {n: order.count(n) for n in \"ABC\"}\n\nprint(\"C starts at 0  :\", next_slices(0))\nprint(\"C starts at min:\", next_slices(500))\n",
+      "output": "C starts at 0  : {'A': 4, 'B': 3, 'C': 53}\nC starts at min: {'A': 20, 'B': 20, 'C': 20}"
+     }
+    }
+   ],
+   "exam_angle": "Questions give ticket counts and ask for expected shares, strides for a given constant, a trace of the first several stride decisions with passes, or a probability under lottery (winning at least once in k draws, or the binomial mean and spread). Conceptual questions compare proportional share with priority scheduling, lottery with stride, and explain ticket transfer.\n\nThe traps: making the stride proportional to tickets instead of inversely proportional; forgetting that only runnable jobs' tickets count; expecting exact lottery shares in a short run; and starting a new job's pass at 0. Have ready stride = L/tickets and \"run the smallest pass\".",
+   "practice": [
+    {
+     "q": "Jobs hold 30, 10 and 60 tickets. What are their expected CPU shares under lottery scheduling?",
+     "hint": "Tickets over total.",
+     "solution": "Total 100, so **30%, 10% and 60%**."
+    },
+    {
+     "q": "With L = 600, compute the strides for jobs holding 3, 2 and 1 tickets, and how many of 12 slices each gets.",
+     "hint": "Stride = L/tickets; shares follow tickets.",
+     "solution": "Strides **200, 300, 600**. Over 12 slices the counts follow the ratio 3 : 2 : 1: **6, 4 and 2** (a trace with alphabetical ties gives ABCABAABCABA)."
+    },
+    {
+     "q": "A job holds 1 of 4 tickets. What is the probability it wins none of 10 consecutive draws?",
+     "hint": "Each draw it loses with probability 3/4.",
+     "solution": "(3/4)¹⁰ ≈ **0.0563**, about 5.6%. Starvation is impossible in the long run, but a short drought is not rare."
+    },
+    {
+     "q": "A client with 400 tickets blocks on a server that holds 100 tickets; other runnable jobs hold 500 tickets. What is the server's share without and with ticket transfer?",
+     "hint": "Only runnable jobs' tickets count.",
+     "solution": "Without transfer: runnable tickets are 100 + 500 = 600, so the server gets 100/600 ≈ **16.7%**. With transfer: the server holds 100 + 400 = 500, total runnable 1,000, so it gets **50%**, the share the client would have had. The client's request is served at the client's priority."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How does proportional-share scheduling differ from priority scheduling?",
+     "a": "Priority scheduling orders work: the highest-priority runnable task always goes first, so lower ones get only leftovers and can starve. Proportional share divides capacity: each task or group gets a fraction proportional to its tickets or weight, so a task with weight 1 against weight 3 gets 25%, never zero while runnable. Priority suits urgency, such as interrupt handling or real-time deadlines; proportional share suits fairness and capacity guarantees, such as tenants on a shared host. Many systems combine them: strict priority classes, with proportional sharing inside the normal class."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why might you prefer stride scheduling over lottery scheduling, and when is lottery's randomness an advantage?",
+     "a": "Stride is deterministic: each job's received service never deviates from its ideal share by more than about one slice, while lottery's deviation grows like the square root of the number of slices, so over short windows lottery can be visibly unfair. Stride is better for predictable latency. Lottery's advantages are simplicity and statelessness: no per-job pass values, no special handling when jobs join, leave or change tickets, which simply changes future odds. Randomness also makes adversarial patterns hard to exploit, and it extends naturally to distributed settings where global state is costly."
+    },
+    {
+     "level": "senior",
+     "q": "Lottery scheduling is randomised. How would you bound how unfair it can be over a window of n slices, and when does that matter in practice?",
+     "a": "A job with share p receives a binomial number of slices with mean np and standard deviation √(np(1 − p)). For p = 0.25 over 100 slices that is 25 ± 4.3; a 2-standard-deviation shortfall is common, and Chernoff bounds give exponentially small probabilities for larger relative deviations as n grows. It matters when windows are short relative to latency goals: a 10 ms slice and a 100 ms response target leave only ten draws, where a low-ticket job can easily get nothing. In such cases I would use stride or a virtual-time scheduler, or add a minimum guarantee."
+    }
+   ],
+   "remember": [
+    "Proportional share: tickets set the fraction, not the order.",
+    "Lottery: a random draw per slice; fair on average, noisy over short runs (spread grows like √n).",
+    "Stride = L ÷ tickets; always run the smallest pass.",
+    "Only runnable jobs' tickets count; transfers let a server run at its client's share.",
+    "Start newcomers at the current minimum pass, never at 0."
+   ]
+  },
+  "real-time-scheduling": {
+   "first_principles": "A control loop reads a sensor, computes and actuates every few milliseconds; if the output is late, the physical system misbehaves. For such systems, average performance is meaningless; what matters is whether **every** job of **every** task finishes by its deadline. And that must be known **before** deployment, by analysis, not discovered in the field.\n\nIn 1973 Liu and Layland gave the foundations for periodic tasks on one processor: **rate monotonic** (RM) scheduling is optimal among fixed-priority schemes, and **earliest deadline first** (EDF) is optimal among all, with simple utilisation tests for each. The costs are the assumptions: known worst-case execution times (which are hard to measure and pessimistic), independent tasks, and free preemption. Real systems add blocking, jitter and overheads to the analysis.",
+   "intuition": "Treat the CPU as a **budget**. A task that needs C units every T units consumes the fraction C/T of the processor. If the fractions add up to more than 1, no scheduler can keep up.\n\n**RM** ranks tasks by how often they recur: the more frequent, the more urgent, fixed for ever. **EDF** asks, at every moment, which pending job is due soonest. Because the pattern of releases repeats every **hyperperiod** (the least common multiple of the periods), simulating one hyperperiod from a simultaneous start shows the whole story.",
+   "steps": [
+    "**State the task model.** Each periodic task i releases a job every Tᵢ, needing at most Cᵢ of CPU (its worst-case execution time), due before the next release (deadline Dᵢ = Tᵢ). Tasks are independent, preemption is allowed, and switching costs nothing. Every test below rests on these assumptions.",
+    "**Compute the utilisation.** U = Σ Cᵢ/Tᵢ. U ≤ 1 is **necessary** for any scheduler on one CPU, because the tasks together demand more CPU than exists otherwise. Under the model above, U ≤ 1 is also **sufficient** for EDF.",
+    "**Assign RM priorities and apply the bound.** Shorter period means higher fixed priority. Liu and Layland's sufficient test: RM meets all deadlines if U ≤ n(2^(1/n) − 1). The bound is 1.0 for one task, 0.828 for two, 0.780 for three, 0.757 for four, and falls towards ln 2 ≈ 0.693.",
+    "**Run the exact test when the bound fails.** Response-time analysis: for task i, iterate Rᵢ = Cᵢ + Σ over higher-priority tasks j of ⌈Rᵢ/Tⱼ⌉·Cⱼ, starting from Rᵢ = Cᵢ, until the value stops changing (schedulable if R ≤ Tᵢ) or exceeds Tᵢ (a miss). Failing the utilisation bound proves nothing; this test decides.",
+    "**Know when RM reaches 100%.** If every period divides the next (harmonic periods such as 2, 4 and 8), RM meets all deadlines up to U = 1. Designers often choose harmonic periods for exactly this reason.",
+    "**Check by simulating one hyperperiod.** Release every task at time 0 (the worst case for fixed priorities), simulate to the least common multiple of the periods, and record any job unfinished at its deadline. It is a direct check of the analysis.",
+    "**Consider overload and practice.** Under overload, RM fails predictably: the lowest-priority tasks miss first. EDF can miss deadlines across many tasks in a cascade. Real analyses add blocking from shared locks (bounded by priority inheritance or ceilings), release jitter and context-switch costs. Linux offers fixed-priority policies (FIFO and RR) and a deadline policy based on EDF with per-task budgets."
+   ],
+   "examples": [
+    {
+     "title": "Utilisation and the rate-monotonic bound",
+     "level": "basic",
+     "problem": "Tasks (C, T): (1, 4), (2, 6), (1, 8). Compute U and the RM bound for three tasks. Is RM guaranteed to meet all deadlines? Is EDF?",
+     "solution": "U = 1/4 + 2/6 + 1/8 = 0.25 + 0.333 + 0.125 = **0.708**.\n\nBound for n = 3: 3(2^(1/3) − 1) = **0.780**.\n\nSince 0.708 ≤ 0.780, the sufficient test passes: **RM is guaranteed**. Since U ≤ 1, **EDF is guaranteed** too. Response-time analysis agrees: the three tasks' worst responses are 1, 3 and 4, each within its period. The program prints U, the bound and both verdicts.",
+     "code": {
+      "lang": "python",
+      "src": "tasks = [(1, 4), (2, 6), (1, 8)]\nu = sum(c / t for c, t in tasks)\nn = len(tasks)\nbound = n * (2 ** (1 / n) - 1)\nprint(f\"U = {u:.3f}, RM bound = {bound:.3f}\")\nprint(\"RM guaranteed by bound:\", u <= bound, \"| EDF feasible:\", u <= 1)\n",
+      "output": "U = 0.708, RM bound = 0.780\nRM guaranteed by bound: True | EDF feasible: True"
+     }
+    },
+    {
+     "title": "Response-time analysis shows a real RM miss",
+     "level": "exam",
+     "problem": "Tasks (C, T): (1, 3), (2, 5), (1, 4), with U = 0.983. The utilisation bound is inconclusive. Use response-time analysis to decide whether RM meets all deadlines, then confirm by simulating one hyperperiod under RM and EDF.",
+     "solution": "RM priorities by period: τ₁ = (1, 3) highest, τ₂ = (1, 4), τ₃ = (2, 5) lowest.\n\n- τ₁: R = 1 ≤ 3. ✓\n- τ₂: R = 1 → 1 + ⌈1/3⌉·1 = 2 → 1 + ⌈2/3⌉·1 = 2, stable. 2 ≤ 4. ✓\n- τ₃: R = 2 → 2 + ⌈2/3⌉·1 + ⌈2/4⌉·1 = 4 → 2 + ⌈4/3⌉·1 + ⌈4/4⌉·1 = 5 → 2 + ⌈5/3⌉·1 + ⌈5/4⌉·1 = 6. Now 6 > 5: **τ₃ misses its deadline**.\n\nSimulation over the hyperperiod lcm(3, 4, 5) = 60 confirms: under RM the (2, 5) task is still unfinished at its first deadline, time 5; under EDF no deadline is missed. With U = 0.983 the CPU has just enough capacity, and only the dynamic EDF priorities use it well enough.",
+     "code": {
+      "lang": "python",
+      "src": "import math\n\ndef rta(tasks):\n    tasks = sorted(tasks, key=lambda x: x[1])\n    out = []\n    for i, (c, t) in enumerate(tasks):\n        r = c\n        while True:\n            nr = c + sum(math.ceil(r / tj) * cj for cj, tj in tasks[:i])\n            if nr == r or nr > t:\n                break\n            r = nr\n        out.append(((c, t), nr, nr <= t))\n    return out\n\ndef misses(tasks, policy):\n    H = math.lcm(*[t for _, t in tasks])\n    rem, due, missed = [0] * len(tasks), [0] * len(tasks), []\n    for now in range(H):\n        for i, (c, t) in enumerate(tasks):\n            if now % t == 0:\n                if rem[i]:\n                    missed.append((tasks[i], now))\n                rem[i], due[i] = c, now + t\n        ready = [i for i in range(len(tasks)) if rem[i]]\n        if ready:\n            key = (lambda i: tasks[i][1]) if policy == \"RM\" else (lambda i: due[i])\n            rem[min(ready, key=key)] -= 1\n    return missed\n\ntasks = [(1, 3), (2, 5), (1, 4)]\nprint(rta(tasks))\nprint(\"RM misses :\", misses(tasks, \"RM\")[:2])\nprint(\"EDF misses:\", misses(tasks, \"EDF\"))\n",
+      "output": "[((1, 3), 1, True), ((1, 4), 2, True), ((2, 5), 6, False)]\nRM misses : [((2, 5), 5)]\nEDF misses: []"
+     }
+    },
+    {
+     "title": "Failing the bound but still schedulable",
+     "level": "tricky",
+     "problem": "Tasks (1, 2) and (2, 4) have U = 1.0, far above the two-task RM bound of 0.828. Does RM meet all deadlines?",
+     "solution": "The bound test fails, but it is only **sufficient**, so it says nothing either way. Check exactly.\n\nResponse-time analysis for the lower-priority task (2, 4): R = 2 → 2 + ⌈2/2⌉·1 = 3 → 2 + ⌈3/2⌉·1 = 4 → 2 + ⌈4/2⌉·1 = 4, stable. R = 4 ≤ 4: **schedulable**, with zero slack.\n\nThe schedule over the hyperperiod 4: (1, 2) runs at 0–1, the (2, 4) task at 1–2, (1, 2) again at 2–3, then the (2, 4) task at 3–4, exactly meeting its deadline. The CPU is 100% busy and nothing misses.\n\nThe reason is that the periods are **harmonic** (2 divides 4). For harmonic task sets RM is schedulable whenever U ≤ 1, which is why engineers choose periods such as 5, 10, 20 and 40 ms rather than 5, 7 and 11.",
+     "code": {
+      "lang": "python",
+      "src": "import math\ntasks = [(1, 2), (2, 4)]\nc, t = tasks[1]\nr = c\nwhile True:\n    nr = c + math.ceil(r / tasks[0][1]) * tasks[0][0]\n    if nr == r:\n        break\n    r = nr\nprint(\"U =\", sum(c / t for c, t in tasks), \"| bound =\", round(2 * (2 ** 0.5 - 1), 3))\nprint(\"response time of (2, 4):\", r, \"<= 4:\", r <= 4)\n",
+      "output": "U = 1.0 | bound = 0.828\nresponse time of (2, 4): 4 <= 4: True"
+     }
+    }
+   ],
+   "exam_angle": "Expect: compute U for a task set; compare with the Liu–Layland bound; decide RM schedulability (passes the bound, or fails it and needs response-time analysis); decide EDF schedulability (U ≤ 1); draw RM and EDF schedules over the hyperperiod; and explain the trade-offs of fixed versus dynamic priorities, including behaviour under overload.\n\nThe traps: treating the RM bound as necessary (failing it proves nothing); assigning RM priorities by execution time instead of period; forgetting that EDF's U ≤ 1 test needs deadlines equal to periods and the other model assumptions; and calling real-time \"fast\". Have ready the bound values 0.828, 0.780 and ln 2 ≈ 0.693, and the response-time recurrence.",
+   "practice": [
+    {
+     "q": "Tasks (2, 5) and (2, 7). Is RM guaranteed by the utilisation bound?",
+     "hint": "n = 2 bound is 0.828.",
+     "solution": "U = 0.4 + 0.286 = **0.686** ≤ 0.828: **yes**, RM is guaranteed (and EDF too)."
+    },
+    {
+     "q": "What is the hyperperiod of tasks with periods 4, 6 and 10?",
+     "hint": "Least common multiple.",
+     "solution": "lcm(4, 6, 10) = **60**. The schedule from a simultaneous release repeats every 60 units, so simulating 0 to 60 checks every case."
+    },
+    {
+     "q": "Tasks (2, 4) and (3, 6) have U = 1. Are they schedulable under EDF? Under RM?",
+     "hint": "EDF needs U ≤ 1; for RM, run response-time analysis on (3, 6).",
+     "solution": "**EDF: yes**, since U = 0.5 + 0.5 = 1. **RM:** for (3, 6), R = 3 → 3 + ⌈3/4⌉·2 = 5 → 3 + ⌈5/4⌉·2 = 7 > 6: **misses**. Periods 4 and 6 are not harmonic, so RM cannot reach 100% here, while EDF can."
+    },
+    {
+     "q": "Compute the Liu–Layland bound n(2^(1/n) − 1) for n = 4 and explain why it tends to ln 2.",
+     "hint": "Write 2^(1/n) as e^((ln 2)/n) and expand.",
+     "solution": "n = 4: 4(2^0.25 − 1) = 4(1.18921 − 1) ≈ **0.757**. For large n, 2^(1/n) = e^((ln 2)/n) = 1 + (ln 2)/n + O(1/n²), so n(2^(1/n) − 1) = ln 2 + O(1/n), which tends to **ln 2 ≈ 0.693**. So for many tasks, RM is guaranteed only up to about 69% utilisation by this test, though exact analysis often admits much more."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between rate-monotonic and earliest-deadline-first scheduling?",
+     "a": "Rate monotonic assigns each periodic task a fixed priority by its period: the shorter the period, the higher the priority, and it never changes. Earliest deadline first assigns priority dynamically: at every moment the pending job with the nearest deadline runs. On one processor with the standard assumptions, EDF can use the CPU up to 100%, while RM is guaranteed only up to the Liu–Layland bound (about 69% to 83%, more for harmonic periods). RM is simpler and fails predictably under overload; EDF is more efficient but can cascade misses when overloaded."
+    },
+    {
+     "level": "intermediate",
+     "q": "Your periodic task set has utilisation 0.9 under rate-monotonic priorities. Is it schedulable?",
+     "a": "It cannot be decided from the utilisation alone. 0.9 exceeds the Liu–Layland bound for any number of tasks above one, so the sufficient test is inconclusive, not failed. I would run exact response-time analysis for each task, iterating R = C + the sum of ⌈R/Tⱼ⌉·Cⱼ over higher-priority tasks, and check R against each deadline, or simulate one hyperperiod from a simultaneous release. If the periods are harmonic, it is schedulable at any utilisation up to 1. If it fails, options include adjusting periods, reducing execution times, or using EDF."
+    },
+    {
+     "level": "senior",
+     "q": "Why do many safety-critical systems use fixed-priority scheduling even though EDF can use the CPU fully?",
+     "a": "Predictability and assurance outweigh the extra utilisation. With fixed priorities, overload affects the lowest-priority tasks first, so critical tasks can be protected by giving them high priority; under EDF an overrun can cause misses spread unpredictably across tasks. Fixed-priority analysis is mature, well supported by certification practice and tooling, and simple to implement in small kernels with O(1) dispatch. Priority can also reflect criticality, not only rate. The utilisation lost is often recovered by harmonic periods. EDF with budget enforcement narrows the gap and is used where efficiency matters."
+    }
+   ],
+   "remember": [
+    "Utilisation U = Σ C/T; U ≤ 1 is necessary on one CPU and sufficient for EDF.",
+    "RM: shorter period means higher fixed priority.",
+    "RM bound n(2^(1/n) − 1): 0.828, 0.780, ..., ln 2 ≈ 0.693; sufficient only.",
+    "Response-time analysis decides RM exactly; harmonic periods reach U = 1.",
+    "Under overload RM drops low-priority tasks first; EDF can cascade misses."
+   ]
+  },
+  "multiprocessor-scheduling": {
+   "first_principles": "Once machines had several processors, a single-CPU scheduler was no longer enough. Two new questions appeared: **which** CPU should run a task, and how to keep **all** of them busy. The obvious design, one shared ready queue, balances perfectly but every core must lock the same queue, which becomes a bottleneck as core counts grow, and tasks bounce between cores, losing their cached data.\n\nModern kernels therefore give each core its own queue, keep tasks where their caches are warm (**affinity**), and move work only when the imbalance is worth it (**load balancing**). The cost is a constant tension between those two goals, plus hardware subtleties: logical CPUs that share a core, and memory that is closer to some CPUs than others.",
+   "intuition": "Picture each core as a **worker at a desk**, with the task's working set spread across the desk (its cache). Moving a task to another desk means rebuilding that workspace, slow for a while. So workers prefer to keep their own tasks. But a worker with an empty desk while another has a pile is wasteful, so idle workers **steal** from busy ones.\n\nBalancing is worth it only when the expected gain from using an idle core exceeds the cost of a cold cache. Both terms change with the workload, which is why balancing is periodic, threshold-based and hierarchical.",
+   "steps": [
+    "**Choose symmetric over asymmetric.** In asymmetric multiprocessing one CPU makes all scheduling decisions and hands out work; in **symmetric multiprocessing** (SMP), each CPU runs the scheduler for itself, which is what general-purpose kernels do.",
+    "**Weigh one shared queue against per-core queues.** A single global queue balances automatically but needs a lock every core contends for, and tasks drift between cores. Per-core queues scale and preserve affinity, but can become unbalanced: one core idle, another with a long queue.",
+    "**Respect affinity.** **Soft affinity** is the scheduler's preference to keep a task on the same core. **Hard affinity** is a rule set by the user or program (`taskset -c 0,1 cmd`, or the `sched_setaffinity` call) restricting the CPUs a task may use, for example to pin a latency-critical thread or keep work off reserved cores.",
+    "**Balance by push and pull.** **Push migration**: a periodic balancer finds overloaded cores and moves tasks to lighter ones. **Pull migration**, or work stealing: an idle core takes work from a busy one. Balancing works up a hierarchy, first between logical CPUs of one core, then between cores sharing a cache, then across sockets, since moves are cheaper nearby.",
+    "**Account for the hardware topology.** Simultaneous multithreading presents one physical core as two logical CPUs sharing execution units, so two busy tasks on sibling logical CPUs run slower than on separate cores; spread across physical cores first. On NUMA machines memory attached to the local socket is faster, so keep tasks near their memory.",
+    "**Remember the limits of parallelism.** A single-threaded program uses one core however many exist. For a program whose fraction p can run in parallel, **Amdahl's law** limits the speed-up on n cores to 1/((1 − p) + p/n): 90% parallel code gains at most 10× even with unlimited cores."
+   ],
+   "examples": [
+    {
+     "title": "Pinning a process with hard affinity",
+     "level": "basic",
+     "problem": "From a program, read the set of CPUs it may run on, pin it to a single CPU, confirm, then restore the original set. Print results that do not depend on how many CPUs the machine has.",
+     "solution": "`os.sched_getaffinity(0)` returns the allowed CPU set for the calling process (0 means \"this process\"). `os.sched_setaffinity(0, {cpu})` restricts it, which is the call behind the `taskset` command.\n\nThe program prints:\n\n- **allowed after pinning: 1**, the restricted set has one CPU;\n- **restored: True**, the original set is back.\n\nPinning is hard affinity: the scheduler will never run this process elsewhere, even if its CPU is busy and others are idle. That is why it is reserved for special cases: latency-critical threads, benchmarking, or keeping work off cores dedicated to something else.",
+     "code": {
+      "lang": "python",
+      "src": "import os\noriginal = os.sched_getaffinity(0)\ncpu = min(original)\nos.sched_setaffinity(0, {cpu})\nprint(\"allowed after pinning:\", len(os.sched_getaffinity(0)))\nos.sched_setaffinity(0, original)\nprint(\"restored:\", os.sched_getaffinity(0) == original)\n",
+      "output": "allowed after pinning: 1\nrestored: True"
+     }
+    },
+    {
+     "title": "Imbalanced per-core queues and a greedy fix",
+     "level": "exam",
+     "problem": "Two cores with per-core FCFS queues: core 0 holds jobs of length 8, 4 and 6; core 1 holds one job of length 2. What is the makespan (time until all work is done)? What does balancing by largest-job-first to the least-loaded core give?",
+     "solution": "**As placed:** core 0 runs 8 + 4 + 6 = 18 units; core 1 finishes at 2 and then sits idle for 16 units. Makespan **18**.\n\n**Rebalanced (longest processing time first):** sort jobs 8, 6, 4, 2 and give each to the currently least-loaded core: 8 → core 0 (8); 6 → core 1 (6); 4 → core 1 (10); 2 → core 0 (10). Makespan **10**, which is optimal here, since the total work 20 split over 2 cores cannot finish before 10.\n\nWork stealing reaches a similar result dynamically: when core 1 goes idle at time 2, it would steal a waiting job from core 0. The cost not modelled here is the migrated job's cold cache, which is why real balancers act only when the imbalance is large enough.",
+     "code": {
+      "lang": "python",
+      "src": "def lpt(jobs, cores=2):\n    load = [0] * cores\n    for j in sorted(jobs, reverse=True):\n        load[load.index(min(load))] += j\n    return load\n\nprint(\"as placed:\", [8 + 4 + 6, 2], \"makespan\", 18)\nprint(\"LPT loads:\", lpt([8, 4, 6, 2]), \"makespan\", max(lpt([8, 4, 6, 2])))\n",
+      "output": "as placed: [18, 2] makespan 18\nLPT loads: [10, 10] makespan 10"
+     }
+    },
+    {
+     "title": "Amdahl's law: what more cores can buy",
+     "level": "tricky",
+     "problem": "A program spends 90% of its single-core run time in perfectly parallel work and 10% in serial work. What speed-up does it get on 4 cores, 16 cores and unlimited cores?",
+     "solution": "Speed-up = 1/((1 − p) + p/n) with p = 0.9:\n\n| cores | time fraction | speed-up |\n|---|---|---|\n| 4 | 0.1 + 0.9/4 = 0.325 | **3.08** |\n| 16 | 0.1 + 0.9/16 = 0.15625 | **6.4** |\n| unlimited | 0.1 | **10** |\n\nGoing from 4 to 16 cores (4× the hardware) only doubles the speed-up, and no number of cores beats 10×. The serial 10% dominates. For scheduling, this means a parallel job rarely uses all cores efficiently, and adding threads past the knee mostly adds contention and switching. Real programs also pay synchronisation and memory-bandwidth costs that make the curve flatter still.",
+     "code": {
+      "lang": "python",
+      "src": "amdahl = lambda p, n: 1 / ((1 - p) + p / n)\nfor n in (4, 16, 10**9):\n    print(n if n < 10**9 else \"unlimited\", round(amdahl(0.9, n), 2))\n",
+      "output": "4 3.08\n16 6.4\nunlimited 10.0"
+     }
+    }
+   ],
+   "exam_angle": "Questions ask for the difference between symmetric and asymmetric multiprocessing, shared versus per-core queues, soft versus hard affinity, push versus pull migration, and why affinity and balancing conflict. Others involve simultaneous multithreading and NUMA, computing a makespan for a given assignment of jobs to cores, or applying Amdahl's law.\n\nThe traps: assuming more cores speed up a single-threaded program; treating logical CPUs as independent physical cores; assuming migration is free; and confusing a multiprocessor with a distributed system. Have ready Amdahl's formula and the one-line summary: per-core queues, affinity to keep caches warm, balancing when imbalance outweighs migration cost.",
+   "practice": [
+    {
+     "q": "What does `taskset -c 2,3 ./server` do?",
+     "hint": "Hard affinity at launch.",
+     "solution": "It starts `./server` with hard affinity to **CPUs 2 and 3**: the scheduler may run its threads only there, and the threads inherit that set. Other CPUs stay free for other work, and the server's caches stay on those cores."
+    },
+    {
+     "q": "Assign jobs of length 7, 5, 4, 3 and 3 to two cores with the longest-processing-time-first rule. What is the makespan, and is it optimal?",
+     "hint": "Each job goes to the currently least-loaded core.",
+     "solution": "7 → A (7); 5 → B (5); 4 → B (9); 3 → A (10); 3 → B (12). Makespan **12**. It is **not optimal**: total work 22 allows 11, achieved by {7, 4} and {5, 3, 3}. The greedy rule is a good heuristic (it is guaranteed to be within a factor of 4/3 of optimal) but not exact; the exact problem is NP-hard."
+    },
+    {
+     "q": "A program is 95% parallelisable. What is its maximum speed-up on 8 cores?",
+     "hint": "1/((1 − p) + p/n).",
+     "solution": "1/(0.05 + 0.95/8) = 1/(0.05 + 0.11875) = 1/0.16875 ≈ **5.93**."
+    },
+    {
+     "q": "A machine has 2 physical cores, each with 2 logical CPUs. Two CPU-bound threads are running. Where should the scheduler place them, and why?",
+     "hint": "Logical siblings share execution units.",
+     "solution": "On **different physical cores**. Sibling logical CPUs share one core's execution units and caches, so two busy threads on siblings compete and each runs noticeably slower than alone, usually well short of doubling the core's throughput. On separate physical cores each thread gets a full core. Schedulers therefore spread work across physical cores first and use siblings only when all cores are busy."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is CPU affinity, and why does a scheduler prefer to keep a thread on the same core?",
+     "a": "Affinity is a preference (soft) or a rule (hard) about which CPUs a thread runs on. Schedulers prefer the same core because the thread's recent data and instructions are still in that core's caches and translation buffer; moving it means refilling them from slower memory, which can cost more than the scheduling decision saved. On multi-socket machines a move can also put the thread far from its memory. Hard affinity, set with tools like taskset, is used for latency-critical or benchmarked workloads, at the risk of leaving its cores overloaded while others idle."
+    },
+    {
+     "level": "intermediate",
+     "q": "How does work stealing balance load, and why do thieves usually take from the opposite end of the victim's queue?",
+     "a": "Each worker or core keeps its own double-ended queue of tasks and pushes and pops new work at one end, which is fast and cache-friendly. When a worker runs out of work, it picks a victim and steals from the other end. Taking the oldest task minimises contention, since the owner and thief touch opposite ends, and old tasks in divide-and-conquer programs tend to be large, so one steal transfers a lot of work. Load spreads only when someone is idle, so busy workers pay almost nothing."
+    },
+    {
+     "level": "senior",
+     "q": "A latency-sensitive service shows jitter on a busy multi-socket server. What scheduling-related causes would you investigate?",
+     "a": "Migrations, especially across sockets, which cool caches and move threads away from their memory; sibling logical CPUs shared with noisy batch work; interrupts and kernel threads landing on the service's cores; run-queue contention when there are more runnable threads than cores; and CPU frequency or idle-state transitions adding wake-up latency. I would measure migrations and run-queue delays with the scheduler's tracing tools, then pin critical threads, isolate cores from general scheduling and route interrupts away, keep memory local, and cap batch workloads with group quotas."
+    }
+   ],
+   "remember": [
+    "Per-core run queues scale; a single shared queue balances but contends.",
+    "Affinity keeps caches warm; balancing keeps cores busy; they pull in opposite directions.",
+    "Push migration moves work out; pull migration (work stealing) takes work in.",
+    "Spread busy threads across physical cores before logical siblings; keep them near their memory.",
+    "Amdahl: speed-up ≤ 1/((1 − p) + p/n); serial work caps it."
+   ]
+  },
+  "linux-cfs-fair-share": {
+   "first_principles": "General-purpose schedulers before 2007 relied on hand-tuned heuristics that guessed which tasks were interactive and adjusted priorities accordingly. The heuristics were hard to reason about and could be fooled. The **Completely Fair Scheduler** (CFS), the Linux default from 2.6.23, replaced guesswork with a model: an ideal processor that runs all n runnable tasks at once, each at 1/n of its speed, weighted by nice value. CFS tracks how far each task is from that ideal and always runs the one most behind.\n\n**Group scheduling** extends fairness from tasks to users, services and containers. Since Linux 6.6 the default is **EEVDF**, which keeps weighted fairness and adds latency control. The costs: O(log n) bookkeeping per decision, and fairness alone does not guarantee low latency.",
+   "intuition": "Give every task a **virtual clock** that runs while the task runs, at a rate inversely proportional to its weight: a heavy (low-nice) task's clock ticks slowly, a light one's quickly. The scheduler always runs the task whose clock shows the **least** time, the one most behind.\n\nRunning makes that task's clock advance, so another task becomes the furthest behind, and the turn passes on. In the long run all virtual clocks advance together, which means each task's real CPU time is proportional to its weight: weighted fair share, achieved without any explicit share calculation. It is stride scheduling made continuous.",
+   "steps": [
+    "**Weights from nice.** Nice 0 has weight 1024 and each level changes it by about 1.25×: nice 5 is 335, nice 10 is 110, nice 19 is 15. A task's share of a contended CPU is its weight divided by the total weight of runnable tasks there.",
+    "**Virtual runtime.** When a task runs for Δ of real time, its vruntime grows by Δ × 1024/weight. A nice 0 task's vruntime grows at real speed; a nice 5 task's grows about 3.06 times faster, so it falls behind less often and gets about a third of the CPU a nice 0 task gets.",
+    "**Pick the minimum, efficiently.** Runnable tasks sit in a red-black tree ordered by vruntime. The leftmost node, the minimum, is cached, so choosing is O(1); inserting and removing tasks as they block, wake and are preempted is O(log n).",
+    "**Size the slices from a target latency.** CFS aimed to run every runnable task once within a target latency (for example 6 ms on a small machine; the default scaled with CPU count). Each task's slice is that latency times its share, with a minimum granularity so that many tasks do not produce absurdly tiny slices.",
+    "**Place newcomers and sleepers carefully.** A task waking from a long sleep would have a tiny vruntime and could hog the CPU, so CFS sets it to roughly the current minimum vruntime minus a small bounded credit: prompt service for interactive tasks, no unlimited debt. New tasks start near the minimum too.",
+    "**Share between groups.** With control groups, each group is a scheduling entity with its own weight, and its tasks share the group's portion. Two groups of equal weight split the CPU 50/50 whether one holds 1 task or 100, which stops a user or container from winning by spawning threads.",
+    "**Know what EEVDF changed.** EEVDF keeps weighted fairness but tracks each task's **lag** (service owed minus service received). Only tasks with non-negative lag are eligible, and among them it runs the one with the earliest virtual deadline, computed from its requested slice. A task asking for shorter slices gets earlier deadlines and lower latency without receiving a larger share."
+   ],
+   "examples": [
+    {
+     "title": "Virtual runtime in action",
+     "level": "basic",
+     "problem": "Task A (nice 0, weight 1024) and task B (nice 5, weight 335) are both CPU-bound. The CPU is handed out in 1 ms ticks to the task with the smaller vruntime (ties to A). Trace 12 ticks: who runs, and what are the final vruntimes?",
+     "solution": "Each tick adds 1 ms × 1024/weight: **1.0** for A and **3.06** for B.\n\n- Tick 1: both 0, tie → A (A = 1.0).\n- Tick 2: B = 0 < 1 → B (B = 3.06).\n- Ticks 3 to 5: A at 1, 2, 3 < 3.06 → A runs three times (A = 4.0).\n- Tick 6: B (3.06) → B = 6.11. Then A three more times (A = 7.0), B (B = 9.17), A twice (A = 9.0).\n\nOrder **ABAAABAAABAA**: A 9 ticks, B 3, the 3 : 1 split predicted by 1024 : 335 ≈ 3.06 : 1. The final vruntimes are close together (A 9.0, B 9.17), which is the invariant CFS maintains: everyone's virtual clock stays near everyone else's.",
+     "code": {
+      "lang": "python",
+      "src": "weight = {\"A\": 1024, \"B\": 335}\nvr = {n: 0.0 for n in weight}\norder = \"\"\nfor _ in range(12):\n    n = min(vr, key=lambda x: (vr[x], x))\n    order += n\n    vr[n] += 1 * 1024 / weight[n]\nprint(order, {n: order.count(n) for n in weight}, {n: round(v, 2) for n, v in vr.items()})\n",
+      "output": "ABAAABAAABAA {'A': 9, 'B': 3} {'A': 9.0, 'B': 9.17}"
+     }
+    },
+    {
+     "title": "Slices from a target latency",
+     "level": "exam",
+     "problem": "Three CPU-bound tasks share a CPU at nice 0, 0 and 5. With a target latency of 6 ms, compute each task's slice. How much does each task's vruntime advance during its slice?",
+     "solution": "Weights 1024, 1024 and 335; total 2,383.\n\n| Task | weight | slice = 6 ms × weight/total | vruntime gain = slice × 1024/weight |\n|---|---|---|---|\n| T1 | 1024 | **2.58 ms** | 2.58 |\n| T2 | 1024 | **2.58 ms** | 2.58 |\n| T3 | 335 | **0.84 ms** | 0.84 × 3.06 = 2.58 |\n\nEvery task's vruntime advances by the **same** 2.58 per period. That is the design: slices are unequal in real time but equal in virtual time, so after each period all tasks are level again. The nice 5 task gets 0.84/6 ≈ 14% of the CPU.",
+     "code": {
+      "lang": "python",
+      "src": "weights = [1024, 1024, 335]\ntotal = sum(weights)\nfor w in weights:\n    s = 6 * w / total\n    print(f\"slice {s:.2f} ms, vruntime gain {s * 1024 / w:.2f}\")\n",
+      "output": "slice 2.58 ms, vruntime gain 2.58\nslice 2.58 ms, vruntime gain 2.58\nslice 0.84 ms, vruntime gain 2.58"
+     }
+    },
+    {
+     "title": "Fairness between users, not threads",
+     "level": "tricky",
+     "problem": "On one CPU, user A runs 1 CPU-bound process and user B runs 9, all at nice 0. What share does user A get with plain per-task fairness? With one control group per user and equal group weights? With A's group weight set to 300 and B's to 100?",
+     "solution": "**Per task:** 10 equal tasks, so each gets 10%: user A **10%**, user B **90%**. B wins simply by running more processes.\n\n**Equal group weights:** each group gets 50%. A's single process gets **50%**; B's 9 processes split 50%, about **5.6%** each.\n\n**Weights 300 and 100:** A's group gets 300/400 = **75%**, B's group 25%, about 2.8% per process.\n\nGroup scheduling makes the unit of fairness whatever you choose: user, service or container. It does not cap anyone: if A's process sleeps, B's group can use the whole CPU, since the scheduler is work-conserving. A hard cap needs a quota.",
+     "code": {
+      "lang": "python",
+      "src": "def shares(groups):\n    total = sum(w for w, n in groups.values())\n    return {g: (f\"group {100 * w / total:.1f}%\", f\"each {100 * w / total / n:.1f}%\") for g, (w, n) in groups.items()}\n\nprint(\"per task   :\", {\"A\": \"10.0%\", \"B\": \"90.0%\"})\nprint(\"equal      :\", shares({\"A\": (100, 1), \"B\": (100, 9)}))\nprint(\"300 vs 100 :\", shares({\"A\": (300, 1), \"B\": (100, 9)}))\n",
+      "output": "per task   : {'A': '10.0%', 'B': '90.0%'}\nequal      : {'A': ('group 50.0%', 'each 50.0%'), 'B': ('group 50.0%', 'each 5.6%')}\n300 vs 100 : {'A': ('group 75.0%', 'each 75.0%'), 'B': ('group 25.0%', 'each 2.8%')}"
+     }
+    }
+   ],
+   "exam_angle": "Questions ask which task runs next given vruntimes, how vruntime grows for a given nice value, what share tasks get from their weights, how slices are derived from a target latency, why a red-black tree is used and what each operation costs, how sleepers are treated, and how group scheduling changes the shares. Newer material asks how EEVDF differs from CFS.\n\nThe traps: picking the **largest** vruntime; assuming a fixed time slice; expecting equal CPU for different nice values; thinking fairness is always per process; and claiming EEVDF abandoned weighted fairness (it kept it and changed the selection rule). Have ready vruntime += Δ × 1024/weight and \"run the smallest\".",
+   "practice": [
+    {
+     "q": "Two CPU-bound tasks at nice 0 share a CPU. What share does each get, and how do their vruntimes evolve?",
+     "hint": "Equal weights.",
+     "solution": "Each gets **50%**. Their vruntimes grow at the same rate and stay within about one slice of each other, alternating as the minimum."
+    },
+    {
+     "q": "A nice 5 task (weight 335) runs for 3 ms. By how much does its vruntime increase?",
+     "hint": "Δ × 1024/weight.",
+     "solution": "3 × 1024/335 ≈ **9.17 ms** of virtual time, about 3.06 times its real run time."
+    },
+    {
+     "q": "Runnable tasks have vruntimes A = 120, B = 95 and C = 130. Which runs next under CFS, and why not C?",
+     "hint": "The smallest is furthest behind its fair share.",
+     "solution": "**B**, with the smallest vruntime, 95: it has received the least weighted CPU so far. C has the largest, meaning it has had the most; running it would widen the unfairness."
+    },
+    {
+     "q": "Group G1 has weight 100 and two CPU-bound tasks; group G2 has weight 300 and one CPU-bound task. All share one CPU. What share does each task get?",
+     "hint": "Split between groups first, then within each group.",
+     "solution": "G2 gets 300/400 = 75%, all to its single task: **75%**. G1 gets 25%, split between two equal tasks: **12.5% each**. Without groups the three equal-weight tasks would get a third each."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What does the Completely Fair Scheduler mean by virtual runtime, and how does it use it?",
+     "a": "Virtual runtime is the CPU time a task has used, scaled by its weight: it grows by actual run time multiplied by 1024 divided by the task's weight, so lower-nice, heavier tasks accumulate it more slowly. The scheduler always runs the runnable task with the smallest virtual runtime, the one that has received the least weighted service so far. Running increases its value until another task is smaller. Over time this gives each task CPU in proportion to its weight. Waking tasks are placed near the current minimum so they cannot claim unlimited credit for time spent asleep."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why does CFS keep runnable tasks in a red-black tree, and what does each scheduling operation cost?",
+     "a": "It needs a structure ordered by virtual runtime that supports fast minimum lookup plus frequent inserts and deletes as tasks wake, block and are preempted. A red-black tree is a balanced binary search tree, so insert and delete are O(log n) with guaranteed height, and caching the leftmost node makes finding the minimum O(1). A heap would also give logarithmic operations but makes removing arbitrary tasks, such as one that blocks, more awkward. In practice per-CPU run queues are short, so the logarithm is small; the bigger costs are cache effects and load balancing."
+    },
+    {
+     "level": "senior",
+     "q": "On a multi-tenant host, one tenant runs hundreds of threads and the others complain about slowness. How do you restore fairness with Linux scheduling features?",
+     "a": "Per-thread fairness is the problem: hundreds of equal-weight threads earn hundreds of shares. I would put each tenant in its own control group and give the groups weights that reflect their entitlement, so the scheduler splits CPU between tenants first and only then among each tenant's threads. If tenants also need protection from bursts, a quota on the noisy group caps it absolutely, at the price of possible throttling latency. Then I would verify with per-group CPU usage and throttling statistics, and check that the complaint was not actually I/O or memory contention."
+    }
+   ],
+   "remember": [
+    "vruntime grows by run time × 1024/weight; run the task with the smallest.",
+    "Nice 0 has weight 1024, about 1.25× per level; share = weight/total.",
+    "Slices are unequal in real time but equal in virtual time.",
+    "A red-black tree keeps tasks ordered: O(log n) updates, O(1) minimum.",
+    "Control groups make fairness per user or container; EEVDF keeps weighted fairness and adds latency control."
+   ]
+  }
+ }
+}

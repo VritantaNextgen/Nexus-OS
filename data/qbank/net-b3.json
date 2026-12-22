@@ -1,0 +1,982 @@
+[
+ {
+  "id": "net-b3-001",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "What distinguishes a Harvard architecture from a von Neumann architecture?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Instructions run straight from the cache, so main memory is bypassed during execution",
+   "Instructions and data use separate memories and paths, so both can be fetched at once",
+   "The ALU keeps operands between instructions, so the design needs no register file",
+   "Every instruction takes one clock cycle, so the design needs no instruction pipeline"
+  ],
+  "correct_index": 1,
+  "explanation": "A Harvard machine has separate instruction and data memories (or at least separate paths), so an instruction fetch and a data access can happen in the same cycle, avoiding the shared-bus bottleneck of a von Neumann design. Neither design runs code without memory, the ALU computes but does not store operands, and cycles per instruction are a separate matter.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-002",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This program decodes fields of a 32-bit RISC-V I-type instruction word. What does it print?",
+  "code_snippet": "#include <stdio.h>\n#include <stdint.h>\n\nint main(void) {\n    uint32_t insn = 0xFF810113u;\n    unsigned opcode = insn & 0x7F;\n    unsigned rd = (insn >> 7) & 0x1F;\n    unsigned rs1 = (insn >> 15) & 0x1F;\n    uint32_t raw = insn >> 20;\n    int32_t imm = (raw & 0x800) ? (int32_t)raw - 4096 : (int32_t)raw;\n    printf(\"%u %u %u %d\\n\", opcode, rd, rs1, imm);\n    return 0;\n}",
+  "code_lang": "c",
+  "options": [
+   "19 2 2 4088",
+   "13 2 2 -8",
+   "19 2 2 -8",
+   "19 4 4 -8"
+  ],
+  "correct_index": 2,
+  "explanation": "The low 7 bits are 0x13, printed in decimal as 19; bits 7 to 11 and 15 to 19 both hold 2, and the top 12 bits are 0xFF8, whose sign bit is set, so the immediate is 4088 - 4096 = -8 (this is addi x2, x2, -8). 4088 skips the sign extension, 13 reads the hex digits as decimal, and 4 comes from shifting one bit too few.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "19 2 2 -8\n"
+  }
+ },
+ {
+  "id": "net-b3-003",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This script computes the average memory access time of a two-level cache, in cycles. What does it print?",
+  "code_snippet": "hit_time = 1\nl1_miss = 0.05\nl2_hit_time = 10\nl2_miss = 0.20\nmem_time = 200\n\namat = hit_time + l1_miss * (l2_hit_time + l2_miss * mem_time)\nprint(round(amat, 2))",
+  "code_lang": "python",
+  "options": [
+   "1.5",
+   "3.5",
+   "41.5",
+   "51.0"
+  ],
+  "correct_index": 1,
+  "explanation": "Only the 5 percent of accesses that miss L1 pay the L2 time, and only 20 percent of those also pay for memory: 1 + 0.05 x (10 + 0.2 x 200) = 1 + 0.05 x 50 = 3.5 cycles. 1.5 ignores the trips to memory, while 41.5 and 51.0 charge memory or L2 time to every access instead of scaling by the L1 miss rate.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "3.5\n"
+  }
+ },
+ {
+  "id": "net-b3-004",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A ring-buffer check should print 'behind' when head is less than tail, but for head = 3 and tail = 5 it prints 'ahead'. What is the cause?",
+  "code_snippet": "#include <stdio.h>\n\nint main(void) {\n    unsigned int head = 3, tail = 5;\n    if (head - tail > 0)\n        printf(\"ahead\\n\");\n    else\n        printf(\"behind\\n\");\n    return 0;\n}",
+  "code_lang": "c",
+  "options": [
+   "Unsigned subtraction is undefined in C, so the compiler may take either of the branches",
+   "The literal 0 is signed, so the comparison turns head - tail into a negative int",
+   "The ALU keeps the previous result, so the comparison reads that stale value instead",
+   "head - tail wraps to a huge unsigned value, so the test is true; compare head < tail"
+  ],
+  "correct_index": 3,
+  "explanation": "Unsigned arithmetic is defined modulo 2^32, so 3 - 5 becomes 4294967294, which is greater than 0. The signed literal is converted to unsigned, not the other way round, and the wraparound is well-defined rather than undefined behaviour. The ALU does not keep results between instructions; registers do.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-005",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Summing a 4096 x 4096 matrix of ints stored row by row in C takes 0.05 s when the loops go row by row, but 0.4 s when they go column by column. The instruction counts match. What explains the gap?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Column order runs more ALU instructions per element, so it needs more cycles",
+   "The CPU clock throttles as the inner loop index grows past a few thousand",
+   "Column order spills the loop counters out of registers and into main memory",
+   "Column order strides 16 KB per access, so almost every read misses the cache"
+  ],
+  "correct_index": 3,
+  "explanation": "In row-major storage, consecutive columns of one row are adjacent, so row order uses every byte of each 64-byte cache line; column order jumps 4096 x 4 bytes each step and wastes nearly every line it loads. The instruction counts are equal, so the ALU work is the same, clock speed does not depend on index values, and two loop counters fit easily in registers either way.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-006",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "Firmware must run a digital filter at 10 kHz on a microcontroller with no floating-point unit, and the float version misses its deadline. Which change fits best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Rewrite the filter in fixed-point arithmetic on the integer ALU",
+   "Raise the clock, since clock speed alone sets floating-point speed",
+   "Keep the coefficients in registers so float math runs in hardware",
+   "Switch to double precision, which gets better hardware support"
+  ],
+  "correct_index": 0,
+  "explanation": "Without an FPU every float operation is emulated in software at many integer instructions each, while fixed-point scales values to integers so each multiply-accumulate is a few native ALU operations. A faster clock helps only in proportion and may not be available, keeping values in registers does not add floating-point hardware, and double precision is even slower to emulate.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-007",
+  "domain": "net",
+  "subtopic": "net.cpu",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A service spends 30 percent of its run time in compression. Option 1 is an accelerator that makes compression 10 times faster; option 2 is a new CPU that makes everything 1.3 times faster. Which gives the larger overall speedup?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The new CPU, since 1.3x everywhere beats 10x on 30%",
+   "The accelerator, at about 1.37x overall against 1.3x",
+   "The accelerator, at about 3.7x since it hits the hot spot",
+   "Neither, since both cut the same share of the run time"
+  ],
+  "correct_index": 1,
+  "explanation": "By Amdahl's law the accelerator gives 1 / (0.7 + 0.3 / 10) = 1 / 0.73, about 1.37x, which beats the uniform 1.3x. A 3.7x figure ignores the 70 percent that the accelerator leaves untouched, and the two options save different amounts: 27 percent of the time versus about 23 percent.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-008",
+  "domain": "net",
+  "subtopic": "net.layers",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "At which layer does ICMP, the protocol behind ping and traceroute, operate, and how is it carried?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The network layer; its messages travel inside IP packets as protocol 1",
+   "The transport layer; its messages use UDP port 7 like the echo service",
+   "The application layer; its messages run over TCP so replies are reliable",
+   "The data link layer; its messages ride directly inside Ethernet frames"
+  ],
+  "correct_index": 0,
+  "explanation": "ICMP is part of the IP layer's control machinery: its messages sit directly inside IP packets with protocol number 1, which is why ping has no ports. The echo service on port 7 is a different, rarely used protocol, ICMP never uses TCP, and it needs IP addressing, so it cannot ride bare in Ethernet frames.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-009",
+  "domain": "net",
+  "subtopic": "net.layers",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This script splits an IPv4 datagram with a 20-byte header and 3,980 bytes of data for a 1,500-byte MTU. Each tuple is (data bytes, fragment offset field, more-fragments flag). What does it print?",
+  "code_snippet": "mtu, ihl, payload = 1500, 20, 3980\nmax_data = (mtu - ihl) // 8 * 8\noffset = 0\nfrags = []\nwhile payload > 0:\n    size = min(max_data, payload)\n    more = 1 if payload > size else 0\n    frags.append((size, offset // 8, more))\n    offset += size\n    payload -= size\nprint(frags)",
+  "code_lang": "python",
+  "options": [
+   "[(1480, 0, 1), (1480, 1480, 1), (1020, 2960, 0)]",
+   "[(1500, 0, 1), (1500, 187, 1), (980, 375, 0)]",
+   "[(1480, 0, 0), (1480, 185, 0), (1020, 370, 1)]",
+   "[(1480, 0, 1), (1480, 185, 1), (1020, 370, 0)]"
+  ],
+  "correct_index": 3,
+  "explanation": "Each fragment repeats the 20-byte header, leaving 1,480 data bytes, and the offset field counts 8-byte units, so the offsets are 0, 1480 / 8 = 185 and 2960 / 8 = 370; every fragment except the last sets more-fragments. Byte offsets are not what the header stores, 1,500-byte data portions forget the header, and the flag marks fragments that have more after them.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "[(1480, 0, 1), (1480, 185, 1), (1020, 370, 0)]\n"
+  }
+ },
+ {
+  "id": "net-b3-010",
+  "domain": "net",
+  "subtopic": "net.layers",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Tenant traffic runs in VXLAN over an IPv4 underlay whose links have a 1500-byte MTU. Each underlay packet carries an outer IPv4 header (20 bytes), UDP (8), VXLAN (8) and then the tenant's whole Ethernet frame, header (14) included. What is the largest IP MTU the tenant VMs can use without fragmentation?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "1436 bytes",
+   "1450 bytes",
+   "1464 bytes",
+   "1472 bytes"
+  ],
+  "correct_index": 1,
+  "explanation": "The underlay packet must fit in 1500 bytes, so the tenant's IP packet gets 1500 - 20 - 8 - 8 - 14 = 1450. 1464 forgets that the inner Ethernet header is now payload, 1436 also subtracts an outer Ethernet header that sits outside the MTU, and 1472 counts only the outer IP and UDP headers.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-011",
+  "domain": "net",
+  "subtopic": "net.layers",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A monitoring script sends a UDP query to 10.0.3.7 port 161 and times out. A capture on the client shows the query leaving and an ICMP 'destination unreachable (port unreachable)' coming back from 10.0.3.7. What does this tell you?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A router has no route to 10.0.3.7, so the network is unreachable",
+   "The host is up, but no process is listening on UDP port 161 there",
+   "UDP is unreliable, so the reply was lost and the ICMP is a warning",
+   "The UDP checksum was bad, so the host's IP layer refused the packet"
+  ],
+  "correct_index": 1,
+  "explanation": "A port-unreachable message is generated by the destination host itself when a UDP datagram arrives for a port with no socket, so the host and path are fine and the service is missing or bound elsewhere. A routing failure produces network or host unreachable from a router, the ICMP is the answer itself, and datagrams with bad checksums are dropped silently.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-012",
+  "domain": "net",
+  "subtopic": "net.layers",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Two servers on one VLAN were set to a 9000-byte MTU, but the switch ports between them still allow only standard 1500-byte frames. SSH logins between them work, yet large file copies hang soon after starting. What is the cause?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The switch fragments the jumbo frames, and the servers fail to reassemble them",
+   "TCP negotiates an MSS of 1460, so the servers do not send jumbo frames at all",
+   "SSH runs over UDP, which ignores the MTU, so only the file copies are affected",
+   "The switch drops the oversized frames silently, sending no ICMP to report it"
+  ],
+  "correct_index": 3,
+  "explanation": "Both hosts believe the link carries 9000 bytes and advertise a matching MSS, so bulk data goes out in jumbo frames that the layer-2 switch discards; a switch is not an IP hop, so no 'fragmentation needed' message ever comes back. Interactive SSH sends small packets and survives. Switches do not fragment, the MSS is derived from the 9000-byte MTU, and SSH runs over TCP.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-013",
+  "domain": "net",
+  "subtopic": "net.layers",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "Under one HTTPS hostname, a team must send /api requests to one server pool and /static requests to another. What must the load balancer do?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Route at layer 4 by destination port, since each path arrives on its own port",
+   "Route at layer 3 by destination IP, since each path maps to its own address",
+   "Route at layer 4 by the TLS SNI, since that field carries the full URL path",
+   "Terminate TLS and route at layer 7, where the encrypted path becomes visible"
+  ],
+  "correct_index": 3,
+  "explanation": "The URL path is part of the HTTP request, which is encrypted inside TLS, so only a balancer that terminates TLS (or re-encrypts after inspection) can read it and choose a pool. Both paths share the same IP address and port 443, and SNI carries only the hostname, never the path.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-014",
+  "domain": "net",
+  "subtopic": "net.physical",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Why are the wires in Ethernet copper cable twisted in pairs?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Twisting shortens the electrical path, so the signals arrive with lower latency",
+   "Twisting stores charge between the wires, which boosts signals on long runs",
+   "Twisting lets the two wires share one signal, which doubles the bandwidth",
+   "Noise couples equally into both wires, so the differential receiver cancels it"
+  ],
+  "correct_index": 3,
+  "explanation": "The pair carries the signal as a voltage difference, and twisting makes interference and crosstalk induce nearly the same voltage in both wires, which the receiver subtracts away. Twisting makes the wire slightly longer rather than shorter, it is not a charge store, and each pair carries its own differential signal rather than sharing one.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-015",
+  "domain": "net",
+  "subtopic": "net.physical",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "An optical power meter on a fibre receiver reads 0 dBm. What does that reading mean?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "No light is arriving, so the fibre or transmitter is dead",
+   "The link has zero loss, so all launched power has arrived",
+   "One milliwatt of optical power is arriving at the receiver",
+   "One watt of optical power is arriving, which is far too hot"
+  ],
+  "correct_index": 2,
+  "explanation": "dBm is an absolute power level referenced to 1 mW, so 0 dBm is exactly 1 mW and lower powers are negative dBm values. A dead link reads something like -40 dBm or 'no signal', not zero. Loss is measured in dB, a ratio, which is why 0 dBm says nothing about how much was lost, and 1 W would be +30 dBm.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-016",
+  "domain": "net",
+  "subtopic": "net.physical",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This script applies the Shannon limit to a 20 MHz Wi-Fi channel with a 25 dB signal-to-noise ratio. What does it print (linear SNR, then capacity in Mb/s)?",
+  "code_snippet": "import math\n\nbandwidth_hz = 20e6\nsnr_db = 25\nsnr = 10 ** (snr_db / 10)\ncapacity = bandwidth_hz * math.log2(1 + snr)\nprint(round(snr), round(capacity / 1e6, 1))",
+  "code_lang": "python",
+  "options": [
+   "25 94.0",
+   "316 166.2",
+   "316 20.0",
+   "316 6324.6"
+  ],
+  "correct_index": 1,
+  "explanation": "25 dB is a power ratio of 10^2.5, about 316, and C = B log2(1 + SNR) = 20 MHz x 8.31, about 166 Mb/s. Plugging 25 straight in treats decibels as a linear ratio, 20 assumes one bit per hertz so that bandwidth equals data rate, and 6324.6 multiplies bandwidth by the SNR instead of by its logarithm.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "316 166.2\n"
+  }
+ },
+ {
+  "id": "net-b3-017",
+  "domain": "net",
+  "subtopic": "net.physical",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Free-space path loss grows with 20 x log10 of the frequency. At the same distance, roughly how much more loss does a 5.0 GHz signal suffer than a 2.4 GHz one?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "About 2.1 dB",
+   "About 3.2 dB",
+   "About 6.4 dB",
+   "About 12.8 dB"
+  ],
+  "correct_index": 2,
+  "explanation": "20 x log10(5.0 / 2.4) = 20 x 0.319, about 6.4 dB, which is why 5 GHz cells are smaller. 3.2 dB uses 10 x log10, 2.1 is the plain frequency ratio rather than decibels, and 12.8 dB doubles the correct figure as if the factor were 40.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-018",
+  "domain": "net",
+  "subtopic": "net.physical",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A new duplex fibre patch between two switches shows no link at either end. Both optics are the same 10 Gb/s long-reach type, a meter shows -2.5 dBm leaving each transmitter, and each strand tests clean end to end. What should be checked first?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Polarity: the strands may connect transmit to transmit, leaving receivers dark",
+   "Duplex: fibre ports need forcing to full duplex before a link will come up",
+   "Distance: single-mode optics need a few kilometres of fibre to form a link",
+   "Wavelength: the two long-reach optics differ, so swap one for a short-reach one"
+  ],
+  "correct_index": 0,
+  "explanation": "With good optics and clean strands, the classic cause of a dead link on both ends is crossed polarity, where each transmitter faces the other transmitter; flipping the pair fixes it. Fibre Ethernet at 10 Gb/s is always full duplex, long-reach optics work over short patches, and identical long-reach optics share a wavelength, while short-reach optics use a different one and would never link with them.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-019",
+  "domain": "net",
+  "subtopic": "net.physical",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Two sensors at opposite ends of a long warehouse use one access point in the middle. Each works fine alone, but when both send, retries soar and throughput collapses, although neither sensor ever senses the channel busy. What is the cause, and what is the usual fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Neighbour interference on the channel: move the access point to 2.4 GHz",
+   "Hidden nodes: the sensors cannot hear each other, so turn on RTS/CTS",
+   "A duplex mismatch: set both sensors to full-duplex Wi-Fi operation",
+   "A full MAC table on the AP: lower the aging timer on the access point"
+  ],
+  "correct_index": 1,
+  "explanation": "Each sensor hears the access point but not the other sensor, so carrier sense says the channel is idle and their frames collide at the AP; with RTS/CTS the AP's clear-to-send is heard by both and reserves the air. Interference would hit each sensor alone too, Wi-Fi is half duplex with no full-duplex mode, and MAC table size has nothing to do with collisions.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-020",
+  "domain": "net",
+  "subtopic": "net.physical",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A rack needs 25 Gb/s links from each server to the top-of-rack switch, all shorter than 3 m. Which medium is the best default?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Single-mode fibre with long-reach optics, since only fibre can carry 25 Gb/s",
+   "Cat6 twisted pair, since all copper Ethernet cabling handles 25 Gb/s at 3 m",
+   "Wi-Fi with a dedicated access point per server, so the rack needs no cables",
+   "Direct-attach copper cables: cheap, low power and well suited to that reach"
+  ],
+  "correct_index": 3,
+  "explanation": "Twinax direct-attach cables carry 25 Gb/s over a few metres with no optics, so they cost and consume the least, and fibre becomes the better choice only as distance grows. Copper does carry 25 Gb/s at short reach, but not over Cat6, which has no 25 Gb/s Ethernet standard, and Wi-Fi offers neither the speed nor the reliability of a cable.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-021",
+  "domain": "net",
+  "subtopic": "net.addressing",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Why are /31 prefixes used on point-to-point links between routers?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A /31 holds four addresses like a /30, but routers forward it more efficiently",
+   "A /31 is required, because routers are unable to use addresses from a /30",
+   "With two endpoints and no broadcast, both addresses are usable, halving waste",
+   "A /31 gives each end a public address, so the link does not need any NAT"
+  ],
+  "correct_index": 2,
+  "explanation": "A /31 contains two addresses, and on a link with exactly two ends there is no need for separate network and broadcast addresses, so both can be assigned and a /30's two wasted addresses are saved. A /31 has two addresses, not four, /30s work perfectly well, and a prefix length says nothing about whether the space is public.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-022",
+  "domain": "net",
+  "subtopic": "net.addressing",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This Bash script computes the network and broadcast addresses of 10.37.150.200/21 with shell arithmetic. What does it print?",
+  "code_snippet": "#!/usr/bin/env bash\nip=10.37.150.200\nprefix=21\nIFS=. read -r a b c d <<< \"$ip\"\naddr=$(( (a << 24) | (b << 16) | (c << 8) | d ))\nmask=$(( (0xFFFFFFFF << (32 - prefix)) & 0xFFFFFFFF ))\nnet=$(( addr & mask ))\nbcast=$(( net | (~mask & 0xFFFFFFFF) ))\nto_ip() { echo \"$(( $1 >> 24 & 255 )).$(( $1 >> 16 & 255 )).$(( $1 >> 8 & 255 )).$(( $1 & 255 ))\"; }\necho \"$(to_ip $net) $(to_ip $bcast)\"",
+  "code_lang": "bash",
+  "options": [
+   "10.37.150.0 10.37.150.255",
+   "10.37.144.0 10.37.159.255",
+   "10.37.144.0 10.37.151.255",
+   "10.37.148.0 10.37.151.255"
+  ],
+  "correct_index": 2,
+  "explanation": "A /21 leaves 3 host bits in the third octet, so blocks start at multiples of 8: 150 falls in 144 to 151, giving network 10.37.144.0 and broadcast 10.37.151.255. The .150.0 answer assumes a /24, .159.255 is the end of a /20 block, and .148.0 is the start of the /22 block, not the /21.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "10.37.144.0 10.37.151.255\n"
+  }
+ },
+ {
+  "id": "net-b3-023",
+  "domain": "net",
+  "subtopic": "net.addressing",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This script carves 172.20.64.0/22 into /26 subnets. What does it print?",
+  "code_snippet": "import ipaddress\n\nblock = ipaddress.ip_network(\"172.20.64.0/22\")\nsubnets = list(block.subnets(new_prefix=26))\nprint(len(subnets), subnets[5], subnets[-1].broadcast_address)",
+  "code_lang": "python",
+  "options": [
+   "4 172.20.65.64/26 172.20.67.255",
+   "16 172.20.65.64/26 172.20.67.255",
+   "16 172.20.65.128/26 172.20.67.255",
+   "16 172.20.65.64/26 172.20.67.192"
+  ],
+  "correct_index": 1,
+  "explanation": "Borrowing 4 bits (26 - 22) gives 2^4 = 16 subnets of 64 addresses; index 5 is the sixth, starting 5 x 64 = 320 addresses in, which is 172.20.65.64, and the last subnet 172.20.67.192/26 broadcasts on .255. 4 confuses 2^4 with the bit count, .128 is index 6, and .192 is the last subnet's network address rather than its broadcast.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "16 172.20.65.64/26 172.20.67.255\n"
+  }
+ },
+ {
+  "id": "net-b3-024",
+  "domain": "net",
+  "subtopic": "net.addressing",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A site-to-site VPN now links two offices, and the tunnel is up, but hosts at office A cannot reach office B's file server at 192.168.1.20. Both offices number their LANs 192.168.1.0/24. What is the cause?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Private addresses cannot cross a VPN tunnel, so the gateway drops the packets",
+   "The tunnel needs the server's MAC address, which ARP cannot learn across sites",
+   "The tunnel's MTU is too small for file sharing, so the transfers stall at once",
+   "A's hosts see 192.168.1.20 as on-link and ARP for it, bypassing the tunnel"
+  ],
+  "correct_index": 3,
+  "explanation": "A host sends to its gateway only for destinations outside its own prefix, and 192.168.1.20 is inside A's 192.168.1.0/24, so A ARPs on its own LAN and never routes into the tunnel; renumbering one site or NAT on the tunnel fixes it. VPNs routinely carry private addresses, a routed tunnel never needs remote MAC addresses, and an MTU problem would let small requests through.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-025",
+  "domain": "net",
+  "subtopic": "net.addressing",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A printer at 10.4.2.50 works for a few minutes, drops off, then works again, over and over. Running the command below shows replies from two different MAC addresses. What is the root cause?",
+  "code_snippet": "arping -c 4 10.4.2.50",
+  "code_lang": "bash",
+  "options": [
+   "Two devices hold 10.4.2.50, so ARP caches flip between their MAC addresses",
+   "The switch learned the printer's MAC on two ports and alternates between them",
+   "ARP replies cross the router, so a remote host also answers for the printer",
+   "The printer's DHCP lease renews every few minutes and gives it a new MAC"
+  ],
+  "correct_index": 0,
+  "explanation": "Two different MACs answering one IP is the signature of an address conflict: each ARP reply overwrites cached entries, so traffic goes to the printer or the other device by turns. A switch maps one MAC to one port at a time and does not invent second replies, ARP stays within the broadcast domain, and a DHCP renewal changes no MAC address.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-026",
+  "domain": "net",
+  "subtopic": "net.addressing",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A company is designing a new private network that will link by VPN to partners and cloud VPCs, many of which already use 10.0.0.0/16 or 192.168.0.0/16. Which addressing choice reduces future conflicts most?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Use 10.0.0.0/16 as well, since NAT can be added later whenever a conflict appears",
+   "Use public addresses picked at random, since those cannot clash with private ones",
+   "Use 192.168.1.0/24 at every site, since small subnets do not overlap with others",
+   "Allocate from a less common block such as 10.143.0.0/16, tracked in one plan"
+  ],
+  "correct_index": 3,
+  "explanation": "Overlapping ranges break routing between networks, so picking an unusual, documented block avoids the defaults everyone else uses. Relying on NAT later adds complexity to every tunnel, squatting on someone else's public space breaks reachability to its real owner, and identical small subnets overlap just as badly as large ones.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-027",
+  "domain": "net",
+  "subtopic": "net.switching",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "On an 802.1Q trunk, what is the native VLAN?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The VLAN set aside for switch management traffic",
+   "The VLAN a port joins while no cable is plugged in",
+   "The VLAN whose frames cross the trunk without a tag",
+   "The VLAN whose tags carry the highest priority bits"
+  ],
+  "correct_index": 2,
+  "explanation": "Frames in the native VLAN are sent untagged, and untagged frames that arrive on the trunk are placed in it, so both ends must agree on which VLAN that is. Management traffic can use any VLAN, an unplugged port carries no frames, and priority bits are a separate part of the tag.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-028",
+  "domain": "net",
+  "subtopic": "net.switching",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This script classifies MAC addresses by the group bit and the locally-administered bit of the first octet. What does it print?",
+  "code_snippet": "macs = [\"01:00:5e:00:00:fb\", \"02:42:ac:11:00:02\", \"3c:22:fb:10:aa:01\", \"ff:ff:ff:ff:ff:ff\"]\nfor m in macs:\n    first = int(m.split(\":\")[0], 16)\n    kind = \"group\" if first & 1 else \"unicast\"\n    admin = \"local\" if first & 2 else \"global\"\n    print(kind[0] + admin[0], end=\" \")\nprint()",
+  "code_lang": "python",
+  "options": [
+   "ul gg ug gl",
+   "gg ul ug gl",
+   "ug ul ug gl",
+   "gg ug ug gl"
+  ],
+  "correct_index": 1,
+  "explanation": "Bit 0 of the first octet marks group (multicast or broadcast) addresses and bit 1 marks locally administered ones: 0x01 is a global multicast, 0x02 a locally administered unicast such as a container MAC, 0x3c an ordinary vendor unicast, and 0xff the all-ones broadcast. Swapping the two bits gives 'ul gg', and treating only the broadcast as a group address misses multicast.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "gg ul ug gl \n"
+  }
+ },
+ {
+  "id": "net-b3-029",
+  "domain": "net",
+  "subtopic": "net.switching",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Four switches run spanning tree with these bridge IDs (priority / MAC): S1 32768 / 00:1a:00:00:00:05, S2 61440 / 00:1a:00:00:00:02, S3 4096 / 00:1a:00:00:00:09, S4 32768 / 00:1a:00:00:00:01. Which switch becomes the root bridge?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "S4",
+   "S2",
+   "S1",
+   "S3"
+  ],
+  "correct_index": 3,
+  "explanation": "The lowest bridge ID wins, and the priority is compared before the MAC address, so S3's 4096 beats everyone despite its highest MAC. S4 would win only on a priority tie, by its lowest MAC, and S2's 61440 is the least preferred value, because in spanning tree a lower number means higher priority.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-030",
+  "domain": "net",
+  "subtopic": "net.switching",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Hosts in VLAN 30 on switch B cannot reach their gateway on switch A, while VLANs 10 and 20 work across the same trunk. Both switches define VLAN 30 and its access ports are up. On switch A, a Linux bridge, the command below lists VLAN 1 (PVID, untagged), 10 and 20 for the trunk port. What is wrong?",
+  "code_snippet": "bridge vlan show dev uplink0",
+  "code_lang": "bash",
+  "options": [
+   "VLAN 30 needs its own physical uplink, since one trunk carries at most two VLANs",
+   "VLAN 30 is not allowed on the trunk port, so its tagged frames are dropped there",
+   "The gateway has to sit on switch B, as one VLAN is unable to span two switches",
+   "Switch B has to route VLAN 30 itself, as ARP requests do not cross a trunk"
+  ],
+  "correct_index": 1,
+  "explanation": "A trunk carries only the VLANs on its allowed list, and uplink0 lists 1, 10 and 20, so frames tagged 30 are discarded at switch A; adding VLAN 30 to the port fixes it. A single trunk can carry thousands of VLANs, a VLAN can span many switches, and ARP crosses trunks freely because the trunk stays within the same broadcast domain.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-031",
+  "domain": "net",
+  "subtopic": "net.switching",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Every port in a backup host's VLAN receives a steady flood of unicast frames addressed to that host. A router on the VLAN sends the host its traffic, but the host's replies leave through its second NIC in another VLAN. Switches age MAC entries after 5 minutes; the router keeps ARP entries for 4 hours. What is the cause?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Its MAC ages out of the switches, so frames sent to it flood as unknown unicast",
+   "The router's ARP entry expires, so it broadcasts an ARP request for every frame",
+   "A switching loop is copying the frames, since flooding happens only with loops",
+   "Switches repeat every unicast frame to all ports, just as a hub does by design"
+  ],
+  "correct_index": 0,
+  "explanation": "The host never transmits from its NIC in this VLAN, so switches forget its MAC after 5 minutes, while the router's 4-hour ARP entry keeps sending frames to that MAC, which switches then flood. Aligning the timers or making the host send from that NIC fixes it. The router's ARP entry is still valid, a loop is not needed for unknown-unicast flooding, and a switch floods only unknown destinations.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-032",
+  "domain": "net",
+  "subtopic": "net.switching",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "An access switch has two 10 Gb/s uplinks to the same distribution switch, and spanning tree blocks one of them. How can both carry traffic while the network stays loop-free?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Disable spanning tree on both uplinks, since parallel links cannot form a loop",
+   "Give both links an equal port cost, so that spanning tree forwards on both of them",
+   "Bundle them with LACP into one logical link that spanning tree treats as one port",
+   "Connect the two switches through a hub instead, so they share the bandwidth"
+  ],
+  "correct_index": 2,
+  "explanation": "Link aggregation presents the two cables as one port, so spanning tree has nothing to block and traffic is hashed across both members. Two parallel links are a loop and would cause a broadcast storm without spanning tree, equal costs only change which link is blocked, and a hub would turn both into one shared half-duplex segment.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-033",
+  "domain": "net",
+  "subtopic": "net.routing",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "How does a link-state routing protocol build its routes, compared with a distance-vector protocol?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Each router floods its link states, builds a full map and runs shortest-path itself",
+   "Each router sends its whole table to neighbours and trusts their reported distances",
+   "A central controller computes every path and pushes the routes down to each router",
+   "Each router probes every destination and keeps whichever path measured the fastest"
+  ],
+  "correct_index": 0,
+  "explanation": "Link-state routers share the state of their own links with everyone, so each holds the same topology database and runs Dijkstra locally. Passing tables to neighbours and adding costs is the distance-vector method, a central controller describes a software-defined design rather than a routing protocol, and routing protocols do not probe destinations.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-034",
+  "domain": "net",
+  "subtopic": "net.routing",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This script models how a NAPT gateway maps inside sockets to public ports. What does it print (output lines shown comma-separated)?",
+  "code_snippet": "public_ip = \"203.0.113.7\"\nnext_port = 40000\ntable = {}\n\ndef outbound(src, sport):\n    global next_port\n    key = (src, sport)\n    if key not in table:\n        table[key] = next_port\n        next_port += 1\n    return f\"{public_ip}:{table[key]}\"\n\nprint(outbound(\"192.168.1.10\", 51000))\nprint(outbound(\"192.168.1.11\", 51000))\nprint(outbound(\"192.168.1.10\", 51000))\nprint(len(table))",
+  "code_lang": "python",
+  "options": [
+   "203.0.113.7:51000, 203.0.113.7:51000, 203.0.113.7:51000, 1",
+   "203.0.113.7:40000, 203.0.113.7:40001, 203.0.113.7:40000, 2",
+   "203.0.113.7:40000, 203.0.113.7:40001, 203.0.113.7:40002, 3",
+   "203.0.113.7:40000, 203.0.113.7:40000, 203.0.113.7:40000, 1"
+  ],
+  "correct_index": 1,
+  "explanation": "The mapping is keyed by the inside address and port, so the two hosts get different public ports even though both used 51000, and the third packet reuses the first entry, leaving two entries. Keeping port 51000 for both would make return traffic ambiguous, a new entry per packet would break the connection, and keying by port alone would merge two hosts.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "203.0.113.7:40000\n203.0.113.7:40001\n203.0.113.7:40000\n2\n"
+  }
+ },
+ {
+  "id": "net-b3-035",
+  "domain": "net",
+  "subtopic": "net.routing",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A traceroute to a web server shows replies for hops 1 to 3, '* * *' for hops 4 to 6, then replies for hops 7 and 8, ending at the server, and the site loads normally. What is the best reading?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Hops 4 to 6 filter or rate-limit ICMP time-exceeded replies; that is not a fault",
+   "Packets are lost at hops 4 to 6, so the path is broken there and needs to be fixed",
+   "Hops 4 to 6 are switches, which forward the probes without decrementing the TTL",
+   "The probes loop between hops 4 and 6 for a while before they reach the server"
+  ],
+  "correct_index": 0,
+  "explanation": "Traceroute relies on each router returning ICMP time-exceeded, and many routers filter or rate-limit those, so they show as stars while traffic passes through them; reaching the server proves the path works. Real loss at hop 4 would stop the later hops answering, switches are invisible to traceroute rather than shown as stars, and a loop shows repeating addresses.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-036",
+  "domain": "net",
+  "subtopic": "net.routing",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A Linux server has eth0 at 10.0.1.5/24, which holds the default route, and eth1 at 10.0.2.5/24. Clients in 10.0.9.0/24, routed in via the 10.0.2.0/24 network, get no answer from 10.0.2.5. A capture shows their requests arriving on eth1 and no replies leaving any interface. The command below prints 'net.ipv4.conf.eth1.rp_filter = 1'. What is happening?",
+  "code_snippet": "sysctl net.ipv4.conf.eth1.rp_filter",
+  "code_lang": "bash",
+  "options": [
+   "Strict rp_filter drops them, because the route back to 10.0.9.0/24 is via eth0",
+   "eth1 has no default route, so it cannot accept packets from outside its own subnet",
+   "ARP for the clients fails, since 10.0.9.0/24 is not part of eth1's own subnet",
+   "The replies leave via eth0, and the clients discard replies from another interface"
+  ],
+  "correct_index": 0,
+  "explanation": "With rp_filter = 1 the kernel checks that the best route back to a packet's source uses the interface it arrived on; the route to 10.0.9.0/24 is the default via eth0, so packets on eth1 are dropped before any reply is built. Loose mode (2) or a policy route for eth1 fixes it. Interfaces accept any destination, ARP is only for the next hop, and the capture shows no replies at all.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-037",
+  "domain": "net",
+  "subtopic": "net.routing",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A retailer with 300 small stores needs connectivity for card payments and stock updates. Budgets are tight, short outages are fine if a backup path exists, and no store needs guaranteed latency. Which WAN design fits best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Encrypted VPNs over two cheap broadband or cellular links at each store",
+   "A leased line from each store to head office, for guaranteed service",
+   "One flat layer-2 VLAN stretched across all 300 stores, for simplicity",
+   "One broadband link per store, unencrypted since the data stays internal"
+  ],
+  "correct_index": 0,
+  "explanation": "Internet VPNs over two diverse cheap links give encryption and a backup path at low cost, which matches stated needs that exclude guaranteed latency. Leased lines buy a guarantee the stores do not need, a stretched layer-2 domain spreads broadcasts and failures across every site, and card data crossing the internet must be encrypted, with a single link leaving no backup.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-038",
+  "domain": "net",
+  "subtopic": "net.transport",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "What does a TCP sender do when three duplicate ACKs arrive for the same sequence number?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Closes the connection, since repeated ACKs mean the receiver failed",
+   "Doubles its congestion window, since the receiver is keeping up well",
+   "Resends the missing segment at once, without waiting for the timer",
+   "Ignores them, since duplicate ACKs are copies made by the network"
+  ],
+  "correct_index": 2,
+  "explanation": "Each duplicate ACK means a later segment arrived while an earlier one is missing, so three of them trigger fast retransmit, and the sender also halves its congestion window rather than doubling it. The receiver is alive and still receiving, and duplicate ACKs are genuine signals generated by the receiver.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-039",
+  "domain": "net",
+  "subtopic": "net.transport",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This script estimates the steady-state rate of one loss-based TCP flow from the classic square-root model. What does it print, in Mb/s?",
+  "code_snippet": "import math\n\nmss = 1460\nrtt = 0.100\nloss = 0.0001\nrate = (mss * 8 / rtt) * (1.22 / math.sqrt(loss))\nprint(round(rate / 1e6, 1))",
+  "code_lang": "python",
+  "options": [
+   "0.1",
+   "1.8",
+   "14.2",
+   "1425.0"
+  ],
+  "correct_index": 2,
+  "explanation": "One MSS per RTT is 1460 x 8 / 0.1 = 116.8 kb/s, and the factor 1.22 / sqrt(0.0001) = 122 lifts it to about 14.2 Mb/s, so even 0.01 percent loss caps a 100 ms flow far below gigabit speed. 0.1 leaves out the loss term, 1.8 forgets to convert bytes to bits, and 1425 drops the square root.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "14.2\n"
+  }
+ },
+ {
+  "id": "net-b3-040",
+  "domain": "net",
+  "subtopic": "net.transport",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A transfer must reach 400 Mb/s over a path with a 60 ms round-trip time. What is the smallest TCP window that allows it?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "1.5 MB",
+   "3 MB",
+   "6 MB",
+   "24 MB"
+  ],
+  "correct_index": 1,
+  "explanation": "The window must cover the bandwidth-delay product: 400 Mb/s x 0.06 s = 24 Mb, which is 3 MB. 24 MB mixes up bits and bytes, 1.5 MB uses the one-way delay instead of the round trip, and 6 MB counts the round trip twice.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-041",
+  "domain": "net",
+  "subtopic": "net.transport",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "On an API server, the count from the command below grows by thousands per hour until the process hits its file-descriptor limit. Clients see nothing unusual. What is the root cause?",
+  "code_snippet": "ss -tan state close-wait | wc -l",
+  "code_lang": "bash",
+  "options": [
+   "The kernel holds closed sockets for twice the segment lifetime, which is normal",
+   "Clients skip the final handshake ACK, so the connections stay half open",
+   "The app fails to close sockets after each peer's FIN, so they pile up waiting",
+   "A firewall drops the server's FIN, so these connections stall before CLOSED"
+  ],
+  "correct_index": 2,
+  "explanation": "CLOSE_WAIT means the peer has closed its side and the kernel is waiting for the local application to call close(), so a steady climb is a socket leak in the app. The 2MSL wait is TIME_WAIT on the side that closes first, half-open handshakes show as SYN-RECV, and a lost FIN from the server would leave sockets in FIN-WAIT or LAST-ACK.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-042",
+  "domain": "net",
+  "subtopic": "net.transport",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A multiplayer game sends each player's position 30 times per second. Which transport design suits these updates best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "TCP, because its retransmissions guarantee that each update arrives in time",
+   "UDP with sequence numbers, dropping stale updates rather than resending",
+   "UDP that resends every lost update until acknowledged, just like TCP",
+   "TCP with Nagle enabled, so that small updates merge into fewer packets"
+  ],
+  "correct_index": 1,
+  "explanation": "A newer position makes an older one worthless, so the best design sends each update once and discards anything older than what has already arrived. TCP guarantees order, not timing, so one loss delays all later updates behind it; resending every update rebuilds that head-of-line delay, and Nagle adds latency on purpose.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-043",
+  "domain": "net",
+  "subtopic": "net.app",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "HTTP is a stateless protocol. How do web apps keep a user logged in across requests?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The server sets a cookie that the browser sends back with later requests",
+   "The TCP connection remembers the user, so every request on it is trusted",
+   "HTTP keeps a session table inside the protocol, so no cookie is needed",
+   "The DNS resolver caches the login, so later lookups carry the identity"
+  ],
+  "correct_index": 0,
+  "explanation": "Each HTTP request stands alone, so apps add state with a cookie (or token) that the browser attaches to later requests, and the server maps it to a session. Requests from one user travel over many TCP connections, the protocol itself has no session table, and DNS knows nothing about users.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-044",
+  "domain": "net",
+  "subtopic": "net.app",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "A reverse proxy answers a client with '504 Gateway Timeout'. What does that status mean?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The client was too slow to send its request to the proxy",
+   "The upstream server sent a reply the proxy could not parse",
+   "The proxy itself is overloaded and refusing new requests",
+   "The upstream server did not answer the proxy in time"
+  ],
+  "correct_index": 3,
+  "explanation": "504 means the proxy forwarded the request but gave up waiting for the upstream response. A slow client produces 408 Request Timeout, an invalid upstream response is 502 Bad Gateway, and an overloaded or unavailable service is 503 Service Unavailable.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-045",
+  "domain": "net",
+  "subtopic": "net.app",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This script splits a URL with urllib.parse. What does it print?",
+  "code_snippet": "from urllib.parse import urlsplit\n\nu = urlsplit(\"https://user@api.example.com:8443/v1/items?id=7&sort=asc#top\")\nprint(u.hostname, u.port, u.path, u.query.split(\"&\")[1], u.fragment)",
+  "code_lang": "python",
+  "options": [
+   "api.example.com 8443 /v1/items sort=asc top",
+   "user@api.example.com 8443 /v1/items sort=asc top",
+   "api.example.com 443 /v1/items sort=asc top",
+   "api.example.com 8443 /v1/items?id=7 sort=asc top"
+  ],
+  "correct_index": 0,
+  "explanation": "hostname strips the user information and port, port is the explicit 8443, the path stops before the '?', the second query parameter is sort=asc, and the fragment after '#' is top. The user@ prefix belongs to netloc, not hostname; 443 is only the default when no port is given; and the query is not part of the path.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "api.example.com 8443 /v1/items sort=asc top\n"
+  }
+ },
+ {
+  "id": "net-b3-046",
+  "domain": "net",
+  "subtopic": "net.app",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A client opens HTTPS to a new host: one DNS query to its resolver (which has the answer cached), a TCP handshake, a full TLS 1.3 handshake, then one HTTP request. With a 40 ms round trip to everything, when does the first response byte arrive?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "After 80 ms",
+   "After 120 ms",
+   "After 160 ms",
+   "After 200 ms"
+  ],
+  "correct_index": 2,
+  "explanation": "DNS, TCP, TLS 1.3 and the HTTP request each take one round trip, so 4 x 40 = 160 ms. 200 ms assumes the two-round-trip TLS 1.2 handshake, 120 ms skips the DNS lookup, and 80 ms counts only TCP and HTTP as if TLS were free.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-047",
+  "domain": "net",
+  "subtopic": "net.app",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Users suddenly cannot resolve shop.example.org through a validating resolver. The first command below returns SERVFAIL, while the second, with checking disabled, returns the A record. Other domains resolve normally. What is the most likely cause?",
+  "code_snippet": "dig shop.example.org A\ndig +cd shop.example.org A",
+  "code_lang": "bash",
+  "options": [
+   "The record's TTL has expired, so the resolver refuses to answer it",
+   "The resolver is down, since SERVFAIL means it reaches no servers",
+   "The zone fails DNSSEC validation, for example from expired signatures",
+   "The record is missing, and +cd reads a different, stale copy of the zone"
+  ],
+  "correct_index": 2,
+  "explanation": "+cd tells the resolver to skip DNSSEC validation, so getting the record only with +cd shows the data exists but fails validation, typically expired RRSIGs or a mismatched DS record after a key change. Expired TTLs just trigger a refetch, other domains resolving shows the resolver works, and +cd changes validation, not which copy of the zone is read.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-048",
+  "domain": "net",
+  "subtopic": "net.app",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A reverse proxy keeps idle upstream connections open for 120 s, but the app server closes idle connections after 60 s. Under light traffic a few requests fail with 502 right after quiet spells; under heavy load there are none. What is the cause?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The proxy reuses connections that the app has already closed",
+   "The app crashes in quiet spells and restarts on the next request",
+   "The app's DNS entry expires after 60 s, so the proxy loses the IP",
+   "HTTP is stateful, so the app drops idle sessions after 60 seconds"
+  ],
+  "correct_index": 0,
+  "explanation": "After 60 s idle the app closes its end, but the proxy still considers the connection reusable for another minute and sends a request into it, getting a reset that it reports as 502; under load connections never sit idle that long. The fix is a proxy idle timeout shorter than the app's. A crash would show in logs and affect busy periods too, and HTTP does not keep session state.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-049",
+  "domain": "net",
+  "subtopic": "net.app",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A service needs failover within 30 seconds if one of its two data centres goes down. The team proposes DNS answers with a 30 s TTL that drop the failed site. What is the main weakness?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "DNS cannot return two addresses for one name, so only one site can serve at once",
+   "A 30 s TTL forces resolvers to encrypt each lookup, which slows down the failover",
+   "Browsers look up DNS once per site and keep it, so no client ever sees the change",
+   "Resolvers and clients may cache past the TTL, leaving some users on the dead site"
+  ],
+  "correct_index": 3,
+  "explanation": "Many resolvers, operating systems and applications keep answers longer than the TTL or hold open connections to the old address, so DNS failover is gradual rather than guaranteed in 30 s; a load balancer or anycast handles fast failover better. DNS can return several addresses, TTLs have nothing to do with encryption, and clients do re-resolve, just not reliably on time.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-b3-050",
+  "domain": "net",
+  "subtopic": "net.app",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A dashboard must show events within one second of their arrival for 20,000 concurrent users, and events are rare. Which delivery design fits best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Each client polls the API every second, since HTTP servers cannot push data",
+   "Each client opens a fresh TCP connection for every event it waits to receive",
+   "Clients poll a DNS TXT record that the server updates whenever events occur",
+   "A persistent WebSocket or server-sent events stream that pushes each event"
+  ],
+  "correct_index": 3,
+  "explanation": "With rare events, a held-open stream costs almost nothing between events and delivers each one immediately. Polling every second means 20,000 mostly empty requests per second, and a server can push over WebSockets or a streaming HTTP response. New connections per event add handshakes and still need a way to know when to wait, and DNS caching makes it unfit for real-time delivery.",
+  "remediation_sim_id": "packet-router"
+ }
+]

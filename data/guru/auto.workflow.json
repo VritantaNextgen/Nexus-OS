@@ -1,0 +1,1068 @@
+{
+ "skill": "auto.workflow",
+ "topics": {
+  "cron-schedules": {
+   "first_principles": "Computers run plenty of work nobody wants to start by hand: nightly backups, hourly imports, a report every Monday. Before schedulers, someone had to be there to type the command, or a program had to loop forever with sleep calls, dying silently if it crashed. cron, a small background service from early Unix, solved this with a table of time patterns and commands that it checks every minute.\n\nIts design is deliberately minimal, and the gaps are its cost. cron starts a command when the clock matches; it does not know whether the command succeeded, does not retry, does not prevent overlaps, and does not catch up on runs missed while the machine was off. It runs commands with a bare environment and in local time, so daylight saving can skip or double a run. Knowing these limits is most of using cron well.",
+   "intuition": "Picture five rotating dials (minute, hour, day of month, month, weekday) and a bell. Every minute, cron looks at the current time on all five dials. If each dial's pattern matches, the bell rings and the command starts. That is all it does.\n\nA pattern like `*/15` on the minute dial is a stencil with holes at 0, 15, 30 and 45. `9-17` on the hour dial is a stencil open from 9 to 17. The job runs only when the current time shows through every stencil at once, with one exception for the two day dials explained below.",
+   "steps": [
+    "**Five fields, then the command.** `minute hour day-of-month month day-of-week command`. Ranges: minute 0-59, hour 0-23, day 1-31, month 1-12, weekday 0-6 with Sunday as 0 (many implementations also accept 7 for Sunday). Each user's crontab is edited with `crontab -e` and listed with `crontab -l`.",
+    "**Pattern symbols.** `*` any value; `5` one value; `1,15` a list; `9-17` a range; `*/15` every 15th value starting at the field minimum; `10-50/20` every 20th value from 10 to 50, which means 10, 30 and 50. So `30 6 * * 1-5` is 06:30 on weekdays and `0 */6 * * *` is 00:00, 06:00, 12:00 and 18:00.",
+    "**The day-field quirk.** If both day-of-month and day-of-week are restricted (neither is `*`), standard cron runs when **either** matches, not both. `0 0 13 * 5` runs on every 13th and on every Friday. To run only on Friday the 13th, restrict one field and test the other inside the command.",
+    "**The environment.** cron runs commands with a minimal `PATH` (often just `/usr/bin:/bin`), a different working directory and none of your shell's startup settings. Use absolute paths for programs and files, set variables at the top of the crontab (`PATH=...`, `SHELL=/bin/bash`), and in commands escape `%`, which cron turns into a newline.",
+    "**Output and errors.** A job has no terminal. Redirect both streams to a log: `>> /var/log/job.log 2>&1`. Otherwise output is mailed to the user if mail is set up, or lost. Exit codes are not acted on, so your script must log and alert on failure itself.",
+    "**Time zones and DST.** cron uses the system's local time unless the implementation supports a per-crontab zone setting. On a spring-forward night, local times between 02:00 and 03:00 do not exist; on a fall-back night, 01:00 to 02:00 happens twice. Implementations differ in how they handle this. For predictable schedules, run servers in UTC or avoid those hours.",
+    "**What cron does not do.** No retries, no dependency ordering, no overlap protection, no catch-up after downtime, no history beyond a log line. Scripts add retries, lockfiles and alerts; when the gaps grow, timers or workflow tools take over, which later topics cover."
+   ],
+   "examples": [
+    {
+     "title": "Reading schedules and listing the next runs",
+     "level": "basic",
+     "problem": "When are the next three runs of `*/15 9-17 * * 1-5` after Friday 2026-01-09 17:40? Write a small matcher to check.",
+     "solution": "Minutes 0, 15, 30, 45; hours 9 to 17; weekdays Monday to Friday.\n\n- 17:45 on Friday 9 January: hour 17 is in 9-17, minute 45 matches, Friday is 5: run 1.\n- After 17:45, hour 18 is outside the range, and Saturday and Sunday fail the weekday field.\n- Next: Monday 2026-01-12 at 09:00, then 09:15.\n\nThe program steps minute by minute from 17:41 and prints the first three matches. Weekday conversion: Python's `weekday()` has Monday = 0, so cron's value is `(weekday() + 1) % 7`.",
+     "code": {
+      "lang": "python",
+      "src": "def field_ok(spec, value, lo):\n    for part in spec.split(\",\"):\n        step = 1\n        if \"/\" in part:\n            part, s = part.split(\"/\")\n            step = int(s)\n        if part == \"*\":\n            start, end = lo, 10 ** 6\n        elif \"-\" in part:\n            start, end = map(int, part.split(\"-\"))\n        else:\n            start = end = int(part)\n        if start <= value <= end and (value - start) % step == 0:\n            return True\n    return False\n\nfrom datetime import datetime, timedelta\n\ndef due(expr, t):\n    mi, h, dom, mon, dow = expr.split()\n    return (field_ok(mi, t.minute, 0) and field_ok(h, t.hour, 0) and field_ok(dom, t.day, 1)\n            and field_ok(mon, t.month, 1) and field_ok(dow, (t.weekday() + 1) % 7, 0))\n\nt = datetime(2026, 1, 9, 17, 41)\nfound = []\nwhile len(found) < 3:\n    if due(\"*/15 9-17 * * 1-5\", t):\n        found.append(t.strftime(\"%a %Y-%m-%d %H:%M\"))\n    t += timedelta(minutes=1)\nprint(\"\\n\".join(found))",
+      "output": "Fri 2026-01-09 17:45\nMon 2026-01-12 09:00\nMon 2026-01-12 09:15"
+     }
+    },
+    {
+     "title": "The OR rule for day fields",
+     "level": "exam",
+     "problem": "Someone writes `0 0 13 * 5` intending \"midnight on Friday the 13th\". How many times does it run in 2026, and how many times did they want?",
+     "solution": "Both day fields are restricted, so cron runs when day = 13 **or** weekday = Friday.\n\n- 13ths in 2026: 12 (one per month).\n- Fridays in 2026: 1 January 2026 is a Thursday, and 365 = 52 x 7 + 1, so Thursday occurs 53 times and Friday 52 times.\n- Days that are both (Friday the 13th): February, March and November = 3.\n\nBy inclusion-exclusion: 12 + 52 - 3 = **61** runs. The intended count was **3**. Fix: `0 0 13 * *` with a test inside the command such as `[ \"$(date +%u)\" = 5 ] && job`.",
+     "code": {
+      "lang": "python",
+      "src": "from datetime import date, timedelta\ndays = [date(2026, 1, 1) + timedelta(n) for n in range(365)]\neither = [d for d in days if d.day == 13 or d.weekday() == 4]\nboth = [d.strftime(\"%b\") for d in days if d.day == 13 and d.weekday() == 4]\nprint(len(either), len(both), both)",
+      "output": "61 3 ['Feb', 'Mar', 'Nov']"
+     }
+    },
+    {
+     "title": "A job at 02:30 local time across DST changes",
+     "level": "tricky",
+     "problem": "A server in the America/New_York zone has jobs at 02:30 and 01:30 local time. How many times does local 02:30 occur on 2026-03-08 and local 01:30 on 2026-11-01?",
+     "solution": "Walk every real minute (in UTC) across each day, convert it to New York time and count matches.\n\n- 8 March 2026 is the spring-forward day: at 02:00 local, clocks jump to 03:00. Local 02:30 never happens: **0** times. A cron that matches the wall clock literally would skip the job; some implementations run it at 03:00 instead.\n- 1 November 2026 is the fall-back day: 01:00 to 01:59 happens twice, first in daylight time (UTC-4) and then in standard time (UTC-5). Local 01:30 happens **2** times, at 05:30 and 06:30 UTC.\n\nScheduling in UTC avoids both problems.",
+     "code": {
+      "lang": "python",
+      "src": "from datetime import datetime, timedelta, timezone\nfrom zoneinfo import ZoneInfo\nny = ZoneInfo(\"America/New_York\")\n\ndef occurrences(day, hh, mm):\n    start = datetime(*day, 0, 0, tzinfo=ny).astimezone(timezone.utc) - timedelta(hours=2)\n    hits = []\n    for m in range(28 * 60):\n        u = start + timedelta(minutes=m)\n        local = u.astimezone(ny)\n        if local.date() == datetime(*day).date() and (local.hour, local.minute) == (hh, mm):\n            hits.append(u.strftime(\"%H:%M UTC\"))\n    return hits\n\nprint(\"2026-03-08 02:30:\", occurrences((2026, 3, 8), 2, 30))\nprint(\"2026-11-01 01:30:\", occurrences((2026, 11, 1), 1, 30))",
+      "output": "2026-03-08 02:30: []\n2026-11-01 01:30: ['05:30 UTC', '06:30 UTC']"
+     }
+    }
+   ],
+   "exam_angle": "The standard question gives a cron expression and asks what it means, or gives a schedule in words and asks for the expression: \"every weekday at 18:30\" is `30 18 * * 1-5`; \"every 10 minutes\" is `*/10 * * * *`; \"first day of every month at midnight\" is `0 0 1 * *`. Watch the field order (minute first, not hour) and Sunday as 0.\n\nTraps: `* 2 * * *` runs every minute from 02:00 to 02:59, not once; the day-of-month OR day-of-week rule; and the minimal environment, where a script works by hand but fails in cron. Troubleshooting questions ask why a job \"does nothing\": wrong PATH, relative paths, unescaped `%`, or output not logged. Have ready: five fields, minute hour day month weekday.",
+   "practice": [
+    {
+     "q": "Write cron expressions for: (a) 07:05 every day, (b) every 20 minutes during 08:00 to 11:59 on weekdays, (c) 23:00 on the 1st and 15th of each month.",
+     "hint": "Minute, hour, day, month, weekday.",
+     "solution": "(a) `5 7 * * *`. (b) `*/20 8-11 * * 1-5`, firing at :00, :20 and :40 of hours 8 to 11. (c) `0 23 1,15 * *`."
+    },
+    {
+     "q": "How many times per day does `*/20 8-11 * * *` run?",
+     "hint": "Count minutes per hour, then hours.",
+     "solution": "Minutes 0, 20, 40 = 3 per hour; hours 8, 9, 10, 11 = 4 hours. 3 x 4 = 12 runs per day."
+    },
+    {
+     "q": "A script `report.sh` runs fine by hand, but from cron it writes nothing. The crontab line is `0 6 * * * report.sh > out.csv`. Give three likely causes and the fixed line.",
+     "hint": "PATH, working directory, error output.",
+     "solution": "1) `report.sh` is not on cron's minimal PATH, so the shell cannot find it. 2) `out.csv` is relative, so it is written to the cron user's home directory, not where you look. 3) Errors go to stderr, which is not redirected, so you never see them. Inside the script, commands may also rely on PATH or variables from your login shell. Fixed: `0 6 * * * /home/me/bin/report.sh > /home/me/reports/out.csv 2>> /home/me/logs/report.err`, with absolute paths inside the script too."
+    },
+    {
+     "q": "A billing job must run once per day at local 02:30 for a business in a zone with DST. Propose a schedule that never skips or doubles.",
+     "hint": "Move the time or the zone.",
+     "solution": "Either schedule in UTC (for example 07:30 UTC), accepting that the local time shifts by an hour twice a year, or keep local time but choose an hour that DST never touches, such as 04:30. In both cases make the job idempotent and record the business date it processed, so an accidental double run does nothing and a skipped run is detected by a daily check."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Explain the five fields of a cron expression and give an example.",
+     "a": "Minute (0-59), hour (0-23), day of month (1-31), month (1-12) and day of week (0-6, Sunday is 0), followed by the command. Each field accepts `*`, single values, lists, ranges and steps. For example `30 2 * * 1-5 /opt/jobs/load.sh >> /var/log/load.log 2>&1` runs at 02:30 Monday to Friday and appends all output to a log. One subtlety: if both day fields are restricted, the job runs when either matches. And cron uses the machine's local time, so I check the server's time zone."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why does a script that works in your terminal fail when run from cron?",
+     "a": "Because cron's environment is minimal. PATH usually contains only system directories, so commands installed elsewhere are not found; the working directory is the user's home, so relative paths point somewhere unexpected; shell startup files are not read, so variables and aliases are missing; and `%` in the crontab line is turned into a newline. Output goes nowhere unless redirected. I fix it with absolute paths, explicit variables at the top of the crontab or in a wrapper script, and `>> log 2>&1`, then test by running the job under a similar bare environment."
+    },
+    {
+     "level": "senior",
+     "q": "What are cron's limitations for production scheduling, and how do you compensate?",
+     "a": "cron only starts commands on time. It has no retries, no overlap protection, no dependencies between jobs, no catch-up after downtime, no run history and no alerting, and it is tied to one machine and its local time zone. I compensate in the job wrapper: lockfiles or `flock`, retries with backoff for transient errors, idempotent writes, structured logs, a heartbeat to a monitor so missed runs alert, and UTC schedules. When several jobs depend on each other or need history and backfills, I move to timers with persistence or a workflow orchestrator."
+    }
+   ],
+   "remember": [
+    "Five fields: minute, hour, day of month, month, weekday (Sunday = 0).",
+    "Both day fields restricted means either one matching triggers the job.",
+    "cron's environment is bare: absolute paths and redirected output.",
+    "DST can skip or double local-time jobs; schedule in UTC.",
+    "cron never retries, locks or catches up."
+   ]
+  },
+  "job-dependencies-dag": {
+   "first_principles": "A data pipeline is a chain of jobs: fetch files, clean them, load them, build reports, notify people. Scheduling each job at a fixed time (\"download at 01:00, load at 02:00\") works until the download takes 70 minutes one night and the load runs on half a file. Time-based guessing cannot express \"after this finishes successfully\".\n\nModelling jobs as a **directed acyclic graph** makes the dependencies explicit. A scheduler can then derive a valid order, run independent jobs in parallel, skip everything downstream of a failure, and rerun only what failed. The cost is upfront modelling: every real dependency, including hidden ones such as a shared file, must be written down, and the graph must have no cycles, because a cycle means no job can be first.",
+   "intuition": "Imagine getting dressed. Socks before shoes, shirt before tie, trousers before belt. Some items depend on others; some are independent (a watch can go on any time). Any order that respects the arrows works, and two people could dress you in parallel as long as they respect them.\n\nA cycle would be \"shoes before socks and socks before shoes\": impossible to start. A failure, say a broken shoelace, blocks only what comes after shoes; you can still put on the watch.",
+   "steps": [
+    "**Nodes and edges.** Each job is a node. An edge from A to B means \"B needs A to finish successfully first\". Write dependencies as \"B depends on {A}\". A job with no incoming edges is a root and can start immediately; one with no outgoing edges is a final product.",
+    "**Acyclic.** If following edges can lead back to where you started, the jobs in the loop each wait for another and none can begin. Schedulers check for cycles when the graph is loaded and reject it, which is better than hanging at run time.",
+    "**Topological order (Kahn's algorithm).** Count each job's unmet dependencies (its in-degree). Put every job with count 0 in a ready set. Repeatedly take a ready job, run it, and decrease the count of each dependent; any that reaches 0 becomes ready. If jobs remain but none are ready, there is a cycle.",
+    "**Parallel waves.** Jobs ready at the same moment are independent and may run at once. Grouping by \"longest chain of dependencies above me\" gives waves: wave 0 the roots, wave 1 jobs depending only on wave 0, and so on. With enough workers, the pipeline takes as long as its longest path of durations, the **critical path**.",
+    "**Failure propagation.** When a job fails, every job reachable from it downstream is marked skipped or upstream-failed, never run on stale inputs. Jobs not downstream of the failure continue. The run is reported as failed, and an alert names the failing job.",
+    "**Reruns and granularity.** Small, idempotent jobs let you rerun just the failed node and its descendants, instead of the whole pipeline. Hidden dependencies, such as two jobs writing the same file or a job reading a table another fills, must become explicit edges, or the graph lies and ordering works only by luck of timing."
+   ],
+   "examples": [
+    {
+     "title": "Order and parallel waves",
+     "level": "basic",
+     "problem": "Dependencies: clean needs download; check_disk needs download; load needs clean; report needs load and check_disk. Compute a valid order and the parallel waves with Kahn's algorithm.",
+     "solution": "In-degrees: download 0, clean 1, check_disk 1, load 1, report 2.\n\n- Wave 0: download (in-degree 0). Finishing it lowers clean and check_disk to 0.\n- Wave 1: check_disk and clean, in parallel. check_disk lowers report to 1; clean lowers load to 0.\n- Wave 2: load. It lowers report to 0.\n- Wave 3: report.\n\nFour waves for five jobs: one pair runs side by side. The program processes jobs in alphabetical order within a wave so the output is deterministic.",
+     "code": {
+      "lang": "python",
+      "src": "deps = {\"download\": set(), \"clean\": {\"download\"}, \"check_disk\": {\"download\"},\n        \"load\": {\"clean\"}, \"report\": {\"load\", \"check_disk\"}}\nindeg = {j: len(d) for j, d in deps.items()}\nchildren = {j: [k for k, d in deps.items() if j in d] for j in deps}\nwave = sorted(j for j, n in indeg.items() if n == 0)\nlevel = 0\nwhile wave:\n    print(\"wave\", level, wave)\n    nxt = []\n    for j in wave:\n        for c in children[j]:\n            indeg[c] -= 1\n            if indeg[c] == 0:\n                nxt.append(c)\n    wave, level = sorted(nxt), level + 1",
+      "output": "wave 0 ['download']\nwave 1 ['check_disk', 'clean']\nwave 2 ['load']\nwave 3 ['report']"
+     }
+    },
+    {
+     "title": "What a failure skips",
+     "level": "exam",
+     "problem": "In the same pipeline, `clean` fails. Which jobs still run, which are skipped, and what is the run's status?",
+     "solution": "Find everything reachable downstream of `clean`: load (needs clean), then report (needs load). Both are skipped.\n\n- download: already succeeded.\n- check_disk: depends only on download, so it runs and succeeds.\n- clean: failed.\n- load, report: skipped (upstream failed).\n\nThe run is failed and the alert should name `clean`. After fixing it, rerun clean, load and report only; download and check_disk need not repeat if their outputs are still valid.",
+     "code": {
+      "lang": "python",
+      "src": "deps = {\"download\": set(), \"clean\": {\"download\"}, \"check_disk\": {\"download\"},\n        \"load\": {\"clean\"}, \"report\": {\"load\", \"check_disk\"}}\norder = [\"download\", \"check_disk\", \"clean\", \"load\", \"report\"]\nfails = {\"clean\"}\nstate = {}\nfor job in order:\n    if any(state[d] != \"ok\" for d in deps[job]):\n        state[job] = \"skipped\"\n    else:\n        state[job] = \"failed\" if job in fails else \"ok\"\nfor job in order:\n    print(f\"{job:10} {state[job]}\")\nprint(\"run:\", \"failed\" if \"failed\" in state.values() else \"ok\")",
+      "output": "download   ok\ncheck_disk ok\nclean      failed\nload       skipped\nreport     skipped\nrun: failed"
+     }
+    },
+    {
+     "title": "Critical path: how long does the pipeline take?",
+     "level": "tricky",
+     "problem": "Durations in minutes: download 5, clean 10, check_disk 2, load 7, report 1. How long does the pipeline take sequentially, and with unlimited parallel workers? Which jobs are on the critical path?",
+     "solution": "Sequential: 5 + 10 + 2 + 7 + 1 = 25 minutes.\n\nParallel: each job's earliest finish = its duration + the latest finish among its dependencies.\n\n- download: 5\n- clean: 5 + 10 = 15\n- check_disk: 5 + 2 = 7\n- load: 15 + 7 = 22\n- report: max(22, 7) + 1 = 23\n\nSo 23 minutes. The critical path is download, clean, load, report (5 + 10 + 7 + 1 = 23). check_disk has slack: it could take up to 15 extra minutes (finish by 22) without delaying the report. Speeding up check_disk gains nothing; speeding up clean helps directly.",
+     "code": {
+      "lang": "python",
+      "src": "from graphlib import TopologicalSorter\ndeps = {\"download\": set(), \"clean\": {\"download\"}, \"check_disk\": {\"download\"},\n        \"load\": {\"clean\"}, \"report\": {\"load\", \"check_disk\"}}\ndur = {\"download\": 5, \"clean\": 10, \"check_disk\": 2, \"load\": 7, \"report\": 1}\nfinish, via = {}, {}\nfor j in TopologicalSorter(deps).static_order():\n    prev = max(deps[j], key=lambda d: finish[d], default=None)\n    finish[j] = dur[j] + (finish[prev] if prev else 0)\n    via[j] = prev\npath, j = [], \"report\"\nwhile j:\n    path.append(j)\n    j = via[j]\nprint(\"sequential:\", sum(dur.values()), \"parallel:\", finish[\"report\"])\nprint(\"critical path:\", \" -> \".join(reversed(path)))",
+      "output": "sequential: 25 parallel: 23\ncritical path: download -> clean -> load -> report"
+     }
+    }
+   ],
+   "exam_angle": "Expect a dependency list and \"give a valid execution order\" or \"which jobs can run in parallel\" (topological sort and waves). Some ask whether a given order is valid: check each job appears after all its dependencies. Graph questions ask why a scheduler rejects a cycle, and what topological order means. Failure questions ask which jobs run when one fails (only those not downstream of it).\n\nDesign questions compare one big script with a DAG of small jobs: partial reruns, parallelism, visibility. Traps include assuming a unique topological order (there are often several valid ones) and forgetting hidden dependencies through shared files. Have ready Kahn's algorithm in three lines: count in-degrees, run zero-degree jobs, decrement dependents.",
+   "practice": [
+    {
+     "q": "Dependencies: B needs A; C needs A; D needs B and C; E needs C. List two different valid orders.",
+     "hint": "A first; D after B and C; E after C.",
+     "solution": "A, B, C, D, E and A, C, E, B, D are both valid. Each job appears after all of its dependencies. Invalid example: A, B, D, C, E, because D comes before C."
+    },
+    {
+     "q": "With the graph above and durations A 3, B 4, C 2, D 1, E 6, what is the shortest total time with unlimited workers?",
+     "hint": "Earliest finish = duration + latest dependency finish.",
+     "solution": "A 3; B 3 + 4 = 7; C 3 + 2 = 5; D max(7, 5) + 1 = 8; E 5 + 6 = 11. The pipeline ends when all jobs end: 11 minutes, with critical path A, C, E."
+    },
+    {
+     "q": "Job `export` reads a file that job `build` writes, but no edge links them; both depend only on `fetch`. Usually it works. Why does it fail some nights, and what is the fix?",
+     "hint": "Parallel jobs with a hidden dependency.",
+     "solution": "With no edge, the scheduler may run export and build in parallel after fetch. On nights when build is slower, export reads a missing or half-written file. The fix is an explicit edge, export depends on build, and ideally build writes to a temporary name and renames when complete, so no reader ever sees a partial file."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Why model a data pipeline as a DAG rather than scheduling each job at a fixed time?",
+     "a": "Fixed times encode guesses about durations, so a slow upstream job silently feeds stale or partial data downstream. A DAG states real dependencies: B runs when A succeeds, whatever the clock says. The scheduler derives a valid order, runs independent branches in parallel, skips jobs downstream of a failure instead of running them on bad inputs, and lets me rerun only the failed part. The cost is modelling every dependency, including hidden ones like shared files, and keeping the graph acyclic."
+    },
+    {
+     "level": "intermediate",
+     "q": "How does topological sorting work, and how does it detect cycles?",
+     "a": "Kahn's algorithm counts each node's incoming edges. All nodes with zero incoming edges go into a ready queue. Repeatedly remove a node, append it to the order, and decrement the count of each node it points to; any that reach zero join the queue. If the queue empties while some nodes remain unprocessed, those nodes are in or behind a cycle, because each still waits for another. It runs in O(V + E) time. A depth-first search that finds a back edge is the other common method."
+    },
+    {
+     "level": "senior",
+     "q": "A nightly pipeline of 40 jobs keeps missing its 06:00 deadline. How do you shorten it?",
+     "a": "Measure first: per-job durations over recent runs, then compute the critical path, because only jobs on it affect the end time. Speed those up: incremental processing instead of full reloads, better queries, more resources for the slowest step. Remove false dependencies so more work runs in parallel, and split large jobs so independent parts can overlap. Check worker capacity, since parallel waves may queue on too few workers. Start earlier if sources allow. Finally, alert on projected lateness during the run, not after the deadline."
+    }
+   ],
+   "remember": [
+    "Edge A to B means B waits for A's success.",
+    "Topological order: run zero-dependency jobs, then unlock their dependents.",
+    "A cycle means nothing can start; schedulers reject it.",
+    "Failure skips only downstream jobs; total time is set by the critical path."
+   ]
+  },
+  "retries-backoff": {
+   "first_principles": "Networks drop packets, servers restart, databases hit brief lock timeouts, and services return \"too busy, try later\". Many of these failures last seconds. A job that gives up at the first error fails often for no lasting reason; a job that retries instantly and forever turns a brief hiccup into a flood that keeps the struggling service down.\n\nRetries with exponential backoff balance the two: try again, but wait longer each time, add randomness so many clients do not retry in lockstep, and stop after a bounded number of attempts. The costs are latency (a call that eventually fails now takes longer to fail), duplicated side effects if the operation is not safe to repeat, and hidden problems if retries quietly mask a degrading dependency. Retries are a tool for transient faults only.",
+   "intuition": "Picture a crowd of people all trying one door the moment it jams. If everyone pushes every second, the door never frees. If each person waits 1 second, then 2, then 4, the pushing thins out and the door gets room. If each also waits a slightly random extra amount, they stop arriving in synchronised waves.\n\nAnd some doors are locked for good: a wrong key (a login failure) or a wall where a door should be (404 Not Found). Pushing harder on those is pointless; walk away and report it.",
+   "steps": [
+    "**Classify the error.** Transient: timeouts, connection resets, 429 Too Many Requests, 502, 503, 504, deadlocks, lock timeouts. Permanent: 400 bad request, 401 or 403 permission problems, 404 not found, validation errors, bugs. Retry only the first group; fail fast and alert on the second.",
+    "**Exponential backoff.** Wait `base x 2^(n-1)` before retry n: with base 1 second, waits are 1, 2, 4, 8 seconds. Doubling quickly gives the dependency breathing room while keeping early retries fast. A **cap** stops waits growing absurd: `min(cap, base x 2^(n-1))`.",
+    "**Jitter.** If 1,000 clients fail at the same instant, pure backoff makes them all retry at the same instants. Jitter randomises each wait. \"Full jitter\" picks a random wait between 0 and the backoff value, which spreads load best; \"equal jitter\" keeps half fixed and randomises half.",
+    "**Bound the effort.** Limit attempts (say 4 or 5) and the total time, and set a timeout on every attempt, so worst-case duration is known: sum of waits plus attempts times timeout. Honour a server's `Retry-After` header when present, since it knows best when to come back.",
+    "**Make repeats safe.** A retry after a timeout may repeat an operation that actually succeeded but whose reply was lost. Reads are safe; writes need idempotency, such as upserts or idempotency keys, or a retry can double-charge or double-insert.",
+    "**Observe and give up loudly.** Log each retry with attempt number and error, count retries as a metric, and alert when attempts are exhausted. Rising retry counts are an early warning that a dependency is degrading, long before it fails outright. Layered retries multiply: 3 attempts at each of 3 layers is up to 27 calls, so retry at one layer."
+   ],
+   "examples": [
+    {
+     "title": "Waits with a cap",
+     "level": "basic",
+     "problem": "Base 2 seconds, cap 20 seconds, 6 attempts. List the waits between attempts and the total waiting time.",
+     "solution": "There are 6 - 1 = 5 waits, the nth being `min(20, 2 x 2^(n-1))`:\n\n- n = 1: 2\n- n = 2: 4\n- n = 3: 8\n- n = 4: 16\n- n = 5: 32, capped to 20\n\nTotal: 2 + 4 + 8 + 16 + 20 = 50 seconds of waiting.",
+     "code": {
+      "lang": "python",
+      "src": "def waits(attempts, base, cap):\n    return [min(cap, base * 2 ** (n - 1)) for n in range(1, attempts)]\n\nw = waits(6, 2, 20)\nprint(w, sum(w))",
+      "output": "[2, 4, 8, 16, 20] 50"
+     }
+    },
+    {
+     "title": "Worst-case duration of a retry policy",
+     "level": "exam",
+     "problem": "A job calls a service with a 10-second timeout per attempt, up to 5 attempts, base 1 second, cap 30, full jitter. What is the worst-case total time, and the expected waiting time from jitter?",
+     "solution": "Worst case: every attempt times out and every jitter draw is at its maximum.\n\n- Waits (maximum): 1, 2, 4, 8 = 15 seconds.\n- Attempts: 5 x 10 = 50 seconds.\n- Total: 15 + 50 = 65 seconds.\n\nFull jitter draws each wait uniformly between 0 and its maximum, so the expected wait is half: 15 / 2 = 7.5 seconds. The simulation with a fixed seed averages 100,000 sequences and lands near 7.5. Knowing 65 seconds matters when the job must finish inside a schedule slot.",
+     "code": {
+      "lang": "python",
+      "src": "import random\nrandom.seed(7)\nmaxw = [min(30, 1 * 2 ** n) for n in range(4)]\nprint(\"worst case:\", sum(maxw) + 5 * 10)\ntrials = 100_000\navg = sum(sum(random.uniform(0, m) for m in maxw) for _ in range(trials)) / trials\nprint(\"expected jitter wait ~\", round(avg, 1))",
+      "output": "worst case: 65\nexpected jitter wait ~ 7.5"
+     }
+    },
+    {
+     "title": "Retry only what is transient",
+     "level": "tricky",
+     "problem": "Write a retry helper that retries `TransientError` with backoff, does not retry other errors, and re-raises after the last attempt. Test it with a call that fails twice then succeeds, one that returns 404, and one that always times out. Record waits instead of sleeping so the test is fast.",
+     "solution": "The helper loops over attempts; on `TransientError` it records the backoff wait and tries again; any other exception escapes at once.\n\n1. Flaky call: fails, wait 1; fails, wait 2; succeeds on attempt 3. Waits [1, 2].\n2. 404 is permanent: raised immediately, no waits, so attempts = 1.\n3. Always-timeout: 4 attempts, waits 1, 2, 4, then the last error is re-raised for the caller to alert on.\n\nInjecting `sleep` as a parameter makes the policy testable without real delays.",
+     "code": {
+      "lang": "python",
+      "src": "class TransientError(Exception):\n    pass\n\nclass NotFound(Exception):\n    pass\n\ndef retry(fn, attempts=4, base=1, sleep=None):\n    for n in range(1, attempts + 1):\n        try:\n            return fn()\n        except TransientError:\n            if n == attempts:\n                raise\n            sleep(base * 2 ** (n - 1))\n\ndef run(name, fn):\n    waits = []\n    try:\n        result = retry(fn, sleep=waits.append)\n    except Exception as e:\n        result = \"gave up: \" + type(e).__name__\n    print(name, result, waits)\n\ncalls = {\"n\": 0}\ndef flaky():\n    calls[\"n\"] += 1\n    if calls[\"n\"] < 3:\n        raise TransientError()\n    return \"ok\"\n\ndef missing():\n    raise NotFound()\n\ndef down():\n    raise TransientError()\n\nrun(\"flaky:  \", flaky)\nrun(\"missing:\", missing)\nrun(\"down:   \", down)",
+      "output": "flaky:   ok [1, 2]\nmissing: gave up: NotFound []\ndown:    gave up: TransientError [1, 2, 4]"
+     }
+    }
+   ],
+   "exam_angle": "Numerical questions: list the waits for base b and n attempts, apply a cap, sum the total, or compute a worst case including per-attempt timeouts. Concept questions: why exponential rather than fixed intervals (reduces load on a struggling service), why jitter (avoids synchronised retry storms), which errors to retry (timeouts, 429, 5xx) and which not (4xx such as 404 or 401).\n\nThe trap is retrying a non-idempotent operation, causing duplicate payments or rows, and retrying at several layers so attempts multiply. Have ready the formula `wait = min(cap, base x 2^(n-1))` plus jitter, and the rule: transient only, bounded, idempotent, alert on exhaustion.",
+   "practice": [
+    {
+     "q": "Base 0.5 s, no cap, 5 attempts. List the waits and the total.",
+     "hint": "4 waits, doubling.",
+     "solution": "Waits: 0.5, 1, 2, 4 seconds. Total 7.5 seconds."
+    },
+    {
+     "q": "For each, retry or not: (a) 503 Service Unavailable, (b) 400 Bad Request, (c) connection reset, (d) 401 Unauthorized, (e) 429 with Retry-After: 30.",
+     "hint": "Will waiting change the answer?",
+     "solution": "(a) retry, the server is temporarily unable. (b) no, the request itself is wrong. (c) retry, a transient network fault. (d) no, credentials are wrong; refresh a token once if your auth flow supports it, otherwise fail. (e) retry, but wait at least 30 seconds as the server asked."
+    },
+    {
+     "q": "A client library retries 3 times, the service it calls retries its database 3 times, and the load balancer retries once. In the worst case, how many database calls can one user request cause?",
+     "hint": "Multiply attempts per layer.",
+     "solution": "Attempts multiply: load balancer 2 attempts (original plus one retry) x client 4 (original plus 3) x service 4 (original plus 3) = 32 database calls. During an outage this amplification overwhelms the database. Retry at one layer, usually closest to the caller, and use budgets or circuit breakers elsewhere."
+    },
+    {
+     "q": "A payment call times out and the job retries it. The customer is charged twice. Explain the mechanism and the fix.",
+     "hint": "The first call may have succeeded.",
+     "solution": "A timeout means 'no reply in time', not 'it failed'. The first request reached the payment service and succeeded, but the reply was lost or late, so the retry created a second charge. Fix: send an idempotency key (a unique id per logical payment) with every attempt; the service stores the key with the result and returns the stored result for repeats instead of charging again. Also look up the payment's status before retrying when the service offers it."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is exponential backoff and why do retrying clients use it?",
+     "a": "It is a retry strategy where the wait before each retry grows geometrically, typically doubling: 1, 2, 4, 8 seconds, up to a cap and a maximum number of attempts. It is used because transient failures often clear within seconds, and spacing retries out gives an overloaded or restarting service time to recover instead of hammering it. I add random jitter so many clients that failed together do not retry together, and I retry only transient errors like timeouts, 429 and 5xx responses."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why add jitter to retries? What kinds of jitter exist?",
+     "a": "Without jitter, clients that failed at the same moment, for example after a brief outage, retry at exactly the same moments, creating synchronised spikes that can knock the service over again. Jitter spreads them out. Full jitter picks the wait uniformly between zero and the backoff value, which spreads load the most; equal jitter keeps half the backoff and randomises the other half, guaranteeing some minimum wait; decorrelated jitter bases each wait on the previous one. Full jitter is a good default for client retries."
+    },
+    {
+     "level": "senior",
+     "q": "How do retries interact with idempotency, timeouts and circuit breakers in a distributed system?",
+     "a": "Retries are only safe for idempotent operations, so writes carry idempotency keys or are designed as upserts. Each attempt needs a timeout shorter than the caller's overall deadline, and the retry budget must fit inside that deadline. Retrying at every layer multiplies traffic, so I retry at one layer and propagate deadlines. A circuit breaker stops calls to a dependency that keeps failing, failing fast for a cool-down period instead of adding retry load, then probes with a few requests. Together they turn transient faults into delays, not outages."
+    }
+   ],
+   "remember": [
+    "Retry transient errors only: timeouts, 429, 5xx.",
+    "wait = min(cap, base x 2^(n-1)), plus jitter.",
+    "Bound attempts and per-attempt time; alert when they run out.",
+    "Retried writes must be idempotent."
+   ]
+  },
+  "idempotency-and-upserts": {
+   "first_principles": "Automated jobs get run more than once. Retries repeat a step after a timeout; an operator reruns last night's load after fixing a bug; a crashed job restarts from the beginning. If each run appends rows, sends emails or charges cards, every repeat multiplies the effect, and the damage is often discovered weeks later in a report that does not add up.\n\n**Idempotency** is the property that doing something twice has the same effect as doing it once. Designing jobs this way turns reruns from a risk into a routine recovery tool. It costs some design: every write needs a natural key or an idempotency key, loads must replace or merge instead of append, and files must be written atomically. That cost is small compared with cleaning up duplicate data by hand.",
+   "intuition": "Compare a lift button with a doorbell. Pressing the lift call button five times still brings one lift: the system records \"a lift is wanted on floor 3\", and the request is a state, not an event. Pressing a doorbell five times rings it five times: each press is an event.\n\nIdempotent jobs are built like the lift button: they describe the end state (\"order 7 has amount 120\", \"the report for 5 January is this file\"), so repeating them changes nothing. Append-only jobs are doorbells.",
+   "steps": [
+    "**State the goal as an end state.** \"Insert these rows\" is an action; \"the table contains exactly these rows for 2026-01-05\" is a state. Jobs written against the state can be repeated safely, because once the state holds, repeating the job finds nothing to change.",
+    "**Natural keys and unique constraints.** Idempotency needs a way to recognise \"the same record\". Use a stable key from the source, such as order id, or a composite such as (date, store). Enforce it with a primary key or unique constraint, so the database itself rejects or merges a duplicate rather than trusting the code.",
+    "**Upserts.** `INSERT ... ON CONFLICT (key) DO UPDATE SET col = excluded.col` inserts a new row or updates the existing one. `DO NOTHING` keeps the first version instead. Other engines offer `MERGE` or `ON DUPLICATE KEY UPDATE`. An upsert per row makes the whole load safe to repeat.",
+    "**Replace a partition.** For a daily batch, delete all rows for that date and insert the new set inside one transaction. Readers see either the old complete set or the new one. Repeating the job replaces the set with an identical one. This also handles rows that disappeared at the source, which upserts alone would leave behind.",
+    "**Atomic files.** Write to `report.csv.tmp`, flush, then rename to `report.csv`. A rename within one file system is atomic: readers see the old file or the new complete one, never half of it. A rerun overwrites with identical content.",
+    "**Side effects with idempotency keys.** Emails, payments and API calls cannot be \"upserted\". Record a key per logical action, such as `invoice-2026-01-05-cust42`, in a table with a unique constraint before or with the action, and skip if the key exists. Services that accept an idempotency key header do the same on their side."
+   ],
+   "examples": [
+    {
+     "title": "Append versus upsert on a rerun",
+     "level": "basic",
+     "problem": "A load brings orders (1, 100) and (2, 80). Run it twice into an append-only table and twice with an upsert. Compare row counts and totals.",
+     "solution": "Append-only: each run inserts both rows, so two runs give 4 rows and a total of 2 x 180 = 360, double the truth.\n\nUpsert keyed on `id` (primary key): the first run inserts 2 rows; the second finds both ids present and updates them to the same values. Result: 2 rows, total 180.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE raw_orders(id INTEGER, amount INTEGER);\nCREATE TABLE orders(id INTEGER PRIMARY KEY, amount INTEGER);\nINSERT INTO raw_orders VALUES (1,100),(2,80);\nINSERT INTO raw_orders VALUES (1,100),(2,80);\nINSERT INTO orders VALUES (1,100),(2,80) ON CONFLICT(id) DO UPDATE SET amount = excluded.amount;\nINSERT INTO orders VALUES (1,100),(2,80) ON CONFLICT(id) DO UPDATE SET amount = excluded.amount;\nSELECT 'append', COUNT(*), SUM(amount) FROM raw_orders;\nSELECT 'upsert', COUNT(*), SUM(amount) FROM orders;",
+      "output": "append|4|360\nupsert|2|180"
+     }
+    },
+    {
+     "title": "Replacing a day's partition",
+     "level": "exam",
+     "problem": "Table `daily_sales(day, store, amount)` holds 5 January with stores A 50, B 70, C 20. The corrected source for 5 January has A 55 and B 70 (store C's sale was cancelled). Show why an upsert leaves wrong data and why delete-and-insert in a transaction is correct and repeatable.",
+     "solution": "Upsert on (day, store): A becomes 55, B stays 70, but C 20 is never touched, because the new data has no C row. Total 55 + 70 + 20 = 145, wrong.\n\nPartition replace: `BEGIN; DELETE FROM daily_sales WHERE day = '2026-01-05'; INSERT the new rows; COMMIT;`. Result: A 55, B 70, total 125. Running it a second time deletes those two rows and inserts the same two: still 125.\n\nOther days are untouched because the DELETE is limited to the one date.",
+     "code": {
+      "lang": "sql",
+      "src": "CREATE TABLE daily_sales(day TEXT, store TEXT, amount INTEGER, PRIMARY KEY (day, store));\nINSERT INTO daily_sales VALUES ('2026-01-04','A',40),('2026-01-05','A',50),('2026-01-05','B',70),('2026-01-05','C',20);\nCREATE TABLE fixed(day TEXT, store TEXT, amount INTEGER);\nINSERT INTO fixed VALUES ('2026-01-05','A',55),('2026-01-05','B',70);\nINSERT INTO daily_sales SELECT * FROM fixed WHERE true ON CONFLICT(day, store) DO UPDATE SET amount = excluded.amount;\nSELECT 'upsert', SUM(amount) FROM daily_sales WHERE day = '2026-01-05';\nBEGIN;\nDELETE FROM daily_sales WHERE day = '2026-01-05';\nINSERT INTO daily_sales SELECT * FROM fixed;\nCOMMIT;\nBEGIN;\nDELETE FROM daily_sales WHERE day = '2026-01-05';\nINSERT INTO daily_sales SELECT * FROM fixed;\nCOMMIT;\nSELECT 'replace x2', SUM(amount) FROM daily_sales WHERE day = '2026-01-05';\nSELECT 'other day', SUM(amount) FROM daily_sales WHERE day = '2026-01-04';",
+      "output": "upsert|145\nreplace x2|125\nother day|40"
+     }
+    },
+    {
+     "title": "Sending each email once despite retries",
+     "level": "tricky",
+     "problem": "A job emails three customers their invoice and crashes after the second email. It is rerun twice. Make sure every customer gets exactly one email.",
+     "solution": "Record an idempotency key per email in a table with a primary key: `invoice:2026-01:<customer>`.\n\nFor each customer: try to insert the key with `INSERT OR IGNORE`. If the insert changed 1 row, this is the first time: send, then commit. If it changed 0 rows, the key exists: skip.\n\n- Run 1: ann and bob get emails; the crash happens before cy's key is recorded.\n- Run 2: ann and bob are skipped; cy is sent.\n- Run 3: all three skipped.\n\nTotal sends: 3, one per customer. (Recording the key in the same transaction as a \"sent\" status, after a confirmed send, narrows the window further; perfect exactly-once needs the receiving system to honour the key too.)",
+     "code": {
+      "lang": "python",
+      "src": "import sqlite3\ncon = sqlite3.connect(\":memory:\")\ncon.execute(\"CREATE TABLE sent(key TEXT PRIMARY KEY)\")\noutbox = []\n\ndef run(crash_after=None):\n    for i, cust in enumerate([\"ann\", \"bob\", \"cy\"]):\n        if crash_after is not None and i == crash_after:\n            print(\"crash!\")\n            return\n        key = f\"invoice:2026-01:{cust}\"\n        with con:\n            cur = con.execute(\"INSERT OR IGNORE INTO sent VALUES (?)\", (key,))\n            if cur.rowcount == 1:\n                outbox.append(cust)\n\nrun(crash_after=2)\nrun()\nrun()\nprint(\"emails sent:\", outbox)",
+      "output": "crash!\nemails sent: ['ann', 'bob', 'cy']"
+     }
+    }
+   ],
+   "exam_angle": "Expect a definition (\"an operation is idempotent if applying it more than once has the same effect as applying it once\") with examples: HTTP GET, PUT and DELETE are idempotent by design, POST is not. Scenario questions: \"a load job crashed halfway and was rerun; totals doubled; how do you prevent it?\" Answer with upserts on a key, partition replacement in a transaction, or staging then merge.\n\nSQL questions ask for upsert syntax and the role of the unique constraint (without it, nothing detects the conflict). Traps: thinking a lockfile makes a job idempotent (it prevents overlap, not repeats), and upserts not removing rows that disappeared at the source. Have ready: idempotent = repeat-safe, and the three tools: key plus upsert, replace a partition, write then rename.",
+   "practice": [
+    {
+     "q": "Which are idempotent? (a) `UPDATE acct SET bal = 100 WHERE id = 1` (b) `UPDATE acct SET bal = bal + 10 WHERE id = 1` (c) `DELETE FROM t WHERE id = 5` (d) `INSERT INTO log VALUES ('done')`.",
+     "hint": "Run each twice: same end state?",
+     "solution": "(a) yes, the balance is 100 after one or ten runs. (b) no, each run adds 10. (c) yes, after the first run the row is gone and later runs delete nothing. (d) no, each run appends a row."
+    },
+    {
+     "q": "Write an SQLite upsert for `stock(sku PRIMARY KEY, qty)` that sets the quantity from the feed, and another that adds to it. Which one is safe to rerun?",
+     "hint": "excluded.qty versus qty + excluded.qty.",
+     "solution": "Set: `INSERT INTO stock VALUES (?, ?) ON CONFLICT(sku) DO UPDATE SET qty = excluded.qty;` Add: `... DO UPDATE SET qty = stock.qty + excluded.qty;` Only the 'set' version is idempotent; rerunning the 'add' version counts the delivery twice. To make additions repeat-safe, record each delivery id in its own table with a unique key and apply only new ones."
+    },
+    {
+     "q": "A nightly job writes `/data/report.csv` directly, and a dashboard reads it at random times. Sometimes the dashboard shows a truncated report. Fix it and explain why it works.",
+     "hint": "Temporary name, then rename.",
+     "solution": "Write to `/data/report.csv.tmp` in the same directory, flush and close it, then rename it to `/data/report.csv` (`os.replace` in Python, `mv` in shell). A rename within one file system atomically swaps the directory entry, so readers see either the old complete file or the new complete file, never a partial one. A rerun repeats the same steps and ends with identical content."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What does idempotent mean, and why does it matter for scheduled jobs?",
+     "a": "An operation is idempotent if performing it several times has the same effect as performing it once. Scheduled jobs are rerun all the time: automatic retries after timeouts, manual reruns after a fix, restarts after crashes. If the job appends rows or sends messages on every run, each rerun duplicates data or notifications. Designing for idempotency, with keyed upserts, partition replacement and atomic file writes, makes rerunning the standard recovery step instead of a risky manual cleanup."
+    },
+    {
+     "level": "intermediate",
+     "q": "Compare upserts with delete-and-insert of a partition for making loads idempotent.",
+     "a": "An upsert merges rows by key: new keys are inserted, existing keys updated. It suits incremental feeds and keeps rows not in the batch, which is also its weakness: rows deleted at the source remain. Delete-and-insert of a partition, such as one date, inside a transaction makes the target exactly match the source for that slice, including deletions, and repeats cleanly. It rewrites the whole partition, which costs more for large slices and needs a clear partition key. I use partition replacement for daily batches and upserts for change feeds."
+    },
+    {
+     "level": "senior",
+     "q": "How do you achieve effectively-once processing when the downstream side effect is an external API call?",
+     "a": "True exactly-once delivery across systems is not achievable in general, so I aim for at-least-once delivery plus idempotent handling. Each logical action gets a deterministic idempotency key, derived from the business entity and period. If the API accepts idempotency keys, I send it so the provider deduplicates. On my side, an outbox table records the action and its key in the same transaction as the business change; a worker sends pending entries and marks them done. Retries reuse the key, and reconciliation jobs compare both sides periodically."
+    }
+   ],
+   "remember": [
+    "Idempotent: running twice equals running once.",
+    "Upsert on a unique key; without the constraint nothing detects repeats.",
+    "Replace a whole partition in one transaction to mirror deletions too.",
+    "Write to a temp file, then rename; use idempotency keys for side effects."
+   ]
+  },
+  "lockfiles": {
+   "first_principles": "A schedule says when a job starts, not how long it runs. A five-minute job that sometimes takes eight minutes will, on those days, still be running when the next copy starts. Two copies then read the same input, write the same files and load the same rows. The result is duplicated data, interleaved logs and files corrupted by two writers.\n\nA lock gives the job a way to say \"a run is in progress\" that other runs can see and respect. The idea is old and simple, but the details matter: checking and claiming must be a single atomic step, or two runs can both see \"free\" at the same instant. And a lock left behind by a crashed run, a **stale lock**, can block every future run until a human notices.",
+   "intuition": "Think of a single key hanging on a hook beside a shared room. To enter, you take the key; if the hook is empty, someone is inside, so you leave. Taking the key is one motion: you cannot \"look at the hook\" and \"take the key\" as two separate moments in which someone else grabs it.\n\nA stale lock is a person who fell asleep inside with the key in their pocket. A kernel-managed lock (`flock`) is a magic key that returns itself to the hook the moment its holder leaves the building, however they leave.",
+   "steps": [
+    "**Decide the policy.** If a run is already active, should the new one exit (skip), wait, or wait with a timeout? For frequent schedules, skipping is usual: the next tick will run anyway. For jobs that must not be lost, waiting with a limit and then alerting is safer. Log every skip so frequent overlaps get investigated.",
+    "**Atomic claim.** The check and the claim must be one indivisible operation. `mkdir lockdir` fails if the directory exists, so success means you own it. In code, opening a file with create-exclusive flags (`O_CREAT | O_EXCL`) does the same. Testing `[ -e lock ]` and then `touch lock` leaves a gap in which another run can slip through.",
+    "**Release on every exit.** Remove the lock when the job ends, including on errors and signals: in bash, `trap 'rm -rf \"$lock\"' EXIT` right after claiming it. A trap does not run if the process is killed with SIGKILL or the machine loses power, so file locks can still go stale.",
+    "**Stale lock detection.** Write the holder's PID into the lock. A new run that finds a lock checks whether that PID is still alive (`kill -0 \"$pid\"`). If not, the lock is stale and can be taken over, logging that it did so. PIDs are reused eventually, so combine with the lock's age for robustness.",
+    "**Kernel locks with flock.** `flock -n /var/lock/job.lock command` asks the operating system for an exclusive lock on an open file. The kernel releases it automatically when the process exits for any reason, so there are no stale locks. `-n` means fail at once if taken; `-w 60` waits up to 60 seconds. The lock file itself may stay on disk; only the kernel lock matters.",
+    "**Scope and limits.** File locks protect one machine. Jobs running on several servers need a shared lock, such as a database row lock or an advisory lock in the database, with an expiry. And a lock only prevents overlap: a job that runs twice in sequence still needs idempotent writes."
+   ],
+   "examples": [
+    {
+     "title": "flock: a second run is refused at once",
+     "level": "basic",
+     "problem": "Hold a lock on `job.lock` with flock in the current shell, then try to start the job again with `flock -n`. Show the refusal and the exit code, then release and retry.",
+     "solution": "1. `exec 9>job.lock` opens the file on descriptor 9; `flock -n 9` takes an exclusive lock on it. This shell is now \"the running job\".\n2. `flock -n job.lock -c '...'` opens the file afresh, which is a separate open file, and asks for the lock. It is held, so with `-n` it fails immediately with exit code 1 and runs nothing.\n3. `exec 9>&-` closes descriptor 9; the kernel drops the lock.\n4. The retry succeeds and prints its message.\n\nIf the holder had crashed instead of closing the descriptor, the kernel would have released the lock in the same way.",
+     "code": {
+      "lang": "bash",
+      "src": "exec 9>job.lock\nflock -n 9 && echo \"first run: holding the lock\"\nflock -n job.lock -c 'echo \"second run: got the lock\"'\necho \"second run exit code: $?\"\nexec 9>&-\nflock -n job.lock -c 'echo \"third run: got the lock\"'\n",
+      "output": "first run: holding the lock\nsecond run exit code: 1\nthird run: got the lock"
+     }
+    },
+    {
+     "title": "Detecting a stale PID lock",
+     "level": "exam",
+     "problem": "A previous run crashed and left `job.pid` containing its PID. Write the start-up logic: if the PID is alive, skip; if dead, take over the lock and log it. Simulate a dead PID with a finished background process.",
+     "solution": "1. `true &` starts a process that exits at once; after `wait`, its PID is dead. Write that PID into `job.pid` to mimic the crashed run.\n2. The new run reads the PID and tests `kill -0 \"$old\"`, which sends no signal but reports whether the process exists. It fails, so the lock is stale.\n3. The run writes its own PID (`$$`), prints \"stale lock ... taking over\", and sets a trap to remove the file on exit.\n4. A second check, now with the file holding a live PID (our own shell), correctly reports \"busy\".\n\nNote the check-then-write here is not atomic; in production, combine it with `mkdir` or flock.",
+     "code": {
+      "lang": "bash",
+      "src": "true & dead=$!\nwait $dead\necho \"$dead\" > job.pid\n\nstart() {\n  if [ -f job.pid ] && kill -0 \"$(cat job.pid)\" 2>/dev/null; then\n    echo \"$1: busy, another run is alive\"\n    return 1\n  fi\n  [ -f job.pid ] && echo \"$1: stale lock from a dead process, taking over\"\n  echo $$ > job.pid\n  trap 'rm -f job.pid' EXIT\n  echo \"$1: running\"\n}\nstart \"run A\"\nstart \"run B\"\n",
+      "output": "run A: stale lock from a dead process, taking over\nrun A: running\nrun B: busy, another run is alive"
+     }
+    },
+    {
+     "title": "Why check-then-create races",
+     "level": "tricky",
+     "problem": "Two runs start in the same millisecond. Simulate the interleaving where both check before either creates, first with `exists()` then `create`, and then with an atomic create-exclusive open.",
+     "solution": "Interleaving for the naive version:\n\n1. Run A: `exists(lock)` is False.\n2. Run B: `exists(lock)` is False (A has not created it yet).\n3. Run A creates the file and proceeds.\n4. Run B creates (overwrites) the file and proceeds. Both run: the lock failed.\n\nAtomic version: `os.open(path, O_CREAT | O_EXCL | O_WRONLY)` creates the file only if it does not exist, as one kernel operation. A succeeds; B gets `FileExistsError` and skips. Exactly one runs.",
+     "code": {
+      "lang": "python",
+      "src": "import os\n\ndef naive_steps():\n    running = []\n    a_free = not os.path.exists(\"naive.lock\")\n    b_free = not os.path.exists(\"naive.lock\")\n    for name, free in ((\"A\", a_free), (\"B\", b_free)):\n        if free:\n            open(\"naive.lock\", \"w\").close()\n            running.append(name)\n    return running\n\ndef atomic(name):\n    try:\n        fd = os.open(\"atomic.lock\", os.O_CREAT | os.O_EXCL | os.O_WRONLY)\n        os.write(fd, str(os.getpid()).encode())\n        os.close(fd)\n        return name\n    except FileExistsError:\n        return None\n\nprint(\"naive runs:\", naive_steps())\nprint(\"atomic runs:\", [r for r in (atomic(\"A\"), atomic(\"B\")) if r])",
+      "output": "naive runs: ['A', 'B']\natomic runs: ['A']"
+     }
+    }
+   ],
+   "exam_angle": "Questions ask why overlapping runs are harmful (duplicate processing, corrupted shared files), how a lockfile works, and why the claim must be atomic (`mkdir`, create-exclusive open or flock rather than test-then-create). Expect \"what is a stale lock and how do you handle it\": crash leaves the marker; use traps, PID checks or kernel locks.\n\nComparison items: flock versus a marker file (kernel releases flock on process exit) and lock versus idempotency (overlap versus repetition). A trap option claims `[ -f lock ] || touch lock` is safe. Have ready: atomic claim, release on every exit, and flock's automatic release.",
+   "practice": [
+    {
+     "q": "Write a crontab line that runs `/opt/jobs/sync.sh` every 5 minutes but never two copies at once, skipping when busy.",
+     "hint": "flock -n in front of the command.",
+     "solution": "`*/5 * * * * /usr/bin/flock -n /var/lock/sync.lock /opt/jobs/sync.sh >> /var/log/sync.log 2>&1` The `-n` makes a busy run exit at once with status 1; the kernel lock disappears when sync.sh exits."
+    },
+    {
+     "q": "Why is `if [ ! -e /tmp/job.lock ]; then touch /tmp/job.lock; run; rm /tmp/job.lock; fi` unsafe in two different ways?",
+     "hint": "A race and a crash.",
+     "solution": "1) Race: two runs can both pass the test before either touches the file, so both run. 2) Stale lock: if `run` fails under `set -e`, or the script is killed, `rm` never executes, so every later run skips forever. Fix with `mkdir` or flock for the claim and `trap ... EXIT` (or flock's automatic release) for cleanup."
+    },
+    {
+     "q": "A job runs on three servers behind a load balancer, triggered by the same schedule on each. File locks do not stop duplicate runs. Propose a design.",
+     "hint": "The lock must live somewhere all three can see.",
+     "solution": "Use a shared lock: a database advisory lock, or a row in a `job_lock` table claimed with an atomic conditional update such as `UPDATE job_lock SET holder = ?, expires = now + 15 min WHERE name = 'sync' AND expires < now`, checking that exactly one row changed. The expiry handles crashed holders. Alternatively, run the schedule on only one designated node, with failover. Keep the job idempotent in case the lock is lost mid-run."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How do you stop a cron job from overlapping with its previous run?",
+     "a": "Wrap it in a lock that is claimed atomically. The simplest robust option on Linux is `flock -n /var/lock/job.lock /path/job.sh`: the kernel holds an exclusive lock while the job runs and releases it automatically when the process exits, even on a crash, and `-n` makes an overlapping run exit immediately. Without flock, `mkdir lockdir` is an atomic claim, paired with `trap 'rmdir lockdir' EXIT`. I log skipped runs, because frequent overlaps mean the job has outgrown its schedule."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is a stale lock and how do you avoid or recover from it?",
+     "a": "A stale lock is a marker left behind by a run that died without releasing it, so every later run believes the job is still active and skips. Avoid it by preferring kernel-managed locks like flock, which vanish with the process, and by releasing marker locks in exit traps. Recover by storing the holder's PID and start time in the lock: if the PID no longer exists, or the lock is older than the job's maximum plausible runtime, take it over and log a warning. Alert if a lock is held unusually long."
+    },
+    {
+     "level": "senior",
+     "q": "How would you implement mutual exclusion for a job that runs on several machines?",
+     "a": "File locks only cover one host, so the lock must live in shared infrastructure. Options: a database advisory lock held for the job's session, released automatically if the connection drops; a lease row claimed with an atomic conditional update and an expiry that the holder renews while working; or a coordination service with leases. Leases need fencing: if a paused holder wakes after its lease expired, its writes must be rejected, for example by checking a monotonically increasing token. And the job stays idempotent, because no lock is perfect."
+    }
+   ],
+   "remember": [
+    "A lock prevents overlap; idempotency prevents repeat damage.",
+    "Claim atomically: mkdir, create-exclusive open, or flock.",
+    "Release on every exit: traps, or let flock's kernel lock vanish.",
+    "Handle stale locks with PID and age checks."
+   ]
+  },
+  "alerting-and-monitoring": {
+   "first_principles": "Automation runs when nobody is watching, which is the point, and also the danger. A job that fails at 03:00 without telling anyone leaves its damage for a customer to find: a report never arrived, yesterday's prices were never loaded, backups stopped weeks ago. Logs alone do not help, because nobody reads logs until they already know something is wrong.\n\nMonitoring records how jobs behave over time; alerting turns specific conditions into a message that reaches a responsible person. Designing them well is hard in two opposite ways. Too few signals and failures stay silent, especially failures where the job never starts. Too many alerts and people learn to ignore them, including the one that mattered. Postmortems close the loop by turning each incident into fixes, without blaming individuals.",
+   "intuition": "Picture a night watchman. Alarms on doors (failure alerts) catch break-ins that make noise. But if the watchman himself falls asleep, no alarm sounds, so the company asks him to phone in every hour; a missed call is the alarm (a heartbeat or dead-man check).\n\nA watchman who phones the boss about every cat in the yard gets ignored by morning. Good alerting calls only about things that need someone to act, and logs the cats for review.",
+   "steps": [
+    "**Signals worth collecting.** For each job: did it start, did it finish, its exit status, duration, rows or files processed, and errors. Store them with timestamps so you can see trends: a job creeping from 10 to 50 minutes will soon miss its window.",
+    "**Failure alerts.** The job, or the scheduler's failure hook, sends an alert on a non-zero exit with the job name, time, error summary and a link to the log. Route by urgency: something that blocks customers pages the on-call person; something that can wait goes to a team channel or ticket.",
+    "**Heartbeats for silence.** A job that never starts cannot report failure. Each successful run pings a monitor (\"checked in at 02:07\"); the monitor knows the expected interval and alerts if no ping arrives within it plus a grace period. This catches stopped machines, deleted schedules and hung jobs.",
+    "**Correctness checks.** Exit code 0 does not mean right. Check outputs: row counts against a minimum or recent history, totals that must reconcile, files that must be non-empty and fresh. \"Loaded 0 rows\" or \"50% fewer rows than the 7-day median\" should alert even when nothing crashed.",
+    "**Alert quality.** Each alert should be actionable, with a clear owner and a runbook link. Deduplicate and throttle: one alert per problem, with a reminder interval, rather than one per failed attempt. Review alerts regularly; delete or downgrade any that nobody acts on, because noise causes alert fatigue.",
+    "**Incidents and postmortems.** When something breaks, restore service first, then investigate with logs and a copy of the data, changing one thing at a time. Afterwards, write a blameless postmortem: timeline, impact, root cause, what went well, and actions with owners and dates. Blameless means asking how the system allowed the error, not who made it."
+   ],
+   "examples": [
+    {
+     "title": "Heartbeat checks for several jobs",
+     "level": "basic",
+     "problem": "Three jobs report successes: `backup` (expected daily, last at 02:05 today), `import` (hourly, last at 06:40), `report` (daily, last at 07:00 yesterday). At 09:00 with a grace of 30 minutes beyond each interval, which jobs alert?",
+     "solution": "Deadline = last success + interval + grace.\n\n- backup: 02:05 + 24 h + 30 min = tomorrow 02:35. Now 09:00: fine.\n- import: 06:40 + 1 h + 30 min = 08:10. Now 09:00 is 50 minutes past: **alert**, late by 50 minutes.\n- report: yesterday 07:00 + 24 h + 30 min = today 07:30. Now 09:00 is 90 minutes past: **alert**.\n\nNeither late job had to report anything: their silence triggered the alert.",
+     "code": {
+      "lang": "python",
+      "src": "from datetime import datetime, timedelta\nnow = datetime(2026, 1, 6, 9, 0)\ngrace = timedelta(minutes=30)\njobs = {\"backup\": (datetime(2026, 1, 6, 2, 5), timedelta(days=1)),\n        \"import\": (datetime(2026, 1, 6, 6, 40), timedelta(hours=1)),\n        \"report\": (datetime(2026, 1, 5, 7, 0), timedelta(days=1))}\nfor name, (last, every) in jobs.items():\n    late = now - (last + every + grace)\n    if late > timedelta(0):\n        print(f\"ALERT {name}: late by {int(late.total_seconds() // 60)} min\")\n    else:\n        print(f\"ok    {name}\")",
+      "output": "ok    backup\nALERT import: late by 50 min\nALERT report: late by 90 min"
+     }
+    },
+    {
+     "title": "Throttling repeated alerts",
+     "level": "exam",
+     "problem": "A job retries every 5 minutes and fails each time from 01:00 to 01:55 (12 failures). Alert once on the first failure, then at most once per 30 minutes while it keeps failing. How many alerts go out, and when?",
+     "solution": "Failures at 01:00, 01:05, ..., 01:55.\n\n- 01:00: first failure: alert (last alert = 01:00).\n- 01:05 to 01:25: less than 30 minutes since 01:00: suppressed (5 failures).\n- 01:30: exactly 30 minutes: alert (last alert = 01:30).\n- 01:35 to 01:55: suppressed (5 failures).\n\nTotal: **2 alerts** instead of 12, and the second one tells the on-call person the problem is still ongoing.",
+     "code": {
+      "lang": "python",
+      "src": "from datetime import datetime, timedelta\nfails = [datetime(2026, 1, 6, 1, 0) + timedelta(minutes=5 * i) for i in range(12)]\nlast, sent = None, []\nfor t in fails:\n    if last is None or t - last >= timedelta(minutes=30):\n        sent.append(t.strftime(\"%H:%M\"))\n        last = t\nprint(len(fails), \"failures ->\", len(sent), \"alerts at\", sent)",
+      "output": "12 failures -> 2 alerts at ['01:00', '01:30']"
+     }
+    },
+    {
+     "title": "A successful run that is wrong",
+     "level": "tricky",
+     "problem": "A nightly import loaded 1,180, 1,220, 1,205, 1,190, 1,240, 1,210 and 1,230 rows over the past week, all with exit code 0. Tonight it loads 410 rows, also exit code 0. Should it alert, by a rule of \"below 50% of the trailing 7-day median\"?",
+     "solution": "Sort the 7 counts: 1,180, 1,190, 1,205, **1,210**, 1,220, 1,230, 1,240. The median is the 4th value: 1,210.\n\nThreshold: 50% of 1,210 = 605. Tonight's 410 is below 605, so **alert**, although the job \"succeeded\". Typical causes: an upstream file arrived truncated, a filter changed, or a source system was half down.\n\nA median is used rather than a mean because it ignores one-off spikes, and the threshold adapts as volumes grow.",
+     "code": {
+      "lang": "python",
+      "src": "from statistics import median\nhistory = [1180, 1220, 1205, 1190, 1240, 1210, 1230]\ntonight = 410\nm = median(history)\nthreshold = 0.5 * m\nprint(\"median\", m, \"threshold\", threshold)\nprint(\"ALERT: low row count\" if tonight < threshold else \"ok\", tonight)",
+      "output": "median 1210 threshold 605.0\nALERT: low row count 410"
+     }
+    }
+   ],
+   "exam_angle": "Expect conceptual questions: the difference between monitoring and alerting, what alert fatigue is and how to prevent it, why a heartbeat (dead-man switch) is needed, and what a blameless postmortem contains. Scenario questions describe a job that silently stopped for a week and ask what would have caught it (a heartbeat with an expected interval), or a job that \"succeeded\" with no data (output checks).\n\nSmall calculations appear: deadlines from last success plus interval plus grace, or alerts sent under a throttling rule. The trap is relying on failure emails from the job itself. Have ready: alert on symptoms that need action, detect silence, check outputs, review alerts, write blameless postmortems with owned actions.",
+   "practice": [
+    {
+     "q": "A job should run every 15 minutes. Its last check-in was 10:02 and the grace period is 10 minutes. At what time does the monitor alert if nothing arrives?",
+     "hint": "Last + interval + grace.",
+     "solution": "10:02 + 15 min + 10 min = 10:27. If no check-in has arrived by 10:27, the monitor alerts."
+    },
+    {
+     "q": "List the sections of a blameless postmortem for \"the nightly backup failed silently for 9 days\".",
+     "hint": "What happened, why, what next.",
+     "solution": "Summary and impact (9 days without backups; data at risk, none lost). Timeline (when backups stopped, when noticed, when fixed). Root cause (for example, disk full on the backup target so tar failed, and the script exited 0 because the error was not checked). Contributing factors (no heartbeat, no size check, failure email went to an unread mailbox). What went well. Action items with owners and dates: add a heartbeat, verify archive size and test restores, propagate errors with `set -e`, route alerts to on-call."
+    },
+    {
+     "q": "The team receives about 200 alerts a day and missed a real outage. Propose a plan to fix the alerting.",
+     "hint": "Classify, delete, route, group.",
+     "solution": "Inventory alerts by source and count; for each, ask whether a person must act. Delete or convert to dashboards those that need no action; raise thresholds or add durations ('error rate above 5% for 10 minutes') to flapping ones; group duplicates so one incident gives one alert; route urgent ones to paging and the rest to tickets; attach a runbook and owner to each remaining alert. Track the weekly count and the share that led to action, and review monthly."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How would you make sure you find out when a scheduled job fails?",
+     "a": "Three layers. The job exits non-zero on any error, and the wrapper or scheduler sends an alert with job name, error and log link to the owning team. A heartbeat: on success the job pings a monitor that alerts if no ping arrives within the expected interval plus grace, which catches jobs that never started. And output checks: row counts, file sizes or totals compared with expectations, because a job can exit 0 and still be wrong. All alerts route by urgency to someone who can act."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is alert fatigue and how do you prevent it?",
+     "a": "Alert fatigue is when people receive so many alerts, many of them unactionable or duplicates, that they stop paying attention and miss real incidents. I prevent it by alerting only on conditions that need human action, preferably symptoms users feel rather than every internal cause; adding thresholds and durations to avoid flapping; deduplicating and throttling repeats; routing low-urgency issues to tickets instead of pages; and reviewing alert volume and usefulness regularly, deleting alerts that nobody acts on."
+    },
+    {
+     "level": "senior",
+     "q": "What makes a postmortem effective?",
+     "a": "It is blameless, so people describe what really happened without fear, and it focuses on how the system and process allowed the failure. It has a precise timeline, measured impact, root cause and contributing factors, including why detection was slow. It records what went well too. Most importantly, it produces a few specific action items with owners and due dates, tracked to completion, prioritising detection and prevention. Sharing postmortems widely spreads the lessons; repeated incidents with unfinished actions are a signal to escalate."
+    }
+   ],
+   "remember": [
+    "A job that never runs sends no failure alert: use a heartbeat.",
+    "Exit code 0 is not proof: check row counts and outputs.",
+    "Alert only on what needs action; throttle and deduplicate.",
+    "Postmortems are blameless and end with owned actions."
+   ]
+  },
+  "process-and-system-health": {
+   "first_principles": "Scripts become processes, and processes misbehave: they hang waiting for a network that never answers, spin at full CPU, leak memory, or keep running after the terminal that started them closes. Meanwhile the machine itself runs out of disk space or memory, and jobs fail in ways that point nowhere near the cause.\n\nUnix gives a small set of tools to see and steer this: process listings, signals to ask or force a process to stop, job control for background work, and reports on disk and memory. They are old, terse and everywhere, which is why every automation engineer needs them. The cost of not knowing them is long, confused outages: hours spent debugging a parser when the disk was full.",
+   "intuition": "Think of the machine as a building. Processes are people working in it, each with a badge number (the PID). `ps` is the register of who is inside; `top` is a live CCTV view of who is busiest. A signal is a message slipped under someone's door: TERM says \"please finish up and leave\", KILL is security carrying them out mid-sentence.\n\n`df` is the car park sign showing free spaces; `du` measures how much space each department's storeroom takes. When the car park is full, nobody new gets in, whatever else is going on.",
+   "steps": [
+    "**Seeing processes.** `ps aux` lists every process with user, PID, CPU and memory share, and command. `ps -ef` shows the parent PID too, which explains who started what. `pgrep -f pattern` finds PIDs by command line. `top` or `htop` shows a live view sorted by CPU; press `M` in top to sort by memory.",
+    "**Signals.** `kill PID` sends SIGTERM (15): a polite request that a program can catch to clean up. `kill -INT` is what Ctrl+C sends. `kill -9` sends SIGKILL, which cannot be caught: the process ends immediately with no cleanup, possibly leaving half-written files and stale locks. Use TERM, wait a few seconds, then KILL only if needed.",
+    "**Exit status.** `$?` holds the last command's exit code: 0 for success, 1 to 125 for errors the program chose. A process killed by a signal reports 128 plus the signal number: TERM gives 143, KILL 137, INT 130. Read `$?` immediately, because every command overwrites it.",
+    "**Background and job control.** `cmd &` runs in the background; `$!` is its PID; `wait $pid` waits and returns its status. `jobs` lists this shell's jobs, Ctrl+Z stops the foreground job, `bg` resumes it in the background, `fg` brings it forward. `nohup cmd > out.log 2>&1 &` survives closing the terminal; for long-lived services, a service manager is better.",
+    "**Disk.** `df -h` shows free space per mounted file system; a 100% full disk breaks writes, logs and databases. `du -sh dir/*` finds which folders are large. Deleted files still held open by a running process keep using space until the process closes them, so space may not return after `rm`. `df -i` shows inodes, which can run out even with free bytes.",
+    "**Memory and system.** `free -h` shows used, free and available memory; available is what matters. `uptime` shows load averages over 1, 5 and 15 minutes; compare them with the CPU count from `nproc`. `uname -a` shows kernel and architecture. Scripts can check thresholds before heavy work and exit early with a clear message."
+   ],
+   "examples": [
+    {
+     "title": "TERM versus KILL exit statuses",
+     "level": "basic",
+     "problem": "Start two background `sleep 30` processes. Stop one with TERM and one with KILL, and print each exit status. Explain the numbers.",
+     "solution": "`wait $pid` returns the process's status. A signal death reports 128 + signal number:\n\n- SIGTERM is 15: 128 + 15 = **143**.\n- SIGKILL is 9: 128 + 9 = **137**.\n\nA program that caught TERM and exited normally would report its own chosen code instead, often 0. Seeing 137 in a job log usually means something force-killed the process, for example the kernel's out-of-memory killer or a timeout wrapper.",
+     "code": {
+      "lang": "bash",
+      "src": "sleep 30 & a=$!\nsleep 30 & b=$!\nkill -TERM \"$a\"\nkill -KILL \"$b\"\nwait \"$a\" 2>/dev/null; echo \"TERM -> $?\"\nwait \"$b\" 2>/dev/null; echo \"KILL -> $?\"\n",
+      "output": "TERM -> 143\nKILL -> 137"
+     }
+    },
+    {
+     "title": "Cleaning up on TERM, not on KILL",
+     "level": "exam",
+     "problem": "A worker script creates a temp file and traps TERM to remove it. Kill one worker with TERM and another with KILL. Which leaves its temp file behind?",
+     "solution": "The worker sets `trap 'rm -f \"$tmp\"; echo cleaned; exit 143' TERM`, writes a ready marker, then waits on a background sleep (so the trap can run at once; bash defers traps while a foreground command runs).\n\n- TERM: the trap runs, removes the temp file, prints `cleaned`, exits 143. File gone.\n- KILL: the process dies instantly; no trap. The temp file **remains**.\n\nThis is why automation stops processes with TERM first and uses KILL only as a last resort, and why stale-file cleanup is still needed.",
+     "code": {
+      "lang": "bash",
+      "src": "cat > worker.sh <<'EOF'\ntmp=\"tmp.$1\"\ntouch \"$tmp\"\ntrap 'rm -f \"$tmp\"; echo \"$1: cleaned\"; kill $s 2>/dev/null; exit 143' TERM\nsleep 30 & s=$!\necho $s > \"sleep.$1\"\ntouch \"ready.$1\"\nwait $s\nEOF\nfor n in A B; do bash worker.sh $n & eval \"pid$n=\\$!\"; done\nwhile [ ! -e ready.A ] || [ ! -e ready.B ]; do sleep 0.05; done\nkill -TERM $pidA; wait $pidA 2>/dev/null\nkill -KILL $pidB; wait $pidB 2>/dev/null\nkill \"$(cat sleep.B)\" 2>/dev/null\nfor n in A B; do [ -e \"tmp.$n\" ] && echo \"tmp.$n left behind\" || echo \"tmp.$n removed\"; done\n",
+      "output": "A: cleaned\ntmp.A removed\ntmp.B left behind"
+     }
+    },
+    {
+     "title": "A disk check that parses df output",
+     "level": "tricky",
+     "problem": "Given this `df -P` output, write the check that alerts for any file system above 90% used or with less than 2 GiB free, and compute the values.\n\n```text\nFilesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 51475068 47308620 1528840 97% /\n/dev/sdb1 103081248 61848748 36173236 64% /data\n/dev/sdc1 10255636 8204508 1510608 85% /logs\n```",
+     "solution": "`-P` gives one line per file system in 1024-byte blocks. 2 GiB = 2 x 1024 x 1024 KiB = 2,097,152 KiB.\n\n- `/`: 97% > 90%: alert. Free 1,528,840 KiB = 1,528,840 / 1,048,576 = 1.46 GiB, also below 2 GiB.\n- `/data`: 64%, free 36,173,236 KiB = 34.50 GiB: ok.\n- `/logs`: 85% is under 90%, but free 1,510,608 KiB = 1.44 GiB < 2 GiB: alert. A small disk can be dangerously full at a moderate percentage.\n\nawk skips the header (`NR > 1`), strips `%` and applies both tests.",
+     "code": {
+      "lang": "bash",
+      "src": "cat > df.txt <<'EOF'\nFilesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 51475068 47308620 1528840 97% /\n/dev/sdb1 103081248 61848748 36173236 64% /data\n/dev/sdc1 10255636 8204508 1510608 85% /logs\nEOF\nawk 'NR > 1 {\n  pct = $5; sub(\"%\", \"\", pct); gib = $4 / 1048576\n  status = (pct + 0 > 90 || $4 < 2097152) ? \"ALERT\" : \"ok\"\n  printf \"%-5s %-6s used %s%% free %.2f GiB\\n\", status, $6, pct, gib\n}' df.txt\n",
+      "output": "ALERT /      used 97% free 1.46 GiB\nok    /data  used 64% free 34.50 GiB\nALERT /logs  used 85% free 1.44 GiB"
+     }
+    }
+   ],
+   "exam_angle": "Command-recall questions are common: which command shows disk usage per file system (`df -h`), the size of a directory (`du -sh`), running processes (`ps aux`, `top`), memory (`free -h`); how to run a command in the background (`&`), keep it after logout (`nohup`), bring it to the foreground (`fg`). Signal questions: difference between `kill` and `kill -9`, which signal Ctrl+C sends, and what exit status 137 or 143 means.\n\nTroubleshooting scenarios: \"logs stopped and jobs fail randomly\" (disk full), \"disk shows full after deleting a big log\" (a process still holds the file open). Have ready: TERM first, KILL last; 128 + signal number; check `df -h` early.",
+   "practice": [
+    {
+     "q": "A job log says the process ended with status 137. What happened, and what would you check?",
+     "hint": "137 - 128 = ?",
+     "solution": "137 = 128 + 9, so the process received SIGKILL. Likely causes: the kernel's out-of-memory killer (check the kernel log for 'Out of memory: Killed process'), a timeout wrapper or supervisor that escalated to KILL, or an operator. Check memory usage trends and limits for the job."
+    },
+    {
+     "q": "You deleted a 20 GB log file but `df -h` still shows the disk full. Why, and how do you fix it?",
+     "hint": "Who still has the file open?",
+     "solution": "A running process still has the file open; the directory entry is gone but the data blocks are freed only when the last open handle closes. Find it with `lsof +L1` (open files with zero links) and restart or signal the process so it reopens its log, or truncate the open file through `/proc/PID/fd/N`. Prevention: rotate logs with a method that signals the program to reopen, or truncate in place."
+    },
+    {
+     "q": "Write a bash snippet that runs a command with a 10-second limit, sends TERM on timeout, and KILL 5 seconds later if it is still alive, reporting the exit status.",
+     "hint": "The coreutils timeout command has an option for this.",
+     "solution": "`timeout -k 5 10 ./job.sh; rc=$?; echo \"exit $rc\"`. `timeout` sends TERM after 10 seconds and returns 124 if the command timed out; `-k 5` sends KILL 5 seconds after TERM if needed, in which case the status is 137. Capture `$?` immediately into a variable before any other command."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between `kill` and `kill -9` when stopping a job?",
+     "a": "`kill PID` sends SIGTERM by default, a request to terminate that the program can catch, so it can finish writing, remove temp files and release locks before exiting. `kill -9` sends SIGKILL, which the kernel enforces immediately; the program gets no chance to clean up, so it may leave corrupted output or stale locks. I send TERM, wait a few seconds, and escalate to KILL only if the process ignores it. A process killed by TERM reports exit status 143, by KILL 137."
+    },
+    {
+     "level": "intermediate",
+     "q": "A nightly job started failing with strange errors in different places. How do you investigate the machine?",
+     "a": "Check the shared resources first, since scattered errors often share one cause. `df -h` and `df -i` for full disks or exhausted inodes; `free -h` and the kernel log for memory pressure or out-of-memory kills; `uptime` and `top` for load and runaway processes; `ps` for an old copy of the job still running and holding locks. Then the job's own logs around the first failure time, and recent changes: deployments, data volume growth, credentials expiring. Fixing the disk is often the whole answer."
+    },
+    {
+     "level": "intermediate",
+     "q": "How should a long-running script handle being stopped?",
+     "a": "It should trap SIGTERM and SIGINT, stop taking new work, finish or abandon the current unit cleanly, flush and close files, release locks, and exit with a meaningful status, within a bounded time. In bash, run long children in the background and `wait` on them so traps fire promptly, and forward the signal to children. Work should be checkpointed so a restart resumes. Supervisors send TERM and later KILL, so cleanup must be quick, and anything not cleaned up must be safe to clean up on the next start."
+    }
+   ],
+   "remember": [
+    "TERM asks, KILL forces; exit status is 128 + signal (143, 137).",
+    "& backgrounds, $! is its PID, wait returns its status; nohup survives logout.",
+    "Check df -h first when jobs fail oddly; deleted-but-open files keep their space.",
+    "Read $? immediately: every command overwrites it."
+   ]
+  },
+  "services-and-apis-from-scripts": {
+   "first_principles": "Automation rarely stays on one machine. A nightly job pulls orders from a web service, copies files from a supplier's server, and runs a command on a database host. Doing this by hand means logging in, downloading and copying, which nobody can sustain every night.\n\nCommand-line network tools and HTTP libraries let scripts do it unattended: `curl` and HTTP libraries for web APIs, `ssh` for remote commands, `scp` and `rsync` for files. The costs are the failure modes of networks: connections hang, servers return errors dressed as success, credentials leak into scripts and logs, and large transfers restart from zero after a drop. Reliable scripts treat every remote call as something that can be slow, fail or lie, and handle each case explicitly.",
+   "intuition": "Treat a remote service as a shop that is sometimes shut, sometimes queueing, and sometimes hands you the wrong parcel. You set a limit on how long you will wait at the counter (timeout). You check the receipt before leaving (status code). If the sign says \"come back in a minute\" (429 with Retry-After), you come back later. If it says \"no such item\" (404), coming back will not help.\n\nrsync is a removal company that, on the second trip, moves only the boxes that changed since the first.",
+   "steps": [
+    "**Reachability.** `ping host` tests that a host answers (though many block ping). `curl -sS -o /dev/null -w '%{http_code}' URL` prints just the status code. Name resolution, firewalls and TLS certificates are separate layers that can each fail; error messages usually say which.",
+    "**curl in scripts.** `curl -fsS --max-time 30 --retry 3 -o out.json URL`: `-f` makes HTTP errors (400 and above) return a non-zero exit code instead of saving the error page; `-sS` is quiet but still shows errors; `--max-time` bounds the whole transfer; `--retry` retries transient failures. Without `-f`, a 500 error page is happily written to `out.json`.",
+    "**HTTP from code.** A library call takes a URL, parameters and headers, with an explicit timeout. Check the status before parsing: 2xx success, 3xx redirect, 4xx your request is wrong (401 auth, 403 forbidden, 404 missing, 429 slow down), 5xx the server failed. Parse JSON only from successful responses.",
+    "**Authentication and secrets.** APIs expect a token in a header such as `Authorization: Bearer ...`. Read it from an environment variable or a secrets store at run time; never hard-code it, never commit it, and avoid printing it in logs or passing it as a command-line argument, which other users can see in `ps`.",
+    "**Pagination and rate limits.** Large results come in pages: by page number, offset, or a cursor token in each response. Loop until the service says there are no more, and cap the loop. Respect 429 and `Retry-After`, and pace requests if the service publishes limits.",
+    "**ssh, scp and rsync.** `ssh user@host 'command'` runs a command remotely; use key-based authentication for unattended jobs, with a key restricted to that purpose. `scp` copies files. `rsync -a --partial src/ host:dest/` copies only differences, preserves permissions and times, and resumes partial files. A trailing slash on the source means \"the contents of\", without it \"the directory itself\"."
+   ],
+   "examples": [
+    {
+     "title": "Following pagination to the end",
+     "level": "basic",
+     "problem": "An API returns 2 items per page with a `next` cursor, and no `next` on the last page. Collect all items with a loop that also has a safety cap. (The API is simulated by a function so the example runs offline.)",
+     "solution": "1. Request with no cursor: items a, b and `next = 2`.\n2. Request with cursor 2: items c, d and `next = 4`.\n3. Request with cursor 4: item e and no `next`: stop.\n\n3 requests, 5 items. The cap of 100 pages protects against a buggy API that keeps returning the same cursor, which would otherwise loop forever.",
+     "code": {
+      "lang": "python",
+      "src": "DATA = [\"a\", \"b\", \"c\", \"d\", \"e\"]\n\ndef fetch(cursor=None):\n    start = cursor or 0\n    page = {\"items\": DATA[start:start + 2]}\n    if start + 2 < len(DATA):\n        page[\"next\"] = start + 2\n    return page\n\nitems, cursor, calls = [], None, 0\nfor _ in range(100):\n    page = fetch(cursor)\n    calls += 1\n    items += page[\"items\"]\n    cursor = page.get(\"next\")\n    if cursor is None:\n        break\nprint(calls, items)",
+      "output": "3 ['a', 'b', 'c', 'd', 'e']"
+     }
+    },
+    {
+     "title": "A real HTTP exchange: 429, Retry-After, then success",
+     "level": "exam",
+     "problem": "Start a tiny local HTTP server that answers the first request with 429 and `Retry-After: 1`, and later requests with JSON. Write a client with a timeout that honours Retry-After and checks status before parsing.",
+     "solution": "1. Attempt 1: the server replies 429 with `Retry-After: 1`. The client must not parse the body as data. It waits 1 second as asked (a real client would cap this).\n2. Attempt 2: 200 with `{\"orders\": [101, 102]}`; the client parses the JSON.\n3. The client used 2 requests and waited 1 second in total.\n\nThe program binds to 127.0.0.1 on a free port and disables any proxy settings, so it runs without internet access.",
+     "code": {
+      "lang": "python",
+      "src": "import http.server\nimport json\nimport threading\nimport time\nimport urllib.error\nimport urllib.request\n\nclass Api(http.server.BaseHTTPRequestHandler):\n    hits = 0\n    def do_GET(self):\n        Api.hits += 1\n        if Api.hits == 1:\n            self.send_response(429)\n            self.send_header(\"Retry-After\", \"1\")\n            self.end_headers()\n            return\n        body = json.dumps({\"orders\": [101, 102]}).encode()\n        self.send_response(200)\n        self.send_header(\"Content-Type\", \"application/json\")\n        self.end_headers()\n        self.wfile.write(body)\n    def log_message(self, *args):\n        pass\n\nsrv = http.server.HTTPServer((\"127.0.0.1\", 0), Api)\nthreading.Thread(target=srv.serve_forever, daemon=True).start()\nurl = f\"http://127.0.0.1:{srv.server_port}/orders\"\nopener = urllib.request.build_opener(urllib.request.ProxyHandler({}))\n\nwaited = 0\nfor attempt in range(1, 4):\n    try:\n        with opener.open(url, timeout=5) as r:\n            data = json.load(r)\n            print(\"attempt\", attempt, r.status, data)\n            break\n    except urllib.error.HTTPError as e:\n        if e.code == 429 or e.code >= 500:\n            delay = int(e.headers.get(\"Retry-After\", \"1\"))\n            print(\"attempt\", attempt, e.code, \"retry after\", delay)\n            time.sleep(delay)\n            waited += delay\n        else:\n            raise\nprint(\"requests:\", Api.hits, \"waited:\", waited)\nsrv.shutdown()",
+      "output": "attempt 1 429 retry after 1\nattempt 2 200 {'orders': [101, 102]}\nrequests: 2 waited: 1"
+     }
+    },
+    {
+     "title": "What an incremental sync really transfers",
+     "level": "tricky",
+     "problem": "A source folder has a.txt (unchanged since last sync), b.txt (edited), and c.txt (new); d.txt was deleted at the source. Simulate an rsync-style sync by comparing sizes and checksums, and show what is copied, skipped and deleted with and without a delete option.",
+     "solution": "Compare each source file with the destination copy:\n\n- a.txt: same content, skip.\n- b.txt: content differs, copy.\n- c.txt: missing at destination, copy.\n- d.txt: exists only at the destination. A plain sync leaves it; a mirror (`--delete` in rsync) removes it.\n\nSo 2 files are transferred instead of 3, and the destination differs depending on the delete option. rsync compares size and modification time by default (`-c` forces checksums) and sends only changed blocks of large files. The script uses checksums to stay deterministic.",
+     "code": {
+      "lang": "python",
+      "src": "import hashlib\nimport os\nimport shutil\n\ndef write(path, text):\n    os.makedirs(os.path.dirname(path), exist_ok=True)\n    with open(path, \"w\") as f:\n        f.write(text)\n\nfor name, text in [(\"a.txt\", \"same\"), (\"b.txt\", \"old\"), (\"d.txt\", \"gone\")]:\n    write(\"dst/\" + name, text)\nfor name, text in [(\"a.txt\", \"same\"), (\"b.txt\", \"new!\"), (\"c.txt\", \"fresh\")]:\n    write(\"src/\" + name, text)\n\ndef digest(p):\n    return hashlib.sha256(open(p, \"rb\").read()).hexdigest() if os.path.exists(p) else None\n\ndef sync(delete):\n    plan = []\n    for n in sorted(os.listdir(\"src\")):\n        if digest(\"src/\" + n) != digest(\"dst/\" + n):\n            plan.append((\"copy\", n))\n        else:\n            plan.append((\"skip\", n))\n    if delete:\n        plan += [(\"delete\", n) for n in sorted(os.listdir(\"dst\")) if not os.path.exists(\"src/\" + n)]\n    return plan\n\nprint(sync(delete=False))\nprint(sync(delete=True))",
+      "output": "[('skip', 'a.txt'), ('copy', 'b.txt'), ('copy', 'c.txt')]\n[('skip', 'a.txt'), ('copy', 'b.txt'), ('copy', 'c.txt'), ('delete', 'd.txt')]"
+     }
+    }
+   ],
+   "exam_angle": "Recall questions map tools to jobs: test connectivity (`ping`), download over HTTP (`curl`, `wget`), run a remote command securely (`ssh`), copy files (`scp`), synchronise folders efficiently (`rsync`). HTTP status families appear constantly: what 401, 403, 404, 429 and 503 mean, and which are worth retrying.\n\nScript-review questions show code calling an API without a timeout or status check, or with a hard-coded token, and ask what is wrong. The trap with curl is that without `-f` an error page is saved as if it were data and the exit code is 0. Have ready: timeout, check status, secrets from the environment, paginate with a cap, honour 429.",
+   "practice": [
+    {
+     "q": "What does `curl -fsS --max-time 20 -o data.json https://api.example.com/x` do if the server returns 500? And without `-f`?",
+     "hint": "Exit code and file contents.",
+     "solution": "With `-f`, curl treats the 500 as a failure: it exits with code 22, prints a short error (because of `-S`) and does not keep the error page as data. Without `-f`, it writes the server's error page into data.json and exits 0, so the script continues and later fails confusingly parsing HTML as JSON."
+    },
+    {
+     "q": "Name the status code family and the script's correct reaction: 200, 301, 401, 404, 429, 502.",
+     "hint": "2xx, 3xx, 4xx, 5xx.",
+     "solution": "200 success: use the data. 301 redirect: follow it (curl `-L`), update the stored URL. 401 unauthenticated: fix or refresh credentials, do not blindly retry. 404 not found: fail and report; the URL or id is wrong. 429 rate limited: wait (honour Retry-After) and retry. 502 bad gateway: transient upstream failure, retry with backoff."
+    },
+    {
+     "q": "What is the difference between `rsync -a src dest/` and `rsync -a src/ dest/`?",
+     "hint": "The trailing slash on the source.",
+     "solution": "Without the slash, rsync copies the directory itself, producing `dest/src/...`. With the slash, it copies the directory's contents into dest, producing `dest/...`. Mixing them up after a first sync creates a nested duplicate tree or, with `--delete`, can remove files you meant to keep, so dry-run with `-n` first."
+    },
+    {
+     "q": "A script contains `TOKEN=\"abc123\"` and calls `curl -H \"Authorization: Bearer $TOKEN\" ...`. List the problems and a better approach.",
+     "hint": "Version control, logs, rotation.",
+     "solution": "The token is committed with the code, so anyone with repository access has it, and it survives in history even after removal. Rotating it requires a code change. If the script runs with `set -x`, the token is printed into logs. Better: read it at run time from an environment variable set by the scheduler or a secrets manager (`: \"${API_TOKEN:?missing}\"`), keep tracing off around it, use a token with minimal scope, and rotate it regularly."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What should a script always do when it calls a web API?",
+     "a": "Set a timeout, so a stalled server cannot hang the job. Check the status code before using the body: parse only 2xx responses, retry transient ones such as 429 and 5xx with backoff, and fail clearly on other 4xx errors. Read credentials from the environment or a secrets store, never from the code. Handle pagination with a sensible cap, respect rate limits and Retry-After, and log the request outcome without logging secrets. With curl that means at least `-f` and `--max-time`."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why is rsync preferred over scp for recurring file transfers?",
+     "a": "rsync compares source and destination and transfers only what changed, by default using size and modification time and sending only the changed parts of large files, so repeated syncs are fast and light on the network. It preserves permissions, ownership and timestamps with `-a`, can resume interrupted transfers with `--partial`, can mirror deletions with `--delete`, and supports a dry run with `-n` to preview changes. scp copies everything every time. For a one-off single file, scp is fine; for recurring syncs and backups, rsync."
+    },
+    {
+     "level": "senior",
+     "q": "How do you design a robust integration that pulls data from a third-party API every hour?",
+     "a": "I treat the API as unreliable. Each call has a timeout and retries for transient errors with jittered backoff, honouring rate limits. I fetch incrementally using an updated-since watermark or cursor stored after each successful page, so a failure resumes instead of restarting. Raw responses land in a staging area, are validated against an expected schema, then upserted, which keeps reruns idempotent. Credentials come from a secrets manager with least scope. I monitor latency, error rates, row counts and data freshness, alert on drift or schema changes, and keep a manual backfill path."
+    }
+   ],
+   "remember": [
+    "Every remote call needs a timeout and a status check.",
+    "curl -f turns HTTP errors into a failing exit code.",
+    "Retry 429 and 5xx; fix 4xx; honour Retry-After.",
+    "Secrets from the environment, never in code or logs; rsync for recurring syncs."
+   ]
+  },
+  "email-reports": {
+   "first_principles": "Results only matter if people see them. Many teams still live in their inboxes, so the final step of a reporting job is often \"send it to these people\". Doing that by hand every morning is exactly the kind of chore automation exists to remove.\n\nEmail has its own protocol and its own failure modes. **SMTP** moves messages from your script to a mail server, which relays them onward. A message has structured headers and a body that may contain several parts, such as text and an attached file, encoded with MIME rules. The costs: credentials that must stay secret, size limits that reject big attachments, retries that send duplicates, and messages that arrive but are never read. A good report email is small, correct, sent once and useful from its subject line alone.",
+   "intuition": "Think of the post office. You write a letter (the body), put it in an envelope with sender, recipient and subject written on the outside (headers), and maybe enclose a document (an attachment), which must be folded to fit the envelope (base64 encoding makes binary data text-safe, at the cost of size).\n\nYou hand it over a counter (SMTP) after showing ID (login over an encrypted connection). The counter can refuse it, for example if it is too heavy, and the post office does not promise that the recipient opens it.",
+   "steps": [
+    "**Generate first, then send.** Produce the report file completely and validate it (row count, totals) before building the email. Write it under a temporary name and rename when done, so a crash never attaches a half file. Compute summary figures from the same data that goes into the attachment, so the text cannot disagree with it.",
+    "**Build the message.** In Python, `EmailMessage` sets headers (`From`, `To`, `Subject`, optionally `Cc` and `Reply-To`), a text body with `set_content`, and attachments with `add_attachment(data, maintype, subtype, filename=...)`. With an attachment the message becomes `multipart/mixed`: one part for the text, one per file.",
+    "**Encoding and size.** Attachments are base64-encoded, which turns every 3 bytes into 4 characters plus line breaks, so a file grows by about 35% on the wire. Mail servers commonly limit total message size to tens of megabytes. For large reports, upload the file to shared storage and send a link.",
+    "**Send over an encrypted connection.** Connect with SMTP over TLS: implicit TLS on port 465 (`SMTP_SSL`) or plain connection then `starttls()` on port 587. Log in with credentials read from the environment or a secrets store. `send_message` returns a dictionary of refused recipients; an exception means the server rejected the whole message.",
+    "**Sent once.** Retries after a timeout can deliver twice, because the server may have accepted the message before the connection dropped. Record a \"sent\" marker per report and period, and check it before sending. Decide which risk is worse for this report: a rare duplicate (mark after sending) or a rare missing email (mark before sending).",
+    "**Make it readable.** Put the key number in the subject (\"Orders 5 Jan: 1,204 rows, 58,310 total\"), keep the body short with the essentials and a link, and maintain recipients as configuration, not scattered literals. Ask readers occasionally whether they use the report; a dashboard may serve better."
+   ],
+   "examples": [
+    {
+     "title": "How much an attachment grows",
+     "level": "basic",
+     "problem": "A CSV of 3,000 bytes is attached. How many characters does its base64 form take in the message, and what is the largest raw file that fits under a 25 MB (25,000,000 bytes) message limit, ignoring headers?",
+     "solution": "Base64 maps 3 bytes to 4 characters: 3,000 / 3 x 4 = 4,000 characters. Email wraps encoded lines at 76 characters: 4,000 / 76 = 52.6, so 53 lines, each ending in a newline: 4,000 + 53 = 4,053 characters.\n\nSo each raw byte costs about 4/3 x 77/76 = 1.351 characters. Largest raw file: 25,000,000 / 1.351 = about 18.5 million bytes. A \"25 MB limit\" really means attachments under roughly 18 MB.",
+     "code": {
+      "lang": "python",
+      "src": "import base64\nprint(len(base64.encodebytes(b\"x\" * 3000)))\nratio = 4 / 3 * 77 / 76\nprint(round(ratio, 3), round(25_000_000 / ratio / 1e6, 1), \"MB\")",
+      "output": "4053\n1.351 18.5 MB"
+     }
+    },
+    {
+     "title": "Sending through a real SMTP conversation",
+     "level": "exam",
+     "problem": "Run a minimal SMTP server on 127.0.0.1 that records what it receives, then send a report with a CSV attachment using `smtplib`. Verify on the server side that the subject, recipient and parts arrived.",
+     "solution": "The conversation the client drives:\n\n1. Server greets with `220`.\n2. Client `EHLO`; server `250`.\n3. `MAIL FROM` and `RCPT TO`; each answered `250`.\n4. `DATA`; server `354`; client sends headers and MIME body, ending with a line containing only `.`; server `250 queued`.\n5. `QUIT`; server `221`.\n\n`send_message` returns `{}`, meaning no recipient was refused. The server parses what it got: the subject and recipient match, and the parts are `multipart/mixed` containing `text/plain` and `text/csv`. A real server adds TLS and login, which this local test leaves out.",
+     "code": {
+      "lang": "python",
+      "src": "import socket\nimport smtplib\nimport threading\nfrom email import message_from_bytes\nfrom email.message import EmailMessage\n\nreceived = []\n\ndef fake_server(sock):\n    conn, _ = sock.accept()\n    f = conn.makefile(\"rb\")\n    def say(line):\n        conn.sendall((line + \"\\r\\n\").encode())\n    say(\"220 test ready\")\n    while True:\n        line = f.readline().decode().strip()\n        cmd = line.split(\" \")[0].upper()\n        if cmd in (\"EHLO\", \"HELO\"):\n            say(\"250 test\")\n        elif cmd in (\"MAIL\", \"RCPT\", \"RSET\", \"NOOP\"):\n            say(\"250 ok\")\n        elif cmd == \"DATA\":\n            say(\"354 end with .\")\n            data = b\"\"\n            while True:\n                l = f.readline()\n                if l == b\".\\r\\n\":\n                    break\n                data += l\n            received.append(message_from_bytes(data))\n            say(\"250 queued\")\n        elif cmd == \"QUIT\":\n            say(\"221 bye\")\n            break\n    conn.close()\n\nsock = socket.socket()\nsock.bind((\"127.0.0.1\", 0))\nsock.listen(1)\nt = threading.Thread(target=fake_server, args=(sock,))\nt.start()\n\nmsg = EmailMessage()\nmsg[\"From\"] = \"reports@example.com\"\nmsg[\"To\"] = \"team@example.com\"\nmsg[\"Subject\"] = \"Daily orders: 3 rows\"\nmsg.set_content(\"Totals attached.\")\nmsg.add_attachment(b\"id,amount\\n1,120\\n\", maintype=\"text\", subtype=\"csv\", filename=\"orders.csv\")\nwith smtplib.SMTP(\"127.0.0.1\", sock.getsockname()[1], timeout=5) as s:\n    refused = s.send_message(msg)\nt.join()\nm = received[0]\nprint(\"refused:\", refused)\nprint(\"server got:\", m[\"Subject\"], \"|\", m[\"To\"])\nprint(\"parts:\", [p.get_content_type() for p in m.walk()])\n",
+      "output": "refused: {}\nserver got: Daily orders: 3 rows | team@example.com\nparts: ['multipart/mixed', 'text/plain', 'text/csv']"
+     }
+    },
+    {
+     "title": "Mark before or after sending?",
+     "level": "tricky",
+     "problem": "A job sends a daily report and records a sent marker. Simulate a crash in the gap between the two steps, then a rerun, for both orders: send-then-mark and mark-then-send. How many emails arrive in each case?",
+     "solution": "Send then mark (at-least-once):\n1. Run 1 sends, then crashes before recording the marker.\n2. Run 2 sees no marker, sends again, records it.\nResult: **2 emails** (a duplicate), but never zero.\n\nMark then send (at-most-once):\n1. Run 1 records the marker, then crashes before sending.\n2. Run 2 sees the marker and skips.\nResult: **0 emails** (a missing report), but never a duplicate.\n\nNeither order is perfect; choose per report. For an informational report a rare duplicate is harmless, so send then mark. For a message that triggers an action (an invoice), prefer a provider that accepts an idempotency key, or a \"sending\" state that a human reconciles.",
+     "code": {
+      "lang": "python",
+      "src": "def simulate(order):\n    marker, inbox = set(), []\n    def run(crash):\n        key = \"report:2026-01-06\"\n        if key in marker:\n            return\n        steps = [\"send\", \"mark\"] if order == \"send-then-mark\" else [\"mark\", \"send\"]\n        for i, step in enumerate(steps):\n            if crash and i == 1:\n                return\n            if step == \"send\":\n                inbox.append(key)\n            else:\n                marker.add(key)\n    run(crash=True)\n    run(crash=False)\n    return len(inbox)\n\nfor order in (\"send-then-mark\", \"mark-then-send\"):\n    print(order, \"->\", simulate(order), \"email(s)\")",
+      "output": "send-then-mark -> 2 email(s)\nmark-then-send -> 0 email(s)"
+     }
+    }
+   ],
+   "exam_angle": "Questions ask which protocol sends mail (SMTP; IMAP and POP3 retrieve it), what MIME is for (structured multi-part messages and attachments), and which ports and encryption are used (587 with STARTTLS, 465 with implicit TLS). Coding tasks ask for the steps to build and send a message with an attachment in a scripting language.\n\nScenario questions: credentials found in a script (move to environment or secrets store), recipients receiving the report twice after a retry (sent marker), or a large attachment rejected (size limits and base64 growth; send a link). Have ready: generate, validate, build, send over TLS, record, alert on failure.",
+   "practice": [
+    {
+     "q": "Which protocol does a script use to send a report, and which do mail clients use to read mailboxes?",
+     "hint": "Sending versus retrieving.",
+     "solution": "SMTP sends (submits) mail to a server, usually on port 587 with STARTTLS or 465 with implicit TLS. IMAP (or the older POP3) is used by clients to read and manage mail stored on the server."
+    },
+    {
+     "q": "A 30 MB PDF must reach 40 people daily. Why is attaching it a poor design, and what is better?",
+     "hint": "Size after encoding, times recipients.",
+     "solution": "Base64 makes it about 40 MB on the wire, above typical limits, so servers reject it; even if accepted, 40 copies fill mailboxes. Better: store the PDF on shared storage with access control, and email a short message with the key figures and a link. The link also always points to the latest corrected version."
+    },
+    {
+     "q": "Write the outline of a send function that reads SMTP settings from environment variables and fails clearly if any is missing.",
+     "hint": "os.environ and an explicit error.",
+     "solution": "`host = os.environ['SMTP_HOST']`, `user = os.environ['SMTP_USER']`, `pw = os.environ['SMTP_PASSWORD']` (a missing key raises KeyError naming it; or check and raise a clearer message). Then `with smtplib.SMTP(host, 587, timeout=30) as s: s.starttls(); s.login(user, pw); refused = s.send_message(msg)`; if `refused` is non-empty, log and alert with the refused addresses. Never print the password."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How would you send a daily report by email from a script safely?",
+     "a": "Generate the file first, write it atomically and validate it. Build the message with a proper library: headers, a short body with the key figures, and the file as a MIME attachment with the right content type. Send over TLS (port 587 with STARTTLS, or 465), logging in with credentials from the environment or a secrets store. Check the result, log it, and alert on failure. Record a sent marker per report date so a retry does not mail it twice, and send a link instead of the file when it is large."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why might the same report email be delivered twice, and how do you prevent it?",
+     "a": "The usual cause is a retry after an ambiguous failure: the SMTP server accepted the message, but the connection timed out before the script saw the confirmation, so the script tried again. Reruns of the whole job after a later step failed do the same. Prevention: record a sent marker keyed by report and period, and check it before sending; make the job's steps independent so a failure after sending does not trigger a resend. Some duplicates remain possible, so for critical messages I add a unique Message-ID or idempotency key."
+    },
+    {
+     "level": "senior",
+     "q": "When should automated reports stop being emails?",
+     "a": "When the email is no longer the best delivery channel. Signs: large or sensitive attachments, many recipients forwarding outdated copies, people asking for slight variations, or nobody acting on it. A dashboard with access control serves always-current data and audit logs; alerts serve exceptions better than daily \"everything is fine\" mails. I keep email for short summaries with a link, for people who need a push, and for exceptions that need action. I measure usage, for example link clicks, and retire reports nobody opens."
+    }
+   ],
+   "remember": [
+    "SMTP sends; MIME structures text plus attachments.",
+    "Base64 grows attachments by about 35%; send links for big files.",
+    "Credentials from the environment, TLS on 587 or 465.",
+    "Sent markers stop duplicates; marking before or after sending trades duplicates for misses."
+   ]
+  },
+  "backups-housekeeping": {
+   "first_principles": "Disks fail, people delete the wrong folder, software corrupts files, and ransomware encrypts whatever it can reach. Without a copy kept elsewhere, each of these is permanent loss. At the same time, systems silt up: logs grow without bound, temp folders fill, old exports pile up until the disk is full and everything stops.\n\nBackup and housekeeping scripts are the routine maintenance against both problems. They are simple to write and dangerous in two ways. A backup that has never been restored may be empty, partial or unreadable, and you discover that on the worst day. A cleanup script with one wrong path or empty variable can delete far more than intended. The craft is in verification, retention rules and defensive deletion.",
+   "intuition": "Think of a family photo archive. You keep copies in another house (offsite), labelled by date so you can pick any day (dated names). You cannot keep every daily copy forever, so you keep the last week of dailies plus one per week for a month: a pyramid that is dense recently and sparse further back.\n\nAnd once a year you actually pull an album out of the other house and look at it, because a box you have never opened might be full of blank pages.",
+   "steps": [
+    "**What and where.** List exactly what must be recoverable: databases (dumped with the engine's backup tool for a consistent snapshot, not by copying live files), configuration, uploaded files. Follow the **3-2-1** rule: 3 copies, on 2 different kinds of storage, 1 offsite. Copies the main system can delete are not safe from a ransomware attack, so keep one copy immutable or offline.",
+    "**Create and verify.** Build an archive with a dated name, `tar -czf backup-2026-01-06.tar.gz data/`, then verify: `tar -tzf` lists it, a checksum file (`sha256sum file > file.sha256`) lets the copy be checked after transfer with `sha256sum -c`, and size and file counts go to the log. A zero-byte or unusually small backup should alert.",
+    "**Copy offsite.** Transfer with a tool that resumes and verifies, such as rsync, to another machine or storage service, using credentials limited to writing backups. Check the checksum at the destination. Record success with a heartbeat so a missing backup alerts.",
+    "**Retention.** Keep a schedule such as 7 daily, 4 weekly and 12 monthly copies (grandfather-father-son). Compute the set to keep from the dated names, then delete everything else that matches the backup pattern. Retention balances storage cost against how far back you might need to go, including discovering corruption weeks late.",
+    "**Defensive deletion.** Run with `set -euo pipefail`. Refuse empty or root paths: `${dir:?}` aborts when `dir` is empty or unset. Quote every variable. Match a narrow pattern (`backup-*.tar.gz`) in a specific directory. Support a dry-run mode that prints what would go, and log every deletion. For age-based cleanup, `find /path -name '*.log' -mtime +14 -print` first, then `-delete`.",
+    "**Test restores.** On a schedule, restore the latest backup into a scratch location, check that files open, counts match and a database starts, then record the time it took. Restore time matters: a backup that takes two days to restore may break a promise to recover within hours."
+   ],
+   "examples": [
+    {
+     "title": "Archive, checksum and verify",
+     "level": "basic",
+     "problem": "Archive a `data` folder into a dated file, write its SHA-256 checksum, verify it, then corrupt a copy and show the check failing.",
+     "solution": "1. `tar -czf backup-2026-01-06.tar.gz data` creates the archive; `tar -tzf` lists its 3 entries (the folder and 2 files).\n2. `sha256sum ... > ....sha256` stores the fingerprint.\n3. `sha256sum -c` recomputes and compares: `OK`.\n4. Appending one byte to the archive changes the hash: the check reports `FAILED` and exits non-zero, which the script turns into an alert.\n\nThe checksum proves the file did not change in transfer or storage; only a restore test proves the content is what you need.",
+     "code": {
+      "lang": "bash",
+      "src": "mkdir -p data && echo \"alpha\" > data/a.txt && echo \"beta\" > data/b.txt\nf=backup-2026-01-06.tar.gz\ntar -czf \"$f\" data\ntar -tzf \"$f\" | sort\nsha256sum \"$f\" > \"$f.sha256\"\nsha256sum -c \"$f.sha256\"\necho \"x\" >> \"$f\"\nsha256sum -c \"$f.sha256\" 2>/dev/null || echo \"verification failed: alert\"\n",
+      "output": "data/\ndata/a.txt\ndata/b.txt\nbackup-2026-01-06.tar.gz: OK\nbackup-2026-01-06.tar.gz: FAILED\nverification failed: alert"
+     }
+    },
+    {
+     "title": "Which backups does a 7-daily, 4-weekly policy keep?",
+     "level": "exam",
+     "problem": "Daily backups exist for 1 to 30 January 2026. Policy: keep the 7 most recent dailies, plus the 4 most recent Sunday backups. Which days are kept and how many files are deleted?",
+     "solution": "Dailies: the 7 most recent are 24 to 30 January.\n\nSundays in January 2026 (1 January is a Thursday, so the first Sunday is the 4th): 4, 11, 18 and 25. The 4 most recent are all of them.\n\nUnion: {24, 25, 26, 27, 28, 29, 30} plus {4, 11, 18, 25}. The 25th is in both sets, so it counts once: 7 + 3 = **10 kept**. Deleted: 30 - 10 = **20**.\n\nComputing the keep set first and deleting only \"matching and not kept\" is safer than computing a delete list from dates.",
+     "code": {
+      "lang": "python",
+      "src": "from datetime import date, timedelta\nbackups = [date(2026, 1, 1) + timedelta(days=i) for i in range(30)]\ndaily = set(sorted(backups)[-7:])\nweekly = set([d for d in sorted(backups) if d.weekday() == 6][-4:])\nkeep = sorted(daily | weekly)\nprint(len(keep), [d.day for d in keep])\nprint(\"delete\", len(backups) - len(keep))",
+      "output": "10 [4, 11, 18, 24, 25, 26, 27, 28, 29, 30]\ndelete 20"
+     }
+    },
+    {
+     "title": "Guards against the empty-variable disaster",
+     "level": "tricky",
+     "problem": "A cleanup line is `rm -rf \"$dir\"/*`. Show what the command would expand to when `dir` is empty, how `${dir:?}` stops it, and then delete only `.log` files older than 7 days with `find`, after a dry run.",
+     "solution": "1. With `dir=\"\"`, `\"$dir\"/*` expands to `/*`: every top-level directory of the machine. The example only `echo`es the command to show this.\n2. `${dir:?dir is empty}` makes the shell abort the command with an error when `dir` is empty or unset, so `rm` never runs. In the example the subshell exits with status 1.\n3. Age-based cleanup: files are created with modification times 10, 8 and 2 days ago. `find logs -name '*.log' -mtime +7` (older than 7 full days) lists `old.log` and `older.log`, not `new.log`. The dry run prints them; the real run deletes them; `ls` shows only `new.log` left.",
+     "code": {
+      "lang": "bash",
+      "src": "dir=\"\"\necho \"would run: rm -rf $dir/*\" | cut -c1-24\n( : \"${dir:?dir is empty}\"; echo \"not reached\" ) 2>/dev/null || echo \"guard stopped it, status $?\"\n\nmkdir -p logs\ntouch -d \"10 days ago\" logs/older.log\ntouch -d \"8 days ago\" logs/old.log\ntouch -d \"2 days ago\" logs/new.log\necho \"--- dry run\"\nfind logs -name '*.log' -mtime +7 | sort\nfind logs -name '*.log' -mtime +7 -delete\necho \"--- left\"\nls logs\n",
+      "output": "would run: rm -rf /*\nguard stopped it, status 1\n--- dry run\nlogs/old.log\nlogs/older.log\n--- left\nnew.log"
+     }
+    }
+   ],
+   "exam_angle": "Expect the 3-2-1 rule, backup types (full, incremental since the last backup of any kind, differential since the last full) and restore implications: to restore from incrementals you need the full plus every incremental since; from differentials, the full plus the latest differential. Terms: RPO (how much data you may lose, set by backup frequency) and RTO (how long recovery may take, set by restore speed).\n\nScenario questions: \"the backup ran every night but the restore failed\" (never tested, or verified only by size), \"the disk filled with backups\" (no retention), and \"a cleanup script deleted system files\" (unquoted or empty variable). Have ready: verify, copy offsite, retain by policy, test restores, guard deletes.",
+   "practice": [
+    {
+     "q": "A full backup runs Sunday and incrementals Monday to Saturday. The server dies Thursday afternoon. Which backups are needed to restore, and what about differentials instead?",
+     "hint": "Incremental = since the last backup; differential = since the last full.",
+     "solution": "With incrementals: Sunday full + Monday + Tuesday + Wednesday + Thursday's (if it ran before the failure), applied in order. With differentials: Sunday full + only the latest differential (Thursday's or Wednesday's). Differentials restore with fewer steps but grow larger each day; incrementals are small but the chain must be complete."
+    },
+    {
+     "q": "Backups run nightly at 01:00 and a full restore takes 6 hours. A disk fails at 23:00. What are the data loss and the minimum downtime, and which targets do they correspond to?",
+     "hint": "Time since last backup; restore time.",
+     "solution": "Data since 01:00 that day is lost: 22 hours of changes, the effective recovery point (RPO). Downtime is at least the 6-hour restore plus detection and preparation, the recovery time (RTO). To reduce data loss, back up more often or ship database logs continuously; to reduce downtime, speed up restores or keep a standby."
+    },
+    {
+     "q": "Write a `find` command that deletes `.tmp` files older than 3 days under `/srv/app/tmp`, but only after printing them, and explain `-mtime +3`.",
+     "hint": "Print first, then -delete.",
+     "solution": "Dry run: `find /srv/app/tmp -type f -name '*.tmp' -mtime +3 -print`. Real run: the same with `-delete` instead of `-print`. `-mtime +3` matches files whose age, counted in whole 24-hour periods with the fraction dropped, is greater than 3, so effectively older than 4 days. Use `-mmin +4320` for an exact 72-hour cut."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What makes a backup strategy reliable?",
+     "a": "Copies that survive the failures you fear and that are proven to restore. Concretely: the 3-2-1 rule, three copies on two kinds of storage with one offsite, plus one copy that the production system cannot modify, against ransomware. Consistent backups taken with the database's own tools. Verification of every run by checksums, sizes and heartbeats. A retention policy that balances history and cost. And regular restore tests into a scratch environment, timed, so you know both that the data is good and how long recovery takes."
+    },
+    {
+     "level": "intermediate",
+     "q": "Explain RPO and RTO and how they shape a backup design.",
+     "a": "RPO, recovery point objective, is how much data loss is acceptable, measured in time: an RPO of one hour means backups or log shipping at least hourly. RTO, recovery time objective, is how quickly service must be restored, which constrains restore method and speed: a 30-minute RTO rules out a six-hour restore from cold storage and suggests a warm standby. Business owners set both; engineers design to meet them and prove it with timed restore tests, because the cost rises steeply as both targets shrink."
+    },
+    {
+     "level": "senior",
+     "q": "How do you write a cleanup script that cannot cause a catastrophe?",
+     "a": "Constrain it on every axis. `set -euo pipefail`; required variables expanded with `${var:?}` so empty values abort; a hard-coded allow-list of base directories and a check that the resolved path is inside one of them; narrow name patterns; quoting everywhere; `--` before file arguments. Default to dry run and require an explicit flag to delete; log every path removed; cap the number of deletions per run and alert if exceeded. Run under an account that can only write the target directories, and test against a sandbox tree first."
+    }
+   ],
+   "remember": [
+    "3-2-1: three copies, two media, one offsite (and one immutable).",
+    "A backup is proven only by a tested restore.",
+    "Retention keeps a dense recent set and a sparse older set.",
+    "Guard deletes: ${dir:?}, quotes, narrow patterns, dry run first."
+   ]
+  },
+  "systemd-and-workflow-tools": {
+   "first_principles": "cron was designed in the 1970s to start commands at times. Modern automation needs more: knowing whether a run succeeded, keeping its logs, catching up after the machine was off, restarting on failure, waiting for the network or a database, running steps in dependency order, retrying, and showing a team the history of every run.\n\nRather than bolting all of that onto each script, a family of tools grew around the gaps. `at` handles one-off delayed runs. **systemd timers** bring logging, catch-up and dependencies to single machines. `make` rebuilds only what changed. Repository workflow runners react to code events. **Orchestrators** manage DAGs of jobs with retries, history and backfills. Each step up buys features at the price of more setup and more moving parts, so the skill is matching the tool to the need.",
+   "intuition": "Picture a ladder of assistants. `at` is a note on the fridge: \"do this once at 23:00\". cron is an alarm clock that rings daily. A systemd timer is an alarm clock connected to a logbook, which also rings when you wake up late if it missed its time. `make` is a checklist that skips items already done. An orchestrator is a control room with screens showing every job, its dependencies, its history and its retries.\n\nYou do not need a control room to remember to water one plant.",
+   "steps": [
+    "**at for one-off jobs.** `echo \"/opt/jobs/rebuild.sh\" | at 23:00` queues a single run; `atq` lists queued jobs and `atrm` removes one. The job runs with the environment captured at submission. Useful for \"run this tonight after hours\"; not for anything recurring.",
+    "**systemd service and timer.** A `.service` unit says what to run (`ExecStart=`, `User=`, environment, working directory). A `.timer` unit with the same name says when (`OnCalendar=*-*-* 02:00:00`, or `OnUnitActiveSec=15min` for intervals). `systemctl enable --now job.timer` activates it, and `systemctl list-timers` shows the next and last run times.",
+    "**What timers add.** `Persistent=true` runs a missed job at the next boot. `RandomizedDelaySec=` spreads many machines' runs. The journal captures stdout and stderr (`journalctl -u job.service`), with exit status. The service can declare `After=network-online.target`, resource limits, a timeout and `OnFailure=` to start an alerting unit. A oneshot service cannot overlap itself, because the timer will not start an already running unit.",
+    "**make for file dependencies.** A Makefile lists targets, their prerequisites and recipe commands (each recipe line indented with a tab). `make report` rebuilds a target only if it is missing or older than any prerequisite, recursively. It suits pipelines where every step produces a file, and gives incremental rebuilds for free.",
+    "**Repository workflow runners.** Continuous integration services run jobs defined in files in the repository when code is pushed, a pull request opens, or on a schedule. They provide fresh environments, logs and a run history next to the code. They suit tests, builds and deployments; heavy data pipelines usually belong elsewhere.",
+    "**Orchestrators.** Workflow orchestrators define DAGs in code, with per-task retries, timeouts, alerts, a web interface showing each run, parameterised runs and backfills over past dates. They need their own database, workers and upkeep. Choose them when many interdependent jobs and a team need shared visibility; otherwise a timer and a good script are enough."
+   ],
+   "examples": [
+    {
+     "title": "Choosing the tool",
+     "level": "basic",
+     "problem": "Pick the simplest adequate tool for each: (a) restart a service once tonight at 23:30; (b) rotate a log every hour on one server; (c) a nightly backup on a laptop that is often asleep at 02:00; (d) regenerate charts only when their data files change; (e) 60 interdependent data jobs with retries and a team watching.",
+     "solution": "(a) `at 23:30`: one-off.\n\n(b) cron or a timer: simple, repeating, one machine.\n\n(c) systemd timer with `Persistent=true`: it runs at wake-up if 02:00 was missed; cron would skip that night.\n\n(d) `make`: it compares file times and rebuilds only charts whose inputs are newer.\n\n(e) A workflow orchestrator: DAG, retries, history, backfills, shared visibility.\n\nThe rule: start simple, move up when a missing feature starts to hurt."
+    },
+    {
+     "title": "make rebuilds only what changed",
+     "level": "exam",
+     "problem": "A Makefile builds `clean.csv` from `raw.csv`, and `report.txt` from `clean.csv`. Run make twice, then touch `raw.csv` and run again. Which recipes run each time?",
+     "solution": "1. First `make`: neither target exists, so both recipes run: clean, then report (make orders them by dependency).\n2. Second `make`: both targets are newer than their prerequisites: nothing runs; make says the target is up to date.\n3. After `touch raw.csv` (newer than clean.csv): clean.csv is out of date, so it is rebuilt, which makes report.txt out of date, so it is rebuilt too.\n\nThe `-s` flag hides command echo so only the recipes' own output appears. Recipe lines must start with a tab, written here with `printf '\\t'`.",
+     "code": {
+      "lang": "bash",
+      "src": "echo \"b,2\" > raw.csv\necho \"a,1\" >> raw.csv\n{\n  printf 'report.txt: clean.csv\\n\\t@echo \"build report\"; wc -l < clean.csv > report.txt\\n'\n  printf 'clean.csv: raw.csv\\n\\t@echo \"build clean\"; sort raw.csv > clean.csv\\n'\n} > Makefile\necho \"--- run 1\"; make -s report.txt\necho \"--- run 2\"; make -s report.txt || true; make -q report.txt && echo \"up to date\"\nsleep 1; touch raw.csv\necho \"--- run 3\"; make -s report.txt\ncat report.txt\n",
+      "output": "--- run 1\nbuild clean\nbuild report\n--- run 2\nup to date\n--- run 3\nbuild clean\nbuild report\n2"
+     }
+    },
+    {
+     "title": "Catch-up after downtime: cron versus Persistent timer",
+     "level": "tricky",
+     "problem": "A machine is off from 2026-01-05 22:00 until 2026-01-08 07:30. A job is scheduled daily at 02:00. How many runs are missed, and what does each tool do at boot?",
+     "solution": "Scheduled times inside the outage: 6 January 02:00 and 7 January 02:00, and 8 January 02:00. That is **3** missed runs (the 8th's 02:00 is before 07:30).\n\n- cron: it only fires while running and does not look back: 0 runs at boot; the next run is 9 January 02:00.\n- systemd timer with `Persistent=true`: it stores the last run time on disk; at boot it sees the elapsed schedule and runs the job **once** (not three times) shortly after start.\n\nSo the job must be written to process all data since its last success, not \"yesterday only\", or two days are silently skipped even with catch-up.",
+     "code": {
+      "lang": "python",
+      "src": "from datetime import datetime, timedelta\noff, on = datetime(2026, 1, 5, 22, 0), datetime(2026, 1, 8, 7, 30)\nt = datetime(2026, 1, 5, 2, 0)\nmissed = []\nwhile t < on:\n    if off <= t:\n        missed.append(t.strftime(\"%m-%d %H:%M\"))\n    t += timedelta(days=1)\nprint(\"missed:\", missed)\nprint(\"cron at boot: 0 runs; persistent timer at boot: 1 run\")",
+      "output": "missed: ['01-06 02:00', '01-07 02:00', '01-08 02:00']\ncron at boot: 0 runs; persistent timer at boot: 1 run"
+     }
+    }
+   ],
+   "exam_angle": "Questions compare tools: cron versus `at` (repeating versus once), cron versus systemd timers (logging, catch-up with Persistent, dependencies, resource limits), and when an orchestrator is justified. Expect to read or write a `.timer` with `OnCalendar` and explain `Persistent=true`, and to name the command that shows logs (`journalctl -u unit`) or upcoming timers (`systemctl list-timers`).\n\nMakefile questions test the rule format, the tab requirement and that targets rebuild only when prerequisites are newer. The trap answers: cron catching up after downtime, or choosing a heavy orchestrator for a single script. Have ready the ladder from `at` to orchestrator and one deciding feature for each rung.",
+   "practice": [
+    {
+     "q": "Write the `OnCalendar` value for 06:15 on weekdays, and for every 15 minutes.",
+     "hint": "DayOfWeek Year-Month-Day Hour:Minute:Second.",
+     "solution": "`OnCalendar=Mon..Fri *-*-* 06:15:00` and `OnCalendar=*:0/15` (every 15 minutes from minute 0; `*-*-* *:00/15:00` also works). For a fixed interval since the last run, `OnUnitActiveSec=15min` is an alternative. Check expressions with `systemd-analyze calendar 'Mon..Fri *-*-* 06:15:00'`."
+    },
+    {
+     "q": "A Makefile recipe fails with 'missing separator'. What is the likely cause?",
+     "hint": "Indentation.",
+     "solution": "The recipe line is indented with spaces instead of a tab. make requires each command line of a rule to begin with a tab character (unless `.RECIPEPREFIX` is changed). Many editors convert tabs to spaces, so configure the editor for Makefiles."
+    },
+    {
+     "q": "A team runs 12 cron jobs on one server with hand-written retries and log files, and keeps asking 'did last night's chain finish?'. Argue for a next step that is not over-engineered.",
+     "hint": "What do they lack: visibility, dependencies, or both?",
+     "solution": "First step: convert jobs to systemd services and timers, which gives per-run logs in the journal, exit status, `OnFailure=` alerts, persistent catch-up and ordering on one machine. Add a heartbeat per final job so 'finished' is visible on a monitor. If dependencies between the 12 jobs are complex and they need history, retries per step and backfills, then move to an orchestrator; with 12 jobs on one server, timers plus heartbeats are often enough."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What advantages do systemd timers have over cron?",
+     "a": "Each run is a service unit, so output and exit status go to the journal, readable with `journalctl -u name`, instead of being lost. `Persistent=true` runs a job missed while the machine was off. Units can declare dependencies such as waiting for the network, resource limits, timeouts, the user to run as, and `OnFailure=` hooks for alerting. A running oneshot unit is not started twice, which prevents overlap. `systemctl list-timers` shows next and last runs. The cost is two unit files per job instead of one crontab line."
+    },
+    {
+     "level": "intermediate",
+     "q": "When would you use make for a data pipeline?",
+     "a": "When each step turns input files into output files, runs on one machine, and the main need is to rebuild only what is out of date. make compares modification times along the dependency graph, so after changing one input it reruns just the affected steps, and `make -j` runs independent steps in parallel. It is small, everywhere and declarative. Its limits: it knows only files and timestamps, not database tables or remote data, has no retries, scheduling or run history, and its syntax, including the tab rule, trips people up."
+    },
+    {
+     "level": "senior",
+     "q": "How do you decide whether a team needs a workflow orchestrator?",
+     "a": "I look for pain that simpler tools cannot remove: many jobs with cross-dependencies, frequent partial reruns and backfills over date ranges, several people needing to see run state, per-step retries and SLAs, and jobs spread across machines. If most of that is present, an orchestrator pays for its operational cost: its metadata database, workers, upgrades and the learning curve. If not, timers, idempotent scripts, heartbeats and a simple dependency runner are cheaper and more reliable. I also keep job logic in versioned scripts, so moving between schedulers stays easy."
+    }
+   ],
+   "remember": [
+    "at runs once; cron repeats; timers add logs, catch-up and dependencies.",
+    "Persistent=true catches up missed runs once at boot.",
+    "make rebuilds only targets older than their prerequisites; recipes need tabs.",
+    "Use an orchestrator for many dependent jobs that a team must see; otherwise stay simple."
+   ]
+  },
+  "containers-packaging": {
+   "first_principles": "A script is never just its own code. It depends on an interpreter version, libraries, system packages, configuration and sometimes fonts or certificates. On the developer's laptop all of that happens to be right; on the server something is a version off, and the job fails or, worse, behaves subtly differently. Installing dependencies by hand on each machine drifts over time and is hard to reproduce.\n\nPackaging bundles the script with everything it needs into one artifact that runs the same everywhere. **Containers** do this at the operating-system level: an **image** contains the files of a minimal system plus your code, and a container runs it in isolation, sharing the host kernel. The costs: image builds to maintain, base images to patch for security, data that vanishes with the container unless mounted out, and secrets that must never be baked into images.",
+   "intuition": "Think of a shipping container. Before standard containers, every cargo had its own crates and every port its own way of loading them. A standard box lets any ship, crane and lorry move any cargo without caring what is inside.\n\nA container image is that box for software: built once from a recipe, then any machine with a container runtime can run it the same way. The box is sealed while travelling, so anything you want to keep from the journey must be put on the dock (a mounted volume), not left inside the box.",
+   "steps": [
+    "**Image versus container.** An image is a read-only template built from a recipe file. A container is a running instance with a thin writable layer on top. Many containers can run from one image. When a container is removed, its writable layer and anything written there disappear.",
+    "**The recipe.** A build file starts from a base image (`FROM python:3.12-slim`), sets a working directory, copies the dependency list and installs it, copies the code, and declares the default command (`CMD [\"python\", \"job.py\"]`). Each instruction creates a cached layer, reused on the next build if nothing it depends on changed.",
+    "**Layer order and caching.** Put rarely changing steps first: install dependencies before copying the code, so editing `job.py` reuses the cached install layer and the rebuild takes seconds. Combine package installation and cleanup in one instruction so temporary files do not bloat a layer, and use slim bases to keep images small.",
+    "**Pin versions.** Tags like `3.12-slim` move as patches are released. For reproducible builds pin the base by a full version or digest, and pin libraries exactly in the requirements file, ideally with hashes. Rebuild regularly on purpose to pick up security fixes, rather than by accident.",
+    "**Configuration and secrets at run time.** Pass settings as environment variables (`-e NAME=value`) or mounted config files, never baked in, so one image serves test and production. Secrets come from the runtime's secret mechanism or environment at start; anything copied into an image layer stays readable in that layer, even if a later step deletes it.",
+    "**Data and scheduling.** Write outputs to a mounted volume (`-v /srv/out:/out`) or remote storage. Run the container from the host's scheduler (the container runtime's `run --rm image` command, started by a timer) or from a cluster scheduler's cron-style jobs. Exit codes pass through, so monitoring works as for any job. For a tiny script on one server, a virtual environment may be simpler."
+   ],
+   "examples": [
+    {
+     "title": "Reading a recipe and predicting cache use",
+     "level": "basic",
+     "problem": "Given this recipe, which steps rerun when (a) only `job.py` changes, (b) `requirements.txt` changes?\n\n```text\nFROM python:3.12-slim\nWORKDIR /app\nCOPY requirements.txt .\nRUN pip install --no-cache-dir -r requirements.txt\nCOPY job.py .\nCMD [\"python\", \"job.py\"]\n```",
+     "solution": "Layers are reused until the first instruction whose inputs changed; everything after it rebuilds.\n\n(a) `job.py` changed: FROM, WORKDIR, COPY requirements and RUN pip install are all cached. Only `COPY job.py` and the final metadata step rebuild: seconds.\n\n(b) `requirements.txt` changed: its COPY layer differs, so `RUN pip install` reruns (slow), and `COPY job.py` rebuilds after it.\n\nIf the recipe copied the whole folder before installing, any code edit would reinstall every library."
+    },
+    {
+     "title": "Configuration from the environment, output to a mount",
+     "level": "exam",
+     "problem": "Write the job's entry script so the same image works everywhere: read `REPORT_DATE` (required), `OUT_DIR` (default `/out`) and `ROWS_MIN` (default 1) from the environment, fail clearly if a required value is missing, and write the report into `OUT_DIR`. Run it twice: once missing the date, once complete.",
+     "solution": "1. Required settings use `os.environ[...]` inside a check that prints a clear message and exits with status 2, so the scheduler records a configuration failure, not a crash trace.\n2. Optional settings use `os.environ.get(name, default)` and are converted to the right type.\n3. The output path is built from `OUT_DIR`, which in production is a mounted volume, so the file survives the container.\n\nRun 1 (no REPORT_DATE): \"missing setting: REPORT_DATE\", exit 2. Run 2 (date set, OUT_DIR set to a local folder): the report file is written and listed.",
+     "code": {
+      "lang": "bash",
+      "src": "cat > job.py <<'EOF'\nimport os, sys\ndef need(name):\n    if not os.environ.get(name):\n        print(\"missing setting:\", name)\n        sys.exit(2)\n    return os.environ[name]\ndate = need(\"REPORT_DATE\")\nout = os.environ.get(\"OUT_DIR\", \"/out\")\nrows_min = int(os.environ.get(\"ROWS_MIN\", \"1\"))\nrows = 3\nif rows < rows_min:\n    print(\"too few rows:\", rows); sys.exit(1)\npath = os.path.join(out, f\"report-{date}.csv\")\nwith open(path, \"w\") as f:\n    f.write(\"id,amount\\n1,10\\n2,20\\n3,30\\n\")\nprint(\"wrote\", os.path.basename(path), rows, \"rows\")\nEOF\npython3 job.py; echo \"exit $?\"\nmkdir -p mounted\nREPORT_DATE=2026-01-06 OUT_DIR=mounted ROWS_MIN=2 python3 job.py; echo \"exit $?\"\nls mounted\n",
+      "output": "missing setting: REPORT_DATE\nexit 2\nwrote report-2026-01-06.csv 3 rows\nexit 0\nreport-2026-01-06.csv"
+     }
+    },
+    {
+     "title": "Finding unpinned dependencies",
+     "level": "tricky",
+     "problem": "A requirements file reads: `requests==2.32.3`, `pandas>=2.0`, `numpy`, `pyyaml~=6.0`, and a comment line. Which entries make rebuilds unreproducible, and why is `~=` only partly safe?",
+     "solution": "Only an exact `==` pin fixes the version:\n\n- `requests==2.32.3`: pinned.\n- `pandas>=2.0`: any future 2.x or 3.x may be installed: unpinned.\n- `numpy`: no constraint at all: unpinned.\n- `pyyaml~=6.0`: \"compatible release\", meaning >= 6.0 and < 7.0, so 6.1 or 6.9 may arrive: partly pinned. It accepts minor upgrades that are supposed to be compatible, which is a promise, not a guarantee.\n\nSo 3 of 4 entries can change between builds. A lock file with exact versions (and hashes) for every package, including indirect dependencies, makes builds reproducible; update it deliberately.",
+     "code": {
+      "lang": "python",
+      "src": "reqs = \"\"\"requests==2.32.3\npandas>=2.0\nnumpy\n# data files\npyyaml~=6.0\"\"\"\nfor line in reqs.splitlines():\n    line = line.strip()\n    if not line or line.startswith(\"#\"):\n        continue\n    if \"==\" in line:\n        verdict = \"pinned\"\n    elif \"~=\" in line:\n        verdict = \"partly pinned (minor upgrades allowed)\"\n    else:\n        verdict = \"UNPINNED\"\n    print(f\"{line:18} {verdict}\")",
+      "output": "requests==2.32.3   pinned\npandas>=2.0        UNPINNED\nnumpy              UNPINNED\npyyaml~=6.0        partly pinned (minor upgrades allowed)"
+     }
+    }
+   ],
+   "exam_angle": "Expect definitions: container versus virtual machine (shared host kernel, lighter and faster to start; a VM virtualises hardware and runs its own kernel), image versus container, and what a recipe file's main instructions do (FROM, WORKDIR, COPY, RUN, CMD, ENV). Ordering questions ask why dependencies are installed before code is copied (layer caching).\n\nScenario questions: \"the report disappears when the container stops\" (write to a mounted volume), \"a password was found in the image\" (secrets baked into a layer; pass at run time and rotate it), \"builds behave differently month to month\" (unpinned tags and libraries). Have ready: build once, run anywhere; config and secrets at run time; outputs to volumes; pin versions.",
+   "practice": [
+    {
+     "q": "State two differences between a container and a virtual machine.",
+     "hint": "Kernel and weight.",
+     "solution": "A container shares the host's kernel and isolates processes with kernel features, while a VM runs a full guest operating system with its own kernel on virtualised hardware. Consequently containers start in about a second and use far less memory and disk, while VMs give stronger isolation and can run a different operating system kernel."
+    },
+    {
+     "q": "A recipe has `COPY . .` before `RUN pip install -r requirements.txt`. Every code change triggers a 4-minute rebuild. Fix it.",
+     "hint": "Copy the dependency list alone first.",
+     "solution": "Reorder: `COPY requirements.txt .`, then `RUN pip install --no-cache-dir -r requirements.txt`, then `COPY . .`. Now code edits change only the last COPY layer, and the install layer comes from cache. Add an ignore file to keep local junk (virtual environments, logs, .git) out of the build context."
+    },
+    {
+     "q": "A build step runs `COPY secrets.env .` then `RUN rm secrets.env`. Is the secret gone from the image?",
+     "hint": "Layers are additive.",
+     "solution": "No. Each instruction creates a layer; the COPY layer still contains the file, and the later RUN only adds a layer that hides it. Anyone with the image can extract the earlier layer and read it. Remove the file from the build, rotate the exposed secret, and provide secrets at run time or via the build tool's secret-mount feature, which does not persist them in layers."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Why package a scheduled job as a container?",
+     "a": "It makes the job's environment reproducible: the same image, with its interpreter, libraries and system packages, runs on a laptop, in testing and in production, removing \"works on my machine\" failures. Deployment becomes \"run this image version\", and rolling back means running the previous tag. Isolation keeps the job's dependencies from conflicting with others on the host. The trade-offs: images must be rebuilt and patched, outputs must go to mounted storage, and for a tiny script on one server a virtual environment may be simpler."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do you keep container builds fast and reproducible?",
+     "a": "Order the recipe from least to most frequently changing: base image, system packages, dependency manifest and install, then application code, so the cache covers slow steps. Use a slim, pinned base image by full version or digest, and a lock file with exact library versions. Keep the build context small with an ignore file. Rebuild on a schedule to pick up security patches deliberately, with tests, rather than drifting. Multi-stage builds keep compilers and build tools out of the final image, making it smaller and safer."
+    },
+    {
+     "level": "senior",
+     "q": "What security practices apply to containerised automation jobs?",
+     "a": "Minimal, pinned base images scanned for known vulnerabilities and rebuilt regularly. Run as a non-root user, with a read-only root filesystem where possible and only the needed volumes mounted. No secrets in images or build history; inject them at run time from a secrets manager with least-privilege, short-lived credentials. Limit CPU, memory and network access. Sign images and deploy by digest so what runs is what was reviewed. Containers share the host kernel, so for untrusted code I add stronger isolation such as separate VMs."
+    }
+   ],
+   "remember": [
+    "Image = built template; container = running instance whose own files vanish.",
+    "Install dependencies before copying code to use the layer cache.",
+    "Pin base images and libraries; rebuild on purpose.",
+    "Config and secrets at run time; outputs to mounted volumes."
+   ]
+  }
+ }
+}

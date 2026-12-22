@@ -1,0 +1,1207 @@
+{
+ "skill": "net.switching",
+ "topics": {
+  "network-devices": {
+   "first_principles": "The first local networks were a single shared coaxial cable: every computer tapped into it, every signal reached everyone, and only one could talk at a time. Three problems followed. Signals weakened over distance, so **repeaters** regenerated them. Too many computers on one cable collided constantly and could all read each other's traffic, so **bridges** split the cable into segments and forwarded only what needed to cross. And separate networks (different buildings, different organisations, eventually the internet) needed joining by something that understood network-wide addresses: the **router**.\n\nEach device answers one problem at one layer: repeaters and hubs move **signals** (layer 1), bridges and switches move **frames** by MAC address (layer 2), routers move **packets** by IP address (layer 3). Knowing what each device reads tells you what it can and cannot do, which is the basis of every troubleshooting session.",
+   "intuition": "Think of a building's post. A **repeater** is a person who re-shouts a message down a long corridor so it stays loud. A **hub** is a megaphone in a room: whatever anyone says, everyone hears. A **switch** is a mail room that has learned which desk each person sits at and delivers each envelope only to that desk. A **router** is the post office between towns: it reads the town on the address (the network part of the IP address), not the person's desk, and passes the letter one town closer. An **access point** is a mail-room window for people walking past without a desk: it connects radio clients to the wired mail room.",
+   "steps": [
+    "**Name the layers.** Layer 1 (physical) is signals on a medium; layer 2 (data link) is frames addressed by **MAC address** on one local link; layer 3 (network) is packets addressed by **IP address** across networks. A device is defined by the highest layer whose headers it reads to make its decision.",
+    "**Repeaters and hubs work on signals.** A repeater regenerates a signal to extend distance. A hub is a multi-port repeater: bits arriving on one **port** (a physical socket) are copied to every other port. All devices on a hub share one **collision domain** and one bandwidth, run half duplex, and can see all traffic.",
+    "**Bridges and switches work on frames.** They read the destination MAC address and forward only toward the port where that address lives, learning locations from source addresses. A switch is a many-port bridge with dedicated hardware. Each port is its own collision domain, links run **full duplex**, and several conversations proceed in parallel at full speed.",
+    "**Routers work on packets.** A router joins different IP networks. It strips the incoming frame, reads the destination IP, chooses the next hop from its **routing table**, and builds a new frame with new MAC addresses for the next link. Routers do not forward broadcasts, so they separate **broadcast domains**.",
+    "**Edge devices bridge different media.** An **access point** bridges Wi-Fi radio clients onto Ethernet at layer 2. A **modem** converts digital data to and from the signal on a provider's line (cable, phone line, fibre terminal). A **firewall** filters traffic by rules at layers 3-4 and above.",
+    "**Real boxes combine roles.** A home \"router\" is a router, a small switch, an access point, a DHCP server (hands out addresses), a NAT gateway (shares one public address) and often a modem. A **layer 3 switch** is a switch that can also route between VLANs in hardware. Name the function you mean, not the box."
+   ],
+   "examples": [
+    {
+     "title": "Hub versus switch: who hears and how fast",
+     "level": "basic",
+     "problem": "Eight hosts each have a 100 Mb/s link. Hosts 1-4 each send to hosts 5-8 at the same time (1→5, 2→6, 3→7, 4→8). For a hub and for a full-duplex switch: how many ports receive each frame, and what total throughput is possible?",
+     "solution": "**Hub.** Every frame is repeated to the other 7 ports. All 8 hosts share one 100 Mb/s half-duplex medium, so only one frame can be on the wire at a time: the four senders take turns (and collide), total at most **100 Mb/s**, about 25 Mb/s each.\n\n**Switch.** Once addresses are learned, each frame goes out of exactly **1** port. The four flows use separate port pairs, so all run at once at 100 Mb/s: **400 Mb/s** total. With full duplex, if 5-8 also send back, each link carries 100 Mb/s in each direction: **800 Mb/s** total. The switch's internal capacity (its backplane) must be at least that to avoid becoming the bottleneck.",
+     "code": {
+      "lang": "python",
+      "src": "ports, link = 8, 100\nflows = [(1, 5), (2, 6), (3, 7), (4, 8)]\nprint(\"hub: each frame copied to\", ports - 1, \"ports; total\", link, \"Mb/s shared\")\nprint(\"switch: each frame to 1 port; total\", len(flows) * link, \"Mb/s one way\")\nprint(\"switch full duplex both ways:\", len(flows) * link * 2, \"Mb/s\")\nprint(\"hub share per sender:\", link / len(flows), \"Mb/s\")\n",
+      "output": "hub: each frame copied to 7 ports; total 100 Mb/s shared\nswitch: each frame to 1 port; total 400 Mb/s one way\nswitch full duplex both ways: 800 Mb/s\nhub share per sender: 25.0 Mb/s"
+     }
+    },
+    {
+     "title": "What changes at each device on a path",
+     "level": "exam",
+     "problem": "A laptop L (IP 10.0.1.5, MAC aa) sends a packet to server S (IP 10.0.2.9, MAC ee). The path is L - switch SW1 - router R (interface MACs r1 on 10.0.1.0/24 and r2 on 10.0.2.0/24) - switch SW2 - S. Give the source and destination MAC and IP on each link, and say which devices change them.",
+     "solution": "**Link 1 (L to R, through SW1):** src MAC `aa`, dst MAC `r1` (the router, L's default gateway, because S is on another network); src IP 10.0.1.5, dst IP 10.0.2.9.\n\n**SW1** forwards by destination MAC and changes nothing.\n\n**R** receives the frame (addressed to its own MAC), removes the frame, looks up 10.0.2.9 in its routing table, and builds a new frame.\n\n**Link 2 (R to S, through SW2):** src MAC `r2`, dst MAC `ee`; IP addresses unchanged: 10.0.1.5 → 10.0.2.9. (The router also decrements the IP TTL.)\n\nRule: **MAC addresses are per link and rewritten by routers; IP addresses are end to end** (unless NAT is involved). Switches change neither.",
+     "code": {
+      "lang": "python",
+      "src": "hops = [\n    (\"L -> R (via SW1)\", \"aa\", \"r1\", \"10.0.1.5\", \"10.0.2.9\"),\n    (\"R -> S (via SW2)\", \"r2\", \"ee\", \"10.0.1.5\", \"10.0.2.9\"),\n]\nprint(f\"{'link':18}{'src MAC':9}{'dst MAC':9}{'src IP':11}dst IP\")\nfor link, sm, dm, si, di in hops:\n    print(f\"{link:18}{sm:9}{dm:9}{si:11}{di}\")\n",
+      "output": "link              src MAC  dst MAC  src IP     dst IP\nL -> R (via SW1)  aa       r1       10.0.1.5   10.0.2.9\nR -> S (via SW2)  r2       ee       10.0.1.5   10.0.2.9"
+     }
+    },
+    {
+     "title": "Two phones on the same home Wi-Fi",
+     "level": "tricky",
+     "problem": "Phone A (192.168.1.20) streams video to a TV (192.168.1.30) on the same home network, while a laptop downloads from the internet. Which functions of the home \"router\" box does each flow use?",
+     "solution": "**Phone to TV.** Both are in 192.168.1.0/24, so the phone sends directly to the TV's MAC (found with ARP). The frame passes the box's **access point** (radio to the internal bridge) and, if the TV is wired, its **switch** ports. The **router** function is not used at all: no routing, no NAT, the IP addresses and TTL are untouched.\n\n**Laptop to internet.** The destination is outside the local network, so the laptop sends to the gateway's MAC. The **router** function forwards it, the **NAT** function rewrites the source address 192.168.1.x to the public address, and the **modem** puts it on the provider's line.\n\nSo the same box acts as a layer 2 device for one flow and a layer 3 device for the other. A common exam trap is to say \"everything goes through the router\": local traffic is switched, not routed."
+    }
+   ],
+   "exam_angle": "Questions are mostly **classification and comparison**. \"At which layer does a switch operate?\" (2), \"Which device separates broadcast domains?\" (router), \"Which device forwards based on IP addresses?\" (router), \"What is the difference between a hub and a switch?\" (hub repeats bits to all ports, shared collision domain; switch forwards frames to the learned port). Scenario questions describe a slow shared network and ask for the upgrade (replace hubs with switches) or ask which addresses change across a router. Traps: calling a switch a layer 3 device (unless it is explicitly a layer 3 switch), saying switches separate broadcast domains (they do not, without VLANs), and treating a home router as one function. Have ready: _hub copies bits, switch forwards frames by MAC, router forwards packets by IP and rewrites the MACs_.",
+   "practice": [
+    {
+     "q": "Match each device to the layer at which it makes its forwarding decision: repeater, hub, bridge, switch, router, access point.",
+     "hint": "Which header does each one read?",
+     "solution": "Repeater: layer 1. Hub: layer 1. Bridge: layer 2. Switch: layer 2 (layer 3 switches also route). Router: layer 3. Access point: layer 2 (it bridges radio frames to Ethernet frames)."
+    },
+    {
+     "q": "A network has 3 switches connected to one router with 2 interfaces, each interface serving its own subnet. How many broadcast domains are there?",
+     "hint": "Switches pass broadcasts; router interfaces stop them.",
+     "solution": "Broadcasts stop at router interfaces, so there is one broadcast domain per router interface that has devices behind it: **2**. The switches do not split broadcast domains (without VLANs); they only split collision domains."
+    },
+    {
+     "q": "A small office has 24 PCs on two old hubs linked together and users complain of slowness at busy times. Explain the cause and what replacing the hubs with switches changes.",
+     "hint": "Think about collision domains and shared bandwidth.",
+     "solution": "With hubs, all 24 PCs share **one collision domain** and one half-duplex bandwidth: only one frame at a time, collisions and retransmissions increase with load, and every PC sees all traffic. Switches give each port its own collision domain and full duplex, so simultaneous conversations run in parallel at full link speed, collisions disappear, and frames go only to the destination port. Broadcasts still reach everyone, so the broadcast domain is unchanged."
+    },
+    {
+     "q": "A packet crosses three routers between a client and a server. How many times are the Ethernet source and destination MAC addresses rewritten, and how many times do the IP addresses change (no NAT)?",
+     "hint": "Each router starts a new link.",
+     "solution": "There are 4 links (client-R1, R1-R2, R2-R3, R3-server). Each of the **3 routers** builds a new frame, so the MAC addresses are rewritten **3 times** (4 different MAC pairs in total). The IP source and destination stay the same: **0 changes**. Each router decrements the TTL by 1, so it drops by 3."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between a hub, a switch and a router?",
+     "a": "A hub is a layer 1 device: it repeats every incoming bit out of all other ports, so all hosts share one collision domain and see each other's traffic. A switch is a layer 2 device: it learns which MAC address is on which port and forwards each frame only to the right port, giving each port its own collision domain and full duplex. A router is a layer 3 device: it connects different IP networks, forwards by destination IP using a routing table, rewrites the frame for each link, and stops broadcasts. Hubs are obsolete; switches and routers are everywhere."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is a layer 3 switch and when would you use one instead of a router?",
+     "a": "A layer 3 switch is a switch that can also route IP packets between VLANs, doing the lookup in hardware at line rate across many ports. It is used inside a campus or data centre to route between internal subnets cheaply and fast. A dedicated router is chosen at the edge of a network or for WAN links, where you need features such as many routing protocols with large tables, NAT, VPN termination, rich traffic shaping or different interface types. The boundary is blurry today: many devices do both; the question is which feature set and throughput you need."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why do MAC addresses change at every router hop while IP addresses stay the same?",
+     "a": "Because they serve different scopes. A MAC address identifies an interface on **one link**, and a frame is only meant to get to the next device on that link. When a router receives a frame, it removes it, makes a forwarding decision based on the destination **IP**, which identifies the final host across networks, and builds a new frame addressed to the next hop's MAC on the outgoing link. IP addresses stay end to end so the destination can be reached and the reply can return. The exception is NAT, which deliberately rewrites IP addresses at a boundary."
+    }
+   ],
+   "remember": [
+    "Hub copies bits (L1), switch forwards frames by MAC (L2), router forwards packets by IP (L3).",
+    "Switches split collision domains; routers split broadcast domains.",
+    "MACs are per link and rewritten at each router; IPs are end to end.",
+    "An access point bridges Wi-Fi to Ethernet; a modem converts to the provider's signal.",
+    "A home router is several devices in one box: name the function."
+   ]
+  },
+  "mac-addresses": {
+   "first_principles": "On a shared cable every network card hears every frame, so each frame needs a destination address that cards can compare against their own, in hardware, at full speed. Early networks used tiny addresses set by switches on the card, and two cards with the same setting broke the network. Ethernet's designers chose a **48-bit** address assigned at manufacture, with the first half given to each maker by a registry, so addresses are globally unique without anyone coordinating at installation time. 48 bits give 2^48, about 281 trillion, addresses.\n\nThe address only needs to work on **one link**; getting across networks is the IP address's job. Today uniqueness matters less than privacy: a fixed address lets anyone with a radio track a phone between places, so modern devices randomise their Wi-Fi MAC per network. The cost of software-settable addresses is that a MAC proves nothing about identity.",
+   "intuition": "A MAC address is a **name badge worn inside one room**. Everyone in the room shouts envelopes labelled with badges, and each person keeps only envelopes with their own badge, or envelopes marked \"everyone\" (broadcast) or \"everyone in group X\" (multicast). The first half of a factory badge shows the maker's logo (the OUI); the second half is the serial number. Two tiny marks on the first byte say \"this is a group badge\" and \"this badge was handwritten locally, not printed at the factory\". When you leave the room through a door (a router), you get a fresh envelope with new badges for the next room; only the street address (IP) stays.",
+   "steps": [
+    "**Format.** 48 bits written as 6 bytes in hex: `3c:22:fb:5a:10:9e`, or `3c-22-fb-5a-10-9e`, or `3c22.fb5a.109e` depending on the system. Case does not matter. Each byte is two hex digits, so the address has 12 hex digits.",
+    "**OUI plus device part.** The first 3 bytes are the **OUI** (organisationally unique identifier) assigned to a manufacturer; the last 3 bytes are assigned by that manufacturer, giving 2^24 = 16,777,216 addresses per OUI. Looking up an OUI tells you the likely maker of a device.",
+    "**Two flag bits in the first byte.** Bit 0 (the least significant bit of the first byte) is **I/G**: 0 for an individual (unicast) address, 1 for a group (multicast) address. Bit 1 is **U/L**: 0 for universally administered (factory), 1 for locally administered (set by software). `3c` = `0011 1100`: both bits 0, so a factory unicast address.",
+    "**Three delivery types.** Unicast goes to one interface. Multicast goes to every interface that has joined the group; IPv4 multicast maps to `01:00:5e` plus the low 23 bits of the group IP. Broadcast `ff:ff:ff:ff:ff:ff` (all 48 bits 1) goes to every interface on the link and is used by ARP and DHCP.",
+    "**Cards filter by address.** A network card accepts a frame if the destination is its own MAC, broadcast, or a multicast group it has joined, and silently drops everything else in hardware. **Promiscuous mode** disables that filter so capture tools see all frames reaching the card; on a switched network that is still only traffic sent to that port.",
+    "**Addresses are changeable.** Operating systems can set any MAC, and phones and laptops use **randomised** (locally administered) addresses per Wi-Fi network for privacy. Consequences: MAC-based access control is weak, device counting by MAC overcounts, and a randomised address has the U/L bit set (second hex digit 2, 6, A or E)."
+   ],
+   "examples": [
+    {
+     "title": "Decode a MAC address",
+     "level": "basic",
+     "problem": "For `3c:22:fb:5a:10:9e`, `01:00:5e:00:00:fb`, `da:a1:19:42:07:3b` and `ff:ff:ff:ff:ff:ff`, give the OUI and the I/G and U/L bits, and classify each.",
+     "solution": "Look at the first byte in binary; bit 0 is I/G, bit 1 is U/L.\n\n| Address | First byte | I/G | U/L | Meaning |\n|---|---|---|---|---|\n| `3c:22:fb:...` | `0011 1100` | 0 | 0 | factory unicast |\n| `01:00:5e:...` | `0000 0001` | 1 | 0 | multicast (IPv4 group) |\n| `da:a1:19:...` | `1101 1010` | 0 | 1 | locally set unicast, typical of a randomised Wi-Fi MAC |\n| `ff:ff:...` | `1111 1111` | 1 | 1 | broadcast |\n\nA quick check for \"locally administered\": the second hex digit is 2, 6, A or E. `da` ends in A.",
+     "code": {
+      "lang": "python",
+      "src": "def classify(mac):\n    b = [int(x, 16) for x in mac.split(\":\")]\n    ig, ul = b[0] & 1, (b[0] >> 1) & 1\n    if all(x == 0xFF for x in b):\n        kind = \"broadcast\"\n    elif ig:\n        kind = \"multicast\"\n    else:\n        kind = \"unicast \" + (\"local\" if ul else \"factory\")\n    oui = \":\".join(f\"{x:02x}\" for x in b[:3])\n    return f\"{mac} OUI {oui} I/G={ig} U/L={ul} -> {kind}\"\n\nfor m in [\"3c:22:fb:5a:10:9e\", \"01:00:5e:00:00:fb\", \"da:a1:19:42:07:3b\", \"ff:ff:ff:ff:ff:ff\"]:\n    print(classify(m))\n",
+      "output": "3c:22:fb:5a:10:9e OUI 3c:22:fb I/G=0 U/L=0 -> unicast factory\n01:00:5e:00:00:fb OUI 01:00:5e I/G=1 U/L=0 -> multicast\nda:a1:19:42:07:3b OUI da:a1:19 I/G=0 U/L=1 -> unicast local\nff:ff:ff:ff:ff:ff OUI ff:ff:ff I/G=1 U/L=1 -> broadcast"
+     }
+    },
+    {
+     "title": "IPv4 multicast group to MAC",
+     "level": "exam",
+     "problem": "Compute the multicast MAC address for the IPv4 groups 224.0.0.251 and 239.255.255.250, and explain why 224.128.0.251 maps to the same MAC as the first.",
+     "solution": "Rule: MAC = `01:00:5e` followed by a 0 bit and the **low 23 bits** of the group address.\n\n**224.0.0.251:** the last three octets are 0, 0, 251. The top bit of the second octet is dropped (it is 0 anyway): `00:00:fb`. MAC **`01:00:5e:00:00:fb`**.\n\n**239.255.255.250:** octets 255, 255, 250. Drop the top bit of 255: 255 & 0x7F = 127 = `7f`. MAC **`01:00:5e:7f:ff:fa`**.\n\n**224.128.0.251:** second octet 128 = `1000 0000`; its top bit is dropped, leaving 0, so it also gives `01:00:5e:00:00:fb`. An IPv4 group address has 28 variable bits and only 23 are kept, so 2^5 = **32** groups share each MAC. Hosts therefore check the IP address again after the card accepts the frame.",
+     "code": {
+      "lang": "python",
+      "src": "def mcast_mac(ip):\n    o = [int(x) for x in ip.split(\".\")]\n    low23 = ((o[1] & 0x7F) << 16) | (o[2] << 8) | o[3]\n    return \"01:00:5e:\" + \":\".join(f\"{(low23 >> s) & 0xFF:02x}\" for s in (16, 8, 0))\n\nfor ip in [\"224.0.0.251\", \"239.255.255.250\", \"224.128.0.251\"]:\n    print(ip, mcast_mac(ip))\nprint(\"groups per MAC:\", 2 ** (28 - 23))\n",
+      "output": "224.0.0.251 01:00:5e:00:00:fb\n239.255.255.250 01:00:5e:7f:ff:fa\n224.128.0.251 01:00:5e:00:00:fb\ngroups per MAC: 32"
+     }
+    },
+    {
+     "title": "From MAC to an IPv6 interface identifier",
+     "level": "tricky",
+     "problem": "IPv6 can derive a 64-bit interface identifier from a MAC (modified EUI-64). Compute it for `3c:22:fb:5a:10:9e`, and explain why the U/L bit is flipped and why privacy-minded systems avoid this method.",
+     "solution": "Steps:\n1. Split the MAC in half: `3c:22:fb` | `5a:10:9e`.\n2. Insert `ff:fe` in the middle: `3c:22:fb:ff:fe:5a:10:9e`.\n3. Flip the U/L bit (bit 1 of the first byte): `0x3c` XOR `0x02` = `0x3e`.\n\nResult: **`3e22:fbff:fe5a:109e`**, giving an address like `fe80::3e22:fbff:fe5a:109e`.\n\nThe flip makes the common case readable: a factory address (U/L = 0) becomes a 1 meaning \"globally unique\", so hand-configured identifiers like `::1` keep the bit 0. Privacy: the identifier embeds the hardware MAC, so the device is trackable across every network it joins; modern systems use random or stable-but-opaque identifiers instead.",
+     "code": {
+      "lang": "python",
+      "src": "mac = \"3c:22:fb:5a:10:9e\"\nb = [int(x, 16) for x in mac.split(\":\")]\neui = b[:3] + [0xFF, 0xFE] + b[3:]\neui[0] ^= 0x02\ngroups = [f\"{eui[i]:02x}{eui[i + 1]:02x}\" for i in range(0, 8, 2)]\nprint(\":\".join(groups))\nprint(\"fe80::\" + \":\".join(g.lstrip(\"0\") or \"0\" for g in groups))\n",
+      "output": "3e22:fbff:fe5a:109e\nfe80::3e22:fbff:fe5a:109e"
+     }
+    }
+   ],
+   "exam_angle": "Expect **format facts**: a MAC is 48 bits or 6 bytes written as 12 hex digits; the first 24 bits are the OUI; the broadcast address is `ff:ff:ff:ff:ff:ff`. **Classification** questions show an address and ask whether it is unicast, multicast or broadcast (look at bit 0 of the first byte), or which of four strings is a valid MAC (traps: 13 hex digits, the letter `g`). **Scope** questions ask which address changes at a router (the MAC) and which identifies a host end to end (the IP). Concept questions cover promiscuous mode and MAC randomisation. Traps: saying MACs are 32 bits, confusing the MAC with the IP, and claiming MACs cannot be changed. Have ready: _48 bits, OUI + device part, I/G and U/L bits in the first byte, valid on one link only_.",
+   "practice": [
+    {
+     "q": "How many hex digits, bytes and bits are in a MAC address, and how many addresses can one OUI hold?",
+     "hint": "Each hex digit is 4 bits.",
+     "solution": "12 hex digits = 6 bytes = 48 bits. The OUI fixes the first 24 bits, leaving 24 bits: 2^24 = **16,777,216** addresses per OUI."
+    },
+    {
+     "q": "Which of these are valid MAC addresses, and which type? (a) `00:1b:44:11:3a:b7` (b) `00:1g:44:11:3a:b7` (c) `33:33:00:00:00:01` (d) `00:1b:44:11:3a`",
+     "hint": "Check digits, length, then bit 0 of the first byte.",
+     "solution": "(a) valid, first byte `00` → unicast, factory. (b) invalid: `g` is not a hex digit. (c) valid, first byte `33` = `0011 0011`, bit 0 is 1 → **multicast** (this range is used for IPv6 multicast). (d) invalid: only 5 bytes (40 bits)."
+    },
+    {
+     "q": "A captured frame arriving at a router from a remote client shows a source MAC belonging to the upstream router, not the client. Is something wrong?",
+     "hint": "Whose MAC is on each link?",
+     "solution": "Nothing is wrong. MAC addresses only identify the sender on the **current link**. The client's frame was rebuilt by every router on the way, so on the last link the source MAC is the previous router's interface. The client's identity is in the IP source address, which stays the same end to end (unless NAT changed it)."
+    },
+    {
+     "q": "A café's Wi-Fi counts \"unique visitors\" by MAC address and reports 3 times as many visitors as the till shows customers. Give two reasons.",
+     "hint": "Think about randomisation and devices per person.",
+     "solution": "(1) Modern phones and laptops use **randomised MAC addresses**, often a new one per network and sometimes rotated over time or on reconnect, so one device appears as several. (2) Many customers carry several devices (phone, laptop, watch), and passers-by whose devices probe for networks are counted too. MAC-based counting is therefore an overestimate and should not be treated as identifying people."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is a MAC address and how is it different from an IP address?",
+     "a": "A MAC address is a 48-bit layer 2 identifier of a network interface, written as 12 hex digits such as `3c:22:fb:5a:10:9e`, used to deliver frames on **one local link**. An IP address is a layer 3 address that identifies a host across networks and is used for routing end to end. When a packet crosses a router the MAC addresses are replaced for the next link, while the IP addresses stay the same (barring NAT). ARP connects the two on IPv4 by finding the MAC for a local IP. MACs are flat; IP addresses are hierarchical, which is what makes routing scale."
+    },
+    {
+     "level": "intermediate",
+     "q": "Can MAC addresses be trusted for security, for example MAC filtering on Wi-Fi?",
+     "a": "No, not as real authentication. A MAC address is sent in clear in every frame, and any operating system can set its interface to any MAC, so an attacker can observe an allowed address and copy it. MAC filtering only stops casual connections and adds administrative work, and MAC randomisation on modern devices also breaks it for legitimate users. Use proper authentication instead: WPA2/WPA3 with individual credentials (802.1X) on wireless, and 802.1X port authentication on wired networks. MACs remain useful for inventory and troubleshooting, combined with other signals."
+    },
+    {
+     "level": "senior",
+     "q": "How does MAC address randomisation affect network operations, and how do you adapt?",
+     "a": "Devices now present a locally administered random MAC per network (sometimes rotating), so anything keyed on MAC breaks or degrades: DHCP reservations, captive-portal sessions that expire when the MAC changes, device-based access lists, analytics counting devices, and troubleshooting that tracks a device by MAC. Adaptations: authenticate users or devices with 802.1X or certificates and key policy on identity; for managed devices, configure them to use a fixed per-network address; make DHCP and portal sessions tolerant of address changes; and treat MAC-based counts as estimates. The trade-off is user privacy against operational convenience."
+    }
+   ],
+   "remember": [
+    "A MAC is 48 bits: 3-byte OUI (maker) + 3-byte device part.",
+    "First byte: bit 0 = multicast (I/G), bit 1 = locally set (U/L).",
+    "Broadcast is `ff:ff:ff:ff:ff:ff`; IPv4 multicast maps to `01:00:5e` + low 23 bits.",
+    "A MAC is valid on one link; routers rewrite it, IP stays end to end.",
+    "MACs can be changed and randomised, so they prove nothing."
+   ]
+  },
+  "ethernet-frame": {
+   "first_principles": "A physical link delivers a stream of bits with no built-in boundaries, addresses or error checks. To share a cable among many machines, the link layer must answer: where does a message start and end, who is it for, who sent it, what kind of data does it carry, and did it arrive intact? Packaging bits with those answers is **framing**.\n\nEthernet (1970s) chose a simple, fixed frame: a **preamble** to synchronise clocks, destination and source **MAC addresses**, a **type** field naming the payload's protocol, the **payload**, and a 32-bit **CRC** (the frame check sequence) to detect corruption. Two size limits came from engineering constraints: a **minimum** of 64 bytes so a sender on a shared cable was still transmitting when a collision echoed back, and a **maximum** payload of 1,500 bytes so one sender could not hog the cable and receivers needed only small buffers. Those numbers outlived the shared cable and still shape every network.",
+   "intuition": "Picture a **shipping container on a conveyor**. A drum roll before it (preamble) tells the receiver to get ready and match the rhythm. The label on the front says the recipient (destination MAC, placed first so a switch can start deciding before the container fully arrives), then the sender, then a content code (EtherType: IPv4, IPv6, ARP). Inside is the cargo, padded with packing foam if it is too small. At the back is a tamper seal (FCS) computed over everything; a receiver recomputes it and throws the container away if the seal does not match. There is no return-to-sender for damaged containers at this layer.",
+   "steps": [
+    "**Preamble and start delimiter.** Seven bytes of alternating 1s and 0s (`0x55`) let the receiver lock onto the sender's clock, then the start frame delimiter `0xD5` marks the beginning. These 8 bytes are on the wire but not counted in the frame size, and capture tools usually do not show them.",
+    "**Addresses first.** Destination MAC (6 bytes), then source MAC (6 bytes). Destination comes first so a card can reject foreign frames, and a **cut-through** switch can start forwarding, after reading only 6 bytes. Switches learn from the source address.",
+    "**The type field names the payload.** Two bytes of **EtherType**: `0x0800` IPv4, `0x0806` ARP, `0x86DD` IPv6, `0x8100` an 802.1Q VLAN tag follows. The receiver uses it to hand the payload to the right protocol. Values of 1,500 (`0x05DC`) or less mean an old 802.3 **length** field instead; values of 1,536 (`0x0600`) or more mean a type.",
+    "**Payload: 46 to 1,500 bytes.** The upper limit is the **MTU** (maximum transmission unit) that IP must respect; larger IP packets are fragmented or rejected. Smaller payloads are **padded** to 46 bytes. The receiving IP layer uses its own length field to ignore the padding.",
+    "**FCS: a CRC-32 over the frame.** The sender computes a 32-bit cyclic redundancy check over destination, source, type and payload and appends it. The receiver recomputes and **drops** the frame silently on mismatch. CRC-32 detects all single-bit and burst errors up to 32 bits; recovery, if any, is left to higher layers such as TCP.",
+    "**Sizes to remember.** Header 14 + payload 46-1,500 + FCS 4 gives a frame of **64 to 1,518 bytes**; a VLAN tag adds 4 (up to 1,522). On the wire each frame also costs the 8-byte preamble and a 12-byte **inter-frame gap**. **Jumbo frames** (about 9,000-byte payloads) are an optional extension inside data centres."
+   ],
+   "examples": [
+    {
+     "title": "Frame sizes and wire efficiency",
+     "level": "basic",
+     "problem": "Compute the frame size for a 20-byte payload and for a 1,500-byte payload, then the share of the wire carrying payload for each (counting preamble and inter-frame gap), and the maximum frames per second on a 1 Gb/s link for minimum-size frames.",
+     "solution": "**20-byte payload:** padded to 46. Frame = 14 + 46 + 4 = **64 bytes**. On the wire: 64 + 8 + 12 = 84 bytes. Useful share = 20 / 84 = 23.8% (46 / 84 = 54.8% counting the padding).\n\n**1,500-byte payload:** frame = 14 + 1,500 + 4 = **1,518 bytes**; on the wire 1,538 bytes. Efficiency = 1,500 / 1,538 = **97.5%**.\n\n**Frame rate:** one minimum frame takes 84 x 8 = 672 bits; at 10^9 bits/s that is 672 ns, so 10^9 / 672 = **1,488,095 frames/s**. This \"line rate\" number is why small-packet performance is the hard test for network equipment.",
+     "code": {
+      "lang": "python",
+      "src": "def frame(payload):\n    padded = max(payload, 46)\n    size = 14 + padded + 4\n    wire = size + 8 + 12\n    return size, wire\n\nfor p in [20, 1500]:\n    size, wire = frame(p)\n    print(f\"payload {p}: frame {size} B, wire {wire} B, efficiency {p / wire:.1%}\")\nprint(\"min frames/s at 1 Gb/s:\", int(1e9 // (84 * 8)))\n",
+      "output": "payload 20: frame 64 B, wire 84 B, efficiency 23.8%\npayload 1500: frame 1518 B, wire 1538 B, efficiency 97.5%\nmin frames/s at 1 Gb/s: 1488095"
+     }
+    },
+    {
+     "title": "Decode a frame header from a hex dump",
+     "level": "exam",
+     "problem": "A capture shows the first bytes of a frame: `ff ff ff ff ff ff 3c 22 fb 5a 10 9e 08 06 00 01 08 00 06 04 00 01`. Identify the destination, the source, the protocol, and what the frame most likely is.",
+     "solution": "Fixed offsets (preamble not shown):\n- bytes 0-5 destination: `ff:ff:ff:ff:ff:ff` = **broadcast**\n- bytes 6-11 source: `3c:22:fb:5a:10:9e`, a unicast factory address\n- bytes 12-13 type: `0x0806` = **ARP**\n- payload begins `00 01` (hardware type Ethernet), `08 00` (protocol IPv4), `06` (MAC length 6), `04` (IP length 4), `00 01` (operation 1 = **request**)\n\nSo this is an **ARP request**, broadcast because the sender does not yet know the target's MAC: \"who has this IP? tell 3c:22:fb:5a:10:9e\".",
+     "code": {
+      "lang": "python",
+      "src": "import struct\n\ndump = \"ff ff ff ff ff ff 3c 22 fb 5a 10 9e 08 06 00 01 08 00 06 04 00 01\"\nb = bytes.fromhex(dump.replace(\" \", \"\"))\nmac = lambda x: \":\".join(f\"{v:02x}\" for v in x)\netype = struct.unpack(\"!H\", b[12:14])[0]\nnames = {0x0800: \"IPv4\", 0x0806: \"ARP\", 0x86DD: \"IPv6\", 0x8100: \"802.1Q tag\"}\nprint(\"dst\", mac(b[0:6]), \"src\", mac(b[6:12]))\nprint(\"type\", hex(etype), names.get(etype, \"?\"))\nop = struct.unpack(\"!H\", b[20:22])[0]\nprint(\"ARP op\", op, \"request\" if op == 1 else \"reply\")\n",
+      "output": "dst ff:ff:ff:ff:ff:ff src 3c:22:fb:5a:10:9e\ntype 0x806 ARP\nARP op 1 request"
+     }
+    },
+    {
+     "title": "One flipped bit and the FCS",
+     "level": "tricky",
+     "problem": "Build a minimum frame, compute its CRC-32, flip a single bit in the payload and recompute. What does the receiver do? Then explain why a frame with a correct FCS can still contain wrong data.",
+     "solution": "The receiver recomputes CRC-32 over the received bytes and compares with the FCS field. Flipping one bit changes the CRC (CRC-32 catches every single-bit error and every burst up to 32 bits), so the values differ and the frame is **silently dropped**. No message goes back to the sender; TCP, or the application, notices the missing data and retransmits.\n\nA correct FCS proves only that the bytes were not changed **on that link**. A switch or router that corrupts a frame in its own memory recomputes a fresh, valid FCS when it sends the frame on. Corruption inside devices is caught only by end-to-end checks (IP header checksum, TCP and UDP checksums, application checksums). That is the end-to-end argument in practice.",
+     "code": {
+      "lang": "python",
+      "src": "import zlib\n\nheader = bytes.fromhex(\"ffffffffffff\" \"3c22fb5a109e\" \"0800\")\npayload = bytearray(b\"hello\".ljust(46, b\"\\x00\"))\nfcs = zlib.crc32(header + payload)\nprint(\"sent fcs   \", hex(fcs))\npayload[3] ^= 0x01\ncheck = zlib.crc32(header + payload)\nprint(\"recomputed \", hex(check))\nprint(\"drop frame:\", check != fcs)\n",
+      "output": "sent fcs    0xd6236c47\nrecomputed  0x91309abc\ndrop frame: True"
+     }
+    }
+   ],
+   "exam_angle": "Exam questions centre on **field order and sizes**: name the fields in order (preamble/SFD, destination MAC, source MAC, type, payload, FCS), give sizes (8, 6, 6, 2, 46-1,500, 4), minimum and maximum frame size (64 and 1,518 bytes; 1,522 with a VLAN tag), and the MTU (1,500). Expect \"what does the FCS detect and what happens on error?\" (corruption; the frame is dropped, not repaired) and \"what does EtherType `0x0806` mean?\" (ARP). Traps: counting the preamble in the 64-byte minimum, thinking the switch reads the IP header, and believing Ethernet retransmits. Calculation questions ask for efficiency or frames per second. Have ready: _14-byte header + 46-1,500 payload + 4-byte FCS; destination first; damaged frames are dropped_.",
+   "practice": [
+    {
+     "q": "List the fields of an Ethernet II frame in order with their sizes, and give the minimum and maximum frame size.",
+     "hint": "The preamble is not counted in the frame size.",
+     "solution": "Preamble + SFD (8, not counted), destination MAC (6), source MAC (6), EtherType (2), payload (46-1,500), FCS (4). Frame size: 6 + 6 + 2 + 46 + 4 = **64** bytes minimum; 6 + 6 + 2 + 1,500 + 4 = **1,518** maximum (1,522 with an 802.1Q tag)."
+    },
+    {
+     "q": "An application sends a 10-byte UDP message over IPv4 (20-byte IP header, 8-byte UDP header). How large is the Ethernet frame, and how many padding bytes are added?",
+     "hint": "Compute the IP packet size first.",
+     "solution": "IP packet = 20 + 8 + 10 = 38 bytes. The minimum payload is 46, so **8 padding bytes** are added. Frame = 14 + 46 + 4 = **64 bytes**."
+    },
+    {
+     "q": "How long does a 1,518-byte frame take to transmit on a 100 Mb/s link, including preamble and inter-frame gap?",
+     "hint": "Bytes on the wire x 8 / bit rate.",
+     "solution": "Wire bytes = 1,518 + 8 + 12 = 1,538 bytes = 12,304 bits. Time = 12,304 / 100,000,000 s = **123.04 microseconds**. At 1 Gb/s it is 12.304 microseconds."
+    },
+    {
+     "q": "A link's interface counters show a steadily rising \"CRC errors\" count. What does that tell you, what happens to those frames, and what would you check?",
+     "hint": "CRC errors are detected on receipt.",
+     "solution": "Frames are arriving with an FCS that does not match their contents, so they are being **corrupted on that physical link** and dropped by the receiving interface. Applications see retransmissions and slowness. Check the physical layer: damaged or poor-quality cable, bad connectors or transceivers, electrical interference, a speed or **duplex mismatch** (which causes late collisions and CRC errors), and fibre cleanliness. Swap components one at a time and watch whether the counter keeps rising."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What are the fields of an Ethernet frame, and what is each for?",
+     "a": "After an 8-byte preamble and start delimiter that synchronise the receiver: destination MAC (6 bytes), placed first so devices can filter or forward early; source MAC (6), which switches learn from; EtherType (2), which says what the payload is, such as `0x0800` for IPv4 or `0x0806` for ARP; the payload (46 to 1,500 bytes, padded if shorter); and the FCS (4), a CRC-32 that lets the receiver detect corruption and drop the frame. An optional 4-byte 802.1Q tag between source and type carries the VLAN ID."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is the MTU and what happens when a packet is larger than it?",
+     "a": "The MTU is the largest payload a link can carry in one frame: 1,500 bytes on standard Ethernet. If an IPv4 packet is larger, a router may fragment it into pieces that each fit, unless the Don't Fragment bit is set, in which case it drops the packet and sends an ICMP \"fragmentation needed\" message so the sender can reduce its size (path MTU discovery). IPv6 routers never fragment; only the source does. Problems arise when ICMP is blocked by firewalls: large packets vanish silently while small ones work, a classic \"connection hangs\" symptom."
+    },
+    {
+     "level": "senior",
+     "q": "Would you enable jumbo frames in a data centre? What are the benefits and risks?",
+     "a": "Jumbo frames (about 9,000-byte MTU) cut per-packet overhead: fewer headers, fewer interrupts and less CPU per gigabyte, which helps storage traffic and bulk transfers. Modern NICs with segmentation offload already recover much of that benefit, so the gain should be measured. Risks: every device on the path, including virtual switches, overlays and firewalls, must support the same MTU, otherwise large packets are dropped and path MTU discovery may fail silently. Overlays like VXLAN add 50 bytes, which needs headroom. I would enable it only within a well-controlled domain, with monitoring for drops."
+    }
+   ],
+   "remember": [
+    "Frame = preamble (not counted) + dst 6 + src 6 + type 2 + payload 46-1500 + FCS 4.",
+    "Frames are 64 to 1,518 bytes; 1,522 with a VLAN tag.",
+    "EtherType: 0x0800 IPv4, 0x0806 ARP, 0x86DD IPv6, 0x8100 VLAN tag.",
+    "A bad FCS means the frame is dropped silently; recovery is up to higher layers.",
+    "MTU 1,500: larger IP packets must be fragmented or refused."
+   ]
+  },
+  "switch-learning": {
+   "first_principles": "A bridge or switch could be configured by hand with a list of which address lives on which port, but networks change all the time: laptops move, devices are added, cards are replaced. Manual tables would always be wrong. The **transparent bridge** (1980s) solved this with a striking idea: the switch needs no configuration at all and the hosts do not know it exists. It **learns** locations by watching the **source** address of every frame, and when it does not know a destination it **floods**, which guarantees delivery while it learns.\n\nThe design costs very little: a table lookup per frame in hardware. Its price shows up at the edges: unknown destinations cause floods that reach every port, the table has a finite size (an attacker can fill it), stale entries must **age out**, and flooding plus loops between switches can multiply frames without limit, which is why loop prevention exists.",
+   "intuition": "Picture a hotel concierge who has never seen the guest list. Each time someone hands in a letter, the concierge notes \"this person came from room 12\" (learning from the sender). When a letter arrives for someone the concierge has not seen yet, it is copied and slipped under every door except the one it came from (flooding); the right guest keeps it and everyone else throws theirs away. Once the guest sends anything, the concierge knows their room and delivers directly. Notes are erased if a guest is silent for a long while (aging), so a guest who changes rooms is eventually found in the new one.",
+   "steps": [
+    "**The MAC address table.** Each entry maps a MAC address to a port (and VLAN), with a timestamp. It is held in fast lookup memory (often called a CAM table) so a lookup takes the same time whatever its size. A switch with an empty table still works; it just floods more.",
+    "**Learn from the source.** When a frame arrives on port P with source MAC S, the switch records or refreshes \"S is on P\". It never learns from the destination, because the destination's location is exactly what it does not know.",
+    "**Forward or filter a known unicast.** If the destination MAC is in the table on port Q, send the frame out of Q only. If Q is the same port it arrived on (both hosts are behind that port, for example through a hub or another switch), **filter**: drop it, since the destination has already heard it.",
+    "**Flood unknown unicast, broadcast and (by default) multicast.** If the destination is unknown, or is `ff:ff:ff:ff:ff:ff`, send the frame out of every port in the VLAN **except the arrival port**. The intended host answers, and its reply teaches the switch its location.",
+    "**Age out and move.** Entries expire after an **aging time** (commonly 300 seconds) without frames from that source, which keeps the table small and forgets departed hosts. When a MAC appears on a different port, the entry is overwritten at once, so a moved laptop is found by its first frame from the new port.",
+    "**Many MACs per port, one port per MAC.** A port leading to another switch, an access point or a virtual host can have hundreds of MACs. But a MAC should appear on only one port; if it keeps flipping between two ports (\"MAC flapping\"), there is usually a loop or a duplicate address."
+   ],
+   "examples": [
+    {
+     "title": "Trace a table from empty",
+     "level": "basic",
+     "problem": "Hosts A, B, C, D sit on ports 1-4 of an empty switch. Frames in order: A→B, B→A, C→broadcast, D→A, A→C. For each, give the table and the output ports.",
+     "solution": "| Frame | Learn | Lookup | Out |\n|---|---|---|---|\n| A→B (in 1) | A=1 | B unknown | flood 2, 3, 4 |\n| B→A (in 2) | B=2 | A=1 | 1 |\n| C→bcast (in 3) | C=3 | broadcast | flood 1, 2, 4 |\n| D→A (in 4) | D=4 | A=1 | 1 |\n| A→C (in 1) | A=1 (refresh) | C=3 | 3 |\n\nAfter five frames all four hosts are known, and only two frames were flooded to unknown or broadcast destinations. Note the broadcast teaches the switch where C is, because learning uses the source.",
+     "code": {
+      "lang": "python",
+      "src": "def make_switch(ports):\n    table = {}\n    def frame(src, dst, port):\n        table[src] = port\n        if dst != \"bcast\" and dst in table:\n            out = [table[dst]] if table[dst] != port else []\n        else:\n            out = [p for p in ports if p != port]\n        print(f\"{src}->{dst} in {port}: out {out} table {dict(sorted(table.items()))}\")\n    return frame\n\nsw = make_switch([1, 2, 3, 4])\nsw(\"A\", \"B\", 1)\nsw(\"B\", \"A\", 2)\nsw(\"C\", \"bcast\", 3)\nsw(\"D\", \"A\", 4)\nsw(\"A\", \"C\", 1)\n",
+      "output": "A->B in 1: out [2, 3, 4] table {'A': 1}\nB->A in 2: out [1] table {'A': 1, 'B': 2}\nC->bcast in 3: out [1, 2, 4] table {'A': 1, 'B': 2, 'C': 3}\nD->A in 4: out [1] table {'A': 1, 'B': 2, 'C': 3, 'D': 4}\nA->C in 1: out [3] table {'A': 1, 'B': 2, 'C': 3, 'D': 4}"
+     }
+    },
+    {
+     "title": "Aging and a host that moves",
+     "level": "exam",
+     "problem": "Aging time is 300 s. At t = 0 host A (port 1) sends; at t = 100 B (port 2) sends to A. At t = 200 A is unplugged and reconnected on port 3 and stays silent; at t = 250 B sends to A. At t = 420 B sends to A again. At t = 430 A (now on port 3) sends to B. What happens at each step?",
+     "solution": "- t = 0: learn A=1 (stamp 0).\n- t = 100: learn B=2; A is known on port 1, so the frame goes to **port 1**.\n- t = 250: A's entry (age 250 s) is still valid and says port 1, but A is now on port 3. The frame goes to **port 1** and is **lost**: a stale entry is worse than none.\n- t = 420: A's entry is 420 s old, beyond 300, so it has expired. A is unknown: the frame is **flooded** to ports 1, 3, 4, and A, now on port 3, receives it.\n- t = 430: A sends from port 3: learn **A=3**; B known on port 2.\n\nFix for the gap: when A reconnects it usually sends something right away (DHCP, ARP, a gratuitous ARP), which updates the table immediately. Silent hosts are the problem case.",
+     "code": {
+      "lang": "python",
+      "src": "AGING = 300\ntable = {}\n\ndef frame(t, src, dst, port, ports=(1, 2, 3, 4)):\n    for mac in [m for m, (p, ts) in table.items() if t - ts > AGING]:\n        del table[mac]\n    table[src] = (port, t)\n    if dst in table:\n        out = [table[dst][0]]\n    else:\n        out = [p for p in ports if p != port]\n    print(f\"t={t}: {src}->{dst} out {out}; A at {table.get('A', ('?',))[0]}\")\n\nframe(0, \"A\", \"B\", 1)\nframe(100, \"B\", \"A\", 2)\nframe(250, \"B\", \"A\", 2)\nframe(420, \"B\", \"A\", 2)\nframe(430, \"A\", \"B\", 3)\n",
+      "output": "t=0: A->B out [2, 3, 4]; A at 1\nt=100: B->A out [1]; A at 1\nt=250: B->A out [1]; A at 1\nt=420: B->A out [1, 3, 4]; A at ?\nt=430: A->B out [2]; A at 3"
+     }
+    },
+    {
+     "title": "Two switches in a row",
+     "level": "tricky",
+     "problem": "Switch S1 has A on port 1, B on port 2 and its port 8 connected to port 8 of switch S2, which has C on port 1 and D on port 2. Frames: A→D, D→A, C→B. Show both tables. On which S1 port does S1 believe C and D live?",
+     "solution": "**A→D:** S1 learns A=1; D unknown, so it floods out 2 and 8. S2 receives on 8, learns **A=8**; D unknown, floods out 1 and 2. D receives it.\n\n**D→A:** S2 learns D=2; A known on 8: out 8. S1 receives on 8, learns **D=8**; A known on 1: out 1.\n\n**C→B:** S2 learns C=1; B unknown: floods 2 and 8. S1 learns **C=8**; B unknown: floods 1 and 2. B receives it.\n\nFinal: S1 = {A:1, D:8, C:8}; S2 = {A:8, D:2, C:1}. Each switch sees every remote host behind its **uplink port**: many MACs on one port is normal. Neither switch knows the other exists; it is transparent.",
+     "code": {
+      "lang": "python",
+      "src": "class Switch:\n    def __init__(self, name, ports):\n        self.name, self.ports, self.table, self.links = name, ports, {}, {}\n\n    def receive(self, src, dst, port):\n        self.table[src] = port\n        outs = [self.table[dst]] if dst in self.table else [p for p in self.ports if p != port]\n        for p in outs:\n            if p in self.links:\n                other, other_port = self.links[p]\n                other.receive(src, dst, other_port)\n\ns1, s2 = Switch(\"S1\", [1, 2, 8]), Switch(\"S2\", [1, 2, 8])\ns1.links[8] = (s2, 8)\ns2.links[8] = (s1, 8)\ns1.receive(\"A\", \"D\", 1)\ns2.receive(\"D\", \"A\", 2)\ns2.receive(\"C\", \"B\", 1)\nprint(\"S1\", dict(sorted(s1.table.items())))\nprint(\"S2\", dict(sorted(s2.table.items())))\n",
+      "output": "S1 {'A': 1, 'C': 8, 'D': 8}\nS2 {'A': 8, 'C': 1, 'D': 2}"
+     }
+    }
+   ],
+   "exam_angle": "The classic question is a **trace**: given a topology and a sequence of frames, fill in the MAC table and list the ports each frame leaves by. Traps: learning from the destination (always learn from the source), flooding back out of the arrival port (never), forgetting that a broadcast also teaches the switch the sender's location, and treating table entries as permanent (aging, commonly 300 s). Concept questions: what flooding is and when it happens (unknown unicast, broadcast, multicast without snooping), why many MACs can sit on one port (an uplink), and what happens when the table is full (unknown destinations flood, the basis of MAC flooding attacks). Have ready: _learn source, forward known destination, flood unknown and broadcast except the arrival port, age out_.",
+   "practice": [
+    {
+     "q": "A switch's table is {A:1, B:2}. A frame from C on port 3 to A arrives, then a frame from A on port 1 to E. Give the output ports and the final table.",
+     "hint": "Learn first, then look up.",
+     "solution": "Frame 1: learn C=3; A known on port 1 → out **port 1**. Frame 2: learn A=1 (refresh); E unknown → **flood** to ports 2 and 3 (and any others), not 1. Final table: {A:1, B:2, C:3}."
+    },
+    {
+     "q": "Hosts A and B are both connected to an old hub that plugs into port 5 of a switch. A sends to B. What does the switch do with the frame, and why?",
+     "hint": "Where is B in the table, and where did the frame arrive?",
+     "solution": "If B is already known, the table says B=5. The frame arrived on port 5, so destination port = arrival port: the switch **filters** (drops) it, because the hub already delivered it to B. If B is unknown, the switch floods it to every port except 5; B gets it from the hub anyway, and the copies elsewhere are discarded by other hosts."
+    },
+    {
+     "q": "A switch has a 300-second aging time. A printer sends nothing except replies to print jobs. Users send no jobs for 10 minutes; then a PC sends a job. Describe what happens to that first frame and the network-wide effect.",
+     "hint": "Has the printer's entry expired?",
+     "solution": "After 10 minutes (600 s) without frames from the printer, its entry has aged out. The PC's first frame to the printer (more precisely, the PC usually sends an ARP first if its own ARP cache also expired, which is a broadcast anyway) is **unknown unicast** and is flooded to every port in the VLAN. The printer replies, the switch relearns its port, and later frames go directly. The effect is a brief flood: harmless at this scale, but with thousands of silent hosts it adds noticeable flooded traffic."
+    },
+    {
+     "q": "A switch logs \"MAC address 3c:22:fb:5a:10:9e is flapping between port 3 and port 7\" many times per second. Give two possible causes and how to tell them apart.",
+     "hint": "One MAC should live on one port.",
+     "solution": "(1) A **layer 2 loop**: frames from that host circulate and return on another port, so the switch keeps relearning. Signs: high utilisation, broadcast storms, many MACs flapping at once; check spanning tree state and recent cabling changes. (2) A **duplicate or moving MAC**: two devices configured with the same MAC, or a virtual machine or server with a misconfigured link-aggregation team sending from both ports. Signs: only one or a few MACs flap, without a storm. Inspect what is attached to ports 3 and 7."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How does a switch build its MAC address table?",
+     "a": "By watching traffic. For every incoming frame it records the **source** MAC and the port it arrived on, with a timestamp. To forward, it looks up the destination MAC: if found, it sends the frame only out of that port; if the destination is unknown, broadcast or (by default) multicast, it floods the frame to all other ports in the VLAN. Entries that are not refreshed within the aging time, typically 300 seconds, are removed, and an entry is updated immediately if the MAC appears on a different port. No configuration is required."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is unknown-unicast flooding, and why can it be a problem?",
+     "a": "When a switch has no table entry for a unicast destination, it floods the frame to every port in the VLAN. It is normally brief, because the reply teaches the switch the location. It becomes a problem when entries keep missing: asymmetric routing where a host's replies never pass a switch so it never learns the host, aging times shorter than ARP cache times, a full table, or deliberate MAC flooding attacks. Then large unicast streams are copied to every port, wasting bandwidth and exposing traffic. Fixes include aligning ARP and MAC aging timers and port security limits."
+    },
+    {
+     "level": "senior",
+     "q": "What happens when a switch's MAC table fills up, and how would you protect against it?",
+     "a": "New source addresses cannot be learned, so frames to those hosts become unknown unicast and are flooded to every port in the VLAN. The switch effectively behaves like a hub for that traffic: performance drops and anyone on the VLAN can capture it. Attackers exploit this with MAC flooding tools that send frames with random source MACs. Protections: port security limiting MACs per access port (with shutdown or restrict on violation), 802.1X so only authenticated devices are learned, smaller VLANs, and monitoring table utilisation. In data centres, tables are sized for virtual machine density."
+    }
+   ],
+   "remember": [
+    "Learn the source MAC and arrival port on every frame.",
+    "Known destination: forward to that port only; same port: filter.",
+    "Unknown or broadcast destination: flood to every other port in the VLAN.",
+    "Entries age out (often 300 s) and move when a MAC appears elsewhere.",
+    "Many MACs on one port is normal (uplinks); one MAC on many ports is a warning."
+   ]
+  },
+  "collision-broadcast-domains": {
+   "first_principles": "Classic Ethernet put every computer on one shared cable. If two transmitted at once, their signals overlapped and both frames were destroyed: a **collision**. The rule **CSMA/CD** (carrier sense, multiple access, collision detection) kept this workable: listen before sending, detect a collision while sending, then wait a random time and retry. As networks grew, collisions grew faster than traffic, and shared cables stalled.\n\nTwo separate problems hid inside \"the network is too big\". One was **collisions**, which only hosts sharing a medium suffer; bridges and then switches solved it by giving each port its own medium. The other was **broadcasts**, frames every host must receive and examine (ARP, DHCP, service discovery); switches forward them everywhere, so only routers, and later VLANs, can contain them. Naming the two groups, **collision domain** and **broadcast domain**, lets you reason about each problem and its cure separately.",
+   "intuition": "Picture an office floor. A **collision domain** is a room with one shared conversation: if two people start speaking at once, neither is understood, and they both pause and try again. A hub keeps everyone in one room; a switch gives each person a private phone booth, so nobody ever talks over anyone. A **broadcast domain** is the reach of the building's public address system: an announcement from any booth is heard in every booth on that system. Switches extend the PA system to every port; only a router (or a VLAN partition) cuts the wiring of the PA system into separate zones.",
+   "steps": [
+    "**A collision needs a shared medium in half duplex.** Two stations on the same wire, or attached to the same hub, can transmit at overlapping times. On a switched full-duplex link there is one device at each end and separate paths for each direction, so collisions **cannot** occur, and CSMA/CD is switched off.",
+    "**CSMA/CD in four moves.** Listen until the medium is idle; transmit; if a collision is detected, send a short jam signal and stop; wait a random **backoff** and retry. After the n-th collision, wait k slot times with k chosen from 0 to 2^min(n,10) - 1; a slot is 512 bit times (51.2 microseconds at 10 Mb/s). Give up after 16 attempts.",
+    "**Count collision domains by device.** Each hub, with everything attached, is one collision domain. Each switch port or router interface starts its own collision domain, which ends at the next switch or router. So a switch with 8 connected ports has 8; a hub with 8 has 1.",
+    "**Count broadcast domains by layer 3 boundaries.** A broadcast (`ff:ff:ff:ff:ff:ff`) is flooded by every hub and switch, so all connected layer 2 devices form one broadcast domain. Each router interface (with VLANs, each VLAN) is its own broadcast domain, because routers do not forward layer 2 broadcasts.",
+    "**Why broadcast domains must stay small.** Every broadcast interrupts every host in the domain, which must read it to decide whether it matters. Bandwidth is usually not the issue; host processing, wireless airtime and failure blast radius are. A loop or a misbehaving host in one big domain affects everyone, so designs keep domains to hundreds of hosts, not thousands.",
+    "**The tools that split domains.** Replace hubs with switches to split collision domains (and enable full duplex). Add router interfaces or VLANs, each VLAN being its own subnet routed by a router or layer 3 switch, to split broadcast domains. Modern designs often route right at the access switch to keep broadcast domains tiny."
+   ],
+   "examples": [
+    {
+     "title": "Count the domains in a mixed network",
+     "level": "basic",
+     "problem": "Router R has two interfaces. Interface 1 connects to switch S1, which has 6 PCs, one hub (with 3 PCs on it) and the router uplink. Interface 2 connects to switch S2, which has 4 PCs and the router uplink. Count collision and broadcast domains.",
+     "solution": "**Collision domains**: each switch-port link is one; the hub and its 3 PCs form one together.\n- S1: 6 PC ports + 1 hub port + 1 router port = 8\n- S2: 4 PC ports + 1 router port = 5\n- The router's interfaces are the far ends of the two router-port links already counted.\n\nTotal **13** collision domains.\n\n**Broadcast domains**: one per router interface: everything behind interface 1 (S1, the hub, 9 PCs) and everything behind interface 2 (S2, 4 PCs). Total **2**.",
+     "code": {
+      "lang": "python",
+      "src": "s1_links = {\"pc\": 6, \"hub\": 1, \"router\": 1}\ns2_links = {\"pc\": 4, \"router\": 1}\ncollision = sum(s1_links.values()) + sum(s2_links.values())\nrouter_interfaces = 2\nprint(\"collision domains:\", collision)\nprint(\"broadcast domains:\", router_interfaces)\nprint(\"hosts per broadcast domain:\", 6 + 3, \"and\", 4)\n",
+      "output": "collision domains: 13\nbroadcast domains: 2\nhosts per broadcast domain: 9 and 4"
+     }
+    },
+    {
+     "title": "Binary exponential backoff",
+     "level": "exam",
+     "problem": "On 10 Mb/s shared Ethernet (slot time 51.2 microseconds), a station has collided 3 times on the same frame. From which set does it pick its wait, what are the maximum and expected waits, and what is the chance that two stations colliding for the first time collide again on their first retry?",
+     "solution": "After the n-th collision, k is chosen uniformly from 0 to 2^n - 1 (n capped at 10).\n\n- n = 3: k from {0, ..., 7}, 8 choices.\n- Maximum wait: 7 x 51.2 = **358.4 microseconds**.\n- Expected wait: the average of 0..7 is 3.5, so 3.5 x 51.2 = **179.2 microseconds**.\n- After a first collision each station picks k from {0, 1}. They collide again if they pick the same value: probability 2 x (1/2 x 1/2) = **1/2**. After a second collision (k from 0-3) it is 4 x (1/16) = **1/4**.\n\nDoubling the range each time spreads stations out quickly when many are competing, at the cost of longer delays under load.",
+     "code": {
+      "lang": "python",
+      "src": "slot_us = 51.2\nfor n in [1, 2, 3, 10]:\n    choices = 2 ** min(n, 10)\n    print(f\"after collision {n}: k in 0..{choices - 1}, max {(choices - 1) * slot_us:.1f} us, \"\n          f\"mean {(choices - 1) / 2 * slot_us:.1f} us, repeat chance 1/{choices}\")\n",
+      "output": "after collision 1: k in 0..1, max 51.2 us, mean 25.6 us, repeat chance 1/2\nafter collision 2: k in 0..3, max 153.6 us, mean 76.8 us, repeat chance 1/4\nafter collision 3: k in 0..7, max 358.4 us, mean 179.2 us, repeat chance 1/8\nafter collision 10: k in 0..1023, max 52377.6 us, mean 26188.8 us, repeat chance 1/1024"
+     }
+    },
+    {
+     "title": "The real cost of a large broadcast domain",
+     "level": "tricky",
+     "problem": "A flat network has 1,000 hosts, each sending on average one broadcast every 2 seconds (ARP, discovery). How much bandwidth do broadcasts use per link, and how many broadcasts per second must every host process? What changes if the network is split into 10 VLANs?",
+     "solution": "Broadcasts per second in the domain: 1,000 / 2 = **500**. Every one reaches every host.\n\nBandwidth on each access link: 500 x 84 wire bytes (a minimum frame plus preamble and gap) x 8 = 336,000 b/s, about **0.34 Mb/s**: negligible on a 1 Gb/s link. So bandwidth is not the problem.\n\nProcessing: each host must receive and inspect **500 frames per second** that are almost never for it, waking sleeping laptops and phones and costing Wi-Fi airtime, where broadcasts go at a low basic rate.\n\nWith 10 VLANs of 100 hosts: 100 / 2 = **50** broadcasts per second per host, a tenfold drop. A broadcast storm (a loop) also stays inside one VLAN.",
+     "code": {
+      "lang": "python",
+      "src": "def broadcast_load(hosts, interval_s=2, wire_bytes=84):\n    per_second = hosts / interval_s\n    bits = per_second * wire_bytes * 8\n    return per_second, bits / 1e6\n\nfor hosts in [1000, 100]:\n    rate, mbps = broadcast_load(hosts)\n    print(f\"{hosts} hosts: {rate:.0f} broadcasts/s per host, {mbps:.3f} Mb/s per link\")\n",
+      "output": "1000 hosts: 500 broadcasts/s per host, 0.336 Mb/s per link\n100 hosts: 50 broadcasts/s per host, 0.034 Mb/s per link"
+     }
+    }
+   ],
+   "exam_angle": "The dominant question type is **counting**: a diagram with hubs, switches and routers, and you give the number of collision and broadcast domains. Rules: every switch or router port link is a collision domain, every hub with its hosts is one, every router interface (or VLAN) is a broadcast domain. Traps: counting a switch as splitting broadcast domains, counting the hub's hosts separately, and forgetting the links between switches and routers. Concept questions: what CSMA/CD does and why it is irrelevant on full-duplex links, which device to add to reduce collisions (switch) versus broadcasts (router or VLANs), and backoff arithmetic. Have ready: _switches split collision domains; routers and VLANs split broadcast domains; full duplex means no collisions_.",
+   "practice": [
+    {
+     "q": "Four hubs each have 5 PCs and are all connected to one switch. How many collision and broadcast domains are there?",
+     "hint": "Each hub and its PCs share one medium.",
+     "solution": "Each hub (with its 5 PCs and its switch uplink) is one collision domain: **4** collision domains. The switch floods broadcasts to all four, and there is no router: **1** broadcast domain. All 20 PCs hear every broadcast."
+    },
+    {
+     "q": "A router has 3 interfaces, each connected to a 24-port switch with 20 PCs attached. Count collision and broadcast domains.",
+     "hint": "Count links per switch, including the router uplink.",
+     "solution": "Per switch: 20 PC links + 1 router link = 21 collision domains; x 3 = **63**. Broadcast domains: one per router interface = **3**."
+    },
+    {
+     "q": "A network engineer replaces all hubs with switches but users still complain that \"the network gets busy\" when a printer-discovery service starts on 800 laptops. Why didn't the switches help, and what will?",
+     "hint": "Which domain did the switches split?",
+     "solution": "Switches split **collision** domains, so collisions are gone, but every switch still floods every **broadcast** to all ports. The discovery traffic is broadcast or multicast, so each laptop still receives the chatter of all 800. Splitting the **broadcast domain** helps: put groups of users in separate VLANs (separate subnets) routed by a layer 3 device, and use multicast filtering (IGMP snooping) or a discovery proxy for the printer service."
+    },
+    {
+     "q": "Why is CSMA/CD disabled on a full-duplex switched link? What happens if one end runs full duplex and the other half duplex?",
+     "hint": "Can two signals meet on a full-duplex link?",
+     "solution": "On a full-duplex point-to-point link each direction has its own path and there is only one sender per direction, so collisions cannot happen and listening before sending is pointless. With a mismatch, the half-duplex end treats the other end's legitimate simultaneous transmissions as **collisions**: it stops, jams and backs off, and reports **late collisions**; the full-duplex end sees damaged frames as **CRC errors** and runts. The link works but slowly, and gets worse under load."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between a collision domain and a broadcast domain?",
+     "a": "A collision domain is the set of devices whose transmissions can collide because they share a half-duplex medium, such as hosts on one hub. A broadcast domain is the set of devices that receive each other's layer 2 broadcasts, such as everything connected through switches without a router in between. Switches split collision domains (each port is its own) but forward broadcasts everywhere in the VLAN. Routers and VLAN boundaries split broadcast domains. On modern full-duplex switched networks collision domains are mostly of historical interest, while broadcast domain size still matters for design."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why do large flat layer 2 networks cause problems even with plenty of bandwidth?",
+     "a": "Because every broadcast and unknown-unicast flood reaches every host, and the cost is not bandwidth but **processing and risk**. Hosts wake up to inspect traffic not meant for them, Wi-Fi spends airtime on low-rate broadcasts, and switches' MAC tables grow with the number of hosts. Most importantly, failure domains grow: one loop, one broadcast storm, one ARP or spanning-tree problem takes down everything in the domain. That is why designs segment into VLANs or route at the access layer, keeping each layer 2 domain to a few hundred hosts."
+    },
+    {
+     "level": "intermediate",
+     "q": "Explain binary exponential backoff and why it adapts to load.",
+     "a": "After a collision, each station waits a random number of slot times chosen from 0 to 2^n - 1, where n is the number of collisions this frame has suffered (capped at 10, with up to 16 attempts). With few competitors, the small range gives short waits. With many competitors, repeated collisions double the range, spreading retries over a wider window so the chance of yet another collision falls. It needs no coordination: each station adapts independently. The cost is unfairness and long delays under heavy load, which is one reason switched full duplex replaced shared Ethernet."
+    }
+   ],
+   "remember": [
+    "Collisions need a shared half-duplex medium; full duplex has none.",
+    "Hub = one collision domain; each switch or router port = its own.",
+    "Switches forward broadcasts; routers and VLANs stop them.",
+    "CSMA/CD: listen, send, detect, jam, back off 0..2^n - 1 slots.",
+    "Keep broadcast domains small for processing and blast radius, not bandwidth."
+   ]
+  },
+  "ethernet-standards": {
+   "first_principles": "Ethernet started in 1980 at 10 Mb/s on thick coaxial cable. Every later generation faced the same constraint: offices already had cable in the walls, and equipment from different makers had to work together. So each new speed was defined by a numbered standard with a systematic name that states the **speed**, the **signalling** and the **medium**, and each kept the same frame format so software never had to change.\n\nSpeed rose a thousandfold on copper by sending more bits per symbol, using all four pairs in both directions at once, and cancelling echoes with signal processing; beyond about 100 metres, or above 10 Gb/s, fibre takes over. Two practical inventions made mixed networks usable: **full duplex**, which removed collisions once switches arrived, and **auto-negotiation**, which lets two ends agree on the best common speed and duplex. The cost is that mismatched settings and cable limits produce links that come up but perform badly.",
+   "intuition": "Read an Ethernet name like a **vehicle registration**: `1000BASE-T` is \"1,000 Mb/s, baseband, twisted pair\". The number is the speed class, BASE says one signal uses the medium, and the suffix tells the road: T for copper pairs, SX for short-reach multimode fibre, LX/LR for long-reach single-mode fibre. Duplex is the **road layout**: half duplex is a single-lane bridge where each side waits its turn; full duplex is a dual carriageway. Auto-negotiation is the two drivers flashing their lights to agree on the fastest speed both can handle before they set off.",
+   "steps": [
+    "**Decode the name.** Leading number: speed in Mb/s (`10`, `100`, `1000`) or with a G for gigabits (`10G`, `25G`, `100G`). `BASE`: baseband. Suffix: `T`/`TX` twisted-pair copper; `SX`/`SR` short-reach fibre (multimode, shorter wavelength); `LX`/`LR` long-reach fibre (usually single-mode); `ER` extended reach.",
+    "**The common copper family.** 10BASE-T (10 Mb/s), 100BASE-TX (Fast Ethernet, 2 pairs), 1000BASE-T (Gigabit, all 4 pairs, Cat5e or better), 2.5G/5GBASE-T (multi-gigabit over existing Cat5e/Cat6, popular for Wi-Fi access points), 10GBASE-T (Cat6a for 100 m). All copper twisted-pair Ethernet is limited to **100 m** per segment.",
+    "**Fibre for distance and speed.** Multimode fibre (wider core, cheaper optics) covers hundreds of metres: 1000BASE-SX about 550 m, 10GBASE-SR 300-400 m depending on fibre grade. Single-mode fibre (narrow core, laser optics) reaches kilometres: 10GBASE-LR 10 km. Data centres use 25, 40, 100 and 400 Gb/s on fibre or short copper cables.",
+    "**Bits per second on the wire.** Speeds count bits, so divide by 8 for bytes: 1 Gb/s is at most 125 MB/s. Real transfers are lower because each frame carries headers: with 1,500-byte packets and TCP/IP overhead, about 94% of the line rate reaches the application.",
+    "**Half versus full duplex.** Half duplex: one direction at a time, CSMA/CD required, used with hubs. Full duplex: both directions at once, no collisions, double the total capacity, standard on every switched link. Gigabit copper does full duplex by sending both directions on all four pairs simultaneously and cancelling its own echo.",
+    "**Auto-negotiation and its failure mode.** Two ends exchange capabilities when the link comes up and pick the best common speed and duplex. If one end is forced (for example 100 Mb/s full) and the other auto-negotiates, the auto end can detect the speed but not the duplex, and falls back to **half**. The result is a **duplex mismatch**: late collisions on one side, CRC errors on the other, and throughput that collapses under load. Leave both ends on auto, or force both identically."
+   ],
+   "examples": [
+    {
+     "title": "From line rate to transfer time",
+     "level": "basic",
+     "problem": "How long does a 4.7 GB file take over 100BASE-TX at the raw line rate, and how long at a realistic 94% efficiency? Compare 1000BASE-T.",
+     "solution": "Convert bytes to bits: 4.7 GB = 4.7 x 10^9 x 8 = 3.76 x 10^10 bits.\n\n- 100 Mb/s raw: 3.76 x 10^10 / 10^8 = **376 s** (about 6.3 minutes).\n- At 94% efficiency (headers, gaps): 376 / 0.94 = **400 s** (about 6.7 minutes).\n- 1 Gb/s: ten times faster, about 37.6 s raw and **40 s** realistic, if the disks at both ends can keep up (125 MB/s is close to the limit of many hard disks).\n\nWhere 94% comes from: a full TCP segment carries 1,448 bytes of data (1,500 minus 20 IP, 20 TCP, 12 TCP options) in 1,538 wire bytes: 1,448 / 1,538 = 94.1%.",
+     "code": {
+      "lang": "python",
+      "src": "size_bits = 4.7e9 * 8\neff = 1448 / 1538\nfor name, rate in [(\"100BASE-TX\", 100e6), (\"1000BASE-T\", 1e9)]:\n    raw = size_bits / rate\n    print(f\"{name}: raw {raw:.1f} s, realistic {raw / eff:.1f} s\")\nprint(f\"efficiency {eff:.3f}\")\n",
+      "output": "100BASE-TX: raw 376.0 s, realistic 399.4 s\n1000BASE-T: raw 37.6 s, realistic 39.9 s\nefficiency 0.941"
+     }
+    },
+    {
+     "title": "Diagnose a duplex mismatch",
+     "level": "exam",
+     "problem": "A server port is hard-set to 100 Mb/s full duplex; the switch port is on auto-negotiation. Users report that small requests are fine but file copies crawl. What did each end settle on, what counters rise where, and what is the fix?",
+     "solution": "1. The server does not negotiate (forced). The switch port hears no negotiation, so it uses **parallel detection**: it can sense the 100 Mb/s signal, but cannot learn the duplex, and the standard says to assume **half duplex**.\n2. Result: server full, switch half. Small requests rarely overlap, so they work.\n3. During a large copy, the server sends while the switch also sends acknowledgements. The half-duplex switch sees this as collisions, often after the first 64 bytes: **late collisions** on the switch port. Frames it aborts arrive damaged at the server: **CRC/FCS errors and runts** on the server side.\n4. TCP retransmits and backs off, so throughput can fall to a few Mb/s.\n\nFix: set **both** ends to auto-negotiation (preferred), or force both to the same speed and duplex. Then verify that error counters stop rising."
+    },
+    {
+     "title": "How copper reaches a gigabit",
+     "level": "tricky",
+     "problem": "1000BASE-T runs on the same Cat5e cable as 100BASE-TX, and both send 125 million symbols per second per pair. How does one carry ten times the data? And what is the line rate of 10GBASE-R with 64b/66b encoding?",
+     "solution": "**100BASE-TX** uses 2 pairs, one per direction. Each sends 125 Mbaud, but **4B/5B** encoding spends 5 line bits for every 4 data bits (to guarantee enough transitions for clock recovery): 125 x 4/5 = **100 Mb/s** per direction.\n\n**1000BASE-T** uses all **4 pairs in both directions at once** (echo cancellation separates the directions). Each symbol is one of 5 voltage levels (PAM-5) carrying **2 data bits** (the fifth level supports error correction). Per direction: 4 pairs x 125 Msymbols/s x 2 bits = **1,000 Mb/s**.\n\n**10GBASE-R** (fibre) uses 64b/66b: 66 line bits per 64 data bits, so the line runs at 10 x 66/64 = **10.3125 Gbaud**. Encoding overhead falls from 25% (4B/5B) to 3.125%.",
+     "code": {
+      "lang": "python",
+      "src": "tx100 = 125e6 * 4 / 5\ngig = 4 * 125e6 * 2\nline_10g = 10e9 * 66 / 64\nprint(f\"100BASE-TX data rate: {tx100 / 1e6:.0f} Mb/s\")\nprint(f\"1000BASE-T data rate: {gig / 1e6:.0f} Mb/s\")\nprint(f\"10GBASE-R line rate: {line_10g / 1e9:.4f} Gbaud, overhead {(66 - 64) / 64:.3%}\")\n",
+      "output": "100BASE-TX data rate: 100 Mb/s\n1000BASE-T data rate: 1000 Mb/s\n10GBASE-R line rate: 10.3125 Gbaud, overhead 3.125%"
+     }
+    }
+   ],
+   "exam_angle": "Expect **name decoding** (\"what do 1000, BASE and T mean in 1000BASE-T?\"), **matching standards to media and reach** (100 m for copper twisted pair, single-mode fibre for kilometres, multimode for hundreds of metres), and **duplex** concepts: definitions, which needs CSMA/CD, and the symptoms of a mismatch (late collisions on the half side, CRC errors on the full side). Calculation questions convert Mb/s to MB/s (divide by 8) and compute transfer times. Traps: confusing bits and bytes, believing Cat5e cannot carry gigabit (it can), assuming fibre is always single-mode, and forcing only one end of a link. Have ready: _speed-BASE-medium; copper 100 m; both ends auto or both forced; 1 Gb/s = 125 MB/s at most_.",
+   "practice": [
+    {
+     "q": "Decode `10GBASE-SR` and `1000BASE-LX`.",
+     "hint": "Speed, signalling, medium and reach.",
+     "solution": "`10GBASE-SR`: 10 Gb/s, baseband, **short reach** over multimode fibre (a few hundred metres). `1000BASE-LX`: 1 Gb/s, baseband, **long wavelength** optics, typically over single-mode fibre for up to about 5 km (also usable on multimode for shorter runs)."
+    },
+    {
+     "q": "A building has two wiring closets 180 m apart. Can you link their switches with 1000BASE-T? What would you use?",
+     "hint": "What is the copper segment limit?",
+     "solution": "No: twisted-pair Ethernet is limited to **100 m** per segment, and 180 m would exceed it (the link might come up but suffer errors). Options: a fibre link, such as 1000BASE-SX or 10GBASE-SR on multimode fibre (hundreds of metres) or an LX/LR optic on single-mode; or an intermediate switch near the midpoint (two segments of about 90 m), if there is a powered, secure spot for it."
+    },
+    {
+     "q": "A user's speed test shows 11.6 MB/s and they say their \"gigabit\" connection is broken. What is likely going on?",
+     "hint": "Convert to Mb/s and compare to standard speeds.",
+     "solution": "11.6 MB/s x 8 = **92.8 Mb/s**, almost exactly what a **100 Mb/s** link delivers after overhead (about 94%). The link has probably negotiated at 100 Mb/s instead of 1,000: typical causes are a damaged cable or a cable with only two working pairs (gigabit needs all four), an old patch cable, or a port forced to 100. Check the negotiated speed on both ends and replace the cable."
+    },
+    {
+     "q": "Compute the total capacity of a 48-port 1 Gb/s switch (all full duplex) and say whether a 64 Gb/s switching capacity is enough for non-blocking operation.",
+     "hint": "Full duplex counts both directions.",
+     "solution": "Each port can carry 1 Gb/s in and 1 Gb/s out. 48 ports x 1 Gb/s x 2 directions = **96 Gb/s** (often quoted as the switching capacity). A 64 Gb/s fabric cannot forward all ports at full rate at once, so it would **block** under full load (it is oversubscribed by 96 / 64 = 1.5 : 1). Whether that matters depends on traffic patterns."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What does 1000BASE-T mean, and what cable does it need?",
+     "a": "It is Gigabit Ethernet over twisted-pair copper: 1000 means 1,000 Mb/s, BASE means baseband signalling, T means twisted pair. It needs Category 5e or better cable with **all four pairs** connected, up to 100 m per segment, because it transmits on all four pairs in both directions simultaneously using echo cancellation. A cable with a broken pair will typically fall back to 100 Mb/s, which is a common cause of \"slow gigabit\" complaints. For 10 Gb/s over copper the cable must be Category 6a for the full 100 m."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is a duplex mismatch, how do you recognise it, and how do you prevent it?",
+     "a": "It is a link where one end runs full duplex and the other half duplex, typically because one side was forced to full and the other left on auto-negotiation, which then falls back to half. The link comes up and light traffic works, but under load the half-duplex side reports **late collisions** and the full-duplex side reports **CRC errors and runts**; throughput collapses and TCP retransmits. Prevent it by leaving both ends on auto-negotiation (the modern default; gigabit and faster copper requires auto-negotiation anyway) or by forcing both ends identically, and by monitoring interface error counters."
+    },
+    {
+     "level": "senior",
+     "q": "When would you choose fibre over copper for a new link, even within 100 m?",
+     "a": "Distance is only one factor. Fibre is immune to electrical interference and does not carry ground potential between buildings, so it is preferred between buildings and near heavy machinery. It supports much higher speeds (25 to 400 Gb/s) with lower power per port than 10GBASE-T, which matters in dense racks. It is thinner and lighter for large bundles, and harder to tap without detection. Copper wins on cost of optics, field termination simplicity and delivering power (PoE) to phones, cameras and access points. Inside racks, short direct-attach copper cables are common for cost."
+    }
+   ],
+   "remember": [
+    "Name = speed + BASE + medium: T copper, SX/SR multimode, LX/LR long reach.",
+    "Twisted-pair Ethernet is limited to 100 m per segment.",
+    "Divide Mb/s by 8 for MB/s; expect about 94% after headers.",
+    "Full duplex: both ways at once, no collisions; half duplex needs CSMA/CD.",
+    "Auto on both ends or forced on both ends: a one-sided setting causes a duplex mismatch."
+   ]
+  },
+  "arp": {
+   "first_principles": "IP addresses identify hosts across networks, but on the local link a frame must carry the **MAC address** of the next device. In the early 1980s, some networks tried to derive hardware addresses from protocol addresses or kept manually maintained tables of IP-to-hardware mappings in every host: fragile, laborious and wrong as soon as a card was replaced.\n\n**ARP** (Address Resolution Protocol, 1982) solved this dynamically and with no configuration. A host that needs a MAC asks everyone on the link, by broadcast, \"who has this IP?\", and the owner answers. The answer is cached for a while so the question is not repeated for every packet. The design is simple and fast, and it reveals the costs of trust: anyone can answer, nothing is authenticated, replies can arrive unasked, and every question is a broadcast that every host must hear. IPv6 replaced it with **Neighbor Discovery**, which uses multicast instead.",
+   "intuition": "Picture a host with a **notebook** of \"IP → MAC\" entries. To post a letter to a local IP, it looks in the notebook; if the entry is there, it writes the MAC on the envelope and sends it. If not, it stands up and **calls out to the whole room**, \"Who has 192.168.1.20? Tell 192.168.1.10 at aa:aa...\". Everyone hears; only the owner replies, quietly and directly. The caller writes the answer in the notebook in pencil, so it fades after a while. For a letter to a distant town, the host never calls out for the far address: it asks for the **gateway's** MAC, because the gateway is the next hand the letter goes to.",
+   "steps": [
+    "**Decide local or remote first.** The sender ANDs the destination IP with its own subnet mask and compares with its own network. Same network: the next hop is the destination itself. Different network: the next hop is the **default gateway**. ARP then resolves the next hop's IP, never a remote host's.",
+    "**Check the ARP cache.** Each host keeps a table of recent IP-to-MAC mappings with timers (seconds to minutes depending on the system). A hit means the frame can be built at once. Packets wait in a small queue while a resolution is in progress.",
+    "**Broadcast an ARP request.** The frame has destination `ff:ff:ff:ff:ff:ff` and EtherType `0x0806`. The 28-byte ARP message holds: hardware and protocol types, address lengths (6 and 4), operation 1 (request), the sender's MAC and IP, the target IP, and a blank target MAC. Every host in the broadcast domain receives it.",
+    "**Only the owner replies, by unicast.** The host whose IP matches sends operation 2 (reply) directly to the requester with its MAC. It also usually caches the requester's mapping from the request, anticipating a conversation. Other hosts discard the request (some update an existing entry for the sender).",
+    "**ARP stays inside the broadcast domain.** Routers do not forward ARP. Each router resolves the next hop on each of its own links, so one packet crossing three routers triggers ARP (if not cached) on every link. **Proxy ARP**, where a router answers for hosts behind it, exists but hides misconfigurations.",
+    "**Unsolicited ARP and its consequences.** A **gratuitous ARP** is a host announcing its own mapping (after boot, after a failover, to detect duplicate IPs). Hosts accept and update caches, which makes failover fast, but it also means anyone can announce a false mapping: **ARP spoofing**. RARP, the old reverse question \"what is my IP?\", was replaced by BOOTP and DHCP."
+   ],
+   "examples": [
+    {
+     "title": "Whose MAC does the host ARP for?",
+     "level": "basic",
+     "problem": "Host H is 192.168.1.10/24 with gateway 192.168.1.1. For destinations 192.168.1.20, 192.168.1.255, 192.168.2.7 and 203.0.113.5, decide whether H ARPs, and for which IP.",
+     "solution": "H's network: 192.168.1.10 AND 255.255.255.0 = 192.168.1.0.\n\n| Destination | Network | Same? | ARP for |\n|---|---|---|---|\n| 192.168.1.20 | 192.168.1.0 | yes | 192.168.1.20 |\n| 192.168.1.255 | broadcast of H's subnet | n/a | no ARP: sent to `ff:ff:ff:ff:ff:ff` |\n| 192.168.2.7 | 192.168.2.0 | no | gateway 192.168.1.1 |\n| 203.0.113.5 | 203.0.113.0 | no | gateway 192.168.1.1 |\n\nNote 192.168.2.7 looks \"close\" but is a different /24 network, so it goes through the gateway.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\n\nme = ipaddress.ip_interface(\"192.168.1.10/24\")\ngateway = ipaddress.ip_address(\"192.168.1.1\")\nfor d in [\"192.168.1.20\", \"192.168.1.255\", \"192.168.2.7\", \"203.0.113.5\"]:\n    dst = ipaddress.ip_address(d)\n    if dst == me.network.broadcast_address:\n        print(d, \"-> subnet broadcast, no ARP\")\n    elif dst in me.network:\n        print(d, \"-> local, ARP for\", dst)\n    else:\n        print(d, \"-> remote, ARP for gateway\", gateway)\n",
+      "output": "192.168.1.20 -> local, ARP for 192.168.1.20\n192.168.1.255 -> subnet broadcast, no ARP\n192.168.2.7 -> remote, ARP for gateway 192.168.1.1\n203.0.113.5 -> remote, ARP for gateway 192.168.1.1"
+     }
+    },
+    {
+     "title": "Build an ARP request byte by byte",
+     "level": "exam",
+     "problem": "Construct the ARP request from 192.168.1.10 (MAC `aa:aa:aa:aa:aa:0a`) asking for 192.168.1.20. Give the ARP message length and the Ethernet frame size.",
+     "solution": "Fields (network byte order):\n\n| Field | Bytes | Value |\n|---|---|---|\n| hardware type | 2 | 1 (Ethernet) |\n| protocol type | 2 | `0x0800` (IPv4) |\n| hardware length | 1 | 6 |\n| protocol length | 1 | 4 |\n| operation | 2 | 1 (request) |\n| sender MAC | 6 | `aa:aa:aa:aa:aa:0a` |\n| sender IP | 4 | 192.168.1.10 |\n| target MAC | 6 | zeros (unknown) |\n| target IP | 4 | 192.168.1.20 |\n\nTotal 2 + 2 + 1 + 1 + 2 + 6 + 4 + 6 + 4 = **28 bytes**. The Ethernet payload minimum is 46, so 18 bytes of padding are added; frame = 14 + 46 + 4 = **64 bytes**, sent to `ff:ff:ff:ff:ff:ff` with EtherType `0x0806`.",
+     "code": {
+      "lang": "python",
+      "src": "import socket, struct\n\nsender_mac = bytes.fromhex(\"aaaaaaaaaa0a\")\narp = struct.pack(\"!HHBBH6s4s6s4s\", 1, 0x0800, 6, 4, 1,\n                  sender_mac, socket.inet_aton(\"192.168.1.10\"),\n                  bytes(6), socket.inet_aton(\"192.168.1.20\"))\nprint(\"ARP message:\", len(arp), \"bytes\")\nprint(arp.hex(\" \"))\neth = bytes.fromhex(\"ffffffffffff\") + sender_mac + struct.pack(\"!H\", 0x0806)\npadded = arp.ljust(46, b\"\\x00\")\nprint(\"frame with FCS:\", len(eth) + len(padded) + 4, \"bytes\")\n",
+      "output": "ARP message: 28 bytes\n00 01 08 00 06 04 00 01 aa aa aa aa aa 0a c0 a8 01 0a 00 00 00 00 00 00 c0 a8 01 14\nframe with FCS: 64 bytes"
+     }
+    },
+    {
+     "title": "A wrong subnet mask and silent failure",
+     "level": "tricky",
+     "problem": "Host H is misconfigured as 192.168.1.10/16 (it should be /24), gateway 192.168.1.1. It tries to reach 192.168.5.7, a server on another /24 behind the router. What does H do, and why does it fail? Which reach would still work?",
+     "solution": "With /16, H computes its network as 192.168.0.0/16, which **contains** 192.168.5.7. So H believes the server is local and broadcasts \"who has 192.168.5.7?\" on its own link. The server is behind the router, in a different broadcast domain, so it never hears the request; the router does not forward ARP. No reply comes, and after a few tries H reports \"host unreachable\".\n\nHosts on 192.168.1.0/24 still work (they really are local), and destinations outside 192.168.0.0/16, such as 10.0.0.5, also work because H sends them to the gateway. Only other 192.168.x.y subnets fail: a confusing, partial outage. (If the router runs **proxy ARP**, it might answer for 192.168.5.7 and mask the mistake.)",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\n\ndef next_hop(iface, gateway, dst):\n    me = ipaddress.ip_interface(iface)\n    d = ipaddress.ip_address(dst)\n    return f\"ARP for {d} (thinks local)\" if d in me.network else f\"ARP for gateway {gateway}\"\n\nfor dst in [\"192.168.1.20\", \"192.168.5.7\", \"10.0.0.5\"]:\n    print(\"/16:\", dst, \"->\", next_hop(\"192.168.1.10/16\", \"192.168.1.1\", dst))\nprint(\"/24:\", \"192.168.5.7\", \"->\", next_hop(\"192.168.1.10/24\", \"192.168.1.1\", \"192.168.5.7\"))\n",
+      "output": "/16: 192.168.1.20 -> ARP for 192.168.1.20 (thinks local)\n/16: 192.168.5.7 -> ARP for 192.168.5.7 (thinks local)\n/16: 10.0.0.5 -> ARP for gateway 192.168.1.1\n/24: 192.168.5.7 -> ARP for gateway 192.168.1.1"
+     }
+    }
+   ],
+   "exam_angle": "Questions test the **sequence and scope** of ARP: request is broadcast, reply is unicast, results are cached; ARP works only within a broadcast domain; to reach a remote host, a host ARPs for its **default gateway**. Expect \"what does ARP map?\" (IPv4 address to MAC; RARP did the reverse), \"which EtherType carries ARP?\" (`0x0806`), and multi-hop scenarios (\"how many ARP exchanges for a packet across two routers with empty caches?\": one per link, so three). Traps: saying ARP crosses routers, saying the reply is a broadcast, resolving the remote server's MAC instead of the gateway's, and confusing ARP with DNS (names to IPs). Have ready: _same subnet: ARP the destination; otherwise ARP the gateway; ARP is unauthenticated_.",
+   "practice": [
+    {
+     "q": "Host A (10.0.0.5/24, gateway 10.0.0.1) sends a packet to 10.0.1.9 for the first time; all caches are empty. List the ARP exchanges on A's link and say which MAC appears as the destination of A's data frame.",
+     "hint": "Is 10.0.1.9 in 10.0.0.0/24?",
+     "solution": "10.0.1.9 is not in 10.0.0.0/24, so the next hop is the gateway. On A's link: A broadcasts \"who has **10.0.0.1**?\"; the router replies with its MAC. A then sends the data frame with destination MAC = the **router's** MAC, destination IP = 10.0.1.9. The router will do its own ARP for 10.0.1.9 on the other link."
+    },
+    {
+     "q": "A packet travels from host A through routers R1 and R2 to host B. All ARP caches are empty. How many ARP request/reply pairs happen, and on which links?",
+     "hint": "Each link with an unknown next hop needs one resolution.",
+     "solution": "Three links: A-R1, R1-R2, R2-B. **Three** pairs: A resolves R1, R1 resolves R2, R2 resolves B. The reply packet from B can then reuse cached entries (B probably cached R2's mapping from R2's request), so it may need none."
+    },
+    {
+     "q": "Why does an ARP request get sent to `ff:ff:ff:ff:ff:ff` while the ARP reply is unicast?",
+     "hint": "What does each side know?",
+     "solution": "The requester knows the target's IP but **not** its MAC, which is the thing being asked for, so it can only address the frame to everyone. The replier learns the requester's MAC from the sender fields of the request, so it can address the reply directly, avoiding disturbing every other host."
+    },
+    {
+     "q": "After a firewall pair fails over, the new active unit takes over the shared IP 10.0.0.1 with a different MAC. Users lose connectivity for several minutes, then it recovers. Explain and suggest a fix.",
+     "hint": "What do the hosts' ARP caches still contain?",
+     "solution": "Hosts and switches still hold the **old MAC** for 10.0.0.1 in their ARP caches, so they keep sending frames to the failed unit until their entries expire, which can take minutes. Fixes: the new active unit sends a **gratuitous ARP** announcing 10.0.0.1 at its MAC, which updates caches immediately (the switch also learns the MAC's port from it); or the pair uses a shared **virtual MAC** that moves with the IP, so caches never change."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Explain how ARP works when a host sends to another host on the same subnet.",
+     "a": "The host first checks its ARP cache for the destination IP. If there is no entry, it broadcasts an ARP request (EtherType `0x0806`, destination `ff:ff:ff:ff:ff:ff`) asking \"who has this IP?\", including its own IP and MAC. Every host on the subnet receives it, but only the owner of that IP sends an ARP reply, unicast, containing its MAC. The requester caches the mapping for a limited time and sends the queued packet in a frame addressed to that MAC. For a destination on another subnet, the host resolves its default gateway's MAC instead."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is a gratuitous ARP and why is it used?",
+     "a": "A gratuitous ARP is an ARP message a host sends about **its own** IP without being asked, typically a request or reply where sender and target IP are the same, broadcast to the subnet. Uses: detecting duplicate IP addresses at start-up (if someone answers, the address is taken); updating other hosts' caches and switches' MAC tables quickly after a change, such as failover of a shared gateway address or a virtual machine migrating to another host. The downside is that hosts accept such unsolicited updates, which is exactly what ARP spoofing exploits."
+    },
+    {
+     "level": "senior",
+     "q": "IPv6 has no ARP. What replaces it, and what problems does that design address?",
+     "a": "Neighbor Discovery Protocol, part of ICMPv6. A host sends a Neighbor Solicitation to the **solicited-node multicast** address derived from the target IP's last 24 bits, so only hosts sharing those bits process it, instead of every host processing a broadcast. The target answers with a Neighbor Advertisement. ND also handles router discovery, address autoconfiguration, duplicate address detection and redirects, and tracks neighbour reachability. It is still unauthenticated by default, so spoofing remains possible; defences include RA Guard, ND inspection on switches, and the rarely deployed SEND."
+    }
+   ],
+   "remember": [
+    "ARP maps an IPv4 address to a MAC on the local link.",
+    "Local destination: ARP for it; remote destination: ARP for the gateway.",
+    "Request is broadcast (EtherType 0x0806), reply is unicast, results are cached.",
+    "ARP never crosses a router; each link resolves its own next hop.",
+    "ARP is unauthenticated: gratuitous ARP enables fast failover and spoofing alike."
+   ]
+  },
+  "vlan-basics": {
+   "first_principles": "In a flat switched network every port is in one broadcast domain. As organisations grew, that caused three problems: broadcasts reached thousands of hosts, any machine could reach any other at layer 2 (students next to finance servers), and moving a person to a different network meant physically re-cabling them to another switch. The obvious fix, separate switches per group, wastes ports and money and still needs re-cabling for every move.\n\n**VLANs** (virtual LANs, standardised as IEEE 802.1Q in 1998) let one switch act as several independent switches. Each port is assigned to a VLAN, and the switch keeps traffic, MAC tables and broadcasts separate per VLAN. Moving someone is a configuration change. The cost: traffic between VLANs must now go through a router or layer 3 switch, configuration errors can silently put a port in the wrong VLAN, and VLAN separation is a network boundary, not a complete security control.",
+   "intuition": "Imagine a switch whose ports are painted different colours. A frame entering a **blue** port can only ever leave by other blue ports; red ports are invisible to it, exactly as if blue and red were two separate switches sharing one metal box. Each colour has its own address book (MAC table) and its own public address system (broadcast domain). To get from blue to red, a frame must leave through a door to a router, which repaints it: it is routed between two IP subnets, one per colour. The colour is a label in the configuration, not a property of the cable or the host.",
+   "steps": [
+    "**A VLAN is a broadcast domain defined in configuration.** Ports in VLAN 10 form one layer 2 network; ports in VLAN 20 another. Broadcasts, unknown-unicast floods and multicast stay inside the VLAN where they arrived. Hosts do not need to know VLANs exist.",
+    "**Access ports belong to one VLAN.** The most common setup is port-based: each port connecting an end device is an **access port** assigned to one VLAN. Frames enter untagged, the switch associates them with the port's VLAN internally, and they leave untagged on other access ports of the same VLAN.",
+    "**Separate tables per VLAN.** The switch learns and looks up MAC addresses per VLAN, so the same MAC could even appear in two VLANs without confusion. When a frame's destination is unknown, it is flooded only to ports of that VLAN (including trunks carrying it).",
+    "**One VLAN, one IP subnet.** By design, each VLAN carries one subnet: VLAN 10 might be 10.0.10.0/24 and VLAN 20 10.0.20.0/24. Hosts in different VLANs are therefore in different subnets, and send inter-VLAN traffic to their default gateway. Putting two subnets on one VLAN, or one subnet across two VLANs, confuses ARP and breaks things.",
+    "**VLAN IDs are 12 bits.** IDs run 0-4095; 0 and 4095 are reserved, leaving **1-4094**. VLAN 1 is the default on most switches, so every unconfigured port lands in it; good practice moves users off VLAN 1 and puts unused ports in a dead VLAN.",
+    "**Crossing VLANs needs layer 3.** A router interface per VLAN, a router with a trunk (router-on-a-stick), or a layer 3 switch with a virtual interface per VLAN, forwards between subnets. That forwarding point is also where access-control lists or a firewall can filter traffic, which is a big part of why VLANs aid security."
+   ],
+   "examples": [
+    {
+     "title": "Who hears a broadcast?",
+     "level": "basic",
+     "problem": "An 8-port switch has ports 1-3 in VLAN 10 (staff), ports 4-6 in VLAN 20 (students), port 7 in VLAN 30 (printers) and port 8 unused in VLAN 999. Which ports does a broadcast from port 2 reach? From port 5? A unicast from port 1 to a host whose MAC was learned on port 4?",
+     "solution": "Rule: a frame can only leave through ports in the VLAN it entered.\n\n- Broadcast from port 2 (VLAN 10): ports **1 and 3**.\n- Broadcast from port 5 (VLAN 20): ports **4 and 6**.\n- Unicast from port 1 to a MAC learned on port 4: that MAC is in VLAN 20's table, not VLAN 10's. In VLAN 10 it is **unknown**, so the frame is flooded to ports 2 and 3 only and never reaches port 4. In practice the sender would not even try: port 4's host is in another subnet, so the sender sends to its gateway.\n\nPort 8 receives nothing: parking unused ports in an unused VLAN means a device plugged in there reaches nobody.",
+     "code": {
+      "lang": "python",
+      "src": "port_vlan = {1: 10, 2: 10, 3: 10, 4: 20, 5: 20, 6: 20, 7: 30, 8: 999}\ntables = {10: {}, 20: {\"dd:04\": 4}, 30: {}, 999: {}}\n\ndef send(in_port, dst):\n    v = port_vlan[in_port]\n    if dst != \"bcast\" and dst in tables[v]:\n        return [tables[v][dst]]\n    return [p for p, pv in port_vlan.items() if pv == v and p != in_port]\n\nprint(\"bcast from 2:\", send(2, \"bcast\"))\nprint(\"bcast from 5:\", send(5, \"bcast\"))\nprint(\"port 1 to dd:04:\", send(1, \"dd:04\"))\n",
+      "output": "bcast from 2: [1, 3]\nbcast from 5: [4, 6]\nport 1 to dd:04: [2, 3]"
+     }
+    },
+    {
+     "title": "Plan VLANs and subnets",
+     "level": "exam",
+     "problem": "A school needs separate networks for staff (120 devices), students (900), servers (30), printers (25) and guests (200). Assign VLAN IDs and an IPv4 subnet to each from 10.20.0.0/16, give the number of usable addresses, and state how many VLAN IDs exist in total.",
+     "solution": "Choose the smallest prefix whose usable hosts (2^(32 - prefix) - 2) cover the need, with some growth room:\n\n| VLAN | Group | Need | Subnet | Usable |\n|---|---|---|---|---|\n| 10 | staff | 120 | 10.20.10.0/24 | 254 |\n| 20 | students | 900 | 10.20.16.0/22 | 1,022 |\n| 30 | servers | 30 | 10.20.30.0/26 | 62 |\n| 40 | printers | 25 | 10.20.40.0/26 | 62 |\n| 50 | guests | 200 | 10.20.50.0/24 | 254 |\n\nThe /22 for students must start on a multiple of 4 in the third octet (16 is). Separate subnets mean all inter-group traffic crosses the layer 3 gateway, where rules can block, for example, guests from servers. VLAN IDs are 12 bits: 4,096 values, of which **4,094** (1-4094) are usable.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\n\nplan = [(10, \"staff\", 120, \"10.20.10.0/24\"), (20, \"students\", 900, \"10.20.16.0/22\"),\n        (30, \"servers\", 30, \"10.20.30.0/26\"), (40, \"printers\", 25, \"10.20.40.0/26\"),\n        (50, \"guests\", 200, \"10.20.50.0/24\")]\nfor vid, name, need, net in plan:\n    n = ipaddress.ip_network(net)\n    usable = n.num_addresses - 2\n    print(f\"VLAN {vid} {name:9} need {need:4} {net:15} usable {usable:5} ok={usable >= need}\")\nprint(\"usable VLAN IDs:\", 2 ** 12 - 2)\n",
+      "output": "VLAN 10 staff     need  120 10.20.10.0/24   usable   254 ok=True\nVLAN 20 students  need  900 10.20.16.0/22   usable  1022 ok=True\nVLAN 30 servers   need   30 10.20.30.0/26   usable    62 ok=True\nVLAN 40 printers  need   25 10.20.40.0/26   usable    62 ok=True\nVLAN 50 guests    need  200 10.20.50.0/24   usable   254 ok=True\nusable VLAN IDs: 4094"
+     }
+    },
+    {
+     "title": "Same subnet, different VLANs",
+     "level": "tricky",
+     "problem": "By mistake, host A (10.0.0.5/24) is on a port in VLAN 10 and host B (10.0.0.6/24) on a port in VLAN 20 of the same switch. Both have gateway 10.0.0.1. Can A ping B? Trace what happens.",
+     "solution": "1. A compares 10.0.0.6 with its own network 10.0.0.0/24: same subnet, so A considers B **local** and does not involve the gateway.\n2. A broadcasts an ARP request for 10.0.0.6. The switch floods it only to VLAN 10 ports.\n3. B is in VLAN 20 and never hears it. No reply arrives; the ping fails with \"destination host unreachable\".\n\nThe gateway cannot help either: A never sends to it, because A believes B is local. This is why the rule is **one VLAN, one subnet**: the IP plan and the VLAN plan must agree. Fix: move B's port to VLAN 10, or give B an address in VLAN 20's own subnet.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress\n\nport_vlan = {\"A\": 10, \"B\": 20}\na = ipaddress.ip_interface(\"10.0.0.5/24\")\nb_ip = ipaddress.ip_address(\"10.0.0.6\")\nlocal = b_ip in a.network\nprint(\"A thinks B is local:\", local)\nif local:\n    heard = port_vlan[\"A\"] == port_vlan[\"B\"]\n    print(\"B hears A's ARP broadcast:\", heard)\n    print(\"ping result:\", \"reply\" if heard else \"unreachable (no ARP reply)\")\n",
+      "output": "A thinks B is local: True\nB hears A's ARP broadcast: False\nping result: unreachable (no ARP reply)"
+     }
+    }
+   ],
+   "exam_angle": "Questions test the **definition and effect**: a VLAN is a logical broadcast domain on shared switches; hosts in different VLANs need a router or layer 3 switch to communicate; each VLAN is normally one IP subnet. Expect scenario questions (\"a broadcast from a VLAN 10 port reaches which ports?\"), benefit lists (broadcast containment, segmentation for security, flexibility without re-cabling), and numeric facts: VLAN IDs are 12 bits, usable 1-4094, VLAN 1 is the default. Traps: claiming VLANs need separate switches, that switches route between VLANs by themselves (only layer 3 switches do), that VLANs alone are a full security solution, and mixing one subnet across two VLANs. Have ready: _one VLAN = one broadcast domain = one subnet; crossing needs layer 3_.",
+   "practice": [
+    {
+     "q": "A 24-port switch has 3 VLANs configured with ports assigned to each, and no router. How many broadcast domains are there, and can a host in VLAN 2 reach a host in VLAN 3?",
+     "hint": "Each VLAN is a broadcast domain.",
+     "solution": "**3** broadcast domains, one per VLAN. A host in VLAN 2 **cannot** reach VLAN 3: no device forwards between them. Adding a router (or enabling routing on a layer 3 switch) with an interface or virtual interface in each VLAN would allow it."
+    },
+    {
+     "q": "List three benefits of VLANs and one limitation.",
+     "hint": "Think broadcast, security, management.",
+     "solution": "Benefits: (1) smaller broadcast domains, less broadcast load and smaller failure scope; (2) segmentation: groups are separated at layer 2 and inter-VLAN traffic passes a point where it can be filtered; (3) flexibility: moving a user to another network is a configuration change, not re-cabling, and one switch serves many groups. Limitation: VLANs alone are not a security boundary against misconfiguration or attacks such as VLAN hopping; inter-VLAN traffic needs layer 3 (and filtering) to be controlled."
+    },
+    {
+     "q": "A new employee plugs into a spare port and gets an address in the wrong department's subnet. What most likely happened, and what is the best practice?",
+     "hint": "Which VLAN does an unconfigured port belong to?",
+     "solution": "The spare port was left in a working VLAN, possibly the default **VLAN 1** or another department's VLAN, so the device joined that broadcast domain and received an address from its DHCP scope. Best practice: put unused ports in an unused \"parking\" VLAN and shut them down, assign VLANs deliberately when a port is commissioned, avoid using VLAN 1 for users, or use 802.1X to assign the VLAN based on who authenticates."
+    },
+    {
+     "q": "Why must a switch keep MAC address tables separately per VLAN? Give a case where the same MAC appears in two VLANs.",
+     "hint": "Think of a device with interfaces in two VLANs.",
+     "solution": "Forwarding decisions must stay inside the VLAN where the frame entered; a single shared table could send a VLAN 10 frame out of a VLAN 20 port, breaking isolation. Separate tables keep lookups VLAN-scoped. The same MAC appears in two VLANs when a router or firewall uses one MAC on several VLAN subinterfaces of a trunk (common for router-on-a-stick), or a server with one NIC serves several VLANs."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is a VLAN and why would you use one?",
+     "a": "A VLAN is a logical layer 2 network created by configuration on switches: ports assigned to the same VLAN form one broadcast domain, separate from other VLANs on the same hardware. Reasons: contain broadcasts and failures to smaller groups, separate departments or device types (staff, guests, cameras) so traffic between them must pass a router where it can be filtered, and move users between networks without re-cabling. Each VLAN is normally one IP subnet. Hosts in different VLANs need a router or layer 3 switch to communicate."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why is the guideline \"one VLAN, one subnet\" important?",
+     "a": "Hosts decide whether a destination is local from their IP and mask, and then use ARP, a layer 2 broadcast, to reach local destinations. If one subnet spans two VLANs, a host will ARP for a \"local\" peer that is in the other VLAN and never hears it, so traffic fails without ever reaching the gateway. If two subnets share one VLAN, broadcasts and DHCP from both mix, and isolation between them is an illusion. Keeping the layer 2 and layer 3 boundaries aligned makes forwarding predictable and puts every inter-group flow through the router, where policy is enforced."
+    },
+    {
+     "level": "senior",
+     "q": "Are VLANs a security control? How would you use them in a segmentation design?",
+     "a": "They are a segmentation tool, not a complete control. They separate broadcast domains and force inter-VLAN traffic through a layer 3 point, which is where real enforcement happens: access lists or a firewall with explicit allow rules. Their isolation depends on correct configuration: attacks like VLAN hopping via switch spoofing or double tagging, and simple mis-assignment of ports, can break it. A design would place users, servers, management, guests and devices like cameras in separate VLANs, route through a firewall, disable unused ports, avoid VLAN 1, restrict trunks to needed VLANs, and use 802.1X for dynamic assignment."
+    }
+   ],
+   "remember": [
+    "A VLAN is a broadcast domain defined by configuration on shared switches.",
+    "Access ports belong to one VLAN; frames leave only by ports of the same VLAN.",
+    "One VLAN = one IP subnet; crossing VLANs needs a router or layer 3 switch.",
+    "VLAN IDs are 12 bits: 1-4094 usable; VLAN 1 is the default.",
+    "VLANs segment; firewalls and ACLs at the layer 3 boundary enforce."
+   ]
+  },
+  "trunking-inter-vlan": {
+   "first_principles": "Once VLANs existed, a practical problem appeared at once: a department spread over three floors has hosts on three switches, and other departments share those same switches. One cable per VLAN between every pair of switches would multiply cabling. IEEE **802.1Q** (1998) standardised the fix: insert a small **tag** carrying the VLAN ID into the frame on links that carry several VLANs. Such a link is a **trunk**.\n\nThe second problem was by design: VLANs are separate broadcast domains and separate subnets, so hosts in different VLANs cannot talk without **routing**. That routing can be a router reached over a trunk, or a switch that routes internally. The cost of trunks is a few bytes per frame and configuration that must match on both ends; the cost of inter-VLAN routing is a forwarding point that can become a bottleneck, and also an opportunity to enforce policy.",
+   "intuition": "Picture a trunk as a **motorway between two cities** whose local roads are colour-coded by VLAN. Cars driving on local roads have no labels; the road colour says where they belong. When a car joins the motorway, the on-ramp sticks a **coloured badge** on it (the 802.1Q tag), so many colours can share lanes. At the far off-ramp the badge is read, the car is sent onto roads of the matching colour, and the badge is peeled off. One colour, the **native VLAN**, is allowed onto the motorway without a badge. To change colour, a car must visit a **depot** (router or layer 3 switch) that gives it a new badge.",
+   "steps": [
+    "**Access versus trunk ports.** An access port carries one VLAN and its frames are untagged; hosts connect here. A trunk port carries many VLANs between switches, or to routers, servers and hypervisors, and marks each frame with its VLAN. Each trunk has an **allowed VLAN list**; a VLAN missing from the list does not cross.",
+    "**The 802.1Q tag is 4 bytes, inserted after the source MAC.** The first 2 bytes are the **TPID** `0x8100`, sitting where the EtherType would be, so receivers know a tag follows. The next 2 bytes are the **TCI**: 3-bit priority (PCP, used for quality of service), 1-bit DEI (drop eligible), and the 12-bit **VLAN ID**. The original EtherType follows the tag. The maximum frame grows from 1,518 to 1,522 bytes.",
+    "**Tag on the way in, strip on the way out.** A frame from an access port in VLAN 10 is tagged with VID 10 when it leaves by a trunk. The next switch reads the tag, forwards within VLAN 10, and removes the tag when the frame leaves by an access port. Because the frame changes, the switch recomputes the FCS.",
+    "**The native VLAN travels untagged.** On each trunk one VLAN (by default often VLAN 1) is sent without a tag, and untagged frames arriving on the trunk are put into it. Both ends must agree, or traffic leaks between VLANs. Good practice: set the native VLAN to an unused VLAN, or tag it too, and never put users in it.",
+    "**Router on a stick.** One router interface connects to a trunk and is split into **sub-interfaces**, one per VLAN, each with the VLAN's gateway IP and the matching tag. A packet from VLAN 10 to VLAN 20 goes up the trunk tagged 10, is routed, and comes back down the same cable tagged 20. Simple and cheap, but every routed packet crosses that one link twice.",
+    "**Layer 3 switch with SVIs.** A **switch virtual interface** per VLAN (for example `interface vlan 10` with 10.0.10.1) acts as that VLAN's gateway inside the switch, and routing happens in hardware at full speed with no hairpin. This is the usual design. Access-control lists on the SVIs, or a firewall in the path, decide which inter-VLAN flows are allowed."
+   ],
+   "examples": [
+    {
+     "title": "Build and read an 802.1Q tag",
+     "level": "basic",
+     "problem": "Tag a frame for VLAN 10 with priority 5. Give the 4 tag bytes, then parse the tag bytes `81 00 60 c8` back into priority, DEI and VLAN ID.",
+     "solution": "TCI = PCP (3 bits) | DEI (1 bit) | VID (12 bits).\n\n**Building:** PCP 5 = `101`, DEI 0, VID 10 = `0000 0000 1010`. TCI = `1010 0000 0000 1010` = `0xA00A` (5 x 8,192 + 10 = 40,970). Tag bytes: **`81 00 a0 0a`**.\n\n**Parsing `81 00 60 c8`:** TPID `0x8100` confirms a tag. TCI `0x60C8` = `0110 0000 1100 1000`: PCP = top 3 bits `011` = **3**, DEI = next bit `0`, VID = low 12 bits `0000 1100 1000` = **200**.\n\nThe tagged frame is 4 bytes longer, so a full frame grows from 1,518 to 1,522 bytes.",
+     "code": {
+      "lang": "python",
+      "src": "import struct\n\ndef make_tag(vid, pcp=0, dei=0):\n    return struct.pack(\"!HH\", 0x8100, (pcp << 13) | (dei << 12) | vid)\n\ndef read_tag(b):\n    tpid, tci = struct.unpack(\"!HH\", b)\n    return hex(tpid), tci >> 13, (tci >> 12) & 1, tci & 0x0FFF\n\nprint(make_tag(10, pcp=5).hex(\" \"))\nprint(read_tag(bytes.fromhex(\"810060c8\")))\nprint(\"max tagged frame:\", 1518 + 4)\n",
+      "output": "81 00 a0 0a\n('0x8100', 3, 0, 200)\nmax tagged frame: 1522"
+     }
+    },
+    {
+     "title": "Follow a packet through router on a stick",
+     "level": "exam",
+     "problem": "Host A (VLAN 10, 10.0.10.5) on switch SW1 sends to host B (VLAN 20, 10.0.20.7) also on SW1. A router R hangs off SW1 by a trunk with sub-interfaces .10 (10.0.10.1) and .20 (10.0.20.1). List each link the packet crosses, the tag on it, and the MAC addresses.",
+     "solution": "1. **A → SW1 (access, VLAN 10):** untagged. A sees B is in another subnet, so dst MAC = R's MAC (gateway 10.0.10.1), src MAC = A.\n2. **SW1 → R (trunk):** tag **10**; same MACs.\n3. **R routes**: looks up 10.0.20.7, which is on sub-interface .20; resolves B's MAC by ARP in VLAN 20.\n4. **R → SW1 (trunk, same cable back):** tag **20**; src MAC = R, dst MAC = B.\n5. **SW1 → B (access, VLAN 20):** untagged.\n\nThe packet crosses the trunk **twice** (up and down), a \"hairpin\". With a 1 Gb/s trunk, the sum of all routed traffic is limited to 1 Gb/s in each direction, which is why layer 3 switches replace this design as traffic grows.",
+     "code": {
+      "lang": "python",
+      "src": "hops = [\n    (\"A -> SW1\", \"access\", None, \"A\", \"R\"),\n    (\"SW1 -> R\", \"trunk\", 10, \"A\", \"R\"),\n    (\"R -> SW1\", \"trunk\", 20, \"R\", \"B\"),\n    (\"SW1 -> B\", \"access\", None, \"R\", \"B\"),\n]\nfor link, kind, tag, src, dst in hops:\n    print(f\"{link:9} {kind:6} tag={str(tag):4} src={src} dst={dst}\")\nprint(\"trunk crossings:\", sum(1 for h in hops if h[1] == \"trunk\"))\n",
+      "output": "A -> SW1  access tag=None src=A dst=R\nSW1 -> R  trunk  tag=10   src=A dst=R\nR -> SW1  trunk  tag=20   src=R dst=B\nSW1 -> B  access tag=None src=R dst=B\ntrunk crossings: 2"
+     }
+    },
+    {
+     "title": "Native VLAN mismatch leaks traffic",
+     "level": "tricky",
+     "problem": "SW1's trunk has native VLAN 1; SW2's end of the same trunk has native VLAN 99. A host on SW1 in VLAN 1 broadcasts. Where does the broadcast arrive on SW2? What about a frame from VLAN 10?",
+     "solution": "1. The broadcast is in VLAN 1, SW1's native VLAN, so SW1 sends it on the trunk **untagged**.\n2. SW2 receives an untagged frame on the trunk and assigns it to **its** native VLAN, **99**.\n3. The broadcast is flooded to VLAN 99 ports on SW2: hosts in VLAN 1 on SW1 are now bridged to VLAN 99 on SW2, two different subnets and possibly two different security zones.\n\nA VLAN 10 frame is **tagged** 10 on the trunk, so SW2 reads the tag and keeps it in VLAN 10: tagged VLANs are unaffected.\n\nSymptoms: wrong DHCP addresses, ARP failures, spanning-tree inconsistencies (many switches detect and log native VLAN mismatch). Fix: configure the same native VLAN on both ends, ideally an unused one, or tag all VLANs.",
+     "code": {
+      "lang": "python",
+      "src": "native = {\"SW1\": 1, \"SW2\": 99}\n\ndef cross_trunk(vlan, sender=\"SW1\", receiver=\"SW2\"):\n    tagged = vlan != native[sender]\n    arrives_in = vlan if tagged else native[receiver]\n    return (\"tagged\" if tagged else \"untagged\"), arrives_in\n\nfor v in [1, 10]:\n    how, arrives = cross_trunk(v)\n    print(f\"VLAN {v} leaves SW1 {how}, lands in VLAN {arrives} on SW2\")\n",
+      "output": "VLAN 1 leaves SW1 untagged, lands in VLAN 99 on SW2\nVLAN 10 leaves SW1 tagged, lands in VLAN 10 on SW2"
+     }
+    }
+   ],
+   "exam_angle": "Questions focus on **what the tag is and where it goes**: 4 bytes inserted between the source MAC and the EtherType, TPID `0x8100`, a 12-bit VLAN ID (1-4094 usable), 3-bit priority; maximum frame 1,522 bytes. Expect access versus trunk port definitions, the native VLAN (untagged on the trunk, must match on both ends), and **inter-VLAN routing** methods: router on a stick (sub-interfaces on one trunk) versus layer 3 switch (SVIs). Scenario questions: \"VLAN 30 hosts on two switches cannot talk\" (VLAN not allowed on the trunk, or not created on one switch), and the router-on-a-stick bottleneck. Traps: thinking access ports send tags to hosts, and thinking a plain layer 2 switch routes between VLANs. Have ready: _trunks tag, access ports do not; crossing VLANs needs a layer 3 hop_.",
+   "practice": [
+    {
+     "q": "How many bits is the VLAN ID in an 802.1Q tag, how many VLANs are usable, and how many bytes does a tag add?",
+     "hint": "Two values are reserved.",
+     "solution": "12 bits give 4,096 values; 0 (priority-tag only) and 4095 are reserved, so **4,094** usable VLANs (1-4094). The tag adds **4 bytes** (2-byte TPID + 2-byte TCI)."
+    },
+    {
+     "q": "Hosts in VLAN 30 on switch SW1 can reach each other, but not VLAN 30 hosts on SW2. Other VLANs work across the trunk. Give three possible causes.",
+     "hint": "Think about what must exist on both switches and on the trunk.",
+     "solution": "(1) VLAN 30 is not in the trunk's **allowed VLAN list** on one or both ends. (2) VLAN 30 has not been **created** on SW2 (or is shut down there), so SW2 discards frames tagged 30. (3) Spanning tree is **blocking** VLAN 30 on that trunk (per-VLAN spanning tree), or a pruning feature removed it. A further check: the hosts are in the same subnet and the SW2 ports really are access ports in VLAN 30."
+    },
+    {
+     "q": "A router-on-a-stick design uses a 1 Gb/s trunk. Users in VLAN 10 download a large file from a server in VLAN 20 at the same time as other users in VLAN 20 upload to a server in VLAN 30. What is the maximum combined routed throughput, and why?",
+     "hint": "Each routed packet uses the trunk twice, once in each direction.",
+     "solution": "Every routed packet enters the router on the trunk (link direction switch-to-router) and leaves on the same trunk (router-to-switch). So the total of all inter-VLAN traffic is limited to **1 Gb/s** in the switch-to-router direction and 1 Gb/s back; both flows share that, so together they cannot exceed about 1 Gb/s (less after overhead). A layer 3 switch routes internally and removes this limit."
+    },
+    {
+     "q": "Write the parsed values for the tag `81 00 e0 64`.",
+     "hint": "Split the second pair of bytes into 3, 1 and 12 bits.",
+     "solution": "TPID `0x8100` (tag present). TCI `0xE064` = `1110 0000 0110 0100`: PCP = `111` = **7** (highest priority), DEI = `0`, VID = `0000 0110 0100` = **100**."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between an access port and a trunk port?",
+     "a": "An access port belongs to a single VLAN and connects an end device; frames on it are untagged, and the switch associates them with the port's VLAN internally. A trunk port carries traffic for multiple VLANs, usually between switches or to routers, hypervisors and firewalls, and marks each frame with an 802.1Q tag containing the VLAN ID, except frames of the native VLAN, which are untagged. Trunks have an allowed-VLAN list. A misconfiguration where a host-facing port is a trunk lets the host send frames into any allowed VLAN, so host ports should be explicitly access ports."
+    },
+    {
+     "level": "intermediate",
+     "q": "Compare router on a stick with a layer 3 switch for inter-VLAN routing.",
+     "a": "Router on a stick uses one physical router link configured as a trunk with a sub-interface per VLAN. It is cheap and fine for small sites, but every routed packet crosses that link twice, so the link and router CPU cap the throughput, and the router is a single point of failure. A layer 3 switch routes between VLANs using a switch virtual interface per VLAN, in hardware at line rate, with no hairpin, and is the norm in campus and data-centre designs. Routers remain useful at the edge, for WAN links, NAT and richer security features."
+    },
+    {
+     "level": "senior",
+     "q": "What are the security considerations around trunks and the native VLAN?",
+     "a": "Trunks should exist only where needed: disable automatic trunk negotiation on access ports so a host cannot become a trunk (switch spoofing). Restrict each trunk's allowed VLANs to those required. Set the native VLAN to an unused VLAN that carries no users, or tag the native VLAN, which defeats double-tagging attacks in which an attacker in the native VLAN crafts a frame with two tags so the outer one is stripped and the inner tag delivers it into another VLAN. Keep native VLANs matching on both ends, and put management interfaces in their own VLAN reachable only through controlled routing."
+    }
+   ],
+   "remember": [
+    "A trunk carries many VLANs; access ports carry one, untagged.",
+    "802.1Q tag: 4 bytes after the source MAC, TPID 0x8100, 12-bit VLAN ID, 3-bit priority.",
+    "The native VLAN is untagged on the trunk and must match on both ends.",
+    "Router on a stick hairpins over one trunk; a layer 3 switch routes with SVIs.",
+    "Inter-VLAN routing is where ACLs or firewalls enforce policy."
+   ]
+  },
+  "spanning-tree": {
+   "first_principles": "Networks need redundancy: if the single cable between two switches is cut, everyone behind it is offline. But Ethernet switching assumes a loop-free topology. Frames have **no TTL** (time to live) at layer 2, and switches flood broadcasts and unknown destinations, so any loop makes copies circulate and multiply until links and switch CPUs are saturated, a **broadcast storm**, while MAC tables thrash as the same source appears on different ports. A whole site can go down within seconds of one extra patch cable.\n\nIn 1985 Radia Perlman designed the **Spanning Tree Protocol** (standardised as IEEE 802.1D) so switches would discover redundant paths themselves and logically disable just enough ports to leave a single loop-free tree, re-enabling them if an active link fails. The cost: blocked links carry no traffic (wasted capacity), the original protocol took 30 to 50 seconds to react, and a poorly chosen root switch forces traffic along bad paths.",
+   "intuition": "Picture the switches as towns joined by roads, with one town chosen as the **capital** (the root bridge). Every other town keeps exactly one road it uses to reach the capital, the cheapest one (its **root port**). On every road, the town closer to the capital is responsible for sending traffic down it (the **designated port**). Any road end that is neither a town's way to the capital nor a responsible end is **closed with a barrier** (blocking): the road still exists, guards still listen for news, and if a road elsewhere collapses, a barrier is lifted. The result is a tree: exactly one path between any two towns.",
+   "steps": [
+    "**Why loops are fatal.** A broadcast entering a loop is flooded by each switch to all other ports, including those that lead back round the loop. With no TTL, copies never die; with more than two switches in a mesh, they multiply at every hop. Also, the same source MAC arrives on different ports, so MAC tables flap and unicast frames are misdelivered.",
+    "**BPDUs and the bridge ID.** Switches exchange **BPDUs** (bridge protocol data units) every 2 seconds. Each switch has a **bridge ID** = priority (default 32,768, settable in steps of 4,096) followed by its MAC address. Lower is better: compare priority first, then MAC. The switch with the lowest bridge ID becomes the **root bridge**.",
+    "**Path cost and root ports.** Each link has a cost based on speed (common short values: 10 Mb/s 100, 100 Mb/s 19, 1 Gb/s 4, 10 Gb/s 2). A switch's **root path cost** is the lowest sum of costs to the root. Each non-root switch picks one **root port**, the port on its cheapest path; ties break on the neighbour's bridge ID, then port ID.",
+    "**Designated and blocked ports.** On every link, the end with the lower root path cost (ties by bridge ID) is the **designated port** and forwards onto that link. All root bridge ports are designated. Any port that is neither root nor designated is **blocked**: it discards user frames and does not learn, but keeps listening to BPDUs.",
+    "**Convergence and states.** Classic STP moves a port through blocking, listening (15 s), learning (15 s) and forwarding; detecting a failure indirectly can add 20 s of max age, so 30 to 50 seconds of outage. **Rapid STP** (802.1w) uses handshakes between neighbours and alternate ports precomputed as backups, converging in about a second. **Edge ports** (to hosts) go straight to forwarding.",
+    "**Engineer the tree.** Set the intended core switch's priority lowest (for example 4,096) and a second as backup root (8,192), so the root is not just whoever has the oldest MAC. Protect edges with **BPDU guard** (shut an access port that receives BPDUs) and **root guard**. Per-VLAN or multiple-instance variants (MSTP) let different VLANs use different blocked links to share load."
+   ],
+   "examples": [
+    {
+     "title": "Elect the root bridge",
+     "level": "basic",
+     "problem": "Three switches: S1 priority 32768, MAC `00:00:00:00:00:0c`; S2 priority 4096, MAC `00:00:00:00:00:ff`; S3 priority 32768, MAC `00:00:00:00:00:0a`. Which is root? Which would be root if S2 kept the default priority?",
+     "solution": "Compare bridge IDs as (priority, MAC), lowest wins.\n\n- S2 has priority 4096, lower than 32768, so **S2 is root** even though its MAC is the highest. Priority is compared first.\n- With all three at 32768, the tie goes to the lowest MAC: `...0a` (S3) < `...0c` (S1) < `...ff` (S2), so **S3** would be root.\n\nThat is the danger of defaults: the root becomes whichever switch has the lowest MAC, often the oldest, slowest box in a closet. Set priorities deliberately.",
+     "code": {
+      "lang": "python",
+      "src": "switches = {\n    \"S1\": (32768, \"00:00:00:00:00:0c\"),\n    \"S2\": (4096, \"00:00:00:00:00:ff\"),\n    \"S3\": (32768, \"00:00:00:00:00:0a\"),\n}\nprint(\"root:\", min(switches, key=switches.get))\nswitches[\"S2\"] = (32768, \"00:00:00:00:00:ff\")\nprint(\"root with defaults:\", min(switches, key=switches.get))\nprint(\"order:\", sorted(switches, key=switches.get))\n",
+      "output": "root: S2\nroot with defaults: S3\norder: ['S3', 'S1', 'S2']"
+     }
+    },
+    {
+     "title": "Compute root ports and the blocked port",
+     "level": "exam",
+     "problem": "Four switches in a square: S1-S2 (1 Gb/s, cost 4), S2-S4 (1 Gb/s, 4), S1-S3 (100 Mb/s, 19), S3-S4 (1 Gb/s, 4). S1 is root. Find each switch's root path cost and root port, the designated port on each link, and the blocked port.",
+     "solution": "**Root path costs:** S1 = 0; S2 = 4 (direct); S4 = min(via S2: 4 + 4 = 8, via S3: ...) = **8**; S3 = min(direct 19, via S4 8 + 4 = 12) = **12**.\n\n**Root ports:** S2 → toward S1 (4). S4 → toward S2 (8). S3 → toward **S4** (12 beats 19): the slow direct link loses to two fast hops.\n\n**Designated ports** (lower root path cost on each link): S1-S2: S1. S2-S4: S2. S3-S4: S4 (8 < 12). S1-S3: S1 (0 < 12).\n\n**Blocked:** S3's port on the S1-S3 link is neither S3's root port nor designated, so it is **blocked**. The slow 100 Mb/s link becomes the backup; if S2-S4 fails, S3 unblocks it.",
+     "code": {
+      "lang": "python",
+      "src": "import heapq\n\nlinks = {(\"S1\", \"S2\"): 4, (\"S2\", \"S4\"): 4, (\"S1\", \"S3\"): 19, (\"S3\", \"S4\"): 4}\nroot = \"S1\"\nnbr = {}\nfor (a, b), c in links.items():\n    nbr.setdefault(a, []).append((b, c))\n    nbr.setdefault(b, []).append((a, c))\ncost, pq = {root: 0}, [(0, root)]\nwhile pq:\n    d, u = heapq.heappop(pq)\n    for v, c in nbr[u]:\n        if d + c < cost.get(v, 10**9):\n            cost[v] = d + c\n            heapq.heappush(pq, (d + c, v))\nroot_port = {s: min((cost[n] + c, n) for n, c in nbr[s])[1] for s in cost if s != root}\nprint(\"costs:\", dict(sorted(cost.items())))\nprint(\"root ports toward:\", dict(sorted(root_port.items())))\nfor a, b in links:\n    des, other = (a, b) if cost[a] < cost[b] else (b, a)\n    state = \"forwarding\" if root_port.get(other) == des else \"BLOCKED\"\n    print(f\"{a}-{b}: designated {des}, {other} end {state}\")\n",
+      "output": "costs: {'S1': 0, 'S2': 4, 'S3': 12, 'S4': 8}\nroot ports toward: {'S2': 'S1', 'S3': 'S4', 'S4': 'S2'}\nS1-S2: designated S1, S2 end forwarding\nS2-S4: designated S2, S4 end forwarding\nS1-S3: designated S1, S3 end BLOCKED\nS3-S4: designated S4, S3 end forwarding"
+     }
+    },
+    {
+     "title": "How fast a storm grows without STP",
+     "level": "tricky",
+     "problem": "Four switches are fully meshed (each linked to the other three) and STP is disabled. A host on S1 sends one broadcast. How many copies are on the inter-switch links after each of the first five hops? Why does a simple triangle not multiply in the same way?",
+     "solution": "Each switch floods a broadcast to every port except the one it arrived on.\n\n- Hop 1: S1 sends **3** copies (to S2, S3, S4).\n- Each receiving switch has 3 inter-switch ports; excluding the arrival port, it forwards **2** copies. So each hop doubles: 3, 6, 12, 24, **48** copies in flight, plus a copy to every host at every arrival.\n\nNothing ever removes a copy (no TTL), so within milliseconds links are full. In a **triangle**, each switch has only 2 inter-switch ports, so each copy is forwarded to exactly 1 switch: the count stays **2** forever (one circling each way). It does not grow, but it never stops either, and every host receives the broadcast again on every lap. Both are outages.",
+     "code": {
+      "lang": "python",
+      "src": "def storm(n_switches, hops):\n    copies = n_switches - 1\n    out = [copies]\n    for _ in range(hops - 1):\n        copies = copies * (n_switches - 2)\n        out.append(copies)\n    return out\n\nprint(\"full mesh of 4:\", storm(4, 5))\nprint(\"triangle:      \", storm(3, 5))\n",
+      "output": "full mesh of 4: [3, 6, 12, 24, 48]\ntriangle:       [2, 2, 2, 2, 2]"
+     }
+    }
+   ],
+   "exam_angle": "Exams set an STP **topology problem**: switches with priorities, MACs and link speeds; identify the root bridge, each root port, the designated ports and the blocked port. Method: lowest bridge ID (priority, then MAC) is root; each switch's root port is its lowest-cost path to the root; on each link the lower-cost side is designated; everything else blocks. Expect \"why do loops cause broadcast storms?\" (no TTL in Ethernet, flooding), port states and timers (classic 30-50 s; RSTP about 1 s), and default priority 32,768 in steps of 4,096. Traps: choosing the root by highest value, comparing MACs before priority, and thinking a blocked port is shut down. Have ready: _lowest ID wins; root port per switch, designated port per link, block the rest_.",
+   "practice": [
+    {
+     "q": "Bridge IDs: A (32768, `00:1a:...:01`), B (32768, `00:0f:...:99`), C (36864, `00:00:...:01`). Which is root?",
+     "hint": "Priority first, then MAC.",
+     "solution": "C has priority 36,864, higher than 32,768, so it is out regardless of its low MAC. Between A and B (both 32,768), compare MACs: `00:0f...` < `00:1a...`, so **B** is root."
+    },
+    {
+     "q": "Three switches in a triangle, all links 1 Gb/s (cost 4). S1 is root. S2's MAC is lower than S3's. Which port is blocked?",
+     "hint": "Equal costs: break the tie with bridge IDs.",
+     "solution": "S2 and S3 each have root path cost 4 via their direct links to S1; those are their root ports. On the S2-S3 link both sides have cost 4; the tie goes to the lower bridge ID, S2, whose port is **designated**. S3's port on the S2-S3 link is neither root nor designated, so **S3's port toward S2 is blocked**."
+    },
+    {
+     "q": "With classic STP, how long does a blocked port take to start forwarding after the root port's link silently degrades (BPDUs stop arriving but the link stays up)? How does RSTP improve this?",
+     "hint": "Max age plus two forward delays.",
+     "solution": "The switch waits **max age** (20 s) for BPDUs to time out, then the port goes through **listening** (15 s) and **learning** (15 s): 20 + 15 + 15 = **50 seconds** of disruption. RSTP keeps an **alternate port** precomputed, detects lost BPDUs after 3 hello intervals (about 6 s) or immediately on a physical link failure, and moves the alternate port to forwarding through a proposal/agreement handshake in about a second."
+    },
+    {
+     "q": "A user plugs a small unmanaged switch into two wall ports \"for extra speed\", and the office network goes down. Explain what happened and which features would have prevented it.",
+     "hint": "Count the paths between the two wall ports.",
+     "solution": "The two wall ports and the small switch created a **loop**. If the access ports did not run STP toward users (or the small switch dropped BPDUs), nothing blocked it: broadcasts circulated and multiplied, a **broadcast storm**, and MAC tables flapped. Prevention: **BPDU guard** on access ports (shut the port if a BPDU arrives, catching switches that pass BPDUs), storm control (limit broadcast rate), loop detection features on the access switch, and leaving STP enabled everywhere."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Why do switched networks need the Spanning Tree Protocol?",
+     "a": "Because redundant links between switches create loops, and Ethernet has no TTL to kill circulating frames. Broadcasts and unknown-unicast floods are copied around the loop indefinitely and multiply in meshes, producing a broadcast storm that saturates links and switch CPUs, while MAC tables flap as the same source appears on different ports. STP lets you keep redundant cabling but logically blocks ports so that the active topology is a loop-free tree; if an active link fails, it unblocks a backup path automatically. Modern networks use Rapid STP or avoid layer 2 loops by routing."
+    },
+    {
+     "level": "intermediate",
+     "q": "Walk me through how STP chooses which ports to block.",
+     "a": "First, every switch advertises its bridge ID (priority then MAC) in BPDUs, and the lowest becomes the root bridge. Second, each non-root switch computes its cost to the root, summing link costs that depend on speed, and picks the port with the lowest cost as its root port, with ties broken by the neighbour's bridge ID and then port ID. Third, on each link the switch with the lower cost to the root provides the designated port. Any port that is neither a root port nor a designated port goes to blocking. All root bridge ports are designated."
+    },
+    {
+     "level": "senior",
+     "q": "How would you design a campus network to minimise dependence on spanning tree?",
+     "a": "Keep STP as a safety net but avoid relying on it for redundancy. Route at the distribution or even access layer so layer 2 domains are small and loop-free by design. Where layer 2 must span switches, use link aggregation across a pair of switches acting as one logical switch (multi-chassis link aggregation), so STP sees a single link with nothing to block. Place the root deliberately on the core, enable RSTP or MSTP, and protect the edge with BPDU guard, root guard and storm control. Data centres go further with routed leaf-spine fabrics and overlays."
+    }
+   ],
+   "remember": [
+    "Ethernet frames have no TTL: a layer 2 loop means a broadcast storm.",
+    "Lowest bridge ID (priority, then MAC) becomes root; default priority 32,768.",
+    "Each switch: one root port (cheapest path); each link: one designated port; block the rest.",
+    "Classic STP takes 30-50 s; RSTP converges in about a second.",
+    "Set the root deliberately; protect edges with BPDU guard."
+   ]
+  },
+  "link-aggregation": {
+   "first_principles": "As servers and switches got busier, a single link between two devices became a bottleneck, and buying the next speed class meant replacing every switch. Adding a second cable did not help: spanning tree saw a loop and blocked one of them. IEEE standardised **link aggregation** (802.3ad, now 802.1AX) so several physical links between the same two devices act as **one logical link**.\n\nThe bundle gives two things: **more total capacity** and **resilience** (one cable or port can fail without an outage). Spanning tree sees a single link, so nothing is blocked. **LACP** (Link Aggregation Control Protocol) lets the two ends negotiate and verify membership, so a mis-patched cable is excluded instead of causing a loop. The cost is subtle: to keep frames of a conversation in order, each flow is pinned to **one** member link, so a single flow never exceeds one link's speed, and distribution can be uneven.",
+   "intuition": "Think of a **multi-lane bridge with toll booths that assign lanes by number plate**. Every car from the same journey always gets the same lane, so cars of one journey never overtake each other (no reordering). Many different journeys spread over the lanes, so total traffic can approach the sum of all lanes. But one long convoy, a single big file transfer, is stuck in its lane however empty the others are. If a lane closes, its journeys are reassigned to the remaining lanes. LACP is the two bridge-keepers on either bank phoning each other to agree which lanes are open.",
+   "steps": [
+    "**Bundle identical links between the same two devices.** Members must match in speed and duplex, and on a switch in their VLAN or trunk settings. The bundle appears as one interface (a port channel or bond), to which configuration is applied. Commonly up to 8 active members; LACP can hold extra members on standby.",
+    "**LACP negotiates and monitors.** Each end sends LACPDUs (every 30 s in slow mode, every 1 s in fast mode) with its system ID and port key. Links whose partner details match join the bundle; a link to the wrong device is kept out. Modes: **active** (initiates) and **passive** (only responds): active-active and active-passive form a bundle, passive-passive never does. A **static** bundle skips negotiation and cannot detect miscabling.",
+    "**Distribute by hashing flows.** For each frame the sender hashes chosen header fields, such as source and destination MAC, or IP addresses, or IP addresses plus TCP/UDP ports, and takes the result modulo the number of active links. All frames of a flow give the same hash, so they use the same member and arrive **in order**. Each direction is hashed independently by its sender.",
+    "**One flow is capped at one link.** Four 1 Gb/s links give up to 4 Gb/s **in total**, but a single TCP connection gets at most 1 Gb/s. Aggregation pays off with many concurrent flows, such as a server with many clients or an uplink carrying a whole floor.",
+    "**Choose the hash inputs to match the traffic.** If all traffic is between one server and its gateway, a MAC-based hash gives one value and uses one link. Including IP addresses and ports spreads many connections between the same two hosts. Even then, a few heavy flows can collide on one link while others sit idle: hashing balances flows, not bytes.",
+    "**Failure and resilience.** When a member fails, LACP or link detection removes it and the flows that used it are rehashed onto the survivors; capacity drops proportionally. Bundles across **two** switches that act as one logical switch (multi-chassis aggregation) protect against a whole switch failing as well as a cable."
+   ],
+   "examples": [
+    {
+     "title": "Capacity, single flows and a failed member",
+     "level": "basic",
+     "problem": "A server has 4 x 1 Gb/s links bundled with LACP. Eight clients each download one file at the same time. Using a hash of (src IP, dst IP, src port, dst port), how are flows spread? What is each client's best possible speed if its flow is alone on a link? What happens when one member fails?",
+     "solution": "The program hashes each flow's four fields with CRC-32 and takes the result modulo the number of links.\n\n- With 4 links the 8 flows land as **2, 3, 1, 2** per link: not perfectly even. The link with 3 flows gives each about 333 Mb/s; the link with 1 flow gives it the full 1 Gb/s.\n- Total capacity is 4 Gb/s, but no single flow can exceed **1 Gb/s**.\n- If one member fails, the modulus becomes 3 and flows are rehashed: **3, 3, 2**. Total capacity is now 3 Gb/s; no connection drops, though some flows move to another link.",
+     "code": {
+      "lang": "python",
+      "src": "import zlib\n\ndef member(flow, n):\n    return zlib.crc32(\"|\".join(map(str, flow)).encode()) % n\n\nflows = [(\"10.0.0.%d\" % h, \"10.0.9.1\", 40000 + h, 443) for h in range(1, 9)]\nfor n in (4, 3):\n    load = [0] * n\n    for f in flows:\n        load[member(f, n)] += 1\n    print(f\"{n} links: flows per link {load}, total {n} Gb/s, one flow max 1 Gb/s\")\n",
+      "output": "4 links: flows per link [2, 3, 1, 2], total 4 Gb/s, one flow max 1 Gb/s\n3 links: flows per link [3, 3, 2], total 3 Gb/s, one flow max 1 Gb/s"
+     }
+    },
+    {
+     "title": "Why the MAC hash uses one link",
+     "level": "exam",
+     "problem": "A server sends all its traffic through its default gateway over a 4-link bundle. Compare a hash on (src MAC, dst MAC) with a hash on (src IP, dst IP, src port, dst port) for 8 connections to different internet hosts.",
+     "solution": "Every frame from the server to the internet has the **same** source MAC (the server) and the **same** destination MAC (the gateway), because MACs change per link and the next hop is always the gateway. A MAC-based hash therefore gives one value: all 8 connections use **one link** (`{0}`), and the bundle behaves like a single 1 Gb/s link.\n\nThe layer 3/4 hash sees 8 different destination IPs and ports, giving 8 different values: the connections spread over **all four** links (`[0, 1, 2, 3]`).\n\nRule: for traffic that funnels through one router, hash on IP addresses and ports. Many switches default to MAC or IP hashing, so this is a common reason a bundle looks \"stuck\" on one member.",
+     "code": {
+      "lang": "python",
+      "src": "import zlib\n\ndef member(fields, n=4):\n    return zlib.crc32(\"|\".join(map(str, fields)).encode()) % n\n\nserver_mac, gw_mac = \"aa:aa:aa:aa:aa:01\", \"bb:bb:bb:bb:bb:fe\"\nconns = [(\"10.0.0.5\", \"203.0.113.%d\" % d, 50000 + d, 443) for d in range(1, 9)]\nmac_links = sorted({member((server_mac, gw_mac)) for _ in conns})\nl4_links = sorted({member(c) for c in conns})\nprint(\"MAC hash uses links:\", mac_links)\nprint(\"L3/L4 hash uses links:\", l4_links)\n",
+      "output": "MAC hash uses links: [0]\nL3/L4 hash uses links: [0, 1, 2, 3]"
+     }
+    },
+    {
+     "title": "Why not spray packets across all links?",
+     "level": "tricky",
+     "problem": "Someone proposes sending each frame of a flow on the next link in turn (round robin) so one big download can use all 4 Gb/s. What goes wrong, and how much reordering would you expect?",
+     "solution": "Member links have slightly different delays (queue depths, cable lengths, serialisation timing). With round robin, consecutive packets of one TCP flow travel on different links, so they can **arrive out of order**. TCP treats three duplicate acknowledgements as a sign of loss: it **retransmits** and **halves its sending rate**. Heavy reordering can make the flow slower than it would be on one link.\n\nEven a small delay difference matters: at 1 Gb/s a 1,500-byte frame takes 12 microseconds to send, so a queue difference of just a few frames on one link reorders packets. That is why the standard requires a flow to stay on one link, trading single-flow speed for in-order delivery. For one big transfer, use a faster single link, or split the work into parallel connections (multiple flows)."
+    }
+   ],
+   "exam_angle": "Expect **concept questions**: what link aggregation provides (more total bandwidth, redundancy, and STP treats it as one link), what LACP does (negotiates and monitors membership; active/passive modes; passive-passive never forms), and the classic trap: \"four 1 Gb/s links in a bundle: maximum speed of one file transfer?\" (1 Gb/s, because each flow is hashed to one link to preserve order). Scenario questions describe uneven load or one busy member and ask for the cause (few flows, or a MAC-based hash through a gateway) and fix (hash on IPs and ports). Requirements: same speed, duplex and VLAN configuration on all members. Have ready: _bundle = one logical link; flows are hashed to members; total scales, single flow does not_.",
+   "practice": [
+    {
+     "q": "A bundle has 2 x 10 Gb/s members. What is the total capacity, the maximum for one TCP flow, and the capacity after one member fails?",
+     "hint": "Total is the sum; a flow uses one member.",
+     "solution": "Total: **20 Gb/s** (per direction). One flow: at most **10 Gb/s**. After a failure: **10 Gb/s** total, with all flows rehashed onto the remaining link and no loss of connectivity."
+    },
+    {
+     "q": "Both ends of a 2-link bundle are configured in LACP passive mode. What happens, and what is the fix?",
+     "hint": "Passive only answers.",
+     "solution": "Neither end sends LACPDUs first, so no negotiation happens and the bundle **never forms**; the links stay down as members (or, depending on the platform, operate as individual ports, which spanning tree then treats as a loop and blocks one). Fix: set at least one end to **active** (best practice: both active)."
+    },
+    {
+     "q": "Why must all member links of a switch bundle have the same VLAN configuration?",
+     "hint": "Flows can land on any member.",
+     "solution": "The hash can place any flow on any member, and a member that has failed shifts its flows to the others. If members allowed different VLANs, a flow of VLAN 30 hashed onto a member that does not carry VLAN 30 would be dropped, causing intermittent, flow-dependent failures. LACP and switch software therefore require consistent configuration and usually suspend mismatched members."
+    },
+    {
+     "q": "A backup job copies 2 TB from one server to one storage host over a 4 x 10 Gb/s bundle and gets about 9.4 Gb/s. The team expected 40. Explain and propose two ways to go faster.",
+     "hint": "How many flows does the job create?",
+     "solution": "The job uses **one TCP connection**, which hashes to **one** member link, so it is capped at 10 Gb/s, of which about 94% is usable throughput: 9.4 Gb/s is the expected result. Options: run the copy as **several parallel connections** (different source ports, so the layer 4 hash spreads them over all members), or upgrade to a **faster single link** (25, 40 or 100 Gb/s). Also check that the bundle hashes on layer 4 fields; otherwise even parallel connections between the same two hosts stay on one link."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is link aggregation and what does LACP add?",
+     "a": "Link aggregation combines several parallel physical links between two devices into one logical link, giving more total bandwidth and redundancy: a failed member just reduces capacity. Spanning tree sees one link, so nothing is blocked. LACP, the negotiation protocol in 802.1AX, has both ends exchange messages identifying system and port, so only correctly connected, compatible links join the bundle, and failed or miswired members are removed automatically. Without LACP a static bundle works but cannot detect a cabling mistake, which can create a loop or black-hole traffic."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why can a single TCP connection not use the full bandwidth of an aggregated link?",
+     "a": "To avoid reordering, the sender assigns each flow to one member link by hashing header fields such as IP addresses and ports; all packets of that flow follow the same link. Spreading one flow across links with slightly different delays would deliver packets out of order, which TCP interprets as loss, triggering retransmissions and rate reduction. So total capacity scales with the number of links, but one flow is capped at one member's speed. Workarounds are parallel connections or a faster single link; multipath transport protocols are another approach at a higher layer."
+    },
+    {
+     "level": "senior",
+     "q": "Traffic on a 4-member bundle shows one member at 95% and others at 20%. How do you investigate and fix it?",
+     "a": "Check the hash policy first: if it uses only MAC addresses, or only IPs, and most traffic is between few endpoints (a server and its gateway, two storage nodes), the hash produces few values. Switch to layer 3 plus layer 4 hashing where supported. If the policy is already good, look for a few elephant flows colliding on one member; hashing balances flow counts, not bytes. Options then: more parallel flows from the application, adaptive or flowlet-based load balancing where the platform supports it, or faster members. Also verify all members are active and configured identically."
+    }
+   ],
+   "remember": [
+    "Link aggregation makes several identical links one logical link.",
+    "LACP negotiates membership; active-active or active-passive forms, passive-passive does not.",
+    "Each flow is hashed to one member to keep packets in order.",
+    "Total capacity scales; one flow is capped at one link's speed.",
+    "Hash on IPs and ports when traffic funnels through one gateway."
+   ]
+  },
+  "datacentre-networks": {
+   "first_principles": "Enterprise networks were built as a three-tier tree (access, aggregation, core) for traffic that mostly went **north-south**: users out to the internet or to a central server. Modern data centres changed the pattern. Applications split into many services, storage is distributed, and virtual machines and containers move between servers, so most traffic is **east-west**, server to server. In a tree, that traffic climbs to the aggregation or core layer and back down, and spanning tree blocks half the redundant links, so capacity is wasted exactly where it is needed.\n\n**Leaf-spine** (a Clos network) gives every rack the same short path to every other rack and uses all links at once with routing and **ECMP**. Routing between switches, however, ends the large layer 2 domains that virtual machines relied on, so **overlays** such as **VXLAN** carry layer 2 segments over the routed fabric. The cost is more switches and cabling, and a more complex control plane.",
+   "intuition": "Picture a city with two kinds of stations. **Leaf** stations are in every neighbourhood (rack) and every resident (server) boards there. **Spine** stations are interchanges that connect only to leaf stations, and every leaf has a direct line to every spine. Any journey between neighbourhoods is leaf, spine, leaf: always the same number of stops, and there are as many equally good routes as there are spines, so trains are spread over all of them. **VXLAN** is a sealed shipping container: a server's own Ethernet frame is put inside an IP packet at the source leaf, travels through the interchanges like any other parcel, and is unpacked at the destination leaf, so two servers believe they share a local network.",
+   "steps": [
+    "**Two tiers, full bipartite wiring.** Servers connect only to leaf (top-of-rack) switches. Leaves connect only to spines, and every leaf connects to every spine. Spines never connect to each other or to servers. With L leaves and S spines there are L x S fabric links, and any two leaves are joined by S paths.",
+    "**Routing between switches, not spanning tree.** Each leaf-spine link is a routed layer 3 link, typically running a routing protocol such as BGP or OSPF. There are no layer 2 loops, so nothing is blocked. Failures are handled by routing reconvergence, usually within a second or less.",
+    "**ECMP spreads traffic.** Equal-cost multipath routing installs all S paths to a destination leaf and hashes each flow (addresses and ports) onto one of them, like link aggregation does across member links. All spines carry traffic; if one fails, capacity drops by 1/S and flows rehash onto the rest.",
+    "**Scale out and oversubscription.** Add leaves for more server ports (up to the spine's port count); add spines for more bandwidth between racks. **Oversubscription** is the ratio of server-facing to spine-facing capacity on a leaf: 48 x 25 Gb/s down and 6 x 100 Gb/s up is 1,200 : 600 = 2 : 1. Lower ratios cost more but block less.",
+    "**VXLAN overlays layer 2 on layer 3.** The source leaf (a VTEP, VXLAN tunnel endpoint) wraps the server's Ethernet frame in a VXLAN header (8 bytes, carrying a 24-bit **VNI**), then UDP (8 bytes, destination port 4789), an outer IP header (20) and outer Ethernet (14): **50 bytes** of overhead. The underlay must carry IP packets of at least 1,550 bytes for 1,500-byte inner packets.",
+    "**Why the overlay helps.** 24-bit VNIs give 16,777,216 segments instead of 4,094 VLANs, enough for many tenants. A virtual machine keeps its IP and MAC when it moves to another rack, because its segment exists wherever the overlay reaches. A control plane (commonly BGP EVPN) tells each VTEP which MACs and IPs sit behind which other VTEP, reducing flooding."
+   ],
+   "examples": [
+    {
+     "title": "Size a leaf-spine fabric",
+     "level": "basic",
+     "problem": "Leaves have 48 x 25 Gb/s server ports and 6 x 100 Gb/s uplinks; spines have 32 x 100 Gb/s ports. With 6 spines, what is the oversubscription per leaf, the maximum number of leaves and servers, the number of fabric links, and the paths between two leaves?",
+     "solution": "- Leaf down: 48 x 25 = 1,200 Gb/s; up: 6 x 100 = 600 Gb/s. Oversubscription **2 : 1**.\n- Each leaf uses one port on each spine, so the number of leaves is limited by spine ports: **32 leaves**.\n- Servers: 32 x 48 = **1,536**.\n- Fabric links: 32 leaves x 6 spines = **192**.\n- Paths between any two leaves: one per spine = **6** equal-cost paths, each leaf-spine-leaf (3 switches).\n\nTo grow beyond 32 racks, use bigger spines or add a third tier (super-spines); to cut oversubscription, add uplinks and spines.",
+     "code": {
+      "lang": "python",
+      "src": "leaf_down = 48 * 25\nleaf_up = 6 * 100\nspines, spine_ports = 6, 32\nleaves = spine_ports\nprint(f\"oversubscription {leaf_down / leaf_up:.0f}:1\")\nprint(\"max leaves\", leaves, \"servers\", leaves * 48)\nprint(\"fabric links\", leaves * spines, \"paths between leaves\", spines)\n",
+      "output": "oversubscription 2:1\nmax leaves 32 servers 1536\nfabric links 192 paths between leaves 6"
+     }
+    },
+    {
+     "title": "Build a VXLAN header and the MTU it needs",
+     "level": "exam",
+     "problem": "Encode the VXLAN header for VNI 5001 and compute the total overhead and the underlay IP MTU needed to carry 1,500-byte inner IP packets. How many segments do VNIs allow versus VLANs?",
+     "solution": "VXLAN header (8 bytes): flags byte `0x08` (the I bit: VNI is valid), 3 reserved bytes, 3-byte VNI, 1 reserved byte. 5001 = `0x001389`, so the header is **`08 00 00 00 00 13 89 00`**.\n\nOverhead: outer Ethernet 14 + outer IP 20 + UDP 8 + VXLAN 8 = **50 bytes**.\n\nUnderlay IP packet = inner IP 1,500 + inner Ethernet header 14 + VXLAN 8 + UDP 8 + outer IP 20 = **1,550 bytes**, so the underlay MTU must be at least 1,550 (in practice it is often set to about 9,000 to leave room).\n\nSegments: VNI 2^24 = **16,777,216** versus 4,094 usable VLAN IDs.",
+     "code": {
+      "lang": "python",
+      "src": "import struct\n\nvni = 5001\nheader = struct.pack(\"!B3s3sB\", 0x08, bytes(3), vni.to_bytes(3, \"big\"), 0)\nprint(header.hex(\" \"))\noverhead = 14 + 20 + 8 + 8\nprint(\"overhead\", overhead, \"underlay IP MTU\", 1500 + 14 + 8 + 8 + 20)\nprint(\"VNIs\", 2 ** 24, \"VLANs\", 2 ** 12 - 2)\n",
+      "output": "08 00 00 00 00 13 89 00\noverhead 50 underlay IP MTU 1550\nVNIs 16777216 VLANs 4094"
+     }
+    },
+    {
+     "title": "A spine fails, and a flow that does not fit",
+     "level": "tricky",
+     "problem": "In a fabric with 4 spines and 100 Gb/s leaf-spine links, leaf A sends 300 Gb/s in total, spread over many flows, to leaf B. One spine fails. What happens to capacity and to flows? Then: a single 150 Gb/s replication flow is added. Why does it not get 150 Gb/s?",
+     "solution": "**Spine failure.** Leaf A has 4 uplinks of 100 Gb/s = 400 Gb/s toward B. Routing withdraws the failed spine's paths (fast, often under a second), ECMP now hashes over **3** paths = 300 Gb/s. The 300 Gb/s demand just fits, with no headroom; flows that used the failed spine are rehashed, and the rest may move too depending on the hashing scheme. Capacity dropped by 1/4.\n\n**Single big flow.** ECMP pins each flow to one path, like link aggregation, so one flow is capped at one link: **100 Gb/s**. It also lands on a path that is carrying other flows, so that link is overloaded while others have room. Remedies: split the replication into parallel flows, faster links, or congestion-aware load balancing."
+    }
+   ],
+   "exam_angle": "Questions are mostly **conceptual and structural**: define leaf and spine and their wiring rules (servers only on leaves, every leaf to every spine, no leaf-to-leaf or spine-to-spine links), explain why every pair of racks is the same distance apart (leaf-spine-leaf), and why all links carry traffic (layer 3 with ECMP rather than spanning tree). Expect east-west versus north-south traffic, and VXLAN facts: an overlay that tunnels Ethernet in UDP over IP, 24-bit VNI (about 16 million segments), 50 bytes of overhead, so raise the underlay MTU. Calculations: links (leaves x spines), oversubscription ratios, maximum leaves from spine port count. Traps: VXLAN replacing IP, and connecting servers to spines. Have ready: _leaf-spine + ECMP for scale; VXLAN for layer 2 segments over a routed fabric_.",
+   "practice": [
+    {
+     "q": "A fabric has 8 leaves and 4 spines. How many leaf-spine links are there, how many switches does traffic between two servers on different leaves cross, and how many equal-cost paths exist?",
+     "hint": "Every leaf links to every spine.",
+     "solution": "Links: 8 x 4 = **32**. Path: leaf, spine, leaf = **3** switches. Equal-cost paths between two leaves: one through each spine = **4**. Servers on the same leaf cross only that **1** switch."
+    },
+    {
+     "q": "A leaf has 40 x 10 Gb/s server ports and 4 x 40 Gb/s uplinks. What is its oversubscription ratio, and how many uplinks of 40 Gb/s would make it non-blocking?",
+     "hint": "Downstream capacity over upstream capacity.",
+     "solution": "Down: 40 x 10 = 400 Gb/s. Up: 4 x 40 = 160 Gb/s. Ratio 400 : 160 = **2.5 : 1**. Non-blocking needs 400 Gb/s up: 400 / 40 = **10 uplinks** (and therefore 10 spines, or more ports per spine)."
+    },
+    {
+     "q": "After VXLAN is enabled, small requests between virtual machines work but large file transfers hang. What is the likely cause and the fix?",
+     "hint": "VXLAN adds 50 bytes.",
+     "solution": "The underlay MTU is still 1,500. Inner packets of 1,500 bytes become 1,550-byte outer IP packets, which are dropped (or fragmented, if allowed); small packets fit, so pings and small requests work. Path MTU discovery inside the VMs cannot see the underlay limit. Fix: raise the underlay MTU to at least 1,550 (commonly about 9,000) on every fabric link and VTEP, or reduce the VM MTU to 1,450."
+    },
+    {
+     "q": "Why is VXLAN carried over UDP rather than directly in IP, and why is the UDP source port usually derived from a hash of the inner frame?",
+     "hint": "Think about ECMP hashing in the underlay.",
+     "solution": "UDP lets VXLAN cross any IP network and firewalls without a new IP protocol number, and gives it ports. Underlay switches hash flows for ECMP using outer IP addresses and ports. Between two VTEPs the outer IPs are always the same, so without variation all tunnelled traffic would follow one path. Setting the outer **UDP source port from a hash of the inner headers** gives each inner flow a different outer port, so ECMP spreads tunnelled flows across all spines while keeping each flow on one path (in order)."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is a leaf-spine network and why do data centres use it?",
+     "a": "It is a two-tier topology where servers connect to leaf switches and every leaf connects to every spine switch, with no links between leaves or between spines. Any two servers on different leaves are always three switches apart, so latency is predictable. Links between leaves and spines are routed and load-shared with ECMP, so all of them carry traffic instead of being blocked by spanning tree. It suits east-west-heavy data-centre traffic and scales out: add leaves for ports and spines for bandwidth. The cost is many cables and a routing design to manage."
+    },
+    {
+     "level": "intermediate",
+     "q": "What problem does VXLAN solve, and what does it cost?",
+     "a": "It provides layer 2 segments on top of a routed layer 3 fabric. Virtual machines can keep their IP and MAC addresses when moving between racks, tenants get isolated networks, and the 24-bit VNI allows about 16 million segments instead of 4,094 VLANs. It works by encapsulating Ethernet frames in UDP/IP between tunnel endpoints on the leaves. Costs: 50 bytes per packet, so the underlay MTU must be raised; a control plane (commonly BGP EVPN) or flooding to learn where MACs live; more complex troubleshooting across two layers; and hardware support needed for line-rate encapsulation."
+    },
+    {
+     "level": "senior",
+     "q": "How would you decide the oversubscription ratio for a new data-centre fabric?",
+     "a": "Start from measured or forecast traffic: how much of each rack's server bandwidth actually leaves the rack at peak, the share of east-west versus north-south traffic, and burstiness. Storage replication, distributed training and big-data shuffles need near 1 : 1; general application tiers often run well at 3 : 1. Consider failure headroom: losing one of S spines removes 1/S of capacity, so size for the degraded state. Balance against cost, power and ports, and keep growth paths open: leave spine ports free and plan uplink speed upgrades. Then monitor link utilisation and drops to validate."
+    }
+   ],
+   "remember": [
+    "Leaf-spine: servers on leaves, every leaf to every spine, nothing else.",
+    "Every rack-to-rack path is leaf-spine-leaf; ECMP uses all spines.",
+    "Routing between switches replaces spanning tree; a spine failure costs 1/S of capacity.",
+    "VXLAN tunnels Ethernet in UDP/IP: 24-bit VNI, 50 bytes overhead.",
+    "Raise the underlay MTU to at least 1,550 for VXLAN."
+   ]
+  },
+  "lower-layer-attacks": {
+   "first_principles": "The protocols at the bottom of the stack were designed in the 1970s and 1980s for small networks of trusted colleagues. ARP accepts any reply, switches learn any source address, DHCP believes any server, DNS caches answers that look plausible, and TCP reserves memory for anyone who says hello. None of these steps asks for proof, because proof was expensive and attackers were not part of the threat model.\n\nToday any compromised laptop or shared Wi-Fi user sits inside that circle of trust. Understanding exactly which assumption each attack abuses is what makes the defences obvious: either add verification at the switch (inspection, guards, port security), remove the state that can be exhausted (SYN cookies), or make diversion harmless with end-to-end cryptography (TLS, VPNs, DNSSEC). The cost of defence is configuration effort and occasional false positives; the cost of none is interception and outage.",
+   "intuition": "Picture an office building where everyone trusts the noticeboard. **Sniffing** is reading postcards that pass your desk. **ARP spoofing** is pinning a notice saying \"the post room has moved to my desk\", so colleagues hand you their mail first. **MAC flooding** is stuffing the receptionist's address book with fake names until she gives up and shouts every message to everyone. **DHCP spoofing** is a fake help desk handing out wrong directions. **DNS poisoning** is a forged entry in the building directory. A **SYN flood** is thousands of fake callers who say \"hello\" and hang up, tying up every phone line. The defences are a receptionist who checks badges and envelopes that nobody but the recipient can open.",
+   "steps": [
+    "**Sniffing needs visibility.** On a hub or open shared medium every frame reaches every card, and promiscuous mode captures it. A switch limits each port to its own traffic, so an attacker must first **divert** traffic (spoofing, flooding, a misconfigured mirror port). The robust defence is **encryption**: TLS, VPNs and WPA3 make captured traffic unreadable, though metadata such as addresses, sizes and timing remain visible.",
+    "**ARP spoofing abuses unauthenticated replies.** The attacker sends unsolicited ARP replies: \"the gateway's IP is at my MAC\" to victims, and \"the victim's IP is at my MAC\" to the gateway. Both update their caches, and traffic flows through the attacker (man in the middle). Defences: **DHCP snooping** builds a trusted table of IP-MAC-port bindings, and **dynamic ARP inspection** drops ARP messages that contradict it; static entries for critical hosts; monitoring for IP-to-MAC changes.",
+    "**MAC flooding abuses learning.** Sending frames with thousands of random source MACs fills the switch's table; new legitimate addresses cannot be learned, so their frames are flooded to every port and become visible. Defence: **port security** limits the number of MACs per access port and shuts or restricts the port on violation; 802.1X admits only authenticated devices.",
+    "**DHCP and spanning-tree abuse.** A rogue DHCP server answers faster than the real one and hands out itself as the gateway or DNS server; **DHCP snooping** allows server replies only on trusted ports. An attacker sending superior BPDUs can become root bridge and redirect traffic; **BPDU guard** and **root guard** stop that. Double-tagged frames on a native VLAN can hop VLANs; tag the native VLAN or leave it unused.",
+    "**DNS cache poisoning abuses unauthenticated answers.** An attacker races the real server with forged responses; the resolver accepts one whose query ID and port match. With only a 16-bit ID the odds per forged packet are 1 in 65,536. **Source port randomisation** multiplies the space (about 65,536 x 64,000, around 4 billion); **DNSSEC** signs records so forgeries fail validation; HTTPS certificates catch a redirect to the wrong server.",
+    "**SYN floods exhaust state.** A server keeps a half-open entry for every SYN it answers, waiting for the final ACK. Spoofed SYNs that never complete fill the backlog, and real clients are refused. **SYN cookies** encode the connection details and a secret-keyed hash in the server's initial sequence number, so no state is kept until a valid ACK returns it. Add rate limiting and upstream filtering for volumetric floods."
+   ],
+   "examples": [
+    {
+     "title": "Detect ARP spoofing by watching mappings",
+     "level": "basic",
+     "problem": "A monitor records ARP replies seen on a LAN. Flag every IP whose MAC changes, and show what a dynamic ARP inspection table built from DHCP snooping would do with each reply.",
+     "solution": "The monitor remembers the first MAC seen per IP and raises an alert when a later reply gives a different MAC. The inspection table holds the bindings the DHCP server actually handed out (gateway 192.168.1.1 at `..:01`, host .20 at `..:14`).\n\n1. Gateway reply from `..:01`: matches, accepted.\n2. Host .20 from `..:14`: matches, accepted.\n3. \"Gateway at `..:66`\": a change of MAC for 192.168.1.1, **alert**, and inspection **drops** it because it contradicts the binding.\n4. \".20 at `..:66`\": the attacker poisoning the other direction, alert and drop.\n\nA changed mapping can be legitimate (failover, replaced card), so monitors alert while switch inspection enforces against a trusted source.",
+     "code": {
+      "lang": "python",
+      "src": "replies = [\n    (\"192.168.1.1\", \"aa:aa:aa:aa:aa:01\"),\n    (\"192.168.1.20\", \"bb:bb:bb:bb:bb:14\"),\n    (\"192.168.1.1\", \"ee:ee:ee:ee:ee:66\"),\n    (\"192.168.1.20\", \"ee:ee:ee:ee:ee:66\"),\n]\nbindings = {\"192.168.1.1\": \"aa:aa:aa:aa:aa:01\", \"192.168.1.20\": \"bb:bb:bb:bb:bb:14\"}\nseen = {}\nfor ip, mac in replies:\n    alert = ip in seen and seen[ip] != mac\n    seen.setdefault(ip, mac)\n    verdict = \"accept\" if bindings.get(ip) == mac else \"drop\"\n    print(f\"{ip} is-at {mac}: {'ALERT ' if alert else ''}{verdict}\")\n",
+      "output": "192.168.1.1 is-at aa:aa:aa:aa:aa:01: accept\n192.168.1.20 is-at bb:bb:bb:bb:bb:14: accept\n192.168.1.1 is-at ee:ee:ee:ee:ee:66: ALERT drop\n192.168.1.20 is-at ee:ee:ee:ee:ee:66: ALERT drop"
+     }
+    },
+    {
+     "title": "How few SYNs fill a backlog",
+     "level": "exam",
+     "problem": "A server's half-open queue holds 1,024 entries and each entry waits about 30 seconds (with SYN-ACK retries) before being freed. What spoofed SYN rate keeps the queue full? Compare the odds of guessing a DNS reply with a 16-bit query ID alone versus ID plus a randomised source port (about 64,000 ports).",
+     "solution": "**SYN flood.** To keep 1,024 entries occupied when each lasts 30 s, the attacker needs 1,024 / 30 = **about 34 SYNs per second**, a trivial rate (a few kilobits per second). That is why state-exhaustion attacks are so cheap and why SYN cookies, which keep no state per SYN, are the key defence. Shortening timeouts and enlarging the queue only raise the required rate.\n\n**DNS guessing.** With a 16-bit ID, each forged reply has a 1 / 65,536 chance (about 1.5 x 10^-5). With a random source port as well, the space is 65,536 x 64,000 = **about 4.2 billion**, so each forgery succeeds with probability about 2.4 x 10^-10. Randomisation makes blind poisoning impractical; DNSSEC removes guessing altogether by signing answers.",
+     "code": {
+      "lang": "python",
+      "src": "backlog, hold_s = 1024, 30\nprint(f\"SYNs/s to keep queue full: {backlog / hold_s:.1f}\")\nids, ports = 65536, 64000\nprint(f\"odds per forged reply, ID only: 1 in {ids}\")\nprint(f\"odds per forged reply, ID + port: 1 in {ids * ports:,}\")\n",
+      "output": "SYNs/s to keep queue full: 34.1\nodds per forged reply, ID only: 1 in 65536\nodds per forged reply, ID + port: 1 in 4,194,304,000"
+     }
+    },
+    {
+     "title": "A SYN cookie, step by step",
+     "level": "tricky",
+     "problem": "Show the idea of a SYN cookie: the server answers a SYN without storing anything, choosing its initial sequence number from a keyed hash of the connection details and a time counter. Then check a genuine final ACK and a forged one.",
+     "solution": "1. On a SYN from (client IP, client port) to (server IP, port 443), the server computes `cookie = HMAC(secret, addresses, ports, minute)` truncated to 32 bits and sends a SYN-ACK with that as its sequence number. **No queue entry** is created.\n2. A real client replies with ACK number = cookie + 1.\n3. On the ACK, the server recomputes the cookie from the packet's own addresses and the current (or previous) minute and checks ack - 1. A match proves the client received the SYN-ACK at its real address; only now is the connection created.\n4. A spoofer who never saw the SYN-ACK must guess a 32-bit value: a forged ACK fails.\n\nReal implementations also pack the client's maximum segment size into a few bits of the cookie and lose some TCP options, which is why they are often enabled only when the queue is under pressure.",
+     "code": {
+      "lang": "python",
+      "src": "import hashlib\nimport hmac\n\nSECRET = b\"server-secret-key\"\n\ndef cookie(cip, cport, sip, sport, minute):\n    msg = f\"{cip}|{cport}|{sip}|{sport}|{minute}\".encode()\n    return int.from_bytes(hmac.new(SECRET, msg, hashlib.sha256).digest()[:4], \"big\")\n\ndef accept_ack(cip, cport, sip, sport, ack, minute):\n    return any(ack - 1 == cookie(cip, cport, sip, sport, m) for m in (minute, minute - 1))\n\nc = cookie(\"198.51.100.7\", 51000, \"203.0.113.10\", 443, minute=1000)\nprint(\"state stored per SYN: 0\")\nprint(\"genuine ACK accepted:\", accept_ack(\"198.51.100.7\", 51000, \"203.0.113.10\", 443, c + 1, 1000))\nprint(\"forged ACK accepted:\", accept_ack(\"198.51.100.8\", 51000, \"203.0.113.10\", 443, c + 1, 1000))\nprint(\"late ACK (next minute) accepted:\", accept_ack(\"198.51.100.7\", 51000, \"203.0.113.10\", 443, c + 1, 1001))\n",
+      "output": "state stored per SYN: 0\ngenuine ACK accepted: True\nforged ACK accepted: False\nlate ACK (next minute) accepted: True"
+     }
+    }
+   ],
+   "exam_angle": "Questions usually pair an **attack with its mechanism and its defence**: ARP spoofing (unauthenticated ARP replies; dynamic ARP inspection with DHCP snooping), MAC flooding (fills the MAC table so frames flood; port security), rogue DHCP (DHCP snooping), VLAN hopping (native VLAN and trunk hardening), STP manipulation (BPDU and root guard), DNS poisoning (randomised ports and IDs, DNSSEC), SYN flood (half-open state exhaustion; SYN cookies), sniffing (encryption). Expect \"which attack makes a switch behave like a hub?\" (MAC flooding) and \"which is a denial of service?\" (SYN flood). Traps: believing switches prevent all sniffing, that encryption prevents diversion (it prevents reading and tampering), and that VLANs are a complete defence. Have ready: _name the trust being abused; verify at the switch, remove exhaustible state, encrypt end to end_.",
+   "practice": [
+    {
+     "q": "Match each attack to its primary switch-level defence: ARP spoofing, MAC flooding, rogue DHCP server, rogue switch claiming root bridge.",
+     "hint": "Each defence checks the thing the attack forges.",
+     "solution": "ARP spoofing → **dynamic ARP inspection** (with DHCP snooping bindings). MAC flooding → **port security** (limit MACs per port) or 802.1X. Rogue DHCP server → **DHCP snooping** (server messages only on trusted ports). Rogue root bridge → **root guard** on ports where a root should never appear, and **BPDU guard** on access ports."
+    },
+    {
+     "q": "A switch's MAC table holds 8,192 entries. An attacker sends frames with random source MACs at 50,000 frames per second. How quickly does the table fill, and what does the attacker gain?",
+     "hint": "Each new source MAC takes an entry.",
+     "solution": "8,192 / 50,000 = about **0.16 seconds** (less if the table already has entries). Once full, new legitimate MACs cannot be learned, so frames to them are flooded as unknown unicast to every port in the VLAN, including the attacker's, which can now capture traffic it would not normally see. Entries also age, so the attacker keeps sending to stay ahead. Port security limiting each port to a few MACs stops it at the first port."
+    },
+    {
+     "q": "A user on shared Wi-Fi uses HTTPS to their bank while an attacker performs ARP spoofing against the gateway. What can and cannot the attacker do?",
+     "hint": "Diversion versus decryption.",
+     "solution": "**Can:** receive and forward the victim's packets (man in the middle), see IP addresses, the server name in the TLS handshake in most deployments, packet sizes and timing, drop or delay traffic (denial of service), and attempt to downgrade or present a fake certificate. **Cannot:** read or modify the encrypted content without a certificate the browser trusts; a forged certificate triggers a warning, and HSTS-protected sites refuse to continue. So TLS protects content, but not availability or metadata."
+    },
+    {
+     "q": "Why do SYN cookies defeat a spoofed SYN flood but not a flood of complete connections from a large botnet?",
+     "hint": "What does each attacker have to do?",
+     "solution": "SYN cookies remove per-SYN state, so spoofed SYNs that never complete cost the server only a hash computation and a reply. A botnet using real addresses **completes** the handshake, so each connection is legitimate at the TCP level and consumes full connection state and application resources. Defences then move up: per-source rate and connection limits, upstream scrubbing and filtering capacity, load balancers that absorb connections, and application-level challenges."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How does ARP spoofing work and how do you prevent it?",
+     "a": "ARP has no authentication and hosts accept unsolicited replies. An attacker on the same broadcast domain sends forged replies mapping the gateway's IP to its own MAC (and often the victim's IP to its MAC toward the gateway), so traffic passes through the attacker, enabling interception or denial of service. Prevention on the network: DHCP snooping to build trusted IP-MAC-port bindings plus dynamic ARP inspection to drop contradicting ARP packets, port security and 802.1X to keep unknown devices off. On hosts: static entries for critical gateways where practical. End to end: TLS or VPNs so diverted traffic stays unreadable."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is a SYN flood and how do SYN cookies mitigate it?",
+     "a": "A SYN flood sends many TCP SYN packets, usually with spoofed source addresses, so the server allocates a half-open connection entry for each and waits for final ACKs that never come; the backlog fills and legitimate clients are refused. With SYN cookies the server keeps no state: it encodes the connection's addresses, ports, a time counter and a secret-keyed hash into its initial sequence number. When the client's ACK arrives, the server recomputes and verifies it and only then creates the connection. Trade-off: some TCP options are reduced, so cookies typically activate only under pressure."
+    },
+    {
+     "level": "senior",
+     "q": "You are hardening the access layer of a campus network. What lower-layer protections would you deploy, and in what order?",
+     "a": "First, authenticate who connects: 802.1X with dynamic VLAN assignment, and port security as a fallback, which also stops MAC flooding. Second, protect the infrastructure protocols: DHCP snooping with trusted uplinks only, then dynamic ARP inspection and IP source guard built on its bindings; BPDU guard and storm control on access ports; root guard toward the edge. Third, VLAN hygiene: access ports forced to access mode, unused ports shut in a parking VLAN, native VLAN unused, trunks limited to needed VLANs. Finally, encryption end to end, and monitoring of violations, all rolled out gradually to avoid locking out legitimate devices."
+    }
+   ],
+   "remember": [
+    "Lower-layer attacks abuse trust: unauthenticated ARP, DHCP, learning and handshakes.",
+    "ARP spoofing → DHCP snooping + dynamic ARP inspection.",
+    "MAC flooding turns a switch into a hub → port security, 802.1X.",
+    "SYN flood exhausts half-open state → SYN cookies keep none.",
+    "Encryption stops reading and tampering, not diversion or denial of service."
+   ]
+  }
+ }
+}

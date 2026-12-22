@@ -1,0 +1,693 @@
+{
+ "auto.scripting": {
+  "title": "A script is commands with memory",
+  "doodle": "sheet",
+  "big": "A script is the commands you would type, plus ==variables and loops== so it can run over a thousand files.",
+  "keys": [
+   {
+    "t": "Every program has three streams: **stdin**, **stdout** and **stderr**. `>` redirects output to a file, `>>` appends, `2>` catches errors, `|` pipes one command into the next.",
+    "m": "Small tools joined by pipes."
+   },
+   {
+    "t": "Every command returns an **exit code**: 0 means success, anything else means failure. `&&` runs the next command only on success.",
+    "m": "Check $? or let set -e stop the script."
+   },
+   {
+    "t": "Quote your variables: `\"$file\"`. Unquoted, a name with spaces splits into several words and the script acts on the wrong files.",
+    "m": "Single quotes: literal. Double quotes: variables expand."
+   },
+   {
+    "t": "Start bash scripts with `set -euo pipefail`, add a **dry run** mode for anything destructive, and keep secrets in environment variables, not in the file.",
+    "m": "Python is better once logic grows."
+   }
+  ],
+  "diagram": {
+   "type": "chain",
+   "items": [
+    "cat access.log",
+    "grep ' 404 '",
+    "cut -d' ' -f7",
+    "sort | uniq -c",
+    "sort -rn | head"
+   ],
+   "caption": "A pipeline that finds the most-requested missing pages in a web log."
+  },
+  "remember": "Exit code 0 = success. Quote every variable. Test on a copy first.",
+  "trap": {
+   "wrong": "Scripts don't need error handling.",
+   "right": "Without checks, a script carries on after a failed step, for example deleting files after a backup that never happened. Fail fast and check exit codes."
+  },
+  "friend": "A script is a to-do list for the computer. Instead of typing 'rename this photo' five hundred times, you write it once with a blank for the file name and say 'do this for every photo in the folder'. The computer never gets bored or makes a typo halfway.",
+  "imagine": [
+   "Imagine renaming 2,000 holiday photos to include their date. Which parts would you do by hand once, and which would you loop over?",
+   "Imagine a cleanup script that runs `rm -rf \"$DIR/\"*` and DIR is empty because of a typo. What does it delete, and which flag would have saved you?",
+   "Imagine your script works on your laptop but fails on a server. List three differences between the two machines that might explain it."
+  ],
+  "breaks": [
+   {
+    "q": "What would break if a script used `for f in $(ls *.txt)` on files with spaces in their names?",
+    "a": "The shell splits the output on spaces, so 'my notes.txt' becomes two words, 'my' and 'notes.txt', and the script acts on files that don't exist or the wrong ones. Use a glob directly, `for f in *.txt`, and quote \"$f\"."
+   },
+   {
+    "q": "What would break if a nightly backup script ignored the exit code of its copy step?",
+    "a": "If the disk was full or the network dropped, the copy would fail silently and the script would report success. Months later, the backups you rely on turn out to be empty. Check exit codes and alert on failure."
+   }
+  ],
+  "map": [
+   {
+    "label": "Shell basics",
+    "from": "shell-basics"
+   },
+   {
+    "label": "Streams and pipes",
+    "from": "standard-streams"
+   },
+   {
+    "label": "Bash scripting",
+    "from": "bash-variables"
+   },
+   {
+    "label": "Safe, runnable scripts",
+    "from": "file-permissions"
+   },
+   {
+    "label": "Everyday tools",
+    "from": "shell-arrays-strings"
+   },
+   {
+    "label": "Python scripting",
+    "from": "python-syntax"
+   },
+   {
+    "label": "Files, processes and secrets",
+    "from": "python-file-handling"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Scripting with shell & Python: a beaver feeding a stack of a thousand pages through a machine following a written list of steps"
+ },
+ "auto.regex": {
+  "title": "A regex is a tiny pattern machine",
+  "doodle": "search",
+  "big": "A regex is a tiny state machine walking the text. ==Greedy quantifiers eat as much as they can==, then give back.",
+  "keys": [
+   {
+    "t": "Classes match one character: `[aeiou]`, `\\d` a digit, `\\w` a word character, `\\s` whitespace, `.` almost anything.",
+    "m": "Inside [ ], ^ at the start means 'not'."
+   },
+   {
+    "t": "Quantifiers repeat: `*` zero or more, `+` one or more, `?` optional, `{2,4}` between two and four.",
+    "m": "They apply to the thing just before them."
+   },
+   {
+    "t": "Anchors match positions: `^` start, `$` end, `\\b` word boundary. Without anchors, a pattern can match in the middle.",
+    "m": "Escape specials with a backslash: \\. \\? \\("
+   },
+   {
+    "t": "Greedy `.*` takes the most it can; lazy `.*?` takes the least. Groups `( )` capture parts for reuse.",
+    "m": "Dialects differ: grep, sed and Python vary."
+   }
+  ],
+  "diagram": {
+   "type": "vs",
+   "a": {
+    "t": "Greedy <.+>",
+    "items": [
+     "on: <b>hi</b>",
+     "matches: <b>hi</b>",
+     "runs to the last >"
+    ]
+   },
+   "b": {
+    "t": "Lazy <.+?>",
+    "items": [
+     "on: <b>hi</b>",
+     "matches: <b>",
+     "stops at the first >"
+    ]
+   },
+   "caption": "One question mark changes how much the pattern swallows."
+  },
+  "remember": "Anchor it, escape it, test it on tricky examples before trusting it.",
+  "trap": {
+   "wrong": "`.*` matches the shortest possible text.",
+   "right": "`.*` is greedy: it grabs as much as it can and only backs off enough to let the rest match. Add ? to make it lazy."
+  },
+  "friend": "A regex is a description of a shape of text, like 'three digits, a dash, four digits'. The computer slides it along a line and says yes wherever the shape fits. It is like using a cookie cutter on dough: anything that fits the cutter's outline gets picked out.",
+  "imagine": [
+   "Imagine checking that a product code is exactly two capital letters and four digits. Write the pattern, and say why the anchors matter.",
+   "Imagine pulling every email address out of a messy page of text. What would a too-simple pattern wrongly match or miss?",
+   "Imagine a pattern like (a+)+$ run against forty a's followed by a b. Why might the program seem to hang?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if you validated a phone number with \\d{10} but no anchors?",
+    "a": "The pattern would match any text that contains ten digits somewhere, so 'call 01234567890 now!!!' or a much longer number would pass. Anchoring with ^ and $ makes the whole input match the shape."
+   },
+   {
+    "q": "What would break if a web form ran a badly nested regex on user input?",
+    "a": "Some inputs make the regex engine try an exponential number of paths before failing, freezing the server for seconds or minutes per request: ReDoS. Keep patterns simple, add time limits, or use a parser."
+   }
+  ],
+  "map": [
+   {
+    "label": "Strings first",
+    "from": "python-strings"
+   },
+   {
+    "label": "Regex building blocks",
+    "from": "regex-literals"
+   },
+   {
+    "label": "Groups and greed",
+    "from": "regex-groups-alternation"
+   },
+   {
+    "label": "Regex in the shell",
+    "from": "grep-tool"
+   },
+   {
+    "label": "Advanced and limits",
+    "from": "regex-lookaround"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Text processing & regular expressions: a tiny clockwork walker stepping along a ribbon of shapes, gobbling and giving some back"
+ },
+ "auto.data": {
+  "title": "Extract, transform, load",
+  "doodle": "db",
+  "big": "A messy dataset is cleaned by a ==fixed pipeline of small steps== you can test one at a time: extract, transform, load.",
+  "keys": [
+   {
+    "t": "CSV is simple until it isn't: commas inside quotes, different delimiters, missing headers, odd encodings. Use a real CSV library, not split(',').",
+    "m": "UTF-8 with or without a BOM: check."
+   },
+   {
+    "t": "JSON keeps structure (lists, objects), but has no date type: dates arrive as strings and must be parsed.",
+    "m": "XML and YAML: other ways to nest data."
+   },
+   {
+    "t": "Cleaning steps: fix types, trim spaces, standardise formats, handle missing values, remove duplicates, check ranges.",
+    "m": "Send bad rows to quarantine, don't silently drop them."
+   },
+   {
+    "t": "Make the pipeline **repeatable**: the same input gives the same output, every step is logged, and a re-run does not duplicate data.",
+    "m": "pandas for tables; generators for huge files."
+   }
+  ],
+  "diagram": {
+   "type": "chain",
+   "items": [
+    "Extract: read files and APIs",
+    "Validate: types and ranges",
+    "Transform: clean, dedupe, join",
+    "Load: write to the database"
+   ],
+   "hl": [
+    1
+   ],
+   "caption": "Rows that fail validation go to a quarantine file for a human to check."
+  },
+  "remember": "Never edit the raw file. Keep raw, clean and output separate, and rebuild from raw.",
+  "trap": {
+   "wrong": "Cleaning data is a one-time job.",
+   "right": "New data keeps arriving with the same problems, and new ones. Write cleaning as code you can re-run on every new batch."
+  },
+  "friend": "Cleaning data is like washing vegetables from a market. You check each one (validate), throw out the rotten ones or set them aside (quarantine), peel and chop (transform), and put them in the right containers (load). If you write the steps down as a recipe, anyone can do it again tomorrow with tomorrow's vegetables.",
+  "imagine": [
+   "Imagine a sign-up spreadsheet where dates appear as 03/04/2024, 2024-04-03 and 'April 3rd'. How would you decide what each one means?",
+   "Imagine merging two customer lists where the same person appears as 'Ana Silva' and 'ana silva '. Which cleaning steps make them match?",
+   "Imagine a 50 GB log file that does not fit in memory. How would you count errors per hour without loading it all at once?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if an ETL job silently dropped every row that failed validation?",
+    "a": "Totals and reports would be quietly wrong, and nobody would know how much data was lost or why. A supplier's format change could wipe out half the data overnight. Quarantine bad rows and alert when the count jumps."
+   },
+   {
+    "q": "What would break if a pipeline loaded data with plain INSERTs and was re-run after a failure halfway?",
+    "a": "Rows loaded before the failure would be inserted again, creating duplicates. Use upserts or a load-then-swap approach so re-runs are idempotent."
+   }
+  ],
+  "map": [
+   {
+    "label": "Formats",
+    "from": "csv-format"
+   },
+   {
+    "label": "Python for data",
+    "from": "python-numbers"
+   },
+   {
+    "label": "Pipelines and pandas",
+    "from": "shell-text-pipelines"
+   },
+   {
+    "label": "Cleaning",
+    "from": "clean-missing-and-format"
+   },
+   {
+    "label": "Combining and loading",
+    "from": "merging-datasets"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Data formats & ETL: CSV, JSON & cleaning: three workshop stations, a crate of crumpled paper becoming a neat folded stack"
+ },
+ "auto.spreadsheet": {
+  "title": "A spreadsheet is a graph of cells",
+  "doodle": "table",
+  "big": "A spreadsheet is a ==dependency graph of cells==. Change one input and every formula downstream recalculates.",
+  "keys": [
+   {
+    "t": "References copy relative by default: `=A1*B1` copied down becomes `=A2*B2`. A `$` pins a column or row: `$B$1` never moves.",
+    "m": "F4 cycles through the four kinds."
+   },
+   {
+    "t": "`IF`, `AND`, `OR` make decisions. `SUMIFS`, `COUNTIFS` and `AVERAGEIFS` total only the rows that meet conditions.",
+    "m": "Prefer IFS or a lookup to deeply nested IFs."
+   },
+   {
+    "t": "`VLOOKUP` finds a key in the first column and returns a column to its right. `XLOOKUP` or `INDEX`/`MATCH` can look in any direction.",
+    "m": "Use exact match unless you really mean ranges."
+   },
+   {
+    "t": "Keep data as a clean table: one header row, one record per row, no merged cells, no blank rows. Name ranges or use Tables.",
+    "m": "IFERROR hides errors. Fix the cause first."
+   }
+  ],
+  "diagram": {
+   "type": "grid",
+   "head": [
+    "Written in C1",
+    "Copied to C2"
+   ],
+   "rows": [
+    [
+     "=A1*B1",
+     "=A2*B2"
+    ],
+    [
+     "=A1*$B$1",
+     "=A2*$B$1"
+    ],
+    [
+     "=$A1*B$1",
+     "=$A2*B$1"
+    ]
+   ],
+   "hl": [
+    "1,1"
+   ],
+   "caption": "Dollar signs pin what must not move when the formula is copied."
+  },
+  "remember": "Relative: moves with the copy. Absolute ($A$1): stays put. Mixed ($A1 or A$1): pins one side.",
+  "trap": {
+   "wrong": "VLOOKUP can return a column to the left of the key.",
+   "right": "VLOOKUP only looks right of the key column. To look left, use XLOOKUP or INDEX with MATCH."
+  },
+  "friend": "A spreadsheet is a grid of little calculators wired together. If cell C1 says 'multiply A1 by B1', then whenever A1 changes, C1 updates by itself, and anything that uses C1 updates too. The dollar sign is a pin that says 'when you copy me, keep pointing at this exact cell'.",
+  "imagine": [
+   "Imagine a price list where every row multiplies by a tax rate in B1. You copy the formula down and every row below the first shows zero. What went wrong?",
+   "Imagine looking up each employee's department from an ID, but the ID column is to the right of the department column. Which function do you choose?",
+   "Imagine a sales sheet with merged cells in the region column. What happens when you sort or filter it?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if a VLOOKUP used approximate match on unsorted product codes?",
+    "a": "Approximate match assumes the key column is sorted and returns the nearest smaller key, so it can return a different product's price with no error. Use exact match (FALSE or 0) for codes and IDs."
+   },
+   {
+    "q": "What would break if someone typed numbers over the formulas in part of a column?",
+    "a": "Those cells would stop updating when inputs change, while neighbouring cells still recalculate. Totals become a silent mix of live and frozen values. Protect formula cells and keep inputs in a separate, clearly marked area."
+   }
+  ],
+  "map": [
+   {
+    "label": "Cells and formulas",
+    "from": "cells-and-ranges"
+   },
+   {
+    "label": "Logic and conditional sums",
+    "from": "if-and-or"
+   },
+   {
+    "label": "Lookups",
+    "from": "lookups-vlookup"
+   },
+   {
+    "label": "Cleaning and errors",
+    "from": "text-functions"
+   },
+   {
+    "label": "Organising data",
+    "from": "sort-filter-validation"
+   },
+   {
+    "label": "Numbers and arrays",
+    "from": "numeric-and-financial"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Spreadsheet formulas & lookups: a wall of paper cells joined by strings, one changed cell making a cascade of cells light up downstream"
+ },
+ "auto.office": {
+  "title": "Macros drive the object model",
+  "doodle": "gear",
+  "big": "A macro drives the application's ==object model, workbook to sheet to range==: the same objects you click by hand.",
+  "keys": [
+   {
+    "t": "The **macro recorder** writes code for your clicks. It is a great way to discover object names, but the code is rigid: fixed ranges, Select everywhere.",
+    "m": "Record to learn, then rewrite."
+   },
+   {
+    "t": "Work with objects directly: `Worksheets(\"Data\").Range(\"A1\").Value = 5` instead of selecting first. Find the last row instead of hard-coding it.",
+    "m": "Turn off screen updating for speed."
+   },
+   {
+    "t": "Macros can run any code, so macro-enabled files are a favourite way to spread malware. Only enable macros from trusted, signed sources.",
+    "m": "Files from the internet arrive blocked for a reason."
+   },
+   {
+    "t": "Other routes: Python libraries that read and write spreadsheet files, cloud spreadsheet scripts, low-code flows and RPA bots that click like a person.",
+    "m": "Mail merge: one template, many documents."
+   }
+  ],
+  "diagram": {
+   "type": "tree",
+   "root": {
+    "t": "Application",
+    "c": [
+     {
+      "t": "Workbook",
+      "c": [
+       {
+        "t": "Worksheet",
+        "c": [
+         {
+          "t": "Range A1:C10"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "caption": "Each object contains the next. Code walks down the tree to the cells it needs."
+  },
+  "remember": "Avoid Select and Activate. Refer to the sheet and range directly, and find the last row each time.",
+  "trap": {
+   "wrong": "Recorded macros are ready for production.",
+   "right": "Recorded code repeats your exact clicks: fixed cell addresses, fixed sheet names, no error handling. It breaks as soon as the data has one more row. Clean it up first."
+  },
+  "friend": "A macro is like teaching a robot assistant to use your spreadsheet. You can show it once by recording what you click, but it only copies exactly what you did. Better is to tell it in words: 'on the Data sheet, go to the last filled row, and add a total underneath'. Then it works next month too.",
+  "imagine": [
+   "Imagine every Monday you copy figures from five files into one summary and format it. What would a macro do for you, and what must it check first?",
+   "Imagine a colleague emails you a spreadsheet saying 'enable content to see the invoice'. What should you do, and why?",
+   "Imagine a recorded macro that formats rows 2 to 100. Next month there are 140 rows. What happens, and how would you fix the code?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if a macro referred to the active sheet instead of a named sheet?",
+    "a": "It would act on whichever sheet the user happened to have open, perhaps wiping or reformatting the wrong data. Naming the target sheet and range makes the macro do the same thing every time."
+   },
+   {
+    "q": "What would break if a company allowed every macro in every file to run automatically?",
+    "a": "Any malicious attachment could run code the moment it was opened: installing ransomware, stealing passwords or emailing itself to contacts. Blocking unsigned macros from outside is one of the most effective office defences."
+   }
+  ],
+  "map": [
+   {
+    "label": "Macros and VBA",
+    "from": "recording-macros"
+   },
+   {
+    "label": "Automating with code",
+    "from": "python-classes"
+   },
+   {
+    "label": "Other tools",
+    "from": "low-code-and-rpa"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Office automation & macros: a beaver pulling levers that move a workbook, a sheet and a range like puppets on strings"
+ },
+ "auto.reports": {
+  "title": "A pivot table is a drag-and-drop GROUP BY",
+  "doodle": "graph",
+  "big": "A pivot table is ==a GROUP BY you build by dragging fields== into rows, columns and an aggregate.",
+  "keys": [
+   {
+    "t": "Rows and columns pick the groups; values pick the measure and the aggregate (sum, count, average). Filters and slicers narrow what is counted.",
+    "m": "The source data is never changed."
+   },
+   {
+    "t": "Refresh after the source data changes. Turn the source into a Table so new rows are included automatically.",
+    "m": "A stale pivot is a wrong report."
+   },
+   {
+    "t": "Choose the chart for the question: **bar** to compare categories, **line** for change over time, **scatter** for relationships, **pie** only for a few parts of one whole.",
+    "m": "Start bar axes at zero."
+   },
+   {
+    "t": "An average can hide a lot. Look at the **median**, the spread and outliers too. Correlation does not prove cause.",
+    "m": "One huge order can drag the mean."
+   }
+  ],
+  "diagram": {
+   "type": "grid",
+   "head": [
+    "Region",
+    "Q1",
+    "Q2",
+    "Total"
+   ],
+   "rows": [
+    [
+     "North",
+     "120",
+     "90",
+     "210"
+    ],
+    [
+     "South",
+     "80",
+     "110",
+     "190"
+    ],
+    [
+     "Total",
+     "200",
+     "200",
+     "400"
+    ]
+   ],
+   "hl": [
+    "2,3"
+   ],
+   "caption": "Region in rows, quarter in columns, sum of sales as the value."
+  },
+  "remember": "Rows × columns × aggregate = the whole pivot. Then refresh, always.",
+  "trap": {
+   "wrong": "Pie charts suit any comparison.",
+   "right": "People judge angles badly. Pies work only for a few slices of one whole. To compare categories, a sorted bar chart is almost always clearer."
+  },
+  "friend": "Imagine a shoebox of receipts. A pivot table sorts them into piles, by shop and by month say, then adds up each pile and writes the totals in a neat grid. Change your mind and you just drag a different label onto the grid; the receipts in the box never move.",
+  "imagine": [
+   "Imagine a manager asks 'which product sells best in each region?'. Which fields go in rows, columns and values?",
+   "Imagine a chart of monthly sales whose y-axis starts at 950 instead of 0. A 2% rise looks enormous. What would you change?",
+   "Imagine nine staff earn around 30,000 and one earns 1,000,000. Which number would you report as typical pay, and why?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if a monthly report's pivot table was never refreshed?",
+    "a": "It would keep showing last month's numbers while looking up to date, so decisions are made on old data. Turn on refresh-on-open, or refresh in the reporting macro, and show the data's date on the report."
+   },
+   {
+    "q": "What would break if a pivot counted rows instead of summing an amount?",
+    "a": "It would report how many sales happened, not how much they were worth. Five small sales would beat one big contract. Always check which aggregate the values field is using."
+   }
+  ],
+  "map": [
+   {
+    "label": "Formatting",
+    "from": "formatting-and-conditional"
+   },
+   {
+    "label": "Grouping and pivots",
+    "from": "groupby-aggregates"
+   },
+   {
+    "label": "Charts",
+    "from": "choosing-charts"
+   },
+   {
+    "label": "Numbers that tell the truth",
+    "from": "averages-and-statistics"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Reports, pivot tables & charts: a mountain of receipts folded into one neat grid by tiles dragged into rows and columns"
+ },
+ "auto.debug": {
+  "title": "Debugging is the scientific method",
+  "doodle": "bug",
+  "big": "Debugging is the scientific method: ==reproduce, form one hypothesis, change one thing to test it==, repeat.",
+  "keys": [
+   {
+    "t": "Read the whole error message and the traceback. The last line names the error; the frames show the path that led there.",
+    "m": "The crash site is not always the bug."
+   },
+   {
+    "t": "**Reproduce** it reliably, then shrink it to a **minimal failing case**. A bug you can trigger on demand is half fixed.",
+    "m": "Write that case down as a test."
+   },
+   {
+    "t": "Change **one thing at a time**. Use logging and a debugger (breakpoints, stepping, watches) to check what the code really does.",
+    "m": "git bisect finds the commit that broke it."
+   },
+   {
+    "t": "Common culprits: off-by-one, None or null, wrong type, stale cache, time zones, and 'works on my machine' environment differences.",
+    "m": "Explain it to a rubber duck."
+   }
+  ],
+  "diagram": {
+   "type": "cycle",
+   "items": [
+    "Reproduce",
+    "Guess one cause",
+    "Change one thing",
+    "Observe the result"
+   ],
+   "center": "until fixed, then add a test",
+   "caption": "Each loop either confirms your guess or rules it out. Both are progress."
+  },
+  "remember": "One change at a time. If you change three things and it works, you don't know which one fixed it.",
+  "trap": {
+   "wrong": "The bug lives where the error appears.",
+   "right": "The error is often a symptom far downstream. A None that crashes on line 200 may have been created on line 40. Trace the bad value back to where it began."
+  },
+  "friend": "Debugging is detective work. First you make the crime happen again in front of you. Then you name one suspect, set one trap to test them, and watch. If they're innocent, you cross them off and pick the next. Shouting 'it could be anything!' and changing everything at once is how detectives get lost.",
+  "imagine": [
+   "Imagine a report is wrong only on the first day of each month. Which bug classes would you suspect first, and how would you test each?",
+   "Imagine a bug appeared sometime in the last 200 commits. How does binary search help you find the guilty one in about 8 steps?",
+   "Imagine a script that works for you but fails for a colleague with a 'file not found' error. List the environment differences to check."
+  ],
+  "breaks": [
+   {
+    "q": "What would break if you fixed bugs without first reproducing them?",
+    "a": "You could change code that wasn't the cause, declare victory, and ship. The real bug stays, and now there is an untested change too. Reproducing first lets you prove the fix actually fixes it."
+   },
+   {
+    "q": "What would break if you left dozens of print statements in production code after debugging?",
+    "a": "Logs would fill with noise, real problems would be hard to spot, sensitive data might be printed, and output could even break programs that read it. Use a logging library with levels instead, and remove temporary prints."
+   }
+  ],
+  "map": [
+   {
+    "label": "Method",
+    "from": "reading-tracebacks"
+   },
+   {
+    "label": "Tools",
+    "from": "using-a-debugger"
+   },
+   {
+    "label": "Bugs and defences",
+    "from": "common-bug-classes"
+   },
+   {
+    "label": "Logs and files",
+    "from": "diff-compare"
+   },
+   {
+    "label": "Systems, sheets and speed",
+    "from": "linux-troubleshooting"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Debugging & troubleshooting: a scientist bug hunter with a magnifying glass changing one lever at a time beside a notebook"
+ },
+ "auto.workflow": {
+  "title": "Jobs that run while you sleep",
+  "doodle": "clock",
+  "big": "Automation at scale is a ==DAG of jobs with schedules, retries and alerts==, so failures get noticed instead of passing silently.",
+  "keys": [
+   {
+    "t": "**cron** runs a command on a schedule: minute, hour, day of month, month, day of week. `0 2 * * *` means 02:00 every day, in the server's time zone.",
+    "m": "Watch out for daylight-saving jumps."
+   },
+   {
+    "t": "Jobs with dependencies form a **DAG**: a job starts only when everything it needs has finished successfully.",
+    "m": "Extract, then clean, then load and report."
+   },
+   {
+    "t": "Retry failures with **exponential backoff**, and make jobs **idempotent** so a re-run never duplicates work. A **lockfile** stops two copies overlapping.",
+    "m": "cron itself never retries."
+   },
+   {
+    "t": "Alert on failure and on silence (a job that didn't run at all). Log what each run did, and keep jobs small and chained.",
+    "m": "Orchestrators add retries, history and dashboards."
+   }
+  ],
+  "diagram": {
+   "type": "tree",
+   "root": {
+    "t": "Extract orders",
+    "c": [
+     {
+      "t": "Clean and validate",
+      "c": [
+       {
+        "t": "Load to database"
+       },
+       {
+        "t": "Email the report"
+       }
+      ]
+     }
+    ]
+   },
+   "caption": "A small DAG. If cleaning fails, neither loading nor the report runs."
+  },
+  "remember": "Idempotent + retried + monitored. Then a 3 a.m. failure is a log line, not a crisis.",
+  "trap": {
+   "wrong": "cron retries failed jobs by itself.",
+   "right": "cron starts the command at the scheduled time and forgets it. Retries, alerts and locking must be added by your script or a workflow tool."
+  },
+  "friend": "Scheduled jobs are like a kitchen that opens before the staff arrive. Bread must bake before sandwiches are made, and sandwiches before the shop opens. If the oven fails, someone's phone must ring, and baking twice by accident shouldn't mean twice the bread. That is scheduling, dependencies, alerts and idempotency.",
+  "imagine": [
+   "Imagine a report job scheduled for 02:30 on the night the clocks go forward an hour. What happens to it?",
+   "Imagine a job that takes 90 minutes but is scheduled every hour. What happens without a lockfile?",
+   "Imagine an import job that fails silently every night for two weeks. What monitoring would have caught it on the first night?"
+  ],
+  "breaks": [
+   {
+    "q": "What would break if a job that charges customers were retried but was not idempotent?",
+    "a": "A failure after the charge but before recording it would cause the retry to charge the customer again. Using an idempotency key, or checking whether the work is already done, makes retries safe."
+   },
+   {
+    "q": "What would break if every step of a pipeline lived in one giant script?",
+    "a": "A failure late in the script would force everything to re-run from the start, logs would be tangled, and you couldn't re-run or schedule one step on its own. Small chained jobs fail, retry and recover independently."
+   }
+  ],
+  "map": [
+   {
+    "label": "Scheduling",
+    "from": "cron-schedules"
+   },
+   {
+    "label": "Safe re-runs",
+    "from": "retries-backoff"
+   },
+   {
+    "label": "Watching jobs",
+    "from": "alerting-and-monitoring"
+   },
+   {
+    "label": "Jobs that talk",
+    "from": "services-and-apis-from-scripts"
+   },
+   {
+    "label": "Bigger tools",
+    "from": "systemd-and-workflow-tools"
+   }
+  ],
+  "sceneAlt": "Thinking scene for Workflow orchestration & scheduled jobs: a chain of little scheduled machines linked by arrows, with alarm bells and retry loops"
+ }
+}
