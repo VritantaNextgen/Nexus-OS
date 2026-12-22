@@ -3667,10 +3667,10 @@
      "title": "Timeouts and pipes without a shell",
      "level": "tricky",
      "problem": "Run a child that sleeps 5 seconds with timeout=0.5. Then sort \"b\\na\\n\" by feeding it as input, and build `printf ... | sort -u` without a shell.",
-     "solution": "1. After 0.5 s, run kills the child and raises **TimeoutExpired** (its `.timeout` is 0.5). Without a timeout, a hung program hangs your script forever.\n2. `input=\"b\\na\\n\"` is written to sort's stdin: **['a', 'b']**.\n3. Run printf with captured output, then pass that text as the input of `sort -u`: duplicates removed and sorted: **['x', 'y']**. For huge data, Popen with pipes streams instead of holding everything in memory; for small data this two-step form is simplest.",
+     "solution": "1. After 0.5 s, run kills the child and raises **TimeoutExpired** (its `.timeout` is about 0.5). Without a timeout, a hung program hangs your script forever.\n2. `input=\"b\\na\\n\"` is written to sort's stdin: **['a', 'b']**.\n3. Run printf with captured output, then pass that text as the input of `sort -u`: duplicates removed and sorted: **['x', 'y']**. For huge data, Popen with pipes streams instead of holding everything in memory; for small data this two-step form is simplest.",
      "code": {
       "lang": "python",
-      "src": "import subprocess, sys\ntry:\n    subprocess.run([sys.executable, \"-c\", \"import time; time.sleep(5)\"], timeout=0.5)\nexcept subprocess.TimeoutExpired as e:\n    print(\"TimeoutExpired after\", e.timeout)\nr = subprocess.run([\"sort\"], input=\"b\\na\\n\", capture_output=True, text=True)\nprint(r.stdout.split())\nfirst = subprocess.run([\"printf\", \"x\\\\ny\\\\nx\\\\n\"], capture_output=True, text=True)\nsecond = subprocess.run([\"sort\", \"-u\"], input=first.stdout, capture_output=True, text=True)\nprint(second.stdout.split())\n",
+      "src": "import subprocess, sys\ntry:\n    subprocess.run([sys.executable, \"-c\", \"import time; time.sleep(5)\"], timeout=0.5)\nexcept subprocess.TimeoutExpired as e:\n    print(\"TimeoutExpired after\", round(e.timeout, 1))\nr = subprocess.run([\"sort\"], input=\"b\\na\\n\", capture_output=True, text=True)\nprint(r.stdout.split())\nfirst = subprocess.run([\"printf\", \"x\\\\ny\\\\nx\\\\n\"], capture_output=True, text=True)\nsecond = subprocess.run([\"sort\", \"-u\"], input=first.stdout, capture_output=True, text=True)\nprint(second.stdout.split())\n",
       "output": "TimeoutExpired after 0.5\n['a', 'b']\n['x', 'y']"
      }
     }
