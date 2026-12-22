@@ -544,7 +544,7 @@
   "code_lang": null,
   "options": [
    "http://shop.example.test/",
-   "http://api.example.test/v1/",
+   "http://api.example.test/v1/status.json",
    "http://example.test/",
    "http://cdn.www.example.test/app.js"
   ],
@@ -562,7 +562,7 @@
   "code_snippet": null,
   "code_lang": null,
   "options": [
-   "The tester's certificate must already have been revoked by its issuer, so the fault is that OCSP and CRL checking are both switched off on the payments API server",
+   "The tester's certificate must already have been revoked by its issuer, so the fault is that OCSP and CRL checking are both switched off on the payments API server at the moment",
    "Any public CA's client certificate is trusted and the caller's identity is never checked; trust only the internal CA and authorise each caller by its certificate identity",
    "The server negotiated TLS 1.2 instead of TLS 1.3, and only TLS 1.3 checks client certificates against the configured trust store",
    "Mutual TLS cannot authenticate clients on its own, so the API also needs a shared API key sent as a header on every request"
@@ -584,7 +584,7 @@
    "Browsers cache server certificates for up to a year, so affected users must clear their caches; nothing needs to change on the server side",
    "The server loaded the certificate at start-up and was never reloaded; add a post-renewal reload hook and monitor the certificate actually served, not the file",
    "The renewal reused the old private key, which browsers reject once the old certificate expires; force a fresh key at every renewal instead",
-   "The CA backdated the new certificate's notBefore date by 30 days, so browsers treat it as already expired; ask the CA to reissue it with today's date"
+   "The CA backdated the new certificate's notBefore date by 30 days, so browsers treat it as already expired; ask the CA to reissue the certificate with today's date instead"
   ],
   "correct_index": 1,
   "explanation": "Most servers read their certificate and key files once, at start-up or reload. The renewal replaced the files, but the running process kept serving the old certificate from memory until it expired. A reload hook after renewal fixes the mechanism, and monitoring that connects to the endpoint and checks the served certificate's expiry catches this class of failure, which file-based checks miss. Browsers do not cache server certificates like this, key reuse does not make a certificate expire, and a notBefore date in the past is normal.",
@@ -601,7 +601,7 @@
   "code_lang": "python",
   "options": [
    "Only cause a denial of service by resetting connections, since a certificate for another name would still fail the chain check",
-   "Only downgrade the connection to an older TLS version, which exposes the request headers but leaves the response body encrypted",
+   "Only downgrade the connection to an older TLS version, which exposes the request headers to the attacker but still leaves the response body encrypted",
    "Nothing, because CERT_REQUIRED still makes the client reject any certificate that was not issued for this particular host name",
    "Present any certificate that chains to a trusted root, even one issued for the attacker's own domain, and read or alter the configuration in transit"
   ],
@@ -658,7 +658,7 @@
   "code_lang": null,
   "options": [
    "Read the password hashes of other users in the realm, since the TGT carries the session keys of every account in the domain",
-   "Log in directly to any server in the realm, because every server decrypts the TGT using the user's password hash and then compares the user's name",
+   "Log in directly to any server in the realm, because every server decrypts the TGT using the user's password hash and then compares the embedded user name",
    "Skip mutual authentication entirely, since holding a TGT proves the client's identity to every service with no further exchange",
    "Request service tickets from the KDC without re-entering the password; it is encrypted under the KDC's key, so the client can neither read nor alter it"
   ],
@@ -677,7 +677,7 @@
   "code_lang": null,
   "options": [
    "It is the only protocol that can check administrators' usernames and passwords against a central directory, which RADIUS cannot do",
-   "It needs no shared secret between the device and the server, so it avoids the key-management overhead that RADIUS imposes on every device",
+   "It needs no shared secret between the device and the server, so it avoids the key-management overhead that RADIUS imposes on every single network device",
    "It runs over UDP, which is faster than the TCP transport that RADIUS uses, so each typed command is approved with noticeably lower latency",
    "It separates authentication, authorisation and accounting and encrypts the whole message body, whereas RADIUS merges the first two and hides only the password"
   ],
@@ -697,7 +697,7 @@
   "options": [
    "The credential is bound to the real site's domain, so the browser will not use it on the look-alike origin, and there is no shared secret the user could type in",
    "The passkey is a very long random password that the user cannot remember, so they are unable to type it into the fake page",
-   "The look-alike site cannot load the browser's encryption library, so any attempt to use the passkey there ends in an error",
+   "The look-alike site cannot load the browser's built-in encryption library, so any attempt to use the passkey on that page ends in an error message shown to the user",
    "The server accepts passkey logins only from the user's usual IP address, which a phishing site has no way to reproduce"
   ],
   "correct_index": 0,
@@ -816,7 +816,7 @@
   "code_lang": null,
   "options": [
    "The domain password policy expired every password while the machine was offline; force all of the affected users to reset their passwords",
-   "The snapshot restored stale tickets that the KDC has since revoked; delete the users' cached profiles on the machine so that fresh tickets are issued at the next login",
+   "The snapshot restored stale tickets that the KDC has since revoked; delete the users' cached profiles on the machine so that fresh tickets are issued at the next interactive login",
    "Kerberos rejects authenticators whose timestamps fall outside a small tolerance (five minutes by default) to stop replays; resync the host's clock and enforce time sync",
    "Restoring a snapshot changes the machine's network address, and the KDC refuses tickets for unknown addresses; re-register the host in DNS"
   ],
@@ -853,7 +853,7 @@
   "code_snippet": null,
   "code_lang": null,
   "options": [
-   "The directory account was only disabled rather than deleted, and disabled accounts keep their full access everywhere until an administrator removes them for good",
+   "The directory account was only disabled rather than deleted, and disabled accounts keep their full access everywhere until an administrator removes them for good later on",
    "The code-hosting service caches directory group memberships for a week, so the leaver kept access until that cache expired",
    "Issued tokens can never be revoked, so the only remedy is to rotate every other user's credentials after each departure",
    "Disabling the directory account leaves credentials issued outside the SSO login, such as personal access tokens and SSH keys, working; offboarding must revoke those too"
@@ -874,7 +874,7 @@
   "options": [
    "The editor can run shell commands and open other files, so deploy can start a root shell from inside it; grant sudoedit on that file, which edits a copy as the user",
    "ALL in the rule grants deploy every command on every host; replacing ALL with the server's hostname limits it to this one file",
-   "The rule lacks a fully qualified path for vi, so deploy can place a fake vi earlier in its PATH and have sudo run it as root; spell out /usr/bin/vi",
+   "The rule lacks a fully qualified path for vi, so deploy can place a fake vi binary earlier in its PATH and have sudo run it as root instead; spell out /usr/bin/vi",
    "NOPASSWD lets deploy run any command at all as root without a password, so requiring the password again is enough to fix the rule"
   ],
   "correct_index": 0,
@@ -893,7 +893,7 @@
   "options": [
    "Drive account creation and removal from the HR-fed identity provider via automated provisioning such as SCIM, keep sessions short, and reconcile app accounts regularly",
    "Rely on SSO alone, since a disabled directory account can no longer sign in to any of the 30 applications by any path",
-   "Require each leaver's manager to email every application owner on the leaver's last working day, listing the accounts to remove, and keep the emails as audit evidence",
+   "Require each leaver's manager to email every application owner on the leaver's last working day, listing the accounts to remove, and keep the emails afterwards as audit evidence",
    "Give every application its own local account database, so each application owner can control leavers' access independently"
   ],
   "correct_index": 0,
@@ -930,12 +930,1039 @@
   "code_lang": null,
   "options": [
    "Match fingerprints on the device inside its secure hardware, which then unlocks a device-bound key that signs a server challenge, so no fingerprint data reaches the bank",
-   "Store the fingerprint templates encrypted on the bank's servers with a key kept in the same database, and decrypt each one only when a login attempt arrives",
+   "Store the fingerprint templates encrypted on the bank's servers with a key kept in the same database, and decrypt each one only at the moment a login attempt arrives",
    "Store a SHA-256 hash of each fingerprint image on the server, since hashing makes the stored biometric impossible to reverse",
    "Upload each user's fingerprint image to the bank at enrolment, and compare it on the server with a fresh scan at every login"
   ],
   "correct_index": 0,
   "explanation": "A biometric cannot be changed after a leak, so the best design never centralises it. On-device matching in secure hardware releases a private key only for the right finger; the server holds just the public key and verifies a signature over a fresh challenge, so a breach exposes nothing reusable. Server-side images or templates turn a breach into permanent compromise. Hashing does not work for biometrics, because two scans of one finger never produce identical bytes, and a key stored next to the data protects nothing.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-049",
+  "domain": "sec",
+  "subtopic": "sec.network",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "An attacker near an office captures the four-way handshake of a client joining a WPA2-Personal network. Why is the same capture far less useful against a WPA3-Personal (SAE) network?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "WPA3 encrypts the handshake under the access point's certificate, so the attacker cannot even capture it without first stealing that certificate's private key from the device",
+   "SAE is a password-authenticated key exchange, so a capture cannot be tested offline against guesses; each guess needs a live attempt, and past sessions keep forward secrecy",
+   "WPA3 hides the network name from passive listeners, so the attacker cannot tell which access point a captured handshake belongs to",
+   "WPA3 networks change their passphrase automatically every hour, so a captured handshake goes stale long before anyone could crack it"
+  ],
+  "correct_index": 1,
+  "explanation": "With WPA2-PSK the handshake contains values derived from the passphrase, so an attacker can test dictionary guesses offline at high speed until one reproduces the captured message integrity code. SAE is a balanced password-authenticated key exchange: an eavesdropper learns nothing that lets them check guesses offline, so every guess needs an active, rate-limitable exchange with the access point, and learning the password later does not decrypt recorded sessions. WPA3-Personal uses no access-point certificates, does not rotate passphrases and does not hide network names.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-050",
+  "domain": "sec",
+  "subtopic": "sec.network",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "A domain already publishes SPF and signs its outgoing mail with DKIM. What does adding a DMARC record contribute?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "It encrypts messages between mail servers, so that only the recipient's server can read the body of each message in transit",
+   "It signs the message body with the domain's private key, which receiving servers verify against a public key published in DNS",
+   "It lists the IP addresses allowed to send mail on the domain's behalf, so that receiving servers can reject any message that arrives from a different address",
+   "It requires the domain in the visible From header to align with a domain that passed SPF or DKIM, tells receivers what to do on failure, and requests reports"
+  ],
+  "correct_index": 3,
+  "explanation": "SPF and DKIM each authenticate some domain, but not necessarily the one the reader sees: SPF checks the envelope sender, and a DKIM signature can come from any domain. DMARC closes that gap with alignment (the From domain must match an authenticated one), publishes a policy of none, quarantine or reject, and asks receivers to send aggregate reports. Listing permitted sending addresses is SPF's job, body signing is DKIM's, and server-to-server encryption is TLS for mail transport, which DMARC does not provide.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-051",
+  "domain": "sec",
+  "subtopic": "sec.network",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Which pairing of a malware family with its defining behaviour is correct?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Worm: copies itself to other machines over the network without needing anyone to run it",
+   "Virus: spreads by itself across the network by exploiting services, with no host file involved",
+   "Rootkit: disguises itself as useful software so that the user willingly installs it",
+   "Trojan: hides other malware from the operating system by modifying the kernel or its tables"
+  ],
+  "correct_index": 0,
+  "explanation": "A worm is self-propagating: it finds and exploits reachable systems on its own. A virus attaches to a host file or boot sector and spreads when that host is run or shared, so the virus statement offered here really describes a worm. Hiding malware by tampering with the kernel, its tables or the boot process is what a rootkit does, while posing as useful software to get installed defines a trojan; the descriptions given for those two are swapped. The distinction shapes the response: worms call for fast network containment, rootkits for rebuilding from trusted media.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-052",
+  "domain": "sec",
+  "subtopic": "sec.network",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This toy stateful firewall admits inbound packets only when they belong to a connection that an inside client opened. What does it print?",
+  "code_snippet": "conntrack = set()\n\ndef outbound(src, sport, dst, dport):\n    if dport == 443:                      # policy: inside clients may open HTTPS\n        conntrack.add((dst, dport, src, sport))\n        return \"allow\"\n    return \"drop\"\n\ndef inbound(src, sport, dst, dport, fin=False):\n    key = (src, sport, dst, dport)\n    if key in conntrack:\n        if fin:\n            conntrack.discard(key)\n        return \"allow\"\n    return \"drop\"\n\nprint(outbound(\"10.0.0.5\", 50000, \"198.51.100.7\", 443),\n      inbound(\"198.51.100.7\", 443, \"10.0.0.5\", 50000),\n      inbound(\"198.51.100.7\", 443, \"10.0.0.5\", 50001),\n      inbound(\"198.51.100.7\", 443, \"10.0.0.5\", 50000, fin=True),\n      inbound(\"198.51.100.7\", 443, \"10.0.0.5\", 50000))\n",
+  "code_lang": "python",
+  "options": [
+   "allow drop drop drop drop",
+   "allow allow drop allow allow",
+   "allow allow allow allow allow",
+   "allow allow drop allow drop"
+  ],
+  "correct_index": 3,
+  "explanation": "The outbound HTTPS packet is allowed and recorded as the 4-tuple its replies must match. The server's reply to port 50000 matches and is allowed. A packet to port 50001 comes from the same server and port but belongs to no tracked connection, so it is dropped; a stateless rule such as 'allow from source port 443' would have let it in, which is the classic weakness of stateless filters. The FIN packet still matches and is allowed, but it removes the entry, so the next packet on that tuple is dropped. 'allow drop drop drop drop' is how a filter with no inbound rules and no state would behave, breaking every reply.",
+  "remediation_sim_id": "zero-trust",
+  "run": {
+   "stdout": "allow allow drop allow drop\n"
+  }
+ },
+ {
+  "id": "sec-s-053",
+  "domain": "sec",
+  "subtopic": "sec.network",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "An authorised TCP SYN scan of one host gets these responses: port 22 replies with SYN/ACK, port 23 replies with RST, and port 3389 gives no reply after several retries. What is the usual interpretation?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "22 closed because the scanner never completed the handshake, 23 open, 3389 filtered",
+   "22 open, 23 closed, 3389 filtered by a firewall that silently drops the probes",
+   "All three ports are open, since every probe reached the host and only the services differ",
+   "22 open, 23 filtered by a firewall, 3389 closed because nothing is listening on it"
+  ],
+  "correct_index": 1,
+  "explanation": "A SYN/ACK means a service is listening, so the port is open; the scanner then sends RST instead of completing the handshake, which is why this is called a half-open scan. An RST in reply to a SYN means the host is reachable but nothing listens there: closed. Silence (or an ICMP unreachable) usually means a filter dropped the probe, so the state is unknown: filtered. Mistaking RST for filtering is the common error. Scans like this belong only on systems you are authorised to test.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-054",
+  "domain": "sec",
+  "subtopic": "sec.network",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This toy router performs port address translation for an office that shares one public address. What does it print?",
+  "code_snippet": "nat = {}                     # (inside_ip, inside_port) -> public port\nnext_port = 40000\n\ndef outbound(ip, port):\n    global next_port\n    if (ip, port) not in nat:\n        nat[(ip, port)] = next_port\n        next_port += 1\n    return nat[(ip, port)]\n\ndef inbound(public_port):\n    for (ip, port), pub in nat.items():\n        if pub == public_port:\n            return ip\n    return \"drop\"\n\na = outbound(\"10.0.0.7\", 51000)\nb = outbound(\"10.0.0.9\", 51000)\nc = outbound(\"10.0.0.7\", 51000)\nprint(a, b, c, inbound(40001), inbound(40002))\n",
+  "code_lang": "python",
+  "options": [
+   "40000 40000 40000 10.0.0.9 drop",
+   "40000 40001 40000 10.0.0.7 drop",
+   "40000 40001 40000 10.0.0.9 drop",
+   "40000 40001 40002 10.0.0.9 10.0.0.7"
+  ],
+  "correct_index": 2,
+  "explanation": "Each new inside (address, port) pair gets the next public port: 10.0.0.7:51000 maps to 40000, and 10.0.0.9:51000 is a different pair, so it gets 40001 even though the inside port is the same. Repeating 10.0.0.7:51000 reuses its existing mapping, 40000. An inbound packet to 40001 is translated to 10.0.0.9, while 40002 has no mapping and is dropped. That drop is why NAT is often mistaken for a firewall; it is a side effect of translation, and a port-forwarding rule or a mapping created from inside opens the path again.",
+  "remediation_sim_id": "zero-trust",
+  "run": {
+   "stdout": "40000 40001 40000 10.0.0.9 drop\n"
+  }
+ },
+ {
+  "id": "sec-s-055",
+  "domain": "sec",
+  "subtopic": "sec.network",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A backup server's ~/.ssh/authorized_keys contains this line: from=\"198.51.100.0/24\",command=\"/usr/local/bin/run-backup\",no-port-forwarding,no-pty ssh-ed25519 AAAA... backup@db1. What happens when someone holding the matching private key connects?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The key works only from 198.51.100.0/24, but the client can still open an interactive shell simply by requesting a terminal",
+   "The options are only comments for administrators; the SSH server ignores them and grants a normal login shell to the key holder",
+   "The key works only from 198.51.100.0/24, and whatever command the client asks for, only run-backup runs, with no terminal and no port forwarding",
+   "The key works from any address, but the client may run run-backup or any other command as long as the session is not interactive"
+  ],
+  "correct_index": 2,
+  "explanation": "authorized_keys options restrict what a key can do. from= limits the source addresses, command= forces a fixed command and ignores whatever the client asks for (the request is passed in SSH_ORIGINAL_COMMAND for the forced command to inspect), and no-pty and no-port-forwarding remove the interactive terminal and tunnelling. A stolen backup key can then only run backups from the backup network. These options are enforced by the SSH server, not comments.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-056",
+  "domain": "sec",
+  "subtopic": "sec.network",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Two hosts protect their traffic with IPsec AH. After one host is moved behind a NAT router, every packet fails its integrity check, while a test using ESP with NAT traversal works. Why?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "NAT routers drop IP protocol 51 because it is reserved for routing updates, so AH packets never reach the other host at all",
+   "AH's integrity check covers the outer IP header, including the addresses the NAT rewrites, whereas ESP protects only its own payload and NAT traversal wraps it in UDP 4500",
+   "AH requires both hosts' clocks to agree within one second, and NAT routers add enough delay to push packets outside that window",
+   "AH encrypts the IP header, so the NAT router cannot read the destination address and forwards every packet to the wrong host on the inside network"
+  ],
+  "correct_index": 1,
+  "explanation": "AH authenticates the immutable fields of the IP header, source and destination addresses included. NAT rewrites the source address, so the receiver's integrity check fails on every packet. ESP authenticates only its own header and payload, and NAT traversal encapsulates it in UDP port 4500 so the NAT can track it by port. AH never encrypts anything; it provides integrity and origin authentication only, which is why ESP, which can do both, is used almost everywhere. Protocol 51 is AH itself, not routing.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-057",
+  "domain": "sec",
+  "subtopic": "sec.network",
+  "bloom_level": "debugging",
+  "type": "code_trace",
+  "stem": "An admin wrote this rule list for a packet filter in which the last matching rule decides unless a rule is marked quick. Admins now report that they cannot reach SSH. What does the script print, and what is wrong?",
+  "code_snippet": "import ipaddress\n\n# action, source network, port (None = any), quick\nRULES = [\n    (\"block\", \"0.0.0.0/0\",    None, False),   # default: block everything\n    (\"pass\",  \"192.0.2.0/24\", 22,   False),   # admins may use SSH\n    (\"block\", \"0.0.0.0/0\",    22,   False),   # no SSH from anywhere else\n    (\"pass\",  \"0.0.0.0/0\",    443,  False),   # public HTTPS\n]\n\ndef decide(src, port):\n    verdict = \"block\"\n    for action, net, p, quick in RULES:\n        if ipaddress.ip_address(src) in ipaddress.ip_network(net) and p in (None, port):\n            verdict = action\n            if quick:\n                break\n    return verdict\n\nprint(decide(\"192.0.2.10\", 22), decide(\"203.0.113.5\", 22), decide(\"203.0.113.5\", 443))\n",
+  "code_lang": "python",
+  "options": [
+   "block block block, because the default block in the first rule overrides every rule that comes after it, including the HTTPS rule",
+   "pass pass pass, because the HTTPS pass rule at the end overrides all of the earlier rules for every port",
+   "pass block pass, exactly as intended, so the admins' SSH failure must be caused by a routing problem somewhere else on the path",
+   "block block pass, because the later 'block port 22 from anywhere' rule overrides the admin pass rule; put the admin rule after it or mark it quick"
+  ],
+  "correct_index": 3,
+  "explanation": "In a last-match filter every rule is evaluated and the final match wins, unless a rule is marked quick. For 192.0.2.10 on port 22 the default block matches, then the admin pass, then the general 'block port 22', so the verdict ends as block; outsiders on 22 are blocked too, and HTTPS passes. The admin wrote the list in first-match order, where 'pass admins, then block the rest' would be right. Either move the admin rule below the general block or mark it quick. Knowing the engine's matching semantics is as important as the rules themselves.",
+  "remediation_sim_id": "zero-trust",
+  "run": {
+   "stdout": "block block pass\n"
+  }
+ },
+ {
+  "id": "sec-s-058",
+  "domain": "sec",
+  "subtopic": "sec.network",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "On a guest Wi-Fi network, several users who typed their bank's correct address reached a fake login page; some clicked through a certificate warning. Their laptops show a DNS server of 10.9.9.9, although the network's real DHCP server hands out 10.0.0.53. What is the most likely root cause, and the network-side fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The laptops are infected with malware that edits their hosts files, so the guest network needs a longer and stronger WPA3 passphrase",
+   "The bank's DNS records were hijacked at its registrar, so the network team should flush the guest resolver's cache every hour until the bank fixes its records",
+   "A rogue DHCP server on the segment hands out an attacker's DNS resolver; enable DHCP snooping so only the trusted port can answer, and isolate guest clients",
+   "The access point's firmware is outdated and drops DNS replies, so the laptops fell back to a public resolver of their own choosing"
+  ],
+  "correct_index": 2,
+  "explanation": "Clients take their network settings from whichever DHCP server answers first. A malicious guest on the same segment can win that race and hand out its own resolver, which returns attacker addresses for chosen names; the certificate warning was the last protection left, and users clicked through it. DHCP snooping on switches and access points drops DHCP server messages from untrusted ports, and client isolation stops guests reaching each other. Registrar hijacking or hosts-file malware would not change the DNS server in the laptops' DHCP settings, and a passphrase does nothing against an attacker who is already a guest.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-059",
+  "domain": "sec",
+  "subtopic": "sec.network",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A CI job runs inside a container whose specification mounts the host's container-runtime control socket, so that builds can start sibling containers. After a malicious pull request is built, the attacker has root on the build host. What is the root cause?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The pull request bypassed code review, so the build ran unapproved code; requiring two reviewers on every pull request fixes the root cause",
+   "The container was built from an image with known CVEs, which let the attacker escape through a kernel bug, so rebuilding on a fully patched base image is enough to fix it",
+   "The CI job's network was not segmented from the internet, so the attacker downloaded tools; blocking egress would have prevented the takeover",
+   "The runtime's control socket lets the job start a privileged container with the host's root file system mounted, which equals host root; use a rootless or isolated builder"
+  ],
+  "correct_index": 3,
+  "explanation": "Whoever can talk to the container runtime's API can ask it to run any container, including a privileged one that mounts the host's / file system, so mounting that socket into a job hands the job host root without any exploit. Builds that must create images should use rootless or daemonless builders or run in disposable VMs. Patched images and egress filtering are worthwhile but would not have closed this path, and review rules cannot be the main control when CI deliberately builds untrusted pull-request code.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-060",
+  "domain": "sec",
+  "subtopic": "sec.network",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A team meant to publish only the public/ folder of a storage bucket. Its bucket policy reads: Effect Allow, Principal *, Action GetObject, Resource bucket-name/*. A scan later finds that objects under invoices/ and backups/ in the same bucket are downloadable by anyone. What is wrong?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "GetObject also grants permission to list the bucket, which exposed the folders; replacing GetObject with ListBucket would fix the leak",
+   "The resource pattern bucket-name/* covers every object in the bucket, not just public/; scope it to bucket-name/public/* or, better, move public content to its own bucket",
+   "Policy changes take a full day to propagate, so the earlier private settings had not yet reached the invoices/ and backups/ folders",
+   "Principal * means 'any authenticated user in our own account', so the leak must come from a compromised employee credential rather than from the policy itself"
+  ],
+  "correct_index": 1,
+  "explanation": "Object-storage 'folders' are just key prefixes, and bucket-name/* matches every key, so anonymous read was granted on the whole bucket. Scoping the resource to the public/ prefix fixes the immediate leak, but keeping public and private data in separate buckets, with account-level public-access blocks on the private ones, removes the chance of a pattern mistake. Principal * means anyone, including anonymous users; GetObject does not grant listing, and ListBucket would expose names rather than fix anything; policy changes take effect in seconds to minutes.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-061",
+  "domain": "sec",
+  "subtopic": "sec.network",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A hardening script set a default-drop policy on a Linux host's IPv4 firewall and allowed only TCP 443. An IPv4 scan now shows only 443, but a scan of the host's IPv6 address still finds the database on 5432 and SSH on 22 reachable. What was missed?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Scanners cannot reach IPv6 hosts directly, so the finding is a false positive caused by the scanner's own IPv6-to-IPv4 translation",
+   "The database and SSH daemons open their own firewall exceptions at start-up, and those exceptions override the default-drop policy for every address family",
+   "The IPv6 packet filter is a separate rule set that still accepts everything; apply equivalent default-drop rules to IPv6 and bind services only to the addresses they need",
+   "The IPv4 default-drop policy was never saved, so the rules reverted to accept-all after a reboot; making the rules persistent fixes this scan finding"
+  ],
+  "correct_index": 2,
+  "explanation": "On many systems the IPv4 and IPv6 filters are configured separately, so a script that only touches the IPv4 table leaves IPv6 wide open while the services listen on all addresses (::). Apply the same policy to IPv6, or use a unified rule set covering both families, and verify with scans over both. Binding services to the specific addresses they need adds a second layer. The IPv4 rules evidently work, since the IPv4 scan is clean, IPv6 hosts are directly reachable from the internet, which is exactly why the gap matters, and services do not punch their own holes in a host firewall.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-062",
+  "domain": "sec",
+  "subtopic": "sec.network",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A water treatment plant's PLCs and engineering workstations share one flat network with office PCs, and a vendor reaches the PLCs over a permanent remote-desktop connection. Which redesign best reduces the risk of an office compromise reaching the process?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Keep the flat network as it is, but install antivirus software directly on the PLCs and ask the vendor to change the remote-desktop password every quarter",
+   "Move the PLCs onto the guest Wi-Fi network so that they are isolated from office PCs, and keep the vendor's remote-desktop connection as it is",
+   "Split OT into firewalled zones with a DMZ for data exchange, push telemetry outward only, and give the vendor brokered, MFA-protected, time-limited access via a jump host",
+   "Give the PLCs public addresses and connect them straight to the internet, so that cloud monitoring services can spot attacks on them faster"
+  ],
+  "correct_index": 2,
+  "explanation": "Process safety depends on keeping IT threats away from controllers that are hard to patch and often lack authentication. Zones with controlled conduits, a DMZ where historians and data exchange live, one-way flows for telemetry, and brokered vendor sessions that are approved, recorded and time-limited remove the paths ransomware usually takes. PLCs generally cannot run antivirus, guest Wi-Fi is just another shared untrusted network, and exposing PLCs to the internet is how many real incidents begin.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-063",
+  "domain": "sec",
+  "subtopic": "sec.network",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A company relies on its internal DNS resolver to block known malware domains and to log lookups for investigations. Browsers on managed laptops have started sending DNS over HTTPS directly to public resolvers, bypassing both. Which approach best restores the controls without giving up encrypted DNS?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Turn off DNS logging entirely, because encrypted DNS makes the logs meaningless and the resolver's blocklist unnecessary",
+   "Offer encrypted DNS from the internal resolver, point managed clients at it by policy, and block known external DoH endpoints on the corporate network",
+   "Decrypt every HTTPS connection at the web proxy so that the DNS queries inside can be read, while still letting laptops use any external resolver they like",
+   "Block all outbound HTTPS from the managed laptops, so that DoH traffic cannot reach any external resolver from inside the network"
+  ],
+  "correct_index": 1,
+  "explanation": "The goals are encrypted transport and enterprise visibility, which fit together when the encrypted resolver is the company's own. Managed-device policy can set the browser and system resolver, and blocking well-known public DoH endpoints (and answering the canary domains browsers check) stops quiet bypass. Blocking all HTTPS breaks the web, decrypting everything at the proxy is costly and still leaves the resolver choice to the laptop, and abandoning DNS logging discards one of the most useful detection sources.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-064",
+  "domain": "sec",
+  "subtopic": "sec.network",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A platform team wants to stop vulnerable or tampered container images from running in its production cluster. Which combination is most effective?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Run every container in privileged mode, so that host-level security tools can see and monitor everything that happens inside it",
+   "Allow only images whose names contain the word 'official', since images labelled that way are always maintained and patched upstream",
+   "Let teams pull any public image by its latest tag for speed, and rely on a weekly scan of the running containers to find, report and patch problems afterwards",
+   "Build from minimal base images in CI, scan and sign each image, and let admission control accept only signed images by digest that run as non-root with read-only file systems"
+  ],
+  "correct_index": 3,
+  "explanation": "Small base images cut the attack surface, signing and pinning by digest ensure that what runs is exactly what CI built, and admission control enforces that at deploy time instead of hoping teams comply; non-root, read-only containers limit what a compromised process can do. 'latest' tags can change underneath you, and a weekly scan finds problems only after they are running. Privileged containers remove isolation, and a name containing 'official' proves nothing about origin or patch level.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-065",
+  "domain": "sec",
+  "subtopic": "sec.appsec",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Why is the address 169.254.169.254 a favourite target when testing a cloud-hosted application for server-side request forgery?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "It is the default gateway of every cloud network, so requests to it can switch off the firewall in front of the application",
+   "It is a loopback alias of the application itself, so requests to it skip TLS and reveal the session cookies of every logged-in user",
+   "On many cloud platforms it serves the instance metadata service, which can hand temporary credentials to anything on the instance that asks",
+   "It is the cloud provider's public DNS resolver, so forged requests to it can rewrite the application's own DNS records"
+  ],
+  "correct_index": 2,
+  "explanation": "169.254.169.254 is a link-local address reachable only from the instance itself, which is why platforms use it for metadata services that return instance details and often short-lived credentials for the instance's role. If an application can be made to fetch arbitrary URLs, an attacker can make it read those credentials. Defences include metadata services that demand a session token obtained with a separate request, egress allow-lists, and fetchers that refuse link-local and private ranges after DNS resolution. The address is not a DNS resolver or a firewall control, and loopback is 127.0.0.0/8.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-066",
+  "domain": "sec",
+  "subtopic": "sec.appsec",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Why is loading untrusted data with Python's pickle module treated as remote code execution waiting to happen?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Unpickling can invoke any callable named in the data, such as the one an object's __reduce__ returns, so loading the data can run code",
+   "Pickle stores passwords in plaintext, so anyone who reads the file can log in as the user who created it",
+   "Pickle files are always compressed, and malformed compression headers in an untrusted file can overflow buffers in the C decompressor",
+   "Pickle silently converts strings into SQL statements, so loaded objects can inject queries into the application's database"
+  ],
+  "correct_index": 0,
+  "explanation": "The pickle format is a small program for rebuilding objects, and it can tell the loader to call any importable function with chosen arguments; __reduce__ is how objects describe that call. A crafted pickle therefore runs code at load time, before the application inspects anything. Use data-only formats such as JSON with schema validation for untrusted input, or authenticate serialised blobs with an HMAC if they must round-trip through a client. Pickle is not compressed by default, stores no passwords and has nothing to do with SQL.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-067",
+  "domain": "sec",
+  "subtopic": "sec.appsec",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "An assistant that can send email summarises web pages for its users. One page contains hidden text telling the assistant to forward the user's inbox to an outside address. What core weakness does this exploit, and what is the main mitigation?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The model cannot reliably separate instructions from data in its context; treat fetched content as untrusted, limit its tools, and confirm actions such as sending email",
+   "The page used invisible text, so stripping all CSS and hidden elements before summarising removes the risk completely",
+   "The email feature lacked TLS, so encrypting outgoing mail would stop the inbox from being forwarded to the outside address",
+   "The model was trained on too little data, so fine-tuning it on more examples of polite requests will stop it from ever obeying hidden instructions in web pages"
+  ],
+  "correct_index": 0,
+  "explanation": "This is indirect prompt injection: attacker text arrives inside content the model processes, and because instructions and data share one context, no filter reliably separates them. The defence is architectural: least-privilege tools, treating fetched content and model output as untrusted, and human confirmation or strict allow-lists for side effects such as sending mail or moving money. Hidden text is just one delivery method, more training reduces but does not remove the behaviour, and TLS protects mail in transit, not the decision to send it.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-068",
+  "domain": "sec",
+  "subtopic": "sec.appsec",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "The sign-up form stores names with a bound parameter, so a reviewer marks it safe. A nightly report job then runs the loop below. What does it print?",
+  "code_snippet": "import sqlite3\n\ndb = sqlite3.connect(\":memory:\")\ndb.execute(\"CREATE TABLE users (name TEXT, role TEXT)\")\ndb.execute(\"INSERT INTO users VALUES ('alice', 'admin'), ('bob', 'user')\")\n\n# sign-up form: stored safely with a bound parameter\nsignup = \"x' OR '1'='1\"\ndb.execute(\"INSERT INTO users VALUES (?, 'user')\", (signup,))\n\n# nightly report job: reuses stored names in a string-built query\nfor (name,) in db.execute(\"SELECT name FROM users WHERE role = 'user' ORDER BY rowid\").fetchall():\n    rows = db.execute(f\"SELECT name FROM users WHERE name = '{name}'\").fetchall()\n    print(len(rows), end=\" \")\nprint()\n",
+  "code_lang": "python",
+  "options": [
+   "1 3",
+   "2 3",
+   "1 0",
+   "1 1"
+  ],
+  "correct_index": 0,
+  "explanation": "The bound parameter stores the attacker's text verbatim, which is correct, so the table now holds the literal name x' OR '1'='1. The nightly job pastes that stored value into SQL, producing WHERE name = 'x' OR '1'='1', which is true for all three rows, while bob's query returns his one row. This is second-order injection: data that was safe to store becomes code when another component trusts it. '1 1' assumes values from your own database are safe; the fix is to bind parameters everywhere, including for values read back from storage.",
+  "remediation_sim_id": "zero-trust",
+  "run": {
+   "stdout": "1 3\n"
+  }
+ },
+ {
+  "id": "sec-s-069",
+  "domain": "sec",
+  "subtopic": "sec.appsec",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "A template helper escapes angle brackets before inserting user text into HTML. What does the script print?",
+  "code_snippet": "function esc(s) {\n  return s.replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\");\n}\n\nconst name = '\" autofocus onfocus=\"track()';\nconsole.log(`<input value=\"${esc(name)}\">`);\nconsole.log(`<p>${esc(\"<b>hi</b>\")}</p>`);\n",
+  "code_lang": "javascript",
+  "options": [
+   "<input value=\"\" autofocus onfocus=\"track()\"> then <p>&lt;b&gt;hi&lt;/b&gt;</p>",
+   "<input value=\"&quot; autofocus onfocus=&quot;track()\"> then <p>&lt;b&gt;hi&lt;/b&gt;</p>",
+   "<input value=\"&quot; autofocus onfocus=&quot;track()\"> then <p><b>hi</b></p>",
+   "<input value=\"\" autofocus onfocus=\"track()\"> then <p><b>hi</b></p>"
+  ],
+  "correct_index": 0,
+  "explanation": "esc replaces only < and >, so the double quote in the name is copied through. Inside value=\"...\" that quote closes the attribute, and the rest of the input becomes new attributes: autofocus plus an onfocus handler that runs script as soon as the page loads. The second line is safe because text between tags only needs < escaped, which is why the helper looked fine in testing. Encoding must match the context: inside attributes, quotes and & must be encoded too, which is why contextual auto-escaping template engines are the robust fix.",
+  "remediation_sim_id": "zero-trust",
+  "run": {
+   "stdout": "<input value=\"\" autofocus onfocus=\"track()\">\n<p>&lt;b&gt;hi&lt;/b&gt;</p>\n"
+  }
+ },
+ {
+  "id": "sec-s-070",
+  "domain": "sec",
+  "subtopic": "sec.appsec",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "Two withdrawal requests for the same account are interleaved exactly as modelled below, the way two threads or two servers could run them. What does it print?",
+  "code_snippet": "balance = 100\n\ndef withdraw(amount):\n    global balance\n    ok = balance >= amount          # check\n    yield                           # the other request runs here\n    if ok:\n        balance -= amount           # use\n        print(\"paid\", amount)\n\na, b = withdraw(80), withdraw(80)\nnext(a)\nnext(b)\nfor request in (a, b):\n    next(request, None)\nprint(\"balance\", balance)\n",
+  "code_lang": "python",
+  "options": [
+   "balance 100, as each request sees the other pending",
+   "paid 80, balance 20",
+   "paid 80, paid 80, balance 20",
+   "paid 80, paid 80, balance -60"
+  ],
+  "correct_index": 3,
+  "explanation": "Both requests run their check while the balance is still 100, so both set ok = True before either deducts. When they resume, each subtracts 80 and the account ends at -60. 'paid 80, balance 20' is what a serial run prints, which is why such bugs pass ordinary tests. This is a time-of-check to time-of-use race; the fix is to make check and update one atomic step, for example UPDATE accounts SET balance = balance - 80 WHERE id = ? AND balance >= 80 followed by a check of the affected row count, or a lock or serialisable transaction.",
+  "remediation_sim_id": "zero-trust",
+  "run": {
+   "stdout": "paid 80\npaid 80\nbalance -60\n"
+  }
+ },
+ {
+  "id": "sec-s-071",
+  "domain": "sec",
+  "subtopic": "sec.appsec",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "An app at app.example.test sets its session cookie with Set-Cookie: sid=...; Domain=example.test; Path=/; Secure; HttpOnly. The company also hosts user-uploaded content at files.example.test. Why is this a problem, and what is the better setting?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Secure makes the cookie readable by JavaScript on any subdomain of the site; replace it with SameSite=None so that the cookie stays private",
+   "The Domain attribute sends the cookie to every subdomain, including the user-content host; omit Domain so it is host-only, ideally with the __Host- prefix",
+   "HttpOnly stops the browser from sending the cookie over HTTPS, so users will keep being logged out; remove HttpOnly to fix it",
+   "Path=/ exposes the cookie to every other website the user visits; set Path=/app so that only this site can ever read it"
+  ],
+  "correct_index": 1,
+  "explanation": "Setting Domain=example.test widens the cookie's scope to example.test and all its subdomains, so every request to files.example.test, which serves attacker-controllable content, carries the session cookie, and code running there could misuse it. Leaving out Domain makes the cookie host-only, and the __Host- prefix makes the browser enforce host-only, Secure and Path=/. HttpOnly only hides the cookie from scripts, Path never exposes cookies to other sites, and Secure restricts sending to HTTPS.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-072",
+  "domain": "sec",
+  "subtopic": "sec.appsec",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Customers can now customise their notification greeting, and each stored template is rendered as below. What does the script print, and what is the flaw?",
+  "code_snippet": "SECRET_KEY = \"demo-signing-key\"\n\nclass User:\n    def __init__(self, name):\n        self.name = name\n\ndef render_greeting(template, user):\n    return template.format(user=user)\n\nprint(render_greeting(\"Hi {user.name}!\", User(\"ann\")))\nprint(render_greeting(\"{user.__init__.__globals__[SECRET_KEY]}\", User(\"ann\")))\n",
+  "code_lang": "python",
+  "options": [
+   "Hi ann! then demo-signing-key; the fix is to rename SECRET_KEY to something long and unguessable, so that no template author could ever find it by name",
+   "Hi ann! then demo-signing-key; a user-supplied format string can walk object attributes to module globals, so substitute only whitelisted placeholders with plain values",
+   "Hi ann! then a KeyError, because SECRET_KEY was never passed to format() as a keyword argument",
+   "Hi ann! then the literal text of the second template, because format() never follows attribute chains more than one level deep"
+  ],
+  "correct_index": 1,
+  "explanation": "str.format resolves attribute access and indexing inside replacement fields, so {user.__init__.__globals__[SECRET_KEY]} goes from the User object to its method's function globals, the module namespace, and prints the key. Renaming the secret is obscurity, since an attacker can reach the same namespace and enumerate it. Treat user-written templates as data: offer a fixed set of placeholders and substitute plain strings (for example string.Template with a dict of values) or use a sandboxed engine. The same class of bug in server-side template engines is called template injection.",
+  "remediation_sim_id": "zero-trust",
+  "run": {
+   "stdout": "Hi ann!\ndemo-signing-key\n"
+  }
+ },
+ {
+  "id": "sec-s-073",
+  "domain": "sec",
+  "subtopic": "sec.appsec",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A site's session cookie is SameSite=Lax, and the team believes that rules out CSRF. Yet users are losing their accounts after clicking links on a forum, and the logs show GET /account/close?confirm=yes arriving with a valid session cookie and a Referer from the forum. What is the flaw?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Lax still sends cookies on top-level GET navigations, and this endpoint changes state on GET; make it a POST protected by a CSRF token and keep GET requests safe",
+   "SameSite=Lax is ignored whenever a Referer header is present, so the forum's link carried the cookie; strip Referer headers at the proxy",
+   "SameSite=Lax applies only to plain HTTP, not HTTPS, so on an HTTPS site the cookie is still attached to every cross-site request regardless of its method",
+   "The forum must have stolen the session cookie through XSS, because SameSite blocks every cross-site request that carries a cookie"
+  ],
+  "correct_index": 0,
+  "explanation": "SameSite=Lax withholds cookies from cross-site subrequests and POSTs, but deliberately sends them on top-level GET navigations so that links into a site keep users signed in. A state-changing GET endpoint is therefore still exploitable with a plain link. HTTP semantics require GET to be safe: move the action to POST with a CSRF token (or use SameSite=Strict for this cookie) and ask for re-confirmation on destructive actions. The Referer header does not affect SameSite, no XSS is needed, and SameSite applies equally over HTTPS.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-074",
+  "domain": "sec",
+  "subtopic": "sec.appsec",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "An avatar upload handler accepts a file if the request's Content-Type header says image/png, then saves it under its original filename in the web server's document root. A tester uploads shell.php with that header, and the server executes it when it is requested. What is the root cause, and the fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The file was uploaded over HTTP rather than HTTPS, which let the tester change its name in transit; enforcing HTTPS fixes the issue",
+   "PNG files can legally carry embedded PHP code in their metadata chunks, so the server must strip all metadata from every image before it is written to disk",
+   "It trusts a client-set header and saves user-named files where the server executes them; store uploads outside the web root under random names and verify their content",
+   "The upload size limit was too high, which let the tester send a script; limiting avatars to 100 KB stops code from fitting"
+  ],
+  "correct_index": 2,
+  "explanation": "A request's Content-Type is whatever the client chooses, so it proves nothing. The fatal part is saving the file under its own name inside a directory the server executes, which turns an upload into code execution. Safe handling generates a random name, stores files outside the web root (or in separate object storage), checks the type from the content and re-encodes images, enforces size limits, and serves files with a fixed Content-Type and nosniff. Stripping metadata or shrinking the size limit leaves the execution path open, and HTTPS is irrelevant here.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-075",
+  "domain": "sec",
+  "subtopic": "sec.appsec",
+  "bloom_level": "debugging",
+  "type": "code_trace",
+  "stem": "A file parser computes its buffer size from a header field as below, then copies count records into the buffer. What does it print, and why is this a memory-safety bug?",
+  "code_snippet": "#include <stdint.h>\n#include <stdio.h>\n\nint main(void) {\n    uint32_t count = 0x40000001u;   /* element count read from an untrusted file header */\n    uint32_t bytes = count * 4u;    /* buffer size for 4-byte records */\n    printf(\"%u %u\\n\", count, bytes);\n    return 0;\n}\n",
+  "code_lang": "c",
+  "options": [
+   "1073741825 4294967300, so the buffer is enormous and the allocation simply fails, which is safe",
+   "1073741825 4, so a 4-byte buffer receives over a billion records; reject counts above UINT32_MAX / 4 before multiplying",
+   "1073741825 0, so the allocation of zero bytes returns NULL and the program exits cleanly with an error",
+   "1073741825 4294967296, so the size is exact, the copy fits, and the code is correct as written"
+  ],
+  "correct_index": 1,
+  "explanation": "0x40000001 is 1,073,741,825. Multiplying by 4 gives 0x100000004, which needs 33 bits; uint32_t arithmetic wraps modulo 2^32, leaving 4. The parser allocates 4 bytes and then writes count records far past the end: a heap overflow that an attacker can steer with a crafted file. The tempting answers assume the product is computed in more bits than it is. Check before multiplying (count > UINT32_MAX / 4), use checked-multiplication helpers or calloc, which checks internally, and bound the count by the file's real size.",
+  "remediation_sim_id": "zero-trust",
+  "run": {
+   "stdout": "1073741825 4\n"
+  }
+ },
+ {
+  "id": "sec-s-076",
+  "domain": "sec",
+  "subtopic": "sec.appsec",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A mobile banking API serves GET /accounts/{id}/transactions and similar routes across 40 endpoints. A test found that changing the ID returns other customers' data on several of them. Which design fix is most robust?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Rate-limit each client to 100 requests per minute, so that an attacker cannot enumerate many other customers' accounts",
+   "Replace sequential account IDs with random UUIDs everywhere, so that attackers can no longer guess or enumerate other customers' account identifiers",
+   "Enforce object-level authorisation in a shared data-access layer or policy check that every handler uses, verifying the caller's relationship to each object on every request",
+   "Remove the vulnerable endpoints from the public API documentation, so attackers cannot learn which routes exist"
+  ],
+  "correct_index": 2,
+  "explanation": "Broken object level authorisation (BOLA), the top API risk, happens when each handler is trusted to remember an ownership check. Centralising the check, for example in a repository method that always filters by the caller's identity or a policy engine called on every object access, makes the safe path the default and testable. Random IDs only make guessing harder: IDs leak through URLs, logs and shared links. Hiding documentation is obscurity, and rate limits slow enumeration without stopping one targeted request.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-077",
+  "domain": "sec",
+  "subtopic": "sec.appsec",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A team is adding security testing to its delivery pipeline. Which placement of tools best balances fast feedback with coverage?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "SCA once on each developer's laptop, since a dependency's vulnerabilities never change after a library version has been chosen",
+   "DAST on every commit, because it needs only the source code, and SAST once a year against the production environment",
+   "All scanning only after release, in production, because that is where real attackers will actually probe the application",
+   "SAST and secret scanning on every pull request, SCA on dependency changes and nightly against new advisories, and DAST against the staging deployment before release"
+  ],
+  "correct_index": 3,
+  "explanation": "Static analysis and secret scanning read source code, so they run in minutes on each change and give feedback while the code is fresh. Composition analysis checks dependencies against advisories, which change daily even when your code does not, so it runs on dependency changes and on a schedule. Dynamic testing needs a running application, so it targets a deployed staging environment. DAST does not read source code, production-only testing finds problems after users are exposed, and dependency risk changes whenever a new vulnerability is disclosed.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-078",
+  "domain": "sec",
+  "subtopic": "sec.appsec",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A large web app with many inline scripts and third-party widgets wants a Content Security Policy that blunts XSS. Which rollout is most robust?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A host allow-list naming every CDN and widget domain in use, since scripts from allow-listed domains are always trustworthy and can never be abused by an attacker",
+   "script-src 'self' 'unsafe-inline' https:, because it keeps every existing script working while still blocking all XSS",
+   "No CSP at all; output encoding alone makes CSP redundant, so adding the header only raises the chance of breaking the site",
+   "A nonce-based strict policy with 'strict-dynamic', object-src 'none' and base-uri 'none', run first in report-only mode while inline handlers are refactored"
+  ],
+  "correct_index": 3,
+  "explanation": "With a nonce-based policy only scripts carrying the per-response nonce run, so injected markup cannot execute, and 'strict-dynamic' lets those trusted scripts load their own dependencies, which keeps widgets working without host lists. object-src and base-uri close common bypasses, and report-only mode shows what would break before enforcement. 'unsafe-inline' disables CSP's main XSS protection, host allow-lists are routinely bypassed through JSONP endpoints or script gadgets on allowed hosts, and encoding and CSP are complementary layers.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-079",
+  "domain": "sec",
+  "subtopic": "sec.forensics",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Why can memory forensics reveal malicious activity that an examination of the powered-off disk would miss?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A disk image cannot be hashed, so nothing found on a disk can be verified or relied upon later",
+   "Malware is unable to write to disk, so all traces of it are always held in the processor cache",
+   "Code injected into a running process, decrypted payloads and live connections may exist only in RAM",
+   "RAM keeps a complete history of every file ever written, including files deleted several months ago"
+  ],
+  "correct_index": 2,
+  "explanation": "Some attacks run without leaving an executable on disk: they inject into legitimate processes, and packed or encrypted payloads are unpacked only in memory. A memory capture can show those regions, process trees, command lines, open sockets and sometimes keys, all of which vanish at power-off. RAM is not a long-term history, disk images are routinely hashed, and malware can of course write to disk.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-080",
+  "domain": "sec",
+  "subtopic": "sec.forensics",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A file system uses 4,096-byte clusters. A 10,000-byte file is written into clusters that previously held a deleted document. How much file slack could still hold old data?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "2,288 bytes",
+   "1,808 bytes",
+   "4,096 bytes",
+   "10,000 bytes"
+  ],
+  "correct_index": 0,
+  "explanation": "The file needs 3 clusters, since 2 would give only 8,192 bytes. Three clusters allocate 12,288 bytes, so 12,288 - 10,000 = 2,288 bytes at the end of the last cluster belong to the file's allocation but not to its contents. Remnants of the earlier document can survive there, which is why examiners image whole devices. 1,808 is how far the file reaches into its third cluster (10,000 - 8,192), not what is left over.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-081",
+  "domain": "sec",
+  "subtopic": "sec.forensics",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "An analyst totals outbound bytes per destination from flow records, looking for a possible bulk transfer. What does the script print?",
+  "code_snippet": "flows = [(\"203.0.113.5\", 300), (\"198.51.100.7\", 500), (\"203.0.113.5\", 310),\n         (\"192.0.2.9\", 610), (\"198.51.100.7\", 420), (\"203.0.113.5\", 290)]\ntotals = {}\nfor dst, sent in flows:\n    totals[dst] = totals.get(dst, 0) + sent\ntop = max(totals, key=totals.get)\nprint(top, totals[top])",
+  "code_lang": "python",
+  "options": [
+   "203.0.113.5 900",
+   "192.0.2.9 610",
+   "198.51.100.7 920",
+   "198.51.100.7 500"
+  ],
+  "correct_index": 2,
+  "explanation": "Totals are 203.0.113.5: 300 + 310 + 290 = 900; 198.51.100.7: 500 + 420 = 920; 192.0.2.9: 610. max with key=totals.get returns the destination with the largest sum, 198.51.100.7. The host contacted most often is not the one that received the most data, and the single largest record (610) belongs to a third address, so each shortcut gives a different wrong lead.",
+  "remediation_sim_id": "zero-trust",
+  "run": {
+   "stdout": "198.51.100.7 920\n"
+  }
+ },
+ {
+  "id": "sec-s-082",
+  "domain": "sec",
+  "subtopic": "sec.forensics",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "An examiner mounted a suspect's journaling-file-system partition read-write on a workstation to browse it, and only then imaged it. The hash no longer matches the one taken at seizure. What went wrong?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Mounting read-write changed the evidence, for example by replaying the journal; image through a write blocker first",
+   "Imaging tools compute a different hash on every run, so two hashes of the same unchanged drive can never be expected to match",
+   "The hash covers file names only, so opening a folder reorders the names and changes the hash value",
+   "Browsing only reads data, so the drive must have been altered by someone else while it was in storage"
+  ],
+  "correct_index": 0,
+  "explanation": "A read-write mount can replay the journal and update superblock fields, mount counts and access times even if the examiner saves nothing, so the bytes differ from those seized. The right sequence is write blocker, forensic image, verify hashes, then analyse a copy, mounted read-only. A cryptographic hash of unchanged bytes is deterministic and covers the data imaged, not just names. Blaming a third party skips the obvious, documented cause.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-083",
+  "domain": "sec",
+  "subtopic": "sec.forensics",
+  "bloom_level": "debugging",
+  "type": "code_trace",
+  "stem": "This script should list events in time order, but the analyst's timeline looks wrong. What does it print?",
+  "code_snippet": "events = [(\"8:55\", \"logon\"), (\"10:02\", \"logoff\"), (\"9:10\", \"copy\")]\nprint(\",\".join(name for _, name in sorted(events)))",
+  "code_lang": "python",
+  "options": [
+   "copy,logon,logoff",
+   "logoff,copy,logon",
+   "logon,copy,logoff",
+   "logoff,logon,copy"
+  ],
+  "correct_index": 3,
+  "explanation": "The times are strings without a leading zero, so sorted compares them character by character: '10:02' begins with '1', which sorts before '8' and '9', giving logoff (10:02), logon (8:55), copy (9:10). The true order is logon, copy, logoff. Parse timestamps into date-time values with an explicit time zone, or use a fixed-width ISO 8601 form, before ordering evidence.",
+  "remediation_sim_id": "zero-trust",
+  "run": {
+   "stdout": "logoff,logon,copy\n"
+  }
+ },
+ {
+  "id": "sec-s-084",
+  "domain": "sec",
+  "subtopic": "sec.forensics",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A hunt for a known malicious domain, bad.example, returns no hits, yet the DNS log contains c2.bad.example and BAD.EXAMPLE. with a trailing dot. Which change fixes the matching?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Add only the two observed spellings to the indicator list, and keep using the exact, case-sensitive string comparison as it is",
+   "Resolve every logged name again today and compare the addresses with today's address for bad.example",
+   "Search for any name that contains the text bad anywhere, so that no variant of the domain is missed",
+   "Lower-case names, strip the trailing dot, then match the domain itself or any name ending in .bad.example"
+  ],
+  "correct_index": 3,
+  "explanation": "DNS names are case-insensitive, a trailing dot just marks a fully qualified name, and an attacker controls every subdomain, so normalise and then match the exact name or a suffix that begins at a label boundary. Matching the substring 'bad' floods the hunt with unrelated names. Addresses change quickly, so today's answers say little about the past, and listing two spellings misses the next one.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-085",
+  "domain": "sec",
+  "subtopic": "sec.forensics",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A company wants to investigate intrusions weeks after they happen, but cannot afford to store all packets. Which network telemetry design is the best compromise?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Keep nothing routinely, and start capturing full packets on every network segment only once an intrusion has been confirmed",
+   "Keep flow records and DNS logs for months, plus full packet capture at key points for a short rolling window",
+   "Keep full packet capture of every segment for one day only, and discard flow and DNS records completely",
+   "Keep only the firewall's blocked connections for a year, since allowed traffic is safe by definition"
+  ],
+  "correct_index": 1,
+  "explanation": "Flow and DNS metadata are compact, so they can be retained long enough to answer who talked to whom and when, even for encrypted sessions. A short packet buffer at choke points adds content for recent alerts. One day of packets is gone before a late discovery, capture started afterwards cannot recover the past, and attackers normally use connections that the firewall allows.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-086",
+  "domain": "sec",
+  "subtopic": "sec.governance",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "What does the 3-2-1 backup rule ask for?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Three full backups a week, two incremental backups every working day and one full restore test a year",
+   "Three administrators, of whom two must approve and one must carry out every restore",
+   "Three sites, each holding two disks, with one disk in every site kept as a hot spare",
+   "Three copies of the data, on two different types of media, with one copy kept off site"
+  ],
+  "correct_index": 3,
+  "explanation": "The rule counts the live data plus two backups, spread over at least two media or storage types so one fault cannot take them all, and one copy elsewhere so fire or theft does not. Many organisations add an offline or immutable copy against ransomware. It says nothing about backup frequency, approval roles or spare disks.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-087",
+  "domain": "sec",
+  "subtopic": "sec.governance",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "A researcher finds a flaw in a vendor's product and follows coordinated disclosure. What does that involve?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Reporting it privately to the vendor and agreeing a reasonable period to fix it before details are published",
+   "Publishing the full exploit details at once, so that public pressure forces the vendor to release a fix more quickly",
+   "Keeping the flaw secret forever, so that no attacker can ever learn that the product was once vulnerable",
+   "Testing the flaw on as many live customer systems as possible to prove its impact before telling anyone"
+  ],
+  "correct_index": 0,
+  "explanation": "Coordinated (responsible) disclosure gives the vendor private notice and time to fix, then publishes so users can protect themselves, usually after a stated deadline. Immediate publication exposes users who have no patch, permanent secrecy removes the incentive to fix and the chance to defend, and testing against systems without permission is unauthorised access regardless of intent.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-088",
+  "domain": "sec",
+  "subtopic": "sec.governance",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "A retailer decides why and how customer data is processed, and hires a mailing firm to send messages on its instructions. In data protection terms, what are the two parties?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The retailer is the controller and the mailing firm is a processor",
+   "Both are data subjects, because both of them handle personal data",
+   "The mailing firm is the data owner and the retailer is an auditor",
+   "The retailer is the processor and the mailing firm is the controller"
+  ],
+  "correct_index": 0,
+  "explanation": "The controller determines the purposes and means of processing and carries the primary accountability. A processor acts on the controller's documented instructions, with its own duties such as security and breach reporting to the controller. Data subjects are the people the data is about. Outsourcing the sending does not transfer the retailer's responsibility.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-089",
+  "domain": "sec",
+  "subtopic": "sec.governance",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "A risk model uses single loss expectancy = asset value x exposure factor, and ALE = SLE x annual rate of occurrence. What does the script print for the yearly net benefit of the control?",
+  "code_snippet": "value, exposure_pct = 200000, 30\nsle = value * exposure_pct // 100\nbefore = sle * 5 // 10\nafter = sle * 1 // 10\nprint(before - after - 15000)",
+  "code_lang": "python",
+  "options": [
+   "12000",
+   "9000",
+   "21000",
+   "39000"
+  ],
+  "correct_index": 1,
+  "explanation": "Before the control the SLE is 200000 x 30% = 60000, and with 0.5 incidents a year the ALE is 30000. After it, the rate is 0.1, so the ALE is 6000. The reduction is 24000; subtracting the 15000 yearly cost leaves 9000. A positive value means the control saves more than it costs on these estimates. 39000 comes from adding the cost instead of subtracting it.",
+  "remediation_sim_id": "zero-trust",
+  "run": {
+   "stdout": "9000\n"
+  }
+ },
+ {
+  "id": "sec-s-090",
+  "domain": "sec",
+  "subtopic": "sec.governance",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "Each tuple gives the minute an intrusion started, was detected and was resolved. MTTD runs from start to detection and MTTR from detection to resolution. What does the script print?",
+  "code_snippet": "incidents = [(0, 20, 100), (0, 40, 200), (0, 30, 60)]\nn = len(incidents)\nmttd = sum(d - s for s, d, r in incidents) // n\nmttr = sum(r - d for s, d, r in incidents) // n\nprint(mttd, mttr)",
+  "code_lang": "python",
+  "options": [
+   "30 120",
+   "90 30",
+   "40 90",
+   "30 90"
+  ],
+  "correct_index": 3,
+  "explanation": "Detection delays are 20, 40 and 30 minutes, a mean of 30. Response times from detection are 100 - 20 = 80, 200 - 40 = 160 and 60 - 30 = 30, a total of 270 and a mean of 90. Measuring repair from the start of the intrusion instead would give 120, which mixes the two metrics and hides whether detection or response needs the work.",
+  "remediation_sim_id": "zero-trust",
+  "run": {
+   "stdout": "30 90\n"
+  }
+ },
+ {
+  "id": "sec-s-091",
+  "domain": "sec",
+  "subtopic": "sec.governance",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A database gets a full backup at 00:00 and its transaction log is shipped off site every 15 minutes, on the quarter hour. The server and its local disks are destroyed at 14:40. How much committed work is lost at most?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "14 hours 40 minutes",
+   "10 minutes",
+   "15 minutes",
+   "40 minutes"
+  ],
+  "correct_index": 1,
+  "explanation": "The last log shipment before the failure was at 14:30, and it can be replayed on top of the 00:00 full backup, so only transactions committed between 14:30 and 14:40 are missing. 15 minutes is the worst case the schedule allows (the recovery point objective it supports), not the loss in this incident. Losing 14 hours 40 minutes would happen only if no logs had been shipped.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-092",
+  "domain": "sec",
+  "subtopic": "sec.governance",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A risk is scored likelihood 4 and impact 4 on 1 to 5 scales. A control lowers likelihood to 2 and leaves impact unchanged. The appetite accepts scores up to 6. What follows?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The residual score is 2, within appetite, because only the likelihood counts once a control exists",
+   "The residual score is 6, exactly at appetite, so the risk can be closed and removed from the register",
+   "The residual score is 16, because inherent risk does not change when a control has been put in place",
+   "The residual score is 8, still above appetite, so further treatment or formal acceptance by the owner is needed"
+  ],
+  "correct_index": 3,
+  "explanation": "Residual risk is what remains after controls: 2 x 4 = 8. That exceeds the appetite of 6, so the owner must add treatment (for instance reducing impact or transferring part of it) or explicitly accept the excess at the proper level of authority. 16 is the inherent score before the control. Scores are not added or reduced to one factor, and even acceptable risks stay on the register for review.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-093",
+  "domain": "sec",
+  "subtopic": "sec.governance",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "After ransomware hit, the company found its backups encrypted too. Backups ran nightly to a server joined to the same domain and writable by domain administrators. What design flaw allowed this?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The backups ran at night, when malware is at its most active; running them at midday would have protected the copies",
+   "The backups were not compressed, so ransomware could read them; compression would have prevented encryption",
+   "The backups were full rather than incremental; incremental backup files cannot be encrypted by ransomware",
+   "The backups shared the production trust boundary; keep an immutable or offline copy with separate credentials"
+  ],
+  "correct_index": 3,
+  "explanation": "Attackers who gain administrator rights target anything those rights can reach, backup servers first. Copies must survive the compromise of production: offline media, write-once or immutable storage, separate accounts with multi-factor authentication, and tested restores. Timing, compression and backup type do nothing to stop an account with write access from destroying the files.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-094",
+  "domain": "sec",
+  "subtopic": "sec.governance",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A monthly vulnerability scan reports no critical findings, but a manual check finds servers missing critical patches for installed libraries. The scanner connects over the network with no credentials. What is the best fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Scan the same way but every day, since more frequent network probes will eventually reveal local libraries",
+   "Run authenticated scans, or an agent, so installed package versions are inspected, and reconcile with the asset list",
+   "Exclude the affected servers from the scan so that the monthly report matches the manual check",
+   "Lower the severity threshold so that informational findings are reported as critical from now on"
+  ],
+  "correct_index": 1,
+  "explanation": "An unauthenticated scan sees only what listening services reveal. A vulnerable library that does not announce its version over the network is invisible to it, however often it runs. Credentialed or agent-based scanning reads the installed packages, and comparing against the asset inventory catches hosts not scanned at all. Relabelling severities or dropping hosts changes the report, not the exposure.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-095",
+  "domain": "sec",
+  "subtopic": "sec.governance",
+  "bloom_level": "debugging",
+  "type": "code_trace",
+  "stem": "A data loss prevention rule should flag messages containing a 16-digit payment card number. These two test messages use made-up numbers. What does the script print?",
+  "code_snippet": "import re\nrule = re.compile(r\"\\d{16}\")\nmsgs = [\"ref 4000123412341234\", \"ref 4000 1234 1234 1234\"]\nprint(*(bool(rule.search(m)) for m in msgs))",
+  "code_lang": "python",
+  "options": [
+   "True False",
+   "True True",
+   "False False",
+   "False True"
+  ],
+  "correct_index": 0,
+  "explanation": "The pattern requires 16 consecutive digits. The first message has them, so it is flagged; the second writes the same number in groups of four separated by spaces, so the longest run is four digits and it slips through. A better rule normalises separators (or allows optional spaces and hyphens) and then applies a checksum test to limit false positives, and it should be tested against such variants.",
+  "remediation_sim_id": "zero-trust",
+  "run": {
+   "stdout": "True False\n"
+  }
+ },
+ {
+  "id": "sec-s-096",
+  "domain": "sec",
+  "subtopic": "sec.governance",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A developer left the company on Friday. On Monday an export of the customer list is traced to a shared 'reports' account whose password the developer knew. Which gap in offboarding allowed it?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The customer list was classified too highly, which made the reports account unable to protect the export",
+   "Only personal accounts were disabled; shared secrets the leaver knew were neither rotated nor replaced by named access",
+   "The exit interview was held before the last working day, so the developer had time to remember the password",
+   "The developer's laptop was collected on Friday, so the company lost the only record of the shared password"
+  ],
+  "correct_index": 1,
+  "explanation": "Disabling a personal login does nothing to credentials that several people share. Offboarding must rotate every secret the leaver had access to, and shared accounts are better replaced with individual ones, which also restores accountability: a shared account cannot show who acted. Collecting hardware is right but does not revoke knowledge, and neither classification nor interview timing is the cause.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-097",
+  "domain": "sec",
+  "subtopic": "sec.governance",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "An order system must be back within 15 minutes of losing its whole primary region and may lose at most 1 minute of data. Which recovery design fits?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Nightly backups copied to a second region, restored onto new servers that are ordered after a disaster",
+   "Two clustered servers in one data centre sharing a single storage array, with automatic failover between the two servers",
+   "A warm standby in a second region with continuous replication, and failover that is automated and rehearsed",
+   "Weekly backup tapes held off site, with a written runbook that is reviewed by auditors once a year"
+  ],
+  "correct_index": 2,
+  "explanation": "A 1-minute recovery point needs near-continuous replication, and a 15-minute recovery time needs infrastructure already running that can take over quickly and has been exercised. Restoring nightly or weekly backups loses hours or days and takes far longer. A pair of servers in one site covers server failure but not loss of the region. Backups are still needed against corruption, which replication copies.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-098",
+  "domain": "sec",
+  "subtopic": "sec.governance",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A firm hires testers to assess its production payment application. What must be settled before any testing starts, above all?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A ban on telling the firm about findings until the final report, so that results are not influenced early",
+   "A promise that the testers will find at least one critical flaw, otherwise the engagement will not be paid",
+   "Administrator passwords for every system the firm owns, so that no part of the estate is left untested",
+   "Written authorisation and rules of engagement: scope, timing, forbidden actions, contacts and data handling"
+  ],
+  "correct_index": 3,
+  "explanation": "Permission from someone entitled to give it, with a defined scope and rules, is what separates a test from an attack and protects production: it sets windows, excluded techniques such as denial of service, emergency contacts and how any personal data met is treated. Guaranteed findings distort the work, urgent flaws should be reported at once, and blanket credentials exceed the scope.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-099",
+  "domain": "sec",
+  "subtopic": "sec.governance",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A team wants fast releases while keeping an auditable control against one person pushing an unreviewed change to production. Which design achieves both?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A pipeline that deploys only commits approved by someone other than the author, with automated tests and a log",
+   "A freeze on all releases except emergencies, with each emergency approved by the person who is making it",
+   "Direct production access for senior developers, who record their changes in a shared document afterwards",
+   "A weekly change board meeting that must approve every single change in person, however small or routine the change may be"
+  ],
+  "correct_index": 0,
+  "explanation": "Enforcing peer approval and tests in the pipeline gives separation of duties, a record produced by the system itself and little delay for routine work. A weekly board slows everything and encourages bypasses. Self-recorded manual changes are neither enforced nor reliable evidence, and letting the author approve an emergency removes the very control wanted.",
+  "remediation_sim_id": "zero-trust"
+ },
+ {
+  "id": "sec-s-100",
+  "domain": "sec",
+  "subtopic": "sec.governance",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "Staff keep sending confidential files to personal mail because the approved sharing tool is slow and awkward. Which response best reduces this insider risk over time?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Ask staff to sign the policy again each month and assume that signed staff will no longer break the rule",
+   "Provide a usable approved way to share, then add data classification, loss prevention rules and short training",
+   "Block all outgoing mail that carries attachments, for everyone in the company, and leave the current sharing tool as it is",
+   "Dismiss the first employee caught, publish the name, and take no other technical or process action at all"
+  ],
+  "correct_index": 1,
+  "explanation": "Most insider data leaks of this kind are workarounds, not malice. Removing the reason for the workaround and then backing it with classification, detective and preventive controls and targeted awareness addresses cause and residual risk together. A blanket block pushes people to other channels, punishment alone leaves the friction in place, and repeated signatures change no behaviour.",
   "remediation_sim_id": "zero-trust"
  }
 ]

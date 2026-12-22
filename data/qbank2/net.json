@@ -1259,5 +1259,704 @@
   "correct_index": 3,
   "explanation": "The 12-bit 802.1Q VLAN ID allows only 4094 usable VLANs, far short of 20,000, and VLANs must be stretched across a layer-2 domain with spanning tree. VXLAN's 24-bit network identifier gives 16,777,216 segments and tunnels frames in UDP over IP, so the fabric stays routed with equal-cost multipath. VXLAN by itself provides no encryption and adds about 50 bytes of headers, so the underlay MTU usually has to grow; VLAN tags work at any speed.",
   "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-065",
+  "domain": "net",
+  "subtopic": "net.routing",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In a multi-area OSPF design, how must the non-backbone areas be connected?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Each area attaches to backbone area 0, and inter-area routes pass through border routers on it",
+   "Areas may chain in any order, as long as every area touches at least one other area",
+   "Every area must connect directly to every other area, so that no inter-area loops form",
+   "Areas need no connection at all, because each router floods its links to the whole domain"
+  ],
+  "correct_index": 0,
+  "explanation": "OSPF is a two-level hierarchy: area border routers exchange summaries only through area 0, which keeps inter-area routing loop-free. A chain of areas with no backbone path breaks inter-area routing (virtual links exist only as a workaround), and a full mesh of areas is not required. Detailed link-state information floods only within an area; containing that flooding is the whole point of areas.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-066",
+  "domain": "net",
+  "subtopic": "net.routing",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "What does split horizon with poison reverse do in a distance-vector routing protocol?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A router advertises routes learned from a neighbour back to that neighbour with an infinite metric",
+   "A router stops advertising every one of its routes for a hold-down period after any topology change",
+   "A router sends its full table only to neighbours that are closer than itself to each destination",
+   "A router floods every change to all routers in the area so that each computes the same shortest-path tree"
+  ],
+  "correct_index": 0,
+  "explanation": "Without it, two neighbours can bounce a dead route between them and count to infinity. Plain split horizon omits routes from the interface they were learned on; poison reverse sends them back explicitly as unreachable (16 in RIP), which breaks two-router loops faster. Hold-down timers are a separate mechanism, and flooding changes so that every router builds the same tree is link-state behaviour.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-067",
+  "domain": "net",
+  "subtopic": "net.routing",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This script performs longest-prefix-match lookups against a small routing table. What does it print?",
+  "code_snippet": "import ipaddress\n\ntable = {\n    \"0.0.0.0/0\": \"ISP\",\n    \"172.16.0.0/12\": \"CORE\",\n    \"172.18.32.0/20\": \"R2\",\n    \"172.18.40.0/22\": \"R3\",\n    \"172.18.41.9/32\": \"FW\",\n}\nroutes = [(ipaddress.ip_network(p), hop) for p, hop in table.items()]\n\ndef lookup(dst):\n    a = ipaddress.ip_address(dst)\n    return max((n for n in routes if a in n[0]), key=lambda n: n[0].prefixlen)[1]\n\nprint([lookup(d) for d in (\"172.18.41.9\", \"172.18.44.1\", \"172.18.39.200\", \"172.32.0.1\")])",
+  "code_lang": "python",
+  "options": [
+   "['FW', 'R3', 'R2', 'CORE']",
+   "['R3', 'R2', 'R2', 'CORE']",
+   "['FW', 'R2', 'R3', 'ISP']",
+   "['FW', 'R2', 'R2', 'ISP']"
+  ],
+  "correct_index": 3,
+  "explanation": "172.18.41.9 matches the /32, /22, /20, /12 and the default; the /32 is longest, so FW. 172.18.44.1 is outside 172.18.40.0/22, which ends at 172.18.43.255, but inside 172.18.32.0/20 (172.18.32.0 to 172.18.47.255): R2. 172.18.39.200 lies below the /22 and inside the /20: R2. 172.32.0.1 is outside 172.16.0.0/12, which covers only 172.16 to 172.31, so only the default matches: ISP. The R3 and CORE answers misjudge where the /22 and the /12 end.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "['FW', 'R2', 'R2', 'ISP']\n"
+  }
+ },
+ {
+  "id": "net-s-068",
+  "domain": "net",
+  "subtopic": "net.routing",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A link-state network has these bidirectional link costs: A-B 2, A-C 5, B-C 1, B-D 7, C-D 2, C-E 6, D-E 1, D-F 5, E-F 2. What does Dijkstra's algorithm give as the least-cost path from A to F?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Cost 10, via A-B-C-D-F",
+   "Cost 8, via A-B-C-D-E-F",
+   "Cost 10, via A-C-D-E-F",
+   "Cost 11, via A-B-C-E-F"
+  ],
+  "correct_index": 1,
+  "explanation": "Settling nodes in cost order from A: B at 2, C at 3 (via B, beating the direct 5), D at 5 (via C), E at 6 (via D, beating C-E at 9), and F at 8 (via E, beating D-F at 10). So the path is A-B-C-D-E-F with cost 2 + 1 + 2 + 1 + 2 = 8. Jumping from D straight to F costs 10, starting on the direct A-C link costs 10, and using C-E costs 11; more hops can be cheaper.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-069",
+  "domain": "net",
+  "subtopic": "net.routing",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Router R runs a distance-vector protocol. Its link to neighbour X costs 2 and to neighbour Y costs 5. X advertises N1 = 3, N2 = 8 and N3 = unreachable; Y advertises N1 = 1, N2 = 2 and N3 = 4. What does R's table hold after this update?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "N1 6 via Y, N2 7 via Y, N3 9 via Y",
+   "N1 5 via X, N2 10 via X, N3 9 via Y",
+   "N1 3 via X, N2 2 via Y, N3 4 via Y",
+   "N1 5 via X, N2 7 via Y, N3 9 via Y"
+  ],
+  "correct_index": 3,
+  "explanation": "Bellman-Ford: cost(N) = min over neighbours of (link cost + advertised cost). N1: X gives 2 + 3 = 5, Y gives 5 + 1 = 6, so 5 via X. N2: X gives 10, Y gives 7, so 7 via Y. N3: only Y offers a route, 5 + 4 = 9. Picking the neighbour with the smallest advertised number (Y for N1) ignores the link cost to reach it, and the last option forgets link costs entirely.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-070",
+  "domain": "net",
+  "subtopic": "net.routing",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A router clamps the TCP maximum segment size on a PPPoE WAN link whose MTU is 1492 bytes, so that IPv4 TCP segments are never fragmented. What MSS should it advertise, assuming no IP or TCP options?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "1460 bytes",
+   "1472 bytes",
+   "1452 bytes",
+   "1484 bytes"
+  ],
+  "correct_index": 2,
+  "explanation": "MSS counts TCP payload only, so it is the MTU minus the 20-byte IPv4 header and the 20-byte TCP header: 1492 - 40 = 1452. 1460 is the usual value for a 1500-byte Ethernet MTU and would cause fragmentation or black-holing on this link. 1472 subtracts only the IP header, and 1484 subtracts a UDP-sized 8-byte header.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-071",
+  "domain": "net",
+  "subtopic": "net.routing",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "An edge router is multihomed to two providers. After strict unicast reverse-path forwarding (uRPF) is enabled on both uplinks, some return traffic arriving on uplink B is dropped. Those flows' source prefixes are reachable via both providers, but the router's best route to them points out uplink A. What is going on?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Strict mode drops packets arriving on an interface other than the best route back to their source; use loose mode",
+   "uRPF verifies the destination address rather than the source, so the router's own address fails the check",
+   "uRPF blocks all asymmetric TCP sessions by design, so one provider must be disconnected entirely",
+   "The return traffic carries spoofed source addresses, so these drops are correct and need no change"
+  ],
+  "correct_index": 0,
+  "explanation": "Strict uRPF accepts a packet only if the best route back to its source uses the interface it arrived on. With two providers, traffic often returns asymmetrically: a packet from a source whose best route is via A arrives on B and is discarded even though it is legitimate. Loose mode (the source must merely be routable) or feasible-path mode suits multihomed edges. uRPF checks the source, not the destination; asymmetric flows are normal on the internet; and nothing indicates spoofing, since the sources are reachable via B as well.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-072",
+  "domain": "net",
+  "subtopic": "net.routing",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A branch router has a static default route to its fibre provider's handoff device and a floating static default via a 4G router with a higher administrative distance. During a fibre outage upstream of the handoff device, traffic is lost, yet the 4G backup never takes over. Why?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Floating static routes only activate after a reboot, so the router must restart before the backup is used",
+   "The link to the handoff device stays up, so the primary static route remains valid; track reachability with probes",
+   "The 4G route's higher administrative distance makes it preferred, so the router is already using the backup",
+   "Two default routes cannot coexist in one routing table, so the router silently discards the second one"
+  ],
+  "correct_index": 1,
+  "explanation": "A static route stays installed while its next hop is resolvable and its interface is up. The Ethernet link to the provider's handoff box is still up, so the primary default never leaves the table and the floating route with the higher distance never becomes best. Tying the primary to a reachability probe (object tracking), or running a dynamic protocol or bidirectional forwarding detection with the provider, removes it when the path fails. No reboot is needed, a higher distance means less preferred, and two defaults can coexist.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-073",
+  "domain": "net",
+  "subtopic": "net.routing",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A route-lookup helper should send 10.8.1.1 to 'lab' and 10.9.0.1 to 'core', but it prints the output below. What is the bug?",
+  "code_snippet": "import ipaddress\n\nroutes = [(\"10.0.0.0/8\", \"core\"), (\"0.0.0.0/0\", \"isp\"), (\"10.8.0.0/16\", \"lab\")]\ntable = sorted(((ipaddress.ip_network(p), hop) for p, hop in routes), key=lambda r: r[0].prefixlen)\n\ndef next_hop(dst):\n    a = ipaddress.ip_address(dst)\n    for net, hop in table:\n        if a in net:\n            return hop\n\nprint(next_hop(\"10.8.1.1\"), next_hop(\"10.9.0.1\"))",
+  "code_lang": "python",
+  "options": [
+   "The ipaddress membership test 'a in net' ignores the prefix length and checks only the network address",
+   "0.0.0.0/0 is an invalid network in ipaddress, so it silently matches every address in the table",
+   "The routes must be looked up by exact network address instead of by membership in the prefix",
+   "The table is sorted shortest prefix first, so the default route matches first; sort by prefix length descending"
+  ],
+  "correct_index": 3,
+  "explanation": "The loop returns the first match, and the sort places /0 before /8 before /16; every address is inside 0.0.0.0/0, so every lookup returns 'isp'. Longest-prefix match requires trying the most specific routes first (key=-prefixlen, or picking the max prefix length among matches). The membership test is correct and uses the full prefix, 0.0.0.0/0 is a perfectly valid network that is meant to match everything, and exact-address lookup would fail for any host address.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "isp isp\n"
+  }
+ },
+ {
+  "id": "net-s-074",
+  "domain": "net",
+  "subtopic": "net.routing",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "An inbound ACL on a router reads, in order: 10 deny tcp 10.0.0.0/8 to any port 22; 20 permit tcp host 10.1.1.5 to any port 22; 30 permit ip any any. The admin workstation 10.1.1.5 cannot SSH to any server, while its web traffic works. What is the fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Move the host permit above the /8 deny, because the first matching rule decides and rule 10 matches first",
+   "Add a final permit for port 22, because the implicit deny at the end is blocking SSH from the workstation",
+   "Rewrite rule 20 with an explicit /32 mask, because the host keyword is ignored during ACL evaluation",
+   "Nothing in the ACL is wrong, since more specific rules always win; the servers must be blocking SSH"
+  ],
+  "correct_index": 0,
+  "explanation": "ACLs are evaluated top-down and stop at the first match. 10.1.1.5 lies in 10.0.0.0/8, so rule 10 denies its SSH before rule 20 is ever reached. Specific exceptions must come before broader denies. The implicit deny is never reached because rule 30 permits everything else, 'host' is shorthand for a /32, and ACLs do not reorder rules by specificity the way route lookup does.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-075",
+  "domain": "net",
+  "subtopic": "net.routing",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "An enterprise is multihomed to two providers with its own address block and wants most inbound traffic to arrive over provider A, using provider B only as a backup. Which BGP technique influences inbound traffic?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Set a higher local preference on the routes learned from provider A",
+   "Prepend its own AS number several times to announcements sent to provider B",
+   "Lower the weight of the session to provider B on its own border router",
+   "Advertise a default route to both providers with different metrics"
+  ],
+  "correct_index": 1,
+  "explanation": "Inbound traffic follows other networks' route choices, so only attributes they see can steer it. AS-path prepending makes the path via B look longer, and remote networks prefer shorter AS paths; communities understood by provider B, or more-specific announcements via A, are alternatives. Local preference and weight influence only the enterprise's own outbound choice. Announcing a default route to a provider is meaningless, as providers do not route the internet through a customer.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-076",
+  "domain": "net",
+  "subtopic": "net.routing",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "In a software-defined network the central controller becomes unreachable for ten minutes. What should a well-designed deployment expect during that time?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Switches keep forwarding with installed rules, but new flows and topology changes go unhandled",
+   "All forwarding stops at once, because every single packet is sent to the controller to decide",
+   "Switches fall back to running their own link-state protocol and rebuild all forwarding tables",
+   "Nothing changes at all, because the controller is used only to feed the monitoring dashboards"
+  ],
+  "correct_index": 0,
+  "explanation": "Separating the control plane from the data plane means the data plane keeps applying the rules already installed; what is lost is the ability to react, so table misses for new flows and failures needing recomputation go unhandled. That is why controllers run as replicated clusters and rules are installed proactively where possible. Sending every packet to the controller is the purely reactive extreme and does not scale, fallback to distributed protocols exists only in hybrid designs configured for it, and the controller is the control plane, not just monitoring.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-077",
+  "domain": "net",
+  "subtopic": "net.transport",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Which side of a TCP connection enters TIME_WAIT, and why does it wait about twice the maximum segment lifetime?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The side that closes last; it waits there for the other side's FIN to be retransmitted before it frees the socket",
+   "Both sides, so that each can confirm that the other has released its socket buffers before the ports are reused",
+   "The side that closes first; it can resend a lost final ACK and lets old segments die before the port pair is reused",
+   "Only the server, because clients use ephemeral ports that are never reused for a later connection to it"
+  ],
+  "correct_index": 2,
+  "explanation": "The active closer sends the final ACK. If that ACK is lost, the peer retransmits its FIN, and the TIME_WAIT socket can answer it. Waiting 2 x MSL also ensures delayed segments from this connection expire before a new connection with the same four-tuple could mistake them for its own. The passive closer goes through CLOSE_WAIT and LAST_ACK instead. Whether the client or the server holds TIME_WAIT depends on who closes first, and ephemeral ports are certainly reused.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-078",
+  "domain": "net",
+  "subtopic": "net.transport",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In TCP Reno, what triggers a fast retransmit?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Any single duplicate ACK, which on its own proves that a segment has been lost",
+   "The retransmission timer expiring after twice the smoothed round-trip time",
+   "Three duplicate ACKs for the same data, before the retransmission timer expires",
+   "The receiver advertising a zero window because its buffer has filled up"
+  ],
+  "correct_index": 2,
+  "explanation": "Reordering can produce one or two duplicate ACKs, so TCP waits for the third duplicate as strong evidence of loss, then resends the missing segment at once and enters fast recovery, halving the window rather than dropping it to one segment. A timer expiry is the slow path (RTO), and a zero window is flow control, answered with persist probes rather than retransmission.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-079",
+  "domain": "net",
+  "subtopic": "net.transport",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This script traces a TCP congestion window per round trip, in segments: slow start from 1 with ssthresh 16, then additive increase, and a retransmission timeout at the end of round trip 7. What does it print?",
+  "code_snippet": "cwnd, ssthresh = 1, 16              # in segments, one line per round trip\ntrace = []\nfor rtt in range(1, 12):\n    trace.append(cwnd)\n    if rtt == 7:                    # a retransmission timeout ends round trip 7\n        ssthresh = max(cwnd // 2, 2)\n        cwnd = 1\n    elif cwnd < ssthresh:\n        cwnd = min(cwnd * 2, ssthresh)\n    else:\n        cwnd += 1\nprint(trace, ssthresh)",
+  "code_lang": "python",
+  "options": [
+   "[1, 2, 4, 8, 16, 17, 18, 9, 10, 11, 12] 9",
+   "[1, 2, 4, 8, 16, 17, 18, 1, 2, 4, 8] 9",
+   "[1, 2, 4, 8, 16, 32, 64, 1, 2, 4, 8] 32",
+   "[1, 2, 4, 8, 16, 17, 18, 1, 2, 4, 8] 8"
+  ],
+  "correct_index": 1,
+  "explanation": "Slow start doubles the window each round trip (1, 2, 4, 8, 16) until it reaches ssthresh = 16; congestion avoidance then adds one segment per round trip (17, 18). The timeout at 18 sets ssthresh to 18 / 2 = 9 and the window to 1, and slow start restarts (1, 2, 4, 8; the next value would be capped at 9). Continuing from 9 linearly is fast recovery after triple duplicate ACKs, not a timeout; ssthresh 8 halves the old threshold instead of the current window; and 32, 64 ignore ssthresh altogether.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "[1, 2, 4, 8, 16, 17, 18, 1, 2, 4, 8] 9\n"
+  }
+ },
+ {
+  "id": "net-s-080",
+  "domain": "net",
+  "subtopic": "net.transport",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A host without TCP window scaling (maximum window 65,535 bytes) downloads over a 1 Gb/s path with a 40 ms round-trip time. What is the most throughput it can reach?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "About 1.6 Mb/s",
+   "About 26.2 Mb/s",
+   "About 13.1 Mb/s",
+   "1 Gb/s, the link rate"
+  ],
+  "correct_index": 2,
+  "explanation": "A window-limited sender has at most one window in flight per round trip: 65,535 x 8 bits / 0.040 s = about 13.1 Mb/s, roughly 1.3% of the link. Filling the link needs the bandwidth-delay product, 1 Gb/s x 40 ms = 5 MB, which is why window scaling exists. 1.6 Mb/s forgets to turn bytes into bits, and 26.2 Mb/s uses the one-way delay instead of the round trip.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-081",
+  "domain": "net",
+  "subtopic": "net.transport",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Frames of 1,000 bytes are sent over a 10 Mb/s link with 5 ms one-way propagation delay. Ignoring ACK size and processing time, what is the smallest sliding window in frames that keeps the link busy, and what is stop-and-wait's utilisation?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "8 frames; about 13.8% utilisation",
+   "13 frames; about 7.4% utilisation",
+   "14 frames; about 50% utilisation",
+   "14 frames; about 7.4% utilisation"
+  ],
+  "correct_index": 3,
+  "explanation": "Transmission time is 8,000 bits / 10 Mb/s = 0.8 ms, and the first ACK returns 0.8 + 2 x 5 = 10.8 ms after sending starts. To keep sending through that interval the window must cover 10.8 / 0.8 = 13.5 frames, so 14. Stop-and-wait sends one frame per 10.8 ms: 0.8 / 10.8 = 7.4%. Using only the one-way delay gives 8 frames and 13.8%, and rounding 13.5 down to 13 leaves the link idle for part of every cycle.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-082",
+  "domain": "net",
+  "subtopic": "net.transport",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A UDP collector receives JSON events. Small events parse fine, but every event larger than about half a kilobyte fails with a JSON decoding error; no datagrams are missing, and the senders and network are healthy. What is the cause?",
+  "code_snippet": "import json\nimport socket\n\nsock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\nsock.bind((\"0.0.0.0\", 9000))\nwhile True:\n    data, addr = sock.recvfrom(512)\n    event = json.loads(data)\n    print(addr, event[\"type\"])",
+  "code_lang": "python",
+  "options": [
+   "UDP splits large messages into 512-byte segments, which the server must reassemble by calling recvfrom repeatedly",
+   "recvfrom(512) keeps only the first 512 bytes of a larger datagram and discards the rest; size the buffer for the largest one",
+   "The IP layer drops datagrams above 512 bytes, so the server is decoding leftover bytes from earlier small datagrams",
+   "json.loads needs a str, so any bytes object above 512 bytes is decoded with the wrong character set and fails"
+  ],
+  "correct_index": 1,
+  "explanation": "UDP preserves message boundaries: each recvfrom returns one datagram, and if the buffer is smaller, the excess is silently discarded. So large events arrive cut off and the JSON is invalid. Calling recvfrom again returns the next datagram, not the rest of this one; reading a message in pieces is TCP stream behaviour. IP fragments and reassembles datagrams up to 65,535 bytes rather than dropping them at 512, and json.loads accepts UTF-8 bytes. A buffer of 65,507 bytes covers any IPv4 UDP payload.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-083",
+  "domain": "net",
+  "subtopic": "net.transport",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "This client fetches a multi-line report from a TCP service. Against a server on localhost it always works, but across a WAN link the report is sometimes cut short at random points. What is the bug?",
+  "code_snippet": "import socket\n\n\ndef get_report(host, port):\n    with socket.create_connection((host, port)) as sock:\n        sock.sendall(b\"GET-REPORT\\n\")\n        data = sock.recv(65536)\n        return data.decode().splitlines()",
+  "code_lang": "python",
+  "options": [
+   "TCP is a byte stream, so one recv can return part of the reply; loop until a length prefix or end marker is satisfied",
+   "The 65,536-byte buffer exceeds the maximum segment size, so the kernel drops the bytes beyond the first segment",
+   "sendall may send only part of the request, so the server sometimes answers an incomplete GET-REPORT command",
+   "The WAN reorders segments and TCP hands them to recv in arrival order, so later lines replace earlier ones"
+  ],
+  "correct_index": 0,
+  "explanation": "recv returns whatever bytes have arrived, anywhere from 1 up to the buffer size. On localhost the whole reply usually arrives at once; across a WAN it arrives in several segments spread over time, so one recv may get only the first part. Application protocols must frame their messages (length prefix, delimiter, or reading until the server closes). A buffer larger than the MSS is fine, TCP reorders data before delivery, and sendall loops until every byte is sent.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-084",
+  "domain": "net",
+  "subtopic": "net.transport",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A client sends each request as two small writes (a 10-byte header, then a 200-byte body) on a TCP connection and waits for the reply. On a LAN with a 0.2 ms round trip each request takes about 40 ms; combining the two writes into one brings it under 1 ms. What causes the delay?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Slow start limits each new connection to one segment per round trip, so the body waits a full round trip to go out",
+   "The receive window is too small to hold all 210 bytes, so the sender has to wait for the server's window update",
+   "The server's socket buffer is flushed to the application only every 40 ms, however the data happens to arrive",
+   "Nagle's algorithm holds the body until the header is ACKed, while the server delays that ACK hoping to send data with it"
+  ],
+  "correct_index": 3,
+  "explanation": "With Nagle's algorithm on, a sender that has unacknowledged data outstanding holds back further small segments. The header goes out and the body waits for its ACK. The receiver delays ACKs (commonly up to about 40 ms) hoping to piggyback them on a response, but it cannot respond before the body arrives: a standoff until the delayed-ACK timer fires. One combined write, or TCP_NODELAY for latency-critical small messages, avoids it. Slow start would cost one 0.2 ms round trip, not 40 ms, and 210 bytes fit any normal window.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-085",
+  "domain": "net",
+  "subtopic": "net.transport",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A 1 Gb/s path with a 100 ms round trip carries a bulk TCP transfer at a steady 5.2 Mb/s with no loss. A capture shows the window-scale option in the client's SYN but missing from the SYN-ACK after it crosses an old firewall. What explains the throughput?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The firewall shapes TCP to 5 Mb/s, because the window-scale option only affects how much buffer memory is used",
+   "Transfers that never lose a packet stay in slow start forever, which by itself caps the throughput at this rate",
+   "The window-scale option only takes effect after the first retransmission, and no retransmission ever happens",
+   "Without scaling agreed on both sides the window is capped at 65,535 bytes, and 64 KB per 100 ms is about 5.2 Mb/s"
+  ],
+  "correct_index": 3,
+  "explanation": "Window scaling must appear in both SYNs; if either side omits it, neither side scales, so the window cannot exceed 65,535 bytes. Throughput is at most window / RTT = 65,535 x 8 / 0.1 = about 5.2 Mb/s, exactly what is seen, while filling the path would need about 12.5 MB of window. Without loss the congestion window keeps growing, but the 64 KB receive window caps what may be in flight. Scaling applies from the handshake onwards, not after a loss, and nothing suggests shaping.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-086",
+  "domain": "net",
+  "subtopic": "net.transport",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A video-calling app on lossy mobile networks multiplexes audio, video and chat as separate streams in one connection. Why does QUIC serve it better than HTTP/2-style multiplexing over a single TCP connection?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "QUIC never retransmits lost packets, so a loss costs the application nothing at all on any of its streams",
+   "A lost packet stalls only its own stream in QUIC, while TCP's single ordered byte stream stalls every stream behind it",
+   "QUIC uses a much larger maximum segment size, so it sends fewer packets and therefore has fewer to lose",
+   "TCP cannot carry more than one application stream per port number, so the streams would need many ports"
+  ],
+  "correct_index": 1,
+  "explanation": "TCP delivers bytes strictly in order, so one lost segment holds back everything after it, including data belonging to unrelated streams (transport-level head-of-line blocking). QUIC runs over UDP and tracks ordering and loss per stream, so the other streams keep flowing while one waits for its retransmission. QUIC does retransmit lost stream data (in new packets), its packets are no larger than TCP's, and HTTP/2 shows that one TCP connection can carry many streams, only with shared ordering.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-087",
+  "domain": "net",
+  "subtopic": "net.transport",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A long-distance 1 Gb/s link with a 150 ms round trip has about 1% random packet loss from a noisy radio segment, unrelated to congestion. A loss-based AIMD TCP achieves only around 1 Mb/s. Which change addresses the cause?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Enlarge the receive window, because the transfer is clearly limited by the receiver's advertised window",
+   "Switch to UDP without congestion control, since this loss proves the path is not actually congested",
+   "Use rate-and-RTT-based congestion control, or link-layer recovery, so random loss is not read as congestion",
+   "Add much more router buffering along the path, so that queues can absorb the packets being lost"
+  ],
+  "correct_index": 2,
+  "explanation": "Loss-based TCP cuts its window at every loss, so its throughput is roughly (MSS / RTT) x 1.22 / sqrt(p); with 1460-byte segments, 150 ms and p = 0.01 that is about 1 Mb/s whatever the link capacity. Model-based control (pacing at the measured bottleneck rate and RTT) does not collapse on isolated losses, and link-layer forward error correction or retransmission hides the random loss from TCP. A bigger receive window does not help when the congestion window is the limit, uncontrolled UDP could swamp shared links, and buffers address congestion, not corruption.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-088",
+  "domain": "net",
+  "subtopic": "net.app",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "A domain must receive e-mail on a separate mail host. Which DNS record type tells sending servers which host accepts mail for the domain, and in what order of preference?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "MX, whose preference number is tried lowest first",
+   "CNAME, which aliases the whole domain to the mail host",
+   "NS, whose entries are tried in the order they are listed",
+   "TXT, whose text names the mail host and its priority"
+  ],
+  "correct_index": 0,
+  "explanation": "An MX record holds a preference value and a mail host name; senders try the lowest value first and fall back to higher ones. A CNAME cannot coexist with the other records a domain apex needs, NS records delegate the zone to name servers, and TXT records carry policy text such as sender authorisation, not routing of mail.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-089",
+  "domain": "net",
+  "subtopic": "net.app",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Which HTTP method is defined as idempotent but not safe?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "GET",
+   "PUT",
+   "POST",
+   "HEAD"
+  ],
+  "correct_index": 1,
+  "explanation": "A safe method does not ask for any change of state; an idempotent one has the same intended effect whether sent once or several times. PUT changes a resource, so it is not safe, but repeating it leaves the same result. GET and HEAD are both safe and idempotent, while POST is neither.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-090",
+  "domain": "net",
+  "subtopic": "net.app",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "A user reads mail on a phone and a laptop and wants folders and read flags to match on both. Which protocol is designed for this?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "POP3, which downloads messages and keeps state on each device",
+   "IMAP, which keeps messages and their state on the server",
+   "SMTP, which pushes each message to every device of the user",
+   "SNMP, which polls the mailbox and copies flags between devices"
+  ],
+  "correct_index": 1,
+  "explanation": "IMAP manipulates a mailbox held on the server, so folders and flags are shared by every client. POP3 is built around downloading to one device and has no server-side folders, SMTP only transfers mail towards the recipient's server, and SNMP is for managing network devices.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-091",
+  "domain": "net",
+  "subtopic": "net.app",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This parser splits an HTTP response received on a persistent connection. What does it print?",
+  "code_snippet": "def parse(raw):\n    head, _, body = raw.partition(b\"\\r\\n\\r\\n\")\n    lines = head.decode().split(\"\\r\\n\")\n    version, code, reason = lines[0].split(\" \", 2)\n    headers = {}\n    for line in lines[1:]:\n        name, _, value = line.partition(\":\")\n        headers[name.lower()] = value.strip()\n    n = int(headers[\"content-length\"])\n    return code, reason, body[:n], body[n:]\n\nraw = (b\"HTTP/1.1 404 Not Found\\r\\nContent-Length: 4\\r\\n\\r\\n\"\n       b\"gone\" b\"HTTP/1.1 200 OK\\r\\n\")\ncode, reason, body, rest = parse(raw)\nprint(code, reason, len(body), body.decode(), len(rest))\n",
+  "code_lang": "python",
+  "options": [
+   "404 Not 4 gone 17",
+   "404 Not Found 4 gone 17",
+   "404 Not Found 4 gone 0",
+   "404 Not Found 21 gone 0"
+  ],
+  "correct_index": 1,
+  "explanation": "split(\" \", 2) splits at most twice, so the reason phrase 'Not Found' stays whole. Content-Length 4 limits the body to 'gone'. The 17 bytes left over are the status line of the next response with its CR LF, which the client must keep for later. Treating everything after the blank line as body would consume the next response.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "404 Not Found 4 gone 17\n"
+  }
+ },
+ {
+  "id": "net-s-092",
+  "domain": "net",
+  "subtopic": "net.app",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This toy resolver caches answers by TTL, and the zone is changed just after the first lookup. What does it print? (Output lines are shown separated by ' | '.)",
+  "code_snippet": "cache = {}\n\ndef resolve(name, now):\n    if name in cache and now < cache[name][1]:\n        return cache[name][0] + \" hit\"\n    ip, ttl = zone[name]\n    cache[name] = (ip, now + ttl)\n    return ip + \" miss\"\n\nzone = {\"shop.example\": (\"192.0.2.1\", 300)}\nprint(resolve(\"shop.example\", 0))\nzone[\"shop.example\"] = (\"192.0.2.2\", 60)\nfor t in (200, 300, 330, 360):\n    print(t, resolve(\"shop.example\", t))\n",
+  "code_lang": "python",
+  "options": [
+   "192.0.2.1 miss | 200 192.0.2.1 hit | 300 192.0.2.2 miss | 330 192.0.2.2 hit | 360 192.0.2.2 miss",
+   "192.0.2.1 miss | 200 192.0.2.2 miss | 300 192.0.2.2 miss | 330 192.0.2.2 hit | 360 192.0.2.2 miss",
+   "192.0.2.1 miss | 200 192.0.2.1 hit | 300 192.0.2.1 hit | 330 192.0.2.2 miss | 360 192.0.2.2 hit",
+   "192.0.2.1 miss | 200 192.0.2.1 hit | 300 192.0.2.2 miss | 330 192.0.2.2 hit | 360 192.0.2.2 hit"
+  ],
+  "correct_index": 0,
+  "explanation": "The first answer is cached until time 300, so at 200 the old address is still served although the zone has changed. At 300 the test now < expiry is false, so it is a miss that caches the new address until 360. It hits at 330 and expires again at 360. A change never reaches the cache early; only the TTL given with the old answer matters.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "192.0.2.1 miss\n200 192.0.2.1 hit\n300 192.0.2.2 miss\n330 192.0.2.2 hit\n360 192.0.2.2 miss\n"
+  }
+ },
+ {
+  "id": "net-s-093",
+  "domain": "net",
+  "subtopic": "net.app",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A page needs one HTML file and then 6 small objects from the same server. RTT is 100 ms and transmission time is negligible. There is no TLS or DNS delay. Using one persistent HTTP/1.1 connection without pipelining, how long does the whole load take?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "200 ms",
+   "700 ms",
+   "800 ms",
+   "1400 ms"
+  ],
+  "correct_index": 2,
+  "explanation": "The TCP handshake costs one RTT, the HTML request one RTT, and each of the 6 objects one more because without pipelining a request waits for the previous response: 8 RTTs, or 800 ms. 1400 ms is the cost of a new connection for every object, 700 ms forgets the handshake, and 200 ms assumes all objects travel with the HTML.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-094",
+  "domain": "net",
+  "subtopic": "net.app",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "After a site moved to a new address, most users reach it, but some still get the old server for hours. The record's TTL was 86400 when it was changed, and it was lowered to 60 in the same edit. What explains this?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The new TTL of 60 applies to caches at once, so those users must have a broken network route to the new host",
+   "Resolvers that cached the old record keep it for its old TTL; the TTL had to be lowered a day ahead",
+   "The authoritative servers keep answering with both addresses until the old TTL has run out",
+   "Browsers ignore DNS TTLs and always keep an address until the computer is restarted"
+  ],
+  "correct_index": 1,
+  "explanation": "A cache learns a TTL only when it fetches a record, so an entry fetched before the change still lives for up to 86400 seconds. The low TTL must be published at least one old TTL before the move. The new TTL cannot reach into existing caches, authoritative servers answer with the current zone, and browser caches are short-lived, not permanent until reboot.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-095",
+  "domain": "net",
+  "subtopic": "net.app",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A web API behind a load balancer with three servers logs users out at random: a request after login often returns 401. Each server keeps sessions in its own memory. What is the best fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Lengthen the session cookie's lifetime so that the browser does not discard it between two requests",
+   "Switch the login request from POST to GET so that the session identifier is cached along the way",
+   "Raise the connection limit on each server so that no request is dropped while a session is busy",
+   "Keep sessions in a store that all three servers share, or issue signed tokens each can verify"
+  ],
+  "correct_index": 3,
+  "explanation": "The cookie arrives at whichever server the balancer picks, and only the server that handled the login knows that session. Shared session storage or verifiable tokens make any server able to serve it. A longer cookie lifetime does not help because the browser is already sending the cookie, caching a login would be a security defect, and no request is being dropped.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-096",
+  "domain": "net",
+  "subtopic": "net.app",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A monitoring script calls an HTTPS service by its IP address and fails certificate verification, while the same service opens without warnings by its host name. The certificate is unexpired. What is wrong?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The certificate's private key is missing on the script's machine, so install a copy of it there",
+   "The certificate lists the host name but not the IP address, so connect by name",
+   "HTTPS cannot be used with a literal IP address, so the script must fall back to HTTP on port 80",
+   "The script's clock differs from the server's by some seconds, so the handshake is rejected"
+  ],
+  "correct_index": 1,
+  "explanation": "A client checks that the name it asked for appears among the certificate's subject alternative names; an IP address matches only if it is listed there. Connecting by name fixes it and keeps verification on. The private key must never leave the server, TLS works with IP addresses when the certificate covers them, and a few seconds of skew does not affect an unexpired certificate.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-097",
+  "domain": "net",
+  "subtopic": "net.app",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Mail from an application server is rejected by many recipients as unauthorised, although the same domain's ordinary mail is accepted. The domain's TXT record is 'v=spf1 ip4:203.0.113.10 -all' and the application server sends from 203.0.113.25. What is the correct fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Add an MX record that points at 203.0.113.25 for the domain",
+   "Change -all to +all so that any sending address is accepted",
+   "Add ip4:203.0.113.25 before -all in the SPF record",
+   "Add a second SPF TXT record that lists only 203.0.113.25"
+  ],
+  "correct_index": 2,
+  "explanation": "The policy authorises only 203.0.113.10 and fails every other source, so the new sender must be listed. MX records name hosts that receive mail and this policy does not use the mx mechanism. +all lets anyone forge the domain, and publishing two SPF records makes the check end in a permanent error.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-098",
+  "domain": "net",
+  "subtopic": "net.app",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A dashboard must show sensor alerts within a second of their arrival at the server; browsers send nothing back after subscribing. Alerts are rare, and there are 20,000 open dashboards. Which design fits best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Each browser polls a REST endpoint once every 200 milliseconds",
+   "The server sends a UDP datagram directly to each browser page",
+   "A server-sent event stream that each browser holds open",
+   "Each browser reloads the whole page from a cache every second"
+  ],
+  "correct_index": 2,
+  "explanation": "One long-lived response lets the server push when something happens, is one-way as required, and costs little while idle. Polling five times a second would create 100,000 requests per second, nearly all empty. Page scripts cannot receive raw UDP, and reloading from a cache both wastes work and returns stale data.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-099",
+  "domain": "net",
+  "subtopic": "net.app",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A site serves versioned static files (the file name changes whenever the content changes) and an HTML page that refers to them. Which caching policy gives fast repeat visits and picks up releases at once?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Long max-age on both the files and the HTML that refers to them",
+   "no-store on both, so that nothing stale can ever be shown",
+   "no-cache on the files and a long max-age on the HTML page",
+   "Long max-age with immutable on the files; no-cache on the HTML"
+  ],
+  "correct_index": 3,
+  "explanation": "A versioned file never changes under its name, so it can be cached for a year without revalidation. The HTML keeps the same URL, so no-cache makes the browser revalidate it and learn the new file names, usually with a cheap 304. A long life on the HTML hides releases, no-store downloads everything again, and the reversed policy caches the wrong half.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-100",
+  "domain": "net",
+  "subtopic": "net.app",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A company wants staff laptops on untrusted networks to reach several internal services of different protocols, with all that traffic encrypted and authenticated without changing the applications. Which approach meets this?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "HTTPS certificates installed on each of the company's web servers only",
+   "A VPN that tunnels IP traffic to a gateway on the company network",
+   "Port forwarding on the edge router to each of the internal services",
+   "A forward web proxy that the laptops use for their browser traffic"
+  ],
+  "correct_index": 1,
+  "explanation": "A VPN works at the network layer (IPsec) or carries IP packets inside TLS, so every protocol is protected without application changes and the laptop is authenticated at the gateway. HTTPS covers only web services, port forwarding exposes internal services to the whole internet, and a browser proxy neither covers other protocols nor by itself encrypts them.",
+  "remediation_sim_id": "packet-router"
  }
 ]

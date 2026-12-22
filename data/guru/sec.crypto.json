@@ -101,7 +101,7 @@
    ]
   },
   "symmetric-encryption-aes": {
-   "first_principles": "Once messages became electronic and huge (whole disks, video calls, every web page), the world needed a cipher that was fast in software and hardware, secure against decades of attack, and public so anyone could check it. In the 1990s the old standard, DES, was visibly dying, so an open worldwide competition chose a replacement in 2001: Rijndael, now called **AES**.\n\nBefore a single trusted standard existed, systems used home-grown or weak ciphers, and each one had to be trusted on faith. AES gave everyone one well-studied primitive with hardware support in most processors, so encrypting gigabytes costs almost nothing. Its price is the oldest problem in cryptography: it is **symmetric**, so the same key must already sit at both ends, and getting it there safely is a separate problem.",
+   "first_principles": "Once messages became electronic and huge (whole disks, video calls, every web page), the world needed a cipher that was fast in software and hardware, secure against decades of attack, and public so anyone could check it. In the 1990s the old standard, DES, was visibly dying, so an open worldwide competition chose a replacement: Rijndael, selected in 2000 and standardised in 2001 as **AES** (FIPS 197).\n\nBefore a single trusted standard existed, systems used home-grown or weak ciphers, and each one had to be trusted on faith. AES gave everyone one well-studied primitive with hardware support in most processors, so encrypting gigabytes costs almost nothing. Its price is the oldest problem in cryptography: it is **symmetric**, so the same key must already sit at both ends, and getting it there safely is a separate problem.",
    "intuition": "Picture AES as a blender with a 4 by 4 grid of bytes inside. Each round does four things: swap every byte through a fixed lookup table (confusion), slide the rows sideways (spreading), mix each column so every byte depends on all four (diffusion), and stir in a fresh slice of the key. After 10 rounds every output bit depends on every input bit and every key bit in a way nobody can unwind. Decryption runs the blender backwards with the same key. Without the key, running it backwards is as hopeless as un-mixing a smoothie.",
    "steps": [
     "**One key, two directions.** Symmetric encryption means `C = E(K, P)` and `P = D(K, C)` with the same key `K`. AES is a **block cipher**: it maps exactly one 16-byte block of plaintext to one 16-byte block of ciphertext. For a given key it is a fixed, reversible scramble of all 2^128 possible blocks.",
@@ -168,12 +168,12 @@
     {
      "level": "intermediate",
      "q": "Explain confusion and diffusion using the AES round as your example.",
-     "a": "Confusion makes the relationship between key and ciphertext complicated; diffusion spreads each input bit's influence over the whole output. In AES, SubBytes provides confusion: a non-linear S-box built from inversion in GF(2^8), so the cipher cannot be written as a simple linear system. ShiftRows and MixColumns provide diffusion: after two rounds every byte of the state depends on every input byte. AddRoundKey ties it all to the key. Ten rounds give a wide safety margin over the best known attacks, which only reach reduced-round versions. Without either property, statistical or algebraic attacks would bite."
+     "a": "Confusion makes the relationship between key and ciphertext complicated; diffusion spreads each input bit's influence over the whole output. In AES, SubBytes provides confusion: a non-linear S-box built from inversion in GF(2^8), so the cipher cannot be written as a simple linear system. ShiftRows and MixColumns provide diffusion: after two rounds every byte of the state depends on every input byte. AddRoundKey ties it all to the key. The best published attack on full AES (biclique, about 2^126 work for AES-128) is only marginally faster than brute force, and ten rounds leave a large margin against practical attacks. Without either property, statistical or algebraic attacks would bite."
     },
     {
      "level": "senior",
      "q": "We have AES hardware acceleration on servers but some clients are low-end devices without it. What do you do?",
-     "a": "Offer ChaCha20-Poly1305 alongside AES-GCM and let the client's preference win. Without hardware instructions, AES software is slow and, if written with lookup tables, can leak timing through cache behaviour; ChaCha20 uses only additions, rotations and XORs, so it is fast and constant-time in plain software. TLS 1.3 servers commonly prioritise ChaCha20 when the client lists it first. Both are AEAD with 256-bit keys, so security is equivalent for our purposes. I would measure throughput on real devices and keep both suites enabled."
+     "a": "Offer ChaCha20-Poly1305 alongside AES-GCM and let the client's preference win. Without hardware instructions, AES software is slow and, if written with lookup tables, can leak timing through cache behaviour; ChaCha20 uses only additions, rotations and XORs, so it is fast and constant-time in plain software. TLS 1.3 servers commonly prioritise ChaCha20 when the client lists it first. Both are AEAD; AES-GCM comes with 128-bit or 256-bit keys and ChaCha20 uses 256-bit, and either size is strong enough for our purposes. I would measure throughput on real devices and keep both suites enabled."
     }
    ],
    "remember": [
@@ -339,7 +339,7 @@
     {
      "q": "Which cipher type would you choose for an encrypted live voice call, and why?",
      "hint": "Think about waiting for full blocks.",
-     "solution": "A stream cipher or a stream-like AEAD mode (ChaCha20-Poly1305 or AES-GCM). Voice frames are small and continuous; a stream encrypts each byte as it arrives with no padding and no waiting for a full block, and the ciphertext is no larger than the audio. Use AEAD so altered packets are rejected, and a fresh nonce per packet, typically derived from the packet's sequence number."
+     "solution": "A stream cipher or a stream-like AEAD mode (ChaCha20-Poly1305 or AES-GCM). Voice frames are small and continuous; a stream encrypts each byte as it arrives with no padding and no waiting for a full block, and the ciphertext is the same length as the audio, plus an authentication tag per packet (16 bytes for these modes). Use AEAD so altered packets are rejected, and a fresh nonce per packet, typically derived from the packet's sequence number."
     },
     {
      "q": "A stream ciphertext byte `0x3A` is known to encrypt the digit `5`. Which byte must an attacker substitute so it decrypts to `9`? Show the algebra.",
@@ -1268,7 +1268,7 @@
     {
      "q": "Which RSA modulus size gives roughly the same security as the P-256 curve, and how many bytes is each public key?",
      "hint": "128-bit security level.",
-     "solution": "About **3072-bit RSA** (384 bytes of modulus). A P-256 public point is 64 bytes uncompressed or 33 compressed; an X25519 key is 32 bytes. Roughly ten times smaller for the same 128-bit security."
+     "solution": "About **3072-bit RSA** (384 bytes of modulus). A P-256 public point is 64 bytes uncompressed or 33 compressed; an X25519 key is 32 bytes. So for the same 128-bit security the modulus is about 6 times the size of an uncompressed P-256 point and 12 times an X25519 key."
     },
     {
      "q": "Using the toy curve, compute `2G` from `G = (5, 1)` showing the modular inverse.",
@@ -1976,7 +1976,7 @@
      "title": "Auditing a password table",
      "level": "basic",
      "problem": "A user table holds stored password values in several formats after years of changes. Write a quick audit that classifies each value and flags the weak ones.",
-     "solution": "Rules, from the formats seen in practice:\n\n- 32 hex characters: unsalted MD5. **Critical**.\n- 40 hex characters: unsalted SHA-1. **Critical**.\n- `$2b$` with cost below 10: bcrypt, too cheap. **Weak**.\n- `$2b$` with cost 10 or more: bcrypt. OK.\n- `$argon2id$`: Argon2id. OK (check parameters).\n- Anything readable as a word: plaintext. **Critical**.\n\nThe program counts each class. The remediation for weak hashes is to wrap them at once (store `Argon2id(old_hash)` so nothing fast-hashed remains at rest) and to replace them with a fresh Argon2id hash at each user's next login.",
+     "solution": "Rules, from the formats seen in practice:\n\n- 32 hex characters: unsalted MD5. **Critical**.\n- 40 hex characters: unsalted SHA-1. **Critical**.\n- `$2b$` with cost below 10: bcrypt, too cheap. **Weak**.\n- `$2b$` with cost 10 or more: bcrypt. OK.\n- `$argon2id$`: Argon2id. OK (check parameters).\n- Anything readable as a word: plaintext. **Critical**.\n\nThe program prints a classification for each user. The remediation for weak hashes is to wrap them at once (store `Argon2id(old_hash)` so nothing fast-hashed remains at rest) and to replace them with a fresh Argon2id hash at each user's next login.",
      "code": {
       "lang": "python",
       "src": "import re\nstored = {\n    \"ana\": \"5f4dcc3b5aa765d61d8327deb882cf99\",\n    \"raj\": \"$2b$12$C6UzMDM.H6dfI/f/IKcEeO5wQ6m3t8EGh3fRDnF5uZLq1ul9xYJ2a\",\n    \"li\": \"$argon2id$v=19$m=65536,t=3,p=4$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo\",\n    \"sam\": \"$2b$06$abcdefghijklmnopqrstuu0123456789012345678901234567890\",\n    \"kim\": \"5baa61e4c9b93f3f0682250b6cf8331b7ee68fd8\",\n    \"joe\": \"hunter2\",\n}\ndef classify(v):\n    if re.fullmatch(r\"[0-9a-f]{32}\", v): return \"CRITICAL unsalted MD5\"\n    if re.fullmatch(r\"[0-9a-f]{40}\", v): return \"CRITICAL unsalted SHA-1\"\n    if v.startswith(\"$2b$\"):\n        cost = int(v.split(\"$\")[2])\n        return f\"bcrypt cost {cost}: \" + (\"ok\" if cost >= 10 else \"WEAK, too cheap\")\n    if v.startswith(\"$argon2id$\"): return \"argon2id: ok\"\n    return \"CRITICAL looks like plaintext\"\nfor user, v in stored.items():\n    print(user, \"->\", classify(v))\n",
@@ -2065,7 +2065,7 @@
      "title": "Breaking a home-made single-byte XOR cipher",
      "level": "basic",
      "problem": "A developer \"encrypts\" configuration files by XORing every byte with one secret byte. Given only the ciphertext, recover the key and the plaintext.",
-     "solution": "There are only 256 possible keys. For each candidate:\n\n1. XOR the ciphertext with it.\n2. Score the result by how English-like it is: count letters and spaces.\n3. Keep the best score.\n\nThe right key produces readable text with a high score; wrong keys produce bytes outside the printable range. The program tries all 256 keys and recovers the key `0x5a` and the plaintext. No knowledge of the content was needed, only that it is English text. A secret key of 8 bits is no secret at all.",
+     "solution": "There are only 256 possible keys. For each candidate:\n\n1. XOR the ciphertext with it.\n2. Score the result by how English-like it is: count letters and spaces.\n3. Keep the best score.\n\nThe right key produces readable text with a high score; wrong keys give mostly non-English bytes that score poorly on letters and spaces. The program tries all 256 keys and recovers the key `0x5a` and the plaintext. No knowledge of the content was needed, only that it is English text. A secret key of 8 bits is no secret at all.",
      "code": {
       "lang": "python",
       "src": "# TOY example: insecure on purpose, for learning only.\nplain = b\"db_password = correct horse battery staple; db_host = internal\"\nct = bytes(b ^ 0x5A for b in plain)\n\ndef score(data):\n    return sum(65 <= c <= 90 or 97 <= c <= 122 or c == 32 for c in data)   # ASCII letters and spaces\n\nbest = max(range(256), key=lambda k: score(bytes(b ^ k for b in ct)))\nprint(\"key found:\", hex(best))\nprint(bytes(b ^ best for b in ct))\n",

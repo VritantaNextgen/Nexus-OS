@@ -117,7 +117,7 @@
      "title": "Changing a column type in SQLite by rebuilding",
      "level": "exam",
      "problem": "Table `price(id INTEGER PRIMARY KEY, amount TEXT)` stores amounts as text, so `'100'` sorts before `'20'`. Convert `amount` to INTEGER in an engine that cannot change a type in place, and show the sort fixed.",
-     "solution": "Text sorts character by character: `'1'` < `'2'`, so `'100'` comes before `'20'`. The rebuild:\n\n1. `CREATE TABLE price_new(id INTEGER PRIMARY KEY, amount INTEGER);`\n2. `INSERT INTO price_new SELECT id, CAST(amount AS INTEGER) FROM price;` converts each value.\n3. `DROP TABLE price;` then `ALTER TABLE price_new RENAME TO price;`\n\nWrap the steps in `BEGIN ... COMMIT` so a failure leaves the old table intact. After the rebuild, numeric order puts 20 first, then 100. The script prints the text order, then the numeric order.",
+     "solution": "Text sorts character by character: `'1'` < `'2'`, so `'100'` comes before `'20'`. The rebuild:\n\n1. `CREATE TABLE price_new(id INTEGER PRIMARY KEY, amount INTEGER);`\n2. `INSERT INTO price_new SELECT id, CAST(amount AS INTEGER) FROM price;` converts each value.\n3. `DROP TABLE price;` then `ALTER TABLE price_new RENAME TO price;`\n\nWrap the steps in `BEGIN ... COMMIT` so a failure leaves the old table intact. After the rebuild, numeric order gives 9, 20, 100. The script prints the text order, then the numeric order.",
      "code": {
       "lang": "sql",
       "src": "CREATE TABLE price(id INTEGER PRIMARY KEY, amount TEXT);\nINSERT INTO price VALUES (1,'100'),(2,'20'),(3,'9');\nSELECT group_concat(amount, ',') FROM (SELECT amount FROM price ORDER BY amount);\nBEGIN;\nCREATE TABLE price_new(id INTEGER PRIMARY KEY, amount INTEGER);\nINSERT INTO price_new SELECT id, CAST(amount AS INTEGER) FROM price;\nDROP TABLE price;\nALTER TABLE price_new RENAME TO price;\nCOMMIT;\nSELECT group_concat(amount, ',') FROM (SELECT amount FROM price ORDER BY amount);",
@@ -174,7 +174,7 @@
    "remember": [
     "DELETE removes chosen rows, TRUNCATE removes all rows fast, DROP removes the table.",
     "New columns get NULL unless you give a DEFAULT; NOT NULL needs one on a filled table.",
-    "TRUNCATE rollback depends on the engine; DROP is undone only by a backup.",
+    "TRUNCATE rollback depends on the engine; PostgreSQL and SQLite can roll back a DROP inside a transaction, while MySQL commits it at once.",
     "Schema changes ship as small, ordered, reviewed migrations."
    ]
   },
@@ -1396,7 +1396,7 @@
     "**Chains of CTEs.** Several CTEs are separated by commas, and later ones may read earlier ones: `WITH a AS (...), b AS (SELECT ... FROM a) SELECT ... FROM b`. Each step can be tested alone by selecting from it, which makes debugging easy.",
     "**Reuse and materialisation.** A CTE referenced twice is written once. Whether the engine computes it once and stores it, or inlines it into each use, depends on the engine and version. Some allow hints (`MATERIALIZED` / `NOT MATERIALIZED`). The meaning is the same either way; only performance differs.",
     "**Recursive structure.** `WITH RECURSIVE r AS (anchor UNION ALL recursive_step)`. The anchor runs once. The recursive step reads `r` and, in each round, sees only the rows produced in the previous round. Rounds continue until one produces no rows; the result is the union of all rounds.",
-    "**Stopping.** The stop comes from the data or a condition: walking a tree ends at the leaves because no child rows join, and a counter ends with `WHERE n < 10`. Using `UNION` instead of `UNION ALL` drops rows already produced, which also stops loops on cyclic data, at the cost of a duplicate check every round.",
+    "**Stopping.** The stop comes from the data or a condition: walking a tree ends at the leaves because no child rows join, and a counter ends with `WHERE n < 10`. Using `UNION` instead of `UNION ALL` discards rows identical to ones already produced, at the cost of a duplicate check every round. That stops a loop on cyclic data only if the repeated rows are identical; when rows carry a depth or path column, add a depth limit or a visited-path check.",
     "**Cycles and depth.** A graph with a cycle (A reports to B, B to A) makes a naive recursion endless. Guards: carry a depth column and stop at a maximum, or carry the visited path as text and refuse to revisit (`WHERE path NOT LIKE '%/' || id || '/%'`). Some engines offer a `CYCLE` clause that does this for you."
    ],
    "examples": [
@@ -2311,7 +2311,7 @@
      "title": "One question, two correct forms",
      "level": "exam",
      "problem": "Find each customer's largest order (id and total). Solve with a correlated subquery and with a window function, and confirm they agree.",
-     "solution": "Correlated: keep order o if no order of the same customer has a larger total.\n\n- Customer 1: 50 and 30: keep 10 (50).\n- Customer 3: 20 and 40: keep 13 (40).\n\nWindow: `ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY total DESC)`, keep rn = 1: the same rows 10 and 13.\n\nThey differ only on ties: the NOT EXISTS form keeps every tied maximum, ROW_NUMBER keeps exactly one. Choose by what the question means.",
+     "solution": "Correlated: keep order o if no order of the same customer has a larger total.\n\n- Customer 1: 50 and 30: keep 10 (50).\n- Customer 3: 20 and 40: keep 13 (40).\n\nWindow: `ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY total DESC)`, keep rn = 1: the same rows 10 and 13.\n\nThey differ on ties (NOT EXISTS keeps every tied maximum, ROW_NUMBER exactly one) and on NULL totals (NOT EXISTS keeps a NULL-total order; ROW_NUMBER in DESC order picks it only if the customer has no other total). Choose by what the question means.",
      "code": {
       "lang": "sql",
       "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\nSELECT id, total FROM orders o\nWHERE NOT EXISTS (SELECT 1 FROM orders x WHERE x.customer_id = o.customer_id AND x.total > o.total)\nORDER BY id;\nSELECT '--';\nWITH r AS (SELECT id, total, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY total DESC) AS rn FROM orders)\nSELECT id, total FROM r WHERE rn = 1 ORDER BY id;",
@@ -2322,11 +2322,11 @@
      "title": "Predict, then break it on purpose",
      "level": "tricky",
      "problem": "Add an order 14 for customer 3 with a NULL total and an order 15 for customer 3 with total 40. Predict the effect on: COUNT(*) and COUNT(total) for customer 3, AVG(total) for customer 3, and the 'largest order' answer from the previous example.",
-     "solution": "Customer 3's orders: 20, 40, NULL, 40.\n\n- COUNT(*) = 4; COUNT(total) = 3 (NULL skipped).\n- AVG(total) = (20 + 40 + 40) / 3 = 100 / 3 = 33.33 (rounded), not divided by 4.\n- Largest order: totals 40 tie between orders 13 and 15. NOT EXISTS keeps both (no order is larger than 40); ROW_NUMBER would keep only one. The NULL order never wins: `x.total > NULL` is UNKNOWN, and NULL sorts last in DESC order in SQLite.\n\nThe run confirms 4, 3, 33.33 and ids 13 and 15.",
+     "solution": "Customer 3's orders: 20, 40, NULL, 40.\n\n- COUNT(*) = 4; COUNT(total) = 3 (NULL skipped).\n- AVG(total) = (20 + 40 + 40) / 3 = 100 / 3 = 33.33 (rounded), not divided by 4.\n- Largest order: totals 40 tie between orders 13 and 15. NOT EXISTS keeps both (no order is larger than 40); ROW_NUMBER would keep only one. NOT EXISTS also keeps order 14: `x.total > NULL` is UNKNOWN, so no order counts as larger than it. ROW_NUMBER does not pick 14, because NULL sorts last in DESC order in SQLite.\n\nThe run confirms 4, 3, 33.33 and, for NOT EXISTS, ids 13, 14 and 15. Add `AND total IS NOT NULL` to drop 14.",
      "code": {
       "lang": "sql",
-      "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\nINSERT INTO orders VALUES (14, 3, NULL), (15, 3, 40);\nSELECT COUNT(*), COUNT(total), ROUND(AVG(total), 2) FROM orders WHERE customer_id = 3;\nSELECT group_concat(id, ',') FROM (SELECT id FROM orders o\nWHERE customer_id = 3 AND total IS NOT NULL\n  AND NOT EXISTS (SELECT 1 FROM orders x WHERE x.customer_id = o.customer_id AND x.total > o.total)\nORDER BY id);",
-      "output": "4|3|33.33\n13,15"
+      "src": "CREATE TABLE customers(id INTEGER PRIMARY KEY, name TEXT, city TEXT);\nINSERT INTO customers VALUES (1,'Asha','Paris'),(2,'Ben','Rome'),(3,'Chloe','Paris'),(4,'Dev','Oslo');\nCREATE TABLE orders(id INTEGER PRIMARY KEY, customer_id INTEGER, total INTEGER);\nINSERT INTO orders VALUES (10,1,50),(11,1,30),(12,3,20),(13,3,40);\nINSERT INTO orders VALUES (14, 3, NULL), (15, 3, 40);\nSELECT COUNT(*), COUNT(total), ROUND(AVG(total), 2) FROM orders WHERE customer_id = 3;\nSELECT group_concat(id, ',') FROM (SELECT id FROM orders o\nWHERE customer_id = 3\n  AND NOT EXISTS (SELECT 1 FROM orders x WHERE x.customer_id = o.customer_id AND x.total > o.total)\nORDER BY id);",
+      "output": "4|3|33.33\n13,14,15"
      }
     }
    ],

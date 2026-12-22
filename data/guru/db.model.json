@@ -369,7 +369,7 @@
     {
      "q": "A `users` table has duplicate rows for some emails, each with a different `id`. Write one statement that keeps the row with the smallest `id` for each email and deletes the rest.",
      "hint": "Find the id to keep per email with GROUP BY.",
-     "solution": "`DELETE FROM users WHERE id NOT IN (SELECT MIN(id) FROM users GROUP BY email);` The subquery lists one surviving id per email; every other row goes. Run the inner query and a `SELECT ... WHERE id NOT IN (...)` first to see what would be deleted. Emails that are NULL form one group here, so decide whether those rows should be treated as duplicates. Afterwards add a `UNIQUE` constraint on `email` so the duplicates cannot return."
+     "solution": "`DELETE FROM users WHERE id NOT IN (SELECT MIN(id) FROM users GROUP BY email);` The subquery lists one surviving id per email; every other row goes. Run the inner query and a `SELECT ... WHERE id NOT IN (...)` first to see what would be deleted. Emails that are NULL form one group here, so decide whether those rows should be treated as duplicates. Afterwards add a `UNIQUE` constraint on `email` so the duplicates cannot return. MySQL rejects a subquery that reads the table being deleted from, so there wrap it in a derived table or use a self join."
     }
    ],
    "interview": [
@@ -698,7 +698,7 @@
     "Constraints are rules every writer must obey; violating rows never get stored.",
     "Entity integrity: primary key; referential: foreign key; domain: type, NOT NULL, CHECK.",
     "CHECK rejects only false; NULL passes unless the column is NOT NULL.",
-    "UNIQUE usually allows many NULLs; PRIMARY KEY allows none.",
+    "UNIQUE usually allows many NULLs; a PRIMARY KEY allows none in standard SQL, but SQLite permits NULL in a non-INTEGER one without NOT NULL.",
     "A statement that breaks a constraint changes nothing at all."
    ]
   },
@@ -921,7 +921,7 @@
      "title": "From sentences to an ER sketch",
      "level": "basic",
      "problem": "Model: \"A library has members and books. A member may borrow many books, and a book copy is borrowed by at most one member at a time. Each loan records the date borrowed. Every book has an author; an author may write many books.\"",
-     "solution": "**Entities:** Member, Book, Author. (Keeping one row per physical copy would add a Copy entity; here a book is treated as one copy.)\n\n**Relationships and cardinalities:**\n\n| Relationship | Ratio | Participation |\n|---|---|---|\n| Member *borrows* Book | 1:N (a member, many books; a book, at most one member) | partial on both sides: members may borrow nothing, books may be on the shelf |\n| Author *writes* Book | 1:N as stated (one author per book) | total for Book (every book has an author), partial for Author |\n\n**Attributes:** Member (member_id, name), Book (book_id, title), Author (author_id, name). The date borrowed belongs to the *borrows* relationship, because it describes one loan, not the member or the book alone."
+     "solution": "**Entities:** Member, Book, Author. (Keeping one row per physical copy would add a Copy entity; here a book is treated as one copy.)\n\n**Relationships and cardinalities:**\n\n| Relationship | Ratio | Participation |\n|---|---|---|\n| Member *borrows* Book | 1:N (a member, many books; a book, at most one member) | partial on both sides: members may borrow nothing, books may be on the shelf |\n| Author *writes* Book | 1:N, assuming a book has one author (M:N if it can have several) | total for Book (every book has an author), partial for Author |\n\n**Attributes:** Member (member_id, name), Book (book_id, title), Author (author_id, name). The date borrowed belongs to the *borrows* relationship, because it describes one loan, not the member or the book alone."
     },
     {
      "title": "Classify the attributes of Employee",
@@ -1390,7 +1390,7 @@
     "NoSQL trades some relational guarantees for scale-out, availability and flexible shapes.",
     "Key-value, document, wide-column, graph: pick by data shape and main query.",
     "Model NoSQL data around queries; embed what is owned, reference what is shared.",
-    "Quorum reads see the latest write when R + W > N; otherwise expect eventual consistency.",
+    "With strict quorums, R + W > N makes reads overlap the last acknowledged write; concurrent writes and sloppy quorums still need conflict handling.",
     "Money and cross-record rules favour relational; many systems use both."
    ]
   },

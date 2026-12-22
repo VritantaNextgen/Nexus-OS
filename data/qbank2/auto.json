@@ -644,19 +644,19 @@
   "bloom_level": "application",
   "type": "code_trace",
   "stem": "What does this script print? (Output lines are shown separated by ' | '.)",
-  "code_snippet": "import re\n\nprint(re.split(r\"(,)\\s*\", \"a, b,c\"))\nprint(re.sub(r\"\\d+\", lambda m: str(int(m.group()) * 2), \"x9y10z\"))\nprint(re.sub(r\"(\\w+)@(\\w+)\", r\"\\2 at \\1\", \"ana@ops bo@dev\"))\n",
+  "code_snippet": "import re\n\nprint(re.split(r\"(-)\\s*\", \"a- b-c\"))\nprint(re.sub(r\"\\d+\", lambda m: str(int(m.group()) * 2), \"x9y10z\"))\nprint(re.sub(r\"(\\w+)@(\\w+)\", r\"\\2 at \\1\", \"ana@ops bo@dev\"))\n",
   "code_lang": "python",
   "options": [
-   "['a', ',', 'b', ',', 'c'] | x18y20z | ops at ana dev at bo",
+   "['a', '-', 'b', '-', 'c'] | x18y20z | ops at ana dev at bo",
    "['a', 'b', 'c'] | x18y20z | ops at ana dev at bo",
-   "['a', ',', 'b', ',', 'c'] | x18y2z | ops at ana dev at bo",
-   "['a', ',', 'b', ',', 'c'] | x18y20z | ana at ops bo at dev"
+   "['a', '-', 'b', '-', 'c'] | x18y2z | ops at ana dev at bo",
+   "['a', '-', 'b', '-', 'c'] | x18y20z | ana at ops bo at dev"
   ],
   "correct_index": 0,
-  "explanation": "When the split pattern has a capturing group, re.split keeps the captured separators in the result, so the commas appear between the pieces while the uncaptured spaces vanish. \\d+ is greedy, so 10 is one number and doubles to 20, not 2 followed by 0. In the replacement, \\2 is the text after @ and \\1 the text before it, so the parts are swapped.",
+  "explanation": "When the split pattern has a capturing group, re.split keeps the captured separators in the result, so the hyphens appear between the pieces while the uncaptured spaces vanish. \\d+ is greedy, so 10 is one number and doubles to 20, not 2 followed by 0. In the replacement, \\2 is the text after @ and \\1 the text before it, so the parts are swapped.",
   "remediation_sim_id": "macro-factory",
   "run": {
-   "stdout": "['a', ',', 'b', ',', 'c']\nx18y20z\nops at ana dev at bo\n"
+   "stdout": "['a', '-', 'b', '-', 'c']\nx18y20z\nops at ana dev at bo\n"
   }
  },
  {
@@ -757,7 +757,7 @@
    "The input is longer than the engine's internal buffer, so it is matched in many small chunks"
   ],
   "correct_index": 0,
-  "explanation": "Because \\s? is optional, (\\w+\\s?)+ can divide a run of letters among the repetitions in 2^(n-1) ways, and a backtracking engine tries them all before concluding that '!' cannot match. In Python the time roughly doubled every two extra letters (16, 18 and 20 letters measured). In \\w+(\\s\\w+)* each repetition must start with whitespace, so there is only one way to match and failure is fast (5,000 letters took well under a millisecond). The re module caches compiled patterns.",
+  "explanation": "Because \\s? is optional, (\\w+\\s?)+ can divide a run of letters among the repetitions in 2^(n-1) ways, and a backtracking engine tries them all before concluding that '!' cannot match. In Python the time roughly quadrupled with every two extra letters (16, 18 and 20 letters measured). In \\w+(\\s\\w+)* each repetition must start with whitespace, so there is only one way to match and failure is fast (5,000 letters took well under a millisecond). The re module caches compiled patterns.",
   "remediation_sim_id": "macro-factory"
  },
  {
@@ -791,7 +791,7 @@
   "options": [
    "re.search only looks at the start of the string, so a word in the middle needs re.findall",
    "\\b only matches between two word characters, so it can never match next to a space",
-   "In a normal string literal \\b is a backspace character; write the pattern as a raw string, r\"\\berror\\b\"",
+   "\\b in a normal string literal is a backspace character; use a raw string, r\"\\berror\\b\"",
    "Word boundaries only work after the pattern is compiled with the re.IGNORECASE flag"
   ],
   "correct_index": 2,
@@ -813,7 +813,7 @@
   "options": [
    "sed cannot see shell variables in double quotes; the expression must be put in single quotes instead",
    "sed cannot write its result to a different file from the input unless it is started with -i",
-   "The slashes inside the expanded paths end the s command early; use another delimiter, as in s|$OLD|$NEW|",
+   "Slashes in the expanded paths end the s command early; use another delimiter, s|$OLD|$NEW|",
    "The replacement has to be quoted separately inside the expression, as in s/$OLD/\"$NEW\"/"
   ],
   "correct_index": 2,
@@ -849,7 +849,7 @@
   "code_snippet": null,
   "code_lang": null,
   "options": [
-   "Whether two DFAs used to validate input formats accept exactly the same strings",
+   "Whether two DFAs for input formats accept exactly the same strings",
    "Whether an arbitrary submitted script terminates on every possible input",
    "Whether two arbitrary context-free grammars generate exactly the same language",
    "Whether an arbitrary program writes to a given file on at least one input"
@@ -894,6 +894,1084 @@
   ],
   "correct_index": 3,
   "explanation": "A DFA cannot guess where the end is, so it must remember the last three symbols, and any two different three-symbol suffixes are told apart by some continuation (shift until the differing position is third from the end). That gives 2^3 = 8 Myhill-Nerode classes; a brute-force check over prefixes and suffixes in Python also found exactly 8. Four states suffice only for an NFA that guesses the position, which is why the subset construction blows up here.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-046",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Under the widely used CSV quoting rules, how is the value  5\" monitor, black  (it contains a double quote and a comma) written as a single field?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "\"5\"\" monitor, black\"",
+   "5\\\" monitor\\, black",
+   "\"5\\\" monitor, black\"",
+   "'5\" monitor, black'"
+  ],
+  "correct_index": 0,
+  "explanation": "A field that contains a comma, a double quote or a line break is enclosed in double quotes, and each double quote inside it is doubled. Python's csv.writer produces exactly \"5\"\" monitor, black\" for this value. Backslash escapes belong to JSON and programming-language strings, not CSV, and single quotes have no special meaning in CSV, so the comma inside them would still split the field.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-047",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "A report shows 'cafÃ©' where the source system stored 'café'. What most likely happened to the text?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "UTF-8 bytes were decoded as Latin-1 or a similar single-byte code page",
+   "Latin-1 bytes were decoded as UTF-8, which expands each accented letter",
+   "A byte order mark at the start of the file shifted every accented letter",
+   "The text was upper-cased and lower-cased again, which is lossy for accents"
+  ],
+  "correct_index": 0,
+  "explanation": "é is two bytes in UTF-8 (C3 A9); read one byte per character as Latin-1 they appear as Ã and ©, and Python's 'café'.encode('utf-8').decode('latin-1') gives exactly 'cafÃ©'. The reverse mistake, Latin-1 bytes read as UTF-8, produces invalid sequences and replacement characters (�) or a decode error. A BOM affects only the start of a file, and case conversion does not create extra characters.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-048",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print? (Output lines are shown separated by ' | '.)",
+  "code_snippet": "import csv\nimport io\n\ndata = 'id,name,note\\n1,\"Rao, A\",\"said \"\"hi\"\"\"\\n2,Bo,\\n3,Cy\\n'\nrows = list(csv.DictReader(io.StringIO(data)))\nprint(len(rows), rows[0][\"name\"], rows[0][\"note\"])\nprint(repr(rows[1][\"note\"]), rows[2][\"note\"])\n",
+  "code_lang": "python",
+  "options": [
+   "3 Rao, A said \"\"hi\"\" | None None",
+   "3 Rao, A said \"hi\" | '' ''",
+   "3 Rao, A said \"hi\" | '' None",
+   "3 Rao said \"hi\" | '' None"
+  ],
+  "correct_index": 2,
+  "explanation": "DictReader uses the first line as field names, so there are 3 data rows. Inside quotes the comma is data and a doubled quote is one literal quote, giving Rao, A and said \"hi\". Row 2 ends with a comma, so its note exists and is the empty string; row 3 is short, so the missing field gets DictReader's restval, which defaults to None. Spotting short rows therefore needs an explicit check for None.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "3 Rao, A said \"hi\"\n'' None\n"
+  }
+ },
+ {
+  "id": "auto-s-049",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print? (Output lines are shown separated by ' | '.)",
+  "code_snippet": "printf '%s\\n' GET:home POST:login GET:home GET:about GET:home POST:login > hits.txt\ncut -d: -f1 hits.txt | sort | uniq -c | sort -rn | awk '{ print $2 \"=\" $1 }'\ncut -d: -f2 hits.txt | sort | uniq -d | tr '\\n' ' '\necho\n",
+  "code_lang": "bash",
+  "options": [
+   "POST=2 | GET=4 | home login",
+   "GET=4 | POST=2 | home login",
+   "GET=4 | POST=2 | about home login",
+   "GET=4 | POST=2 | about"
+  ],
+  "correct_index": 1,
+  "explanation": "cut takes the method, sort groups equal lines, uniq -c counts each group and sort -rn puts the biggest count first; awk swaps the columns, which also removes uniq's padding. uniq only merges adjacent duplicates, which is why sort comes first. In the second pipeline uniq -d prints one copy of each line that occurs more than once, so 'about', seen once, is left out (uniq -u would print only it).",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "GET=4\nPOST=2\nhome login \n"
+  }
+ },
+ {
+  "id": "auto-s-050",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "Python's sort is stable. What does this script print?",
+  "code_snippet": "rows = [(\"ana\", 30, \"ops\"), (\"bo\", 25, \"dev\"), (\"cy\", 30, \"dev\"), (\"di\", 25, \"ops\")]\nrows.sort(key=lambda r: r[0], reverse=True)\nrows.sort(key=lambda r: r[1])\nprint([r[0] for r in rows])\n",
+  "code_lang": "python",
+  "options": [
+   "['bo', 'di', 'ana', 'cy']",
+   "['ana', 'cy', 'bo', 'di']",
+   "['di', 'bo', 'cy', 'ana']",
+   "['bo', 'di', 'cy', 'ana']"
+  ],
+  "correct_index": 2,
+  "explanation": "The first sort orders by name descending: di, cy, bo, ana. The second sort is by age only, and stability keeps the existing order among equal ages, so the 25s come out as di, bo and the 30s as cy, ana. This is how multi-key sorts are built: sort by the least significant key first. Ascending names within each age would need key=lambda r: (r[1], r[0]).",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "['di', 'bo', 'cy', 'ana']\n"
+  }
+ },
+ {
+  "id": "auto-s-051",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print? (Output lines are shown separated by ' | '.)",
+  "code_snippet": "import json\n\norders = json.loads('[{\"c\": \"x\", \"amt\": 10}, {\"c\": \"y\", \"amt\": 5}, {\"c\": \"x\", \"amt\": 7.5}, {\"c\": \"z\"}, {\"c\": \"y\", \"amt\": null}]')\ntot = {}\nfor o in orders:\n    tot[o[\"c\"]] = tot.get(o[\"c\"], 0) + (o.get(\"amt\") or 0)\nprint(json.dumps(tot, sort_keys=True))\nprint(len(orders), sum(1 for o in orders if \"amt\" in o))\n",
+  "code_lang": "python",
+  "options": [
+   "{\"x\": 17.5, \"y\": 5, \"z\": 0} | 5 4",
+   "{\"x\": 17.5, \"y\": 5, \"z\": 0} | 5 3",
+   "{\"x\": 17.5, \"y\": 5} | 5 4",
+   "{\"x\": 17.5, \"y\": 5, \"z\": null} | 5 3"
+  ],
+  "correct_index": 0,
+  "explanation": "JSON null becomes None, and None or 0 is 0, so the y total stays 5 and z, which has no amt key at all, still gets an entry of 0. The second line separates 'key missing' from 'key present with null': the null record does contain the key, so four records have amt. Validation code that tests only for presence lets nulls through, which is why the count is 4 rather than 3.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "{\"x\": 17.5, \"y\": 5, \"z\": 0}\n5 4\n"
+  }
+ },
+ {
+  "id": "auto-s-052",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Two exports are joined on customer id in Python. Ids read from crm.csv look like '00731'; ids in billing.json are numbers such as 731. The merged report has no matched rows at all. What is the root cause?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "csv.reader strips leading zeros as it parses, so the ids from the CSV file lose information",
+   "JSON numbers are stored as floating point, so 731 becomes 731.0001 and no longer matches",
+   "The keys differ in type and format ('00731' vs 731); normalise both to one canonical key first",
+   "Dictionary lookups in Python are case-sensitive, so the ids must be lower-cased before joining"
+  ],
+  "correct_index": 2,
+  "explanation": "A dictionary or join compares keys by value and type: the string '00731' never equals the integer 731, so every lookup misses. Decide on one canonical form (for example a zero-padded 5-character string, or an int if leading zeros carry no meaning) and convert both sides when loading. The csv module returns text untouched, and integers in JSON parse exactly as int in Python.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-053",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A script compares timestamps parsed from a log with datetime.now(timezone.utc) and crashes with TypeError: can't compare offset-naive and offset-aware datetimes. What is the right fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Call .replace(tzinfo=None) on the current time, so both sides are naive whatever zone the log used",
+   "Convert both values with isoformat() and compare the strings, which ignores the time zone part",
+   "Use time.time() for the log entries too, because epoch seconds have no time zone attached",
+   "Attach the log's real time zone when parsing, then compare aware values, ideally in UTC"
+  ],
+  "correct_index": 3,
+  "explanation": "A naive datetime has no zone, so Python refuses to order it against an aware one (the error text was reproduced in Python). The fix is to state what the log's times mean, for example parse the offset or attach the server's zone, and then compare aware values. Stripping the zone from now() hides the error but is wrong by the zone's offset unless the log happens to be in UTC; comparing ISO strings breaks across offsets.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-054",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A report computes the total and the maximum of the amounts in a large file. max() raises ValueError complaining that its argument is empty, although the file has thousands of rows. What is the cause?",
+  "code_snippet": "def amounts(path):\n    with open(path) as f:\n        for line in f:\n            yield float(line.split(\",\")[2])\n\n\nvals = amounts(\"sales.csv\")\ntotal = sum(vals)\npeak = max(vals)\n",
+  "code_lang": "python",
+  "options": [
+   "The with block closes the file when amounts() returns, before any line has been read",
+   "float() fails on the header line, and that error is reported as an empty sequence",
+   "vals is a generator, so sum() consumes it and max() receives an exhausted iterator",
+   "sum() sorts the values in place, which leaves the generator's buffer empty for max()"
+  ],
+  "correct_index": 2,
+  "explanation": "A generator can be iterated only once. sum() drains it, so max() sees no items and raises ValueError (reproduced with a two-item generator in Python). Compute both in a single loop, which keeps memory constant for a large file, or materialise a list when it fits. The generator keeps the file open until it is exhausted, a header would raise a different ValueError about float conversion, and sum() does not sort.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-055",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A nightly load receives 200,000 rows, a few hundred of which usually have bad dates or missing keys. The business wants good rows loaded on time, nothing silently lost, and safe re-runs. Which design fits?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Abort the whole load at the first bad row, so the target table never contains a partial day of data",
+   "Drop the bad rows and insert the rest with plain INSERT statements, so that the load always completes",
+   "Replace every bad date with the load date and insert all rows, so that no row is ever rejected",
+   "Validate each row, upsert valid rows on their natural key, and send rejects with a reason to a reported quarantine table"
+  ],
+  "correct_index": 3,
+  "explanation": "Quarantining keeps bad rows (with the reason) for someone to fix and replay, so nothing is lost, while good rows still arrive on time. Upserting on a natural key makes a re-run update rather than duplicate. Aborting on the first bad row misses the deadline over a handful of rows, plain INSERTs duplicate on re-run and silently dropping rows loses data, and inventing dates corrupts it.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-056",
+  "domain": "auto",
+  "subtopic": "auto.data",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A 40 GB CSV file must be summarised as the total amount per region (about 50 regions) on a machine with 8 GB of RAM. Which approach works?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Read it with f.readlines() and loop over the list, which is faster than iterating over the file",
+   "Load it whole into a data frame and let the operating system swap the excess memory to disk",
+   "Stream it row by row with csv.reader over the open file, keeping only a small per-region dictionary",
+   "Convert it to JSON first, because JSON parsers need less memory per row than CSV parsers"
+  ],
+  "correct_index": 2,
+  "explanation": "The result has only about 50 numbers, so the job needs memory proportional to the number of regions, not the file: iterating over the file object reads one buffered line at a time and the dictionary stays tiny. readlines() builds a list of every line (more than 40 GB of Python objects), loading everything into a data frame is worse, and swapping makes it crawl. JSON is larger to store and parse than CSV.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-057",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In a spreadsheet formula, which reference keeps column B fixed but lets the row change when the formula is copied?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "B$4",
+   "$B$4",
+   "B4",
+   "$B4"
+  ],
+  "correct_index": 3,
+  "explanation": "The dollar sign fixes the part that follows it, so $B4 keeps the column and adjusts the row. B$4 does the opposite, $B$4 fixes both, and B4 adjusts both.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-058",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "What does COUNT(A1:A6) count, compared with COUNTA(A1:A6)?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Only cells holding numbers; COUNTA counts all non-empty cells",
+   "All non-empty cells; COUNTA counts only the cells holding text",
+   "All cells in the range; COUNTA counts only the empty ones",
+   "Only distinct numbers; COUNTA counts repeated values too"
+  ],
+  "correct_index": 0,
+  "explanation": "COUNT includes numeric values (dates are numbers) and skips text and blanks, while COUNTA includes anything that is not empty. Neither removes duplicates, so a distinct count needs another technique.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-059",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "C1 contains =A1*$B$1+A$2. It is copied to E3 (two columns right, two rows down). What formula does E3 contain?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "=C3*$B$1+A$2",
+   "=C3*$D$3+C$2",
+   "=C3*$B$1+C$2",
+   "=A3*$B$1+C$4"
+  ],
+  "correct_index": 2,
+  "explanation": "Relative parts shift by two columns and two rows: A1 becomes C3. $B$1 is fully fixed. In A$2 the column is relative and shifts to C while row 2 stays. Keeping A$2 forgets that only the row is locked.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-060",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A2:A6 holds North, South, North, East, North and B2:B6 holds 120, 80, 45, 200, 60. What does =SUMIFS(B2:B6, A2:A6, \"North\", B2:B6, \">50\") return?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "225",
+   "180",
+   "60",
+   "505"
+  ],
+  "correct_index": 1,
+  "explanation": "Both conditions must hold on the same row. The North amounts are 120, 45 and 60; only 120 and 60 exceed 50, giving 180. 225 ignores the second condition and 505 is the total of every row.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-061",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A2:A4 holds the thresholds 0, 50, 80 and B2:B4 holds C, B, A. With D1 = 80, what does =VLOOKUP(D1, A2:B4, 2, TRUE) return, and what would D1 = 79 return?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "B for 80, and B for 79",
+   "A for 80, and B for 79",
+   "A for 80, and an error for 79",
+   "A for 80, and C for 79"
+  ],
+  "correct_index": 1,
+  "explanation": "An approximate match takes the row with the largest key not greater than the lookup value in an ascending list. 80 matches the 80 row (A); 79 falls back to the 50 row (B). Only a value below the first key would give an error.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-062",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "=VLOOKUP(E2, A2:C500, 3) is meant to fetch the price for the product code in E2. The codes in column A are unsorted, and some rows show another product's price with no error. What is wrong?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The column number is counted from column E, so it should be written as 2",
+   "The range must be relative, so that every copied formula searches its own rows",
+   "VLOOKUP can only return text, so the price has to be converted with VALUE",
+   "The fourth argument is omitted, so an approximate match is used; pass FALSE"
+  ],
+  "correct_index": 3,
+  "explanation": "Without the last argument the lookup assumes a sorted key column and returns a near row, which on unsorted data is silently wrong. FALSE demands an exact match. Columns are counted within the range, and a relative range would drop rows as the formula is filled down.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-063",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A SUM over a column of imported amounts gives a total far below the expected figure. The cells look like numbers but are left-aligned, and COUNT on the column returns much less than COUNTA. What is the cause?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "SUM stops at the first left-aligned cell, so the range has to be split there",
+   "The column is too narrow, so the hidden digits are left out of the total",
+   "The total cell has too few decimal places, which truncates every addend",
+   "Many amounts are stored as text, which SUM skips; convert them to numbers"
+  ],
+  "correct_index": 3,
+  "explanation": "Text that looks like a number is ignored by SUM and COUNT but counted by COUNTA, which is the mismatch seen. Converting the values (and trimming stray spaces) fixes it. SUM does not stop early, and column width or display format never changes stored values.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-064",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "B10 holds =SUM(B2:B10) under a list of expenses in B2:B9, and the sheet warns of a problem and shows 0. What is the fault?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "SUM cannot be placed directly below its data; leave one blank row",
+   "The range needs dollar signs so that it does not move on recalculation",
+   "Automatic calculation cannot add more than eight cells in one column",
+   "The range includes B10 itself, a circular reference; use B2:B9"
+  ],
+  "correct_index": 3,
+  "explanation": "A formula whose range contains its own cell depends on its own result, which cannot be resolved without iterative calculation. Ending the range at B9 removes the loop. Position under the data and absolute references are irrelevant.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-065",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A workbook repeats the tax rate 0.18 inside hundreds of formulas, and the rate is about to change. Which design is best for this and later changes?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Put the rate in one labelled, named cell and refer to that name",
+   "Use find and replace on every formula each time the rate changes",
+   "Copy the sheet for each rate and keep all of the copies current",
+   "Multiply every finished total by the ratio of new and old rates"
+  ],
+  "correct_index": 0,
+  "explanation": "A single named input makes the assumption visible and changes all results at once. Find and replace can miss formulas or alter other 0.18 values, copies drift apart, and scaling totals is wrong wherever the rate applies to only part of a figure.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-066",
+  "domain": "auto",
+  "subtopic": "auto.spreadsheet",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A price list is looked up by code from several sheets, and columns are sometimes inserted into it. Which lookup design survives an insertion best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "INDEX with MATCH on the key and result columns by reference",
+   "VLOOKUP over the whole list with a fixed column number of 4",
+   "Nested IF formulas that spell out every code with its price",
+   "Manual links from each sheet to the price cell of each code"
+  ],
+  "correct_index": 0,
+  "explanation": "References to the key and result columns move with the data when columns are inserted. A fixed column number then points at a different column, nested IF copies the data into formulas, and manual cell links break as soon as rows are re-sorted.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-067",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "A macro is produced with a macro recorder. What does the recorder capture?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A video of the screen that is replayed over the file",
+   "The final cell values, which are pasted back on replay",
+   "The user's intent, generalised to any size of data",
+   "The actions performed, written out as code statements"
+  ],
+  "correct_index": 3,
+  "explanation": "A recorder turns each action into a statement, usually with the exact addresses that were used. It does not replay a video or restore values, and it does not infer loops or changing data sizes, which have to be edited in by hand.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-068",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In a mail merge, what is the role of the data source?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "It holds the fixed wording shared by all of the output documents",
+   "It supplies one record of field values for each output document",
+   "It sends the finished documents to every listed address by itself",
+   "It stores the page layout and the fonts used for the merged output"
+  ],
+  "correct_index": 1,
+  "explanation": "The template carries the fixed text, layout and placeholders; the data source is a table whose rows fill those placeholders, one document per row. Sending is a separate step.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-069",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "An automation script models a sheet as a class. What does it print?",
+  "code_snippet": "class Sheet:\n    def __init__(self):\n        self.rows = []\n\n    def add(self, value):\n        self.rows.append(value)\n        return self\n\n    def total(self):\n        return sum(self.rows)\n\na, b = Sheet(), Sheet()\nfor v in (10, 20, 30):\n    a.add(v)\nb.add(5).add(5)\nprint(len(a.rows), len(b.rows), a.total())\n",
+  "code_lang": "python",
+  "options": [
+   "3 3 60",
+   "2 2 30",
+   "3 2 30",
+   "3 2 60"
+  ],
+  "correct_index": 3,
+  "explanation": "rows is created in __init__, so each object has its own list: a gets 3 entries after the loop and b gets 2 from the two chained add() calls. total() sums a's values 10, 20 and 30, giving 60.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "3 2 60\n"
+  }
+ },
+ {
+  "id": "auto-s-070",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A recorded macro formats and totals rows 2 to 50. This month the report has 80 rows and the last 30 are ignored. What is the right fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Record the macro again on this month's file with its 80 rows",
+   "Run the same macro a second time so that it covers the rest",
+   "Find the last used row at run time and build the range from it",
+   "Turn off screen updating so that all of the rows are processed"
+  ],
+  "correct_index": 2,
+  "explanation": "The recorder wrote fixed addresses. Computing the last used row on each run makes the range follow the data. Re-recording only moves the limit to 80, a second run processes rows 2 to 50 again, and screen updating affects speed only.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-071",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A macro writes 50,000 cells one at a time, switching sheets and selecting each cell, and takes several minutes. Which change removes the main cost?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Fill an array in memory and write the whole range in one step",
+   "Save the file after each cell so that memory is released sooner",
+   "Declare the loop counter with the smallest numeric type there is",
+   "Select the whole row first, then select each cell inside of it"
+  ],
+  "correct_index": 0,
+  "explanation": "Each select and single-cell write is a call into the application with redraw and recalculation. Building the values in memory and assigning the range once removes almost all of those calls. Saving in the loop or selecting more adds work, and a tiny counter type would overflow without speeding the writes.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-072",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A macro-enabled file arrives unexpectedly by e-mail and asks the reader to enable content to see it. What is the sound policy?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Enable macros once, then check afterwards that nothing changed",
+   "Keep macros off; allow only signed macros from trusted sources",
+   "Enable macros if the file name looks like an ordinary invoice",
+   "Rename the file to the plain format so that macros run safely"
+  ],
+  "correct_index": 1,
+  "explanation": "Macros are programs with the user's rights, and a prompt to enable content is a common lure. Blocking by default and trusting signed, known sources prevents execution. Checking afterwards is too late, names prove nothing, and renaming does not make a macro safe.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-073",
+  "domain": "auto",
+  "subtopic": "auto.office",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "Each night 300 workbooks must be read and merged on a server with no desktop session. Which approach fits best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A recorded macro replayed through simulated mouse clicks",
+   "A person opening each workbook and pasting rows together",
+   "Screen-scraping automation that reads cells from images",
+   "A script that reads the files with a spreadsheet-file library"
+  ],
+  "correct_index": 3,
+  "explanation": "A library parses the file format directly, so it runs unattended, quickly and testably. Click or screen automation needs a visible desktop and breaks when the layout or resolution changes, and manual pasting is slow and error-prone.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-074",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Which chart type is usually the best choice for showing how one measure changes over 36 consecutive months?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Line chart",
+   "Pie chart",
+   "Scatter of two categories",
+   "Single stacked bar"
+  ],
+  "correct_index": 0,
+  "explanation": "A line connects ordered points in time, so trend and turning points are easy to read. A pie shows parts of one whole, a single stacked bar has no time axis, and a scatter plot is for the relation between two numeric variables.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-075",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In a pivot table, what does placing a field in the filters area do?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "It adds one column to the table for each value of the field",
+   "It limits which source records are summarised in the table",
+   "It sums the field and shows the result in every table cell",
+   "It deletes the unwanted records from the source data range"
+  ],
+  "correct_index": 1,
+  "explanation": "A filter field restricts the records included without changing the source. Columns come from the columns area, and aggregation from the values area.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-076",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "The data has one large outlier. What does this script print?",
+  "code_snippet": "import statistics\n\nsales = [20, 25, 30, 35, 90]\nmean = sum(sales) // len(sales)\nmedian = statistics.median(sales)\nweighted = sum(p * w for p, w in [(20, 6), (30, 4)]) / 10\nprint(mean, median, weighted)\n",
+  "code_lang": "python",
+  "options": [
+   "40 30 24.0",
+   "30 40 24.0",
+   "40 30 25.0",
+   "40 35 24.0"
+  ],
+  "correct_index": 0,
+  "explanation": "The values total 200 over 5 items, so the mean is 40, pulled up by 90. The sorted middle value is 30, the median. The weighted mean counts 20 six times and 30 four times: (120 + 120) / 10 = 24.0. A plain average of 20 and 30 would give 25 and ignores the weights.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "40 30 24.0\n"
+  }
+ },
+ {
+  "id": "auto-s-077",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A column chart shows sales of 102 for one branch looking five times as tall as 100.4 for another. Nothing is wrong in the data. What misleads the reader?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The branches are listed in alphabetical order",
+   "The columns are filled with a single colour",
+   "The value axis starts near 100 instead of at zero",
+   "The chart has a title but has no legend"
+  ],
+  "correct_index": 2,
+  "explanation": "Column length encodes the value, so cutting off the baseline exaggerates a difference of under 2%. With a baseline of 100 the visible heights are 2 and 0.4, a ratio of five. Order, colour and a legend do not change the heights.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-078",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A pivot table built yesterday does not show the rows appended to the source sheet this morning, even after pressing refresh. What is the likely cause?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Refresh only updates number formats, never the values",
+   "Pivot tables can be built only once from any one sheet",
+   "Its source is a fixed range that stops above the new rows",
+   "Appended rows are hidden until the workbook is sorted"
+  ],
+  "correct_index": 2,
+  "explanation": "Refresh re-reads the defined source. If that is a fixed address, later rows lie outside it; basing the pivot on a table that grows, or changing the source range, fixes this. Refresh does update values, and sorting is not required.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-079",
+  "domain": "auto",
+  "subtopic": "auto.reports",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A monthly regional summary is rebuilt by hand from a raw export, and mistakes keep appearing. Which design is most reliable?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Type the corrections straight into the raw export before totalling it",
+   "Keep raw data untouched and generate the summary by a repeatable step",
+   "Copy last month's summary and overwrite the figures that look changed",
+   "Ask two people to build the summary by hand and keep either result"
+  ],
+  "correct_index": 1,
+  "explanation": "Separating untouched input from derived output lets the report be re-run and checked. Editing the raw file destroys the evidence, overwriting an old summary leaves stale figures, and two manual builds with no comparison rule do not remove error.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-080",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In a Python traceback, where do you find the statement that actually raised the exception?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "In the first frame listed, just below the header line",
+   "In the longest source line shown in any of the frames",
+   "In the last frame listed, just above the error message",
+   "In whichever frame belongs to the standard library"
+  ],
+  "correct_index": 2,
+  "explanation": "Frames are printed from the outermost call to the innermost, so the last one is where the exception was raised. The first frame is only the entry point. The fault in your own code may be a few frames higher, but line length or library membership says nothing.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-081",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "What does git bisect do to find the commit that introduced a bug?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Reverts each commit in turn, newest first, until it passes",
+   "Compares every commit's message against the failing test",
+   "Merges the good and bad commits and shows the conflicts",
+   "Binary search between a known good and a known bad commit"
+  ],
+  "correct_index": 3,
+  "explanation": "Each step checks out a midpoint and you mark it good or bad, halving the candidates, so about log2 of n tests are needed. Reverting one by one is linear and alters the history, and messages or merges do not test behaviour.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-082",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print? (Output lines are shown separated by ' | '.)",
+  "code_snippet": "def div(text):\n    try:\n        print(\"try\")\n        value = 10 // int(text)\n    except ZeroDivisionError:\n        print(\"error\")\n        return -1\n    else:\n        print(\"else\")\n        return value\n    finally:\n        print(\"finally\")\n\nprint(div(\"0\"))\nprint(div(\"2\"))\n",
+  "code_lang": "python",
+  "options": [
+   "try | error | -1 | try | else | finally | 5",
+   "try | error | finally | -1 | try | else | finally | 5",
+   "try | error | finally | -1 | try | else | 5 | finally",
+   "try | error | else | finally | -1 | try | finally | 5"
+  ],
+  "correct_index": 1,
+  "explanation": "For '0' the division fails, so except runs, else is skipped, and finally runs before the function hands back -1. For '2' nothing fails, so else runs, then finally, and only then is the returned value 5 printed by the caller.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "try\nerror\nfinally\n-1\ntry\nelse\nfinally\n5\n"
+  }
+ },
+ {
+  "id": "auto-s-083",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print? (Output lines are shown separated by ' | '.)",
+  "code_snippet": "count = 5\n\ndef shadow(start=count):\n    count = start + 1\n    print(\"local\", count)\n\ndef bump():\n    global count\n    count += 2\n\nshadow()\nprint(count)\nbump()\nprint(count)\n",
+  "code_lang": "python",
+  "options": [
+   "local 6 | 5 | 7",
+   "local 6 | 6 | 7",
+   "local 1 | 5 | 2",
+   "local 6 | 5 | 5"
+  ],
+  "correct_index": 0,
+  "explanation": "shadow assigns a new local count of 5 + 1 passed through the default argument, so the global stays 5. bump declares global and adds 2 to the module variable, which the last line shows as 7.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "local 6\n5\n7\n"
+  }
+ },
+ {
+  "id": "auto-s-084",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print? (Output lines are shown separated by ' | '.)",
+  "code_snippet": "printf 'alpha\\nbeta\\ngamma\\n' > old.txt\nprintf 'alpha\\nBETA\\ngamma\\n' > new.txt\ndiff old.txt new.txt\necho \"status=$?\"\n",
+  "code_lang": "bash",
+  "options": [
+   "2c2 | > beta | --- | < BETA | status=1",
+   "2c2 | < beta | --- | > BETA | status=0",
+   "2d1 | < beta | status=1",
+   "2c2 | < beta | --- | > BETA | status=1"
+  ],
+  "correct_index": 3,
+  "explanation": "Line 2 differs, so diff reports a change (2c2) with the first file marked < and the second >. diff exits 0 when the files match and 1 when they differ, which the last command reports.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "2c2\n< beta\n---\n> BETA\nstatus=1\n"
+  }
+ },
+ {
+  "id": "auto-s-085",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "What does this script print? (Output lines are shown separated by ' | '.)",
+  "code_snippet": "import logging\nimport sys\n\nlog = logging.getLogger(\"job\")\nhandler = logging.StreamHandler(sys.stdout)\nhandler.setFormatter(logging.Formatter(\"%(levelname)s %(message)s\"))\nlog.addHandler(handler)\nlog.setLevel(logging.WARNING)\n\nlog.debug(\"probe\")\nlog.info(\"start\")\nlog.warning(\"disk low\")\nlog.error(\"disk full\")\n",
+  "code_lang": "python",
+  "options": [
+   "INFO start | WARNING disk low | ERROR disk full",
+   "ERROR disk full",
+   "DEBUG probe | INFO start | WARNING disk low | ERROR disk full",
+   "WARNING disk low | ERROR disk full"
+  ],
+  "correct_index": 3,
+  "explanation": "The logger's level is WARNING, so debug and info records are discarded before they reach the handler. Warning and error are at or above the threshold and are formatted with the level name.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "WARNING disk low\nERROR disk full\n"
+  }
+ },
+ {
+  "id": "auto-s-086",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A write fails with 'No space left on device' although df -h shows the volume only 40% full. The volume holds millions of tiny cache files. What should you check next?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The file's mode bits, since a denied write reports this error",
+   "Inode use with df -i, since the file table may be exhausted",
+   "The CPU load, since a busy machine reports a volume as full",
+   "The system clock, since a wrong date blocks the new files"
+  ],
+  "correct_index": 1,
+  "explanation": "Each file needs an inode, and many tiny files can use them all while blocks remain free. Permission problems report 'Permission denied', and neither load nor the clock produces this error.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-087",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A huge log file was deleted to free space, but df still shows the volume full while du over the same volume now reports far less. What explains it?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "df caches its figures until the machine is rebooted",
+   "Deleted files move to a hidden folder on that volume",
+   "A running process still holds the deleted file open",
+   "du counts free blocks as used until a sync has run"
+  ],
+  "correct_index": 2,
+  "explanation": "Removing a name does not release the blocks while a descriptor is open. lsof shows the holder; having the service reopen its log, or restarting it, frees the space. df reads live file-system figures and rm does not keep a copy.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-088",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A function collects warnings into a list. Each later call also returns the warnings of earlier calls: def check(row, found=[]): ... found.append(msg); return found. What is the fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Default to None and create a new list inside the function",
+   "Return found[-1] so that only the newest entry is passed on",
+   "Declare found as global at the first line of the function",
+   "Call found.clear() just before returning the collected list"
+  ],
+  "correct_index": 0,
+  "explanation": "The default list is created once, when the function is defined, and shared by every call that omits the argument. A fresh list per call removes the sharing. Returning the last entry hides other warnings of the same call, clearing before return empties the result, and a parameter cannot be declared global.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-089",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "An import script wraps each row in try: ... except Exception: pass. It reports success, but hundreds of rows are missing and nothing says why. What is the best change?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Move the try around the whole loop and keep the pass statement",
+   "Catch the expected errors and log each rejected row with its reason",
+   "Retry each failing row in the loop until it is finally accepted",
+   "Replace Exception with a bare except so that nothing gets through"
+  ],
+  "correct_index": 1,
+  "explanation": "Swallowing every exception removes the evidence. Narrow handlers plus a log or quarantine file show which rows failed and why, while unexpected bugs still surface. One outer try stops at the first bad row silently, bad data fails the same way on every retry, and a bare except hides even more.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-090",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "debugging",
+  "type": "mcq",
+  "stem": "A script fails only on some runs and only for some inputs, and the whole input file is 80,000 lines. What is the most useful first step?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Rewrite the module that seems the most complicated",
+   "Shrink the input to a small case that still fails",
+   "Add a broad exception handler around the whole run",
+   "Change several suspicious settings at the same time"
+  ],
+  "correct_index": 1,
+  "explanation": "A minimal reproducing case makes the failure fast and repeatable, and each removed part rules out a cause, for example by halving the file. Rewriting or changing many things at once without reproduction gives no evidence, and a broad handler hides the symptom.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-091",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A team wants to protect a date-parsing function that has broken twice after edits. What gives the most lasting protection?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A comment warning future editors to change it with great care",
+   "Automated tests of normal and edge cases run on each change",
+   "Print statements left in the function to watch the values",
+   "A manual check by the author before every monthly release"
+  ],
+  "correct_index": 1,
+  "explanation": "Tests record the expected behaviour, including past failures, and catch a regression as soon as it is made. Comments, stray prints and manual checks depend on someone noticing at the right moment.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-092",
+  "domain": "auto",
+  "subtopic": "auto.debug",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A service writes one log file that grows without limit on a small server. Which design handles this without losing recent history?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Rotate by size or age, compress old files and keep a fixed count",
+   "Truncate the live file to zero whenever the disk becomes full",
+   "Turn logging off and switch it on again after the next failure",
+   "Write every message to a new file and never delete any of them"
+  ],
+  "correct_index": 0,
+  "explanation": "Rotation bounds disk use while keeping a known window of history. Truncating at the moment of failure destroys the evidence, having logs off means the first failure is unrecorded, and unlimited small files still fill the disk.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-093",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Which signal can a process neither catch nor ignore, so that no clean-up handler runs when it arrives?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "SIGTERM",
+   "SIGINT",
+   "SIGKILL",
+   "SIGHUP"
+  ],
+  "correct_index": 2,
+  "explanation": "The kernel ends the process on SIGKILL without giving it control. SIGTERM, SIGINT and SIGHUP can be handled or ignored, which is why a polite stop sends SIGTERM first and uses SIGKILL only if the process does not exit.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-094",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "When does a job with the cron schedule 30 2 * * 1-5 run?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Every 30 minutes, 02:00 to 05:00",
+   "At 02:30 on Monday to Friday",
+   "At 02:30 on days 1 to 5 monthly",
+   "At 00:30 on every second Friday"
+  ],
+  "correct_index": 1,
+  "explanation": "The five fields are minute, hour, day of month, month and day of week. Minute 30 of hour 2, on weekdays 1 to 5 (Monday to Friday). Days of the month would be the third field, which is an asterisk here.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-095",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "A retry loop uses capped exponential backoff. What does it print?",
+  "code_snippet": "waits = []\nfor attempt in range(5):\n    waits.append(min(2 ** attempt, 10))\nprint(waits, sum(waits))\n",
+  "code_lang": "python",
+  "options": [
+   "[1, 2, 4, 8, 16] 31",
+   "[2, 4, 8, 10, 10] 34",
+   "[1, 2, 4, 8, 10, 10] 35",
+   "[1, 2, 4, 8, 10] 25"
+  ],
+  "correct_index": 3,
+  "explanation": "Five retries use exponents 0 to 4, giving 1, 2, 4, 8 and 16 seconds, and the cap of 10 lowers the last one. The waits add up to 25. Starting at exponent 1 or counting six waits gives the other totals.",
+  "remediation_sim_id": "macro-factory",
+  "run": {
+   "stdout": "[1, 2, 4, 8, 10] 25\n"
+  }
+ },
+ {
+  "id": "auto-s-096",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A script works when typed at a shell prompt but fails from cron with 'command not found' for a tool installed in /usr/local/bin. What is the cause?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "cron cannot start any program that lives outside of /bin",
+   "cron runs with a minimal PATH; set it or use the full path",
+   "The script loses its execute permission when cron reads it",
+   "cron runs the commands before the file system is mounted"
+  ],
+  "correct_index": 1,
+  "explanation": "Cron does not load the interactive shell's start-up files, so PATH is short. Setting PATH in the script or crontab, or calling the tool by absolute path, fixes it. Cron can run programs anywhere and does not change permissions.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-097",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A job scheduled every five minutes sometimes takes eight, and the database then receives duplicated rows. What is the best fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Schedule it every ten minutes so that runs rarely collide",
+   "Sleep for a random time before the job starts to insert",
+   "Take a lock at start and exit if another run already holds it",
+   "Delete all duplicate rows by hand at the end of each day"
+  ],
+  "correct_index": 2,
+  "explanation": "An exclusive lock, for example with flock, guarantees a single running copy and is released even if the process dies. A longer interval only makes overlap less likely, random delays do not exclude it, and manual cleaning leaves wrong data all day.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-098",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A nightly job loads a file with plain INSERTs. It crashed halfway, was re-run, and the first half of the rows now appears twice. Which change makes a re-run safe?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Add a timestamp column that records each insert time",
+   "Increase the retry count so the job crashes less often",
+   "Upsert on a unique business key inside a transaction",
+   "Sort the input file before the rows are inserted"
+  ],
+  "correct_index": 2,
+  "explanation": "With a unique key and insert-or-update, a repeated row overwrites itself, and a transaction prevents a half-loaded batch. A timestamp records duplicates without preventing them, and retries or sorting do not change what a second run inserts.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-099",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A pipeline downloads a file, cleans it, then builds a report. The download sometimes finishes late, and the three cron entries, 20 minutes apart, then work on stale data. What design fixes this?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Space the three cron entries two hours apart from each other",
+   "Let every step run each minute and overwrite its own output",
+   "Start all three at once and let the report step run fastest",
+   "Run the steps as dependent tasks, each starting after success"
+  ],
+  "correct_index": 3,
+  "explanation": "Expressing the dependencies means cleaning starts only when the download has succeeded, and a failure stops the chain. Wider gaps still guess at durations, constant re-running processes partial files, and starting together guarantees the race.",
+  "remediation_sim_id": "macro-factory"
+ },
+ {
+  "id": "auto-s-100",
+  "domain": "auto",
+  "subtopic": "auto.workflow",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A nightly backup script reports nothing when it succeeds. The team once found it had not run for three weeks. Which monitoring design catches this?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "An e-mail that the script sends only when a command fails",
+   "A check that alerts when no success signal arrives on time",
+   "A log file on the same machine that records each error",
+   "A larger disk so that the backups never run out of space"
+  ],
+  "correct_index": 1,
+  "explanation": "A dead-man's-switch alerts on silence, so it covers a removed schedule, a powered-off host or a hung job. Failure e-mails and local logs require the script to run, and disk size does not report anything.",
   "remediation_sim_id": "macro-factory"
  }
 ]

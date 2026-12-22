@@ -1091,6 +1091,555 @@
     "MPLS VPNs isolate customers with stacked labels and VRFs; they do not encrypt.",
     "Every label adds 4 bytes, so core MTUs must be larger."
    ]
+  },
+  "inside-router": {
+   "first_principles": "A router's job sounds simple: take each packet in on one port and send it out on another. Doing it for hundreds of millions of packets per second, while also running routing protocols, forced a split into specialised parts. Decisions about routes change rarely and need a general-purpose CPU; moving packets happens constantly and needs dedicated hardware. So routers separate a **control plane** (routing processor, protocols, building tables) from a **data plane** (ports, lookup engines, switching fabric, queues).\n\nThere is a second, unavoidable problem: traffic does not arrive evenly. Several inputs may want the same output at the same moment, or an output link may be slower than the traffic aimed at it. Packets must wait in **queues**, and when queues fill, packets are dropped. Most packet loss on the internet happens here, not on damaged cables. Queue design trades loss against delay, and getting it wrong creates either drops or huge latency.",
+   "intuition": "Picture a busy post office. Clerks at the counters (input ports) read each parcel's address and look up which loading bay it needs. A conveyor system (the switching fabric) carries parcels to the bays. At each bay (output port), a lorry (the outgoing link) leaves at a fixed rate; parcels waiting for it pile up on a shelf (the output queue). In a back office, managers (the routing processor) study maps and send the clerks updated lookup sheets.\n\nIf parcels for one bay arrive faster than its lorry leaves, the shelf fills, and the next parcels are thrown away.",
+   "steps": [
+    "**Input ports terminate the link and look up the destination.** They receive bits, rebuild frames, check them, strip the link-layer header, and perform the longest-prefix lookup in a local copy of the **forwarding table**. Doing the lookup at each input (decentralised forwarding) avoids a central bottleneck.",
+    "**The switching fabric connects inputs to outputs.** Historical designs copied packets through shared memory or a shared bus; modern ones use crossbars or multistage interconnects that move many packets in parallel. A fabric that cannot move packets as fast as they arrive forces queuing at the **inputs**, where **head-of-line blocking** can occur: a packet waiting for a busy output blocks packets behind it bound for idle outputs. **Virtual output queues** (one queue per output at each input) remove that blocking.",
+    "**Output ports queue and transmit.** When packets for one output arrive faster than its link rate, they wait in the output buffer. A **scheduler** chooses which waiting packet goes next: first in first out, strict priority (voice first), or weighted fair queuing between classes.",
+    "**Full buffers drop packets.** The simplest policy, **tail drop**, discards arrivals when the buffer is full. **Active queue management** drops or marks packets early, before the buffer is full (RED, or CoDel which watches queuing delay), so senders slow down sooner and queues stay short. Marking with explicit congestion notification signals congestion without losing the packet.",
+    "**Buffer size trades loss against delay.** Queuing delay = bytes waiting / link rate. A buffer too small drops bursts; one too large hides congestion and adds seconds of delay (**bufferbloat**). A classic rule of thumb sizes buffers near the bandwidth-delay product, divided by the square root of the number of flows on busy core links.",
+    "**The control plane programs the data plane.** The routing processor runs OSPF, BGP and management, computes the routing table and pushes the chosen next hops into every port's forwarding table. Packets addressed to the router itself (routing messages, management, expiring TTLs) are **punted** to the control plane, which is rate-limited (**control-plane policing**) so floods cannot starve the routing protocols."
+   ],
+   "examples": [
+    {
+     "title": "Filling an output buffer",
+     "level": "basic",
+     "problem": "An output link runs at 1 Gb/s with a 1 MB buffer. Traffic for it arrives at 1.5 Gb/s. How fast does the queue grow, when does it fill, what is the queuing delay of a packet at the back of a full buffer, and what fraction of arriving traffic is dropped once it is full?",
+     "solution": "1. Excess rate = 1.5 - 1.0 = 0.5 Gb/s = **62.5 MB/s** of growth.\n2. Time to fill 1 MB = 1,000,000 bytes / 62,500,000 bytes per second = **16 ms**.\n3. A full buffer holds 8,000,000 bits; at 1 Gb/s it drains in **8 ms**, so a packet arriving at the back waits 8 ms before its first bit is sent.\n4. Once full, the link still sends 1.0 Gb/s and the rest is dropped: 0.5 / 1.5 = **one third** of arrivals are lost (tail drop), until senders slow down.\n\nThe buffer only absorbed the first 16 ms of the overload. Buffers smooth bursts; they cannot fix sustained overload.",
+     "code": {
+      "lang": "python",
+      "src": "link, arrive, buf = 1e9, 1.5e9, 1_000_000        # bits/s, bits/s, bytes\ngrowth = (arrive - link) / 8                      # bytes per second\nprint(f\"queue grows {growth / 1e6:.1f} MB/s, full after {buf / growth * 1000:.0f} ms\")\nprint(f\"delay at back of full buffer: {buf * 8 / link * 1000:.0f} ms\")\nprint(f\"share dropped once full: {(arrive - link) / arrive:.3f}\")\n",
+      "output": "queue grows 62.5 MB/s, full after 16 ms\ndelay at back of full buffer: 8 ms\nshare dropped once full: 0.333"
+     }
+    },
+    {
+     "title": "Head-of-line blocking",
+     "level": "exam",
+     "problem": "A two-port router with input queuing: input 1 holds [packet to output 1, packet to output 2]; input 2 holds the same. Each time slot, each output can accept one packet. Count the slots needed with plain FIFO input queues, and with virtual output queues.",
+     "solution": "**FIFO inputs.**\n- Slot 1: both heads want output 1. Only input 1's head goes; input 2's head waits. Input 2's second packet (for idle output 2) is stuck behind it: **head-of-line blocking**.\n- Slot 2: input 1 sends to output 2, input 2 sends to output 1.\n- Slot 3: input 2 sends to output 2.\nTotal **3 slots**; output 2 sat idle in slot 1 although a packet for it was waiting.\n\n**Virtual output queues.** Each input keeps a separate queue per output, so the scheduler can match any waiting packet to any free output.\n- Slot 1: input 1 to output 1, input 2 to output 2.\n- Slot 2: input 1 to output 2, input 2 to output 1.\nTotal **2 slots**: both outputs busy every slot.\n\nUnder uniform random traffic, FIFO input queuing caps throughput at about 58.6% of capacity; virtual output queues with a good matching scheduler approach 100%.",
+     "code": {
+      "lang": "python",
+      "src": "from collections import deque\n\ndef run(queues, voq):\n    qs = [deque(q) for q in queues]\n    slot = 0\n    while any(qs):\n        slot += 1\n        busy, moves = set(), []\n        for i, q in enumerate(qs):\n            candidates = list(q) if voq else list(q)[:1]\n            for k, out in enumerate(candidates):\n                if out not in busy:\n                    busy.add(out)\n                    del q[k]\n                    moves.append(f\"in{i + 1}->out{out}\")\n                    break\n        print(f\"  slot {slot}: {', '.join(moves)}\")\n    return slot\n\nfor voq in (False, True):\n    print(\"virtual output queues\" if voq else \"FIFO input queues\")\n    print(\"  total slots:\", run([[1, 2], [1, 2]], voq))\n",
+      "output": "FIFO input queues\n  slot 1: in1->out1\n  slot 2: in1->out2, in2->out1\n  slot 3: in2->out2\n  total slots: 3\nvirtual output queues\n  slot 1: in1->out1, in2->out2\n  slot 2: in1->out2, in2->out1\n  total slots: 2"
+     }
+    },
+    {
+     "title": "When a bigger buffer makes things worse",
+     "level": "tricky",
+     "problem": "A home uplink runs at 10 Mb/s. The modem's buffer can hold 1 MB, 4 MB or 16 MB. A large upload keeps the buffer full. How long does a video-call packet wait behind the upload in each case, and what buffer size would a 50 ms round-trip path need by the bandwidth-delay rule?",
+     "solution": "Queuing delay = buffer bits / link rate.\n\n| Buffer | Delay |\n|---|---|\n| 1 MB | 8,000,000 / 10,000,000 = **0.8 s** |\n| 4 MB | **3.2 s** |\n| 16 MB | **12.8 s** |\n\nThe upload's TCP connection keeps increasing its rate until packets are dropped, so a large buffer stays full and every other packet waits behind it. The upload barely gains throughput (the link was already full), but calls and games become unusable: **bufferbloat**.\n\nBandwidth-delay product for 50 ms: 10 Mb/s x 0.05 s = 500,000 bits = **62.5 KB**, about one sixteenth of the smallest buffer. Fixes: smaller buffers, or active queue management (such as CoDel with fair queuing) that keeps standing queues around a few milliseconds.",
+     "code": {
+      "lang": "python",
+      "src": "rate = 10e6\nfor mb in (1, 4, 16):\n    print(f\"{mb:2} MB buffer -> {mb * 8e6 / rate:.1f} s of queuing delay\")\nbdp = rate * 0.050 / 8\nprint(f\"bandwidth-delay product: {bdp / 1000:.1f} KB\")\n",
+      "output": " 1 MB buffer -> 0.8 s of queuing delay\n 4 MB buffer -> 3.2 s of queuing delay\n16 MB buffer -> 12.8 s of queuing delay\nbandwidth-delay product: 62.5 KB"
+     }
+    }
+   ],
+   "exam_angle": "Expect component questions (input port, switching fabric, output port, routing processor; control plane versus data plane), \"where does packet loss happen?\" (full output queues under congestion), queuing delay calculations (bytes queued divided by link rate), and head-of-line blocking with its fix (virtual output queues). Concept questions ask why bigger buffers are not always better (bufferbloat) and what active queue management does. Traps: blaming cables for most loss, thinking the routing processor touches every packet, confusing input and output queuing, and forgetting the 8 in bytes-to-bits conversions. Have ready: **control plane decides, data plane forwards; queues form when arrivals exceed the link rate; full queues drop; delay equals queued bits over link rate.**",
+   "practice": [
+    {
+     "q": "An output queue holds 300 packets of 1,500 bytes on a 100 Mb/s link. What is the queuing delay for a newly arriving packet?",
+     "hint": "Bits waiting divided by link rate.",
+     "solution": "300 x 1,500 = 450,000 bytes = 3,600,000 bits. 3,600,000 / 100,000,000 = **0.036 s = 36 ms**."
+    },
+    {
+     "q": "Which part of a router runs OSPF, and which part forwards a packet from one customer to another? Why are they separated?",
+     "hint": "Control plane versus data plane.",
+     "solution": "The **routing processor** (control plane) runs OSPF, BGP and management, and builds the routing table. The **input ports, fabric and output ports** (data plane) forward customer packets using forwarding tables the control plane installed. They are separated because forwarding must happen at line rate in hardware for every packet, while route computation is complex, infrequent and suited to a general CPU. Separation also protects routing from traffic floods (control-plane policing)."
+    },
+    {
+     "q": "A router uses strict priority scheduling with voice in the high-priority queue. Voice is 2% of traffic normally. What happens if a misconfigured device marks all its bulk traffic as voice, and how is this prevented?",
+     "hint": "Strict priority always serves the high queue first.",
+     "solution": "Strict priority sends every high-priority packet before any other queue. If bulk traffic fills the voice queue, it can **starve** all other classes, which get little or no service, and real voice suffers from the extra queuing too. Prevention: police or rate-limit the priority class (for example to 10% of the link), and re-mark traffic at trust boundaries so only known voice devices can use the voice class."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is the difference between the control plane and the data plane of a router?",
+     "a": "The control plane decides where traffic should go: it runs routing protocols, exchanges updates with neighbours, computes the routing table and installs forwarding entries, usually on a general-purpose processor. The data plane forwards each packet according to those entries: lookup, TTL decrement, queuing and transmission, typically in specialised hardware at line rate. Splitting them lets forwarding stay fast while route computation stays flexible. It also matters for resilience and security: the control plane must be protected from floods by rate-limiting punted traffic, and some routers keep forwarding while the control plane restarts."
+    },
+    {
+     "level": "intermediate",
+     "q": "Where do packets get dropped inside a router, and how does active queue management help?",
+     "a": "Mostly at output queues: when traffic for an interface exceeds its rate for long enough, the buffer fills and new arrivals are tail-dropped. Drops can also occur at input queues if the fabric is oversubscribed, and in the control plane when punted traffic exceeds its policer. Active queue management drops or marks packets early, based on queue length as in RED or on queuing delay as in CoDel, so TCP senders slow down before the buffer is full. That keeps standing queues and latency low, avoids synchronised loss bursts, and with congestion marking can signal congestion without dropping."
+    },
+    {
+     "level": "senior",
+     "q": "How would you size buffers on a router port, and what goes wrong at the extremes?",
+     "a": "It depends on the role and traffic mix. For a few long flows, a buffer near the bandwidth-delay product lets TCP keep the link full through its rate reductions. On core links with thousands of flows, much smaller buffers, about that product divided by the square root of the flow count, suffice. Too small causes loss on bursts, such as microbursts in data centres, and under-utilisation. Too large causes bufferbloat, with seconds of queuing delay and sluggish congestion response. In practice I combine moderate buffers with active queue management and fair queuing, and measure drops and latency under real load."
+    }
+   ],
+   "remember": [
+    "Control plane computes routes; data plane forwards every packet in hardware.",
+    "Loss happens mostly at full output queues during congestion.",
+    "Queuing delay = bits waiting / link rate.",
+    "Virtual output queues remove head-of-line blocking.",
+    "Bigger buffers trade loss for delay: beware bufferbloat."
+   ]
+  },
+  "acl-firewall": {
+   "first_principles": "Routers forward any packet that has a route, which is exactly what an attacker wants. Early networks had no way to say \"only web traffic may reach this server\" or \"this subnet must never talk to that one\". The first answer was to give routers lists of rules: an **access control list (ACL)** matching header fields (addresses, protocol, ports) and deciding **permit** or **deny** for each packet.\n\nThat simple filter became the **firewall**. Stateless packet filters judge each packet alone and are fast, but they cannot tell a genuine reply from a forged one. **Stateful** firewalls remember connections, so only replies to traffic you started are allowed back. Later designs inspect applications too. The costs: rules must be written and ordered precisely, since one rule in the wrong position can open or close everything; state tables use memory and can be flooded; and a firewall only controls which traffic passes, not what an allowed service does with it.",
+   "intuition": "Think of a doorman with a numbered list of instructions, read from the top for each visitor: \"1. Couriers to reception: let in. 2. Staff from the north office to the server room: let in. 3. Anyone else: turn away.\" The first instruction that fits the visitor decides; the doorman never reads further. Put \"let everyone in\" at the top and the rest of the list is decoration.\n\nA stateful doorman also keeps a guest book: when someone inside phones out for a pizza, the delivery that comes back for that person is let in, but an unannounced pizza is not.",
+   "steps": [
+    "**A rule matches header fields and has an action.** Typical fields: source and destination address (as prefixes), protocol (TCP, UDP, ICMP), source and destination port, and sometimes TCP flags or interface. The action is permit or deny, optionally with logging. Address masks in some syntaxes are written as **wildcards** (inverted masks: `0.0.0.255` matches any value in the last byte).",
+    "**First match wins, then the implicit deny.** Rules are checked top to bottom; the first rule that matches decides, and evaluation stops. A packet matching no rule hits the **implicit deny** at the end. So order rules from specific to general, and remember that a permit-only list blocks everything not listed, including traffic you forgot, such as DNS or routing protocol messages.",
+    "**Placement and direction matter.** An ACL is applied to an interface in one direction, inbound or outbound. A common guideline: place filters that block by source close to the source, so unwanted traffic does not cross the network, and destination-based filters close to the destination. Each interface and direction usually holds at most one list per protocol.",
+    "**Stateless filters need help with return traffic.** A client inside connects from a random high (**ephemeral**) port to a server's port 443; the reply comes back from port 443 to that ephemeral port. A stateless inbound list must permit that pattern, which also admits crafted packets that merely look like replies. Matching the TCP ACK flag (`established`) narrows it but is still forgeable, and UDP has no flags at all.",
+    "**Stateful firewalls track connections.** When an allowed outbound packet starts a connection, the firewall records its five-tuple (addresses, ports, protocol) and TCP state. Inbound packets are allowed only if they belong to a recorded connection. Rules then describe only who may **start** connections, which is shorter and safer. The state table has limits, and entries time out.",
+    "**Defence in depth beyond filtering.** Next-generation firewalls identify applications and users, inspect TLS where permitted, and integrate intrusion prevention. Even so, allowed traffic can carry attacks against the service, so firewalls complement patching, authentication and segmentation. Good practice: default deny, least privilege per flow, documented rules with owners, and regular reviews that remove shadowed and unused rules."
+   ],
+   "examples": [
+    {
+     "title": "Evaluating an ACL in order",
+     "level": "basic",
+     "problem": "Rules for traffic toward a server subnet: (1) permit TCP from any to `192.0.2.10` port 443; (2) permit TCP from `203.0.113.0/24` to `192.0.2.10` port 22; (3) deny TCP from any to `192.0.2.0/24` port 22; (4) permit UDP from `198.51.100.53/32` to any port 53; then the implicit deny. Decide for five packets.",
+     "solution": "| Packet | Rule hit | Result |\n|---|---|---|\n| TCP `8.8.8.8` to `192.0.2.10`:443 | 1 | permit |\n| TCP `203.0.113.7` to `192.0.2.10`:22 | 2 | permit |\n| TCP `8.8.8.8` to `192.0.2.10`:22 | 3 | deny |\n| UDP `198.51.100.53` to `192.0.2.20`:53 | 4 | permit |\n| TCP `8.8.8.8` to `192.0.2.20`:3389 | none | implicit deny |\n\nThe second and third packets show why order matters: both are SSH to the same server, and rule 2 must come **before** the broader rule 3 for the admin subnet to get in.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress as ip\n\nrules = [\n    (\"permit\", \"tcp\", \"0.0.0.0/0\", \"192.0.2.10/32\", 443),\n    (\"permit\", \"tcp\", \"203.0.113.0/24\", \"192.0.2.10/32\", 22),\n    (\"deny\", \"tcp\", \"0.0.0.0/0\", \"192.0.2.0/24\", 22),\n    (\"permit\", \"udp\", \"198.51.100.53/32\", \"0.0.0.0/0\", 53),\n]\n\ndef check(proto, src, dst, port):\n    for n, (action, p, s, d, prt) in enumerate(rules, 1):\n        if (p == proto and ip.ip_address(src) in ip.ip_network(s)\n                and ip.ip_address(dst) in ip.ip_network(d) and prt == port):\n            return f\"rule {n}: {action}\"\n    return \"implicit deny\"\n\nfor pkt in ((\"tcp\", \"8.8.8.8\", \"192.0.2.10\", 443), (\"tcp\", \"203.0.113.7\", \"192.0.2.10\", 22),\n            (\"tcp\", \"8.8.8.8\", \"192.0.2.10\", 22), (\"udp\", \"198.51.100.53\", \"192.0.2.20\", 53),\n            (\"tcp\", \"8.8.8.8\", \"192.0.2.20\", 3389)):\n    print(pkt, \"->\", check(*pkt))\n",
+      "output": "('tcp', '8.8.8.8', '192.0.2.10', 443) -> rule 1: permit\n('tcp', '203.0.113.7', '192.0.2.10', 22) -> rule 2: permit\n('tcp', '8.8.8.8', '192.0.2.10', 22) -> rule 3: deny\n('udp', '198.51.100.53', '192.0.2.20', 53) -> rule 4: permit\n('tcp', '8.8.8.8', '192.0.2.20', 3389) -> implicit deny"
+     }
+    },
+    {
+     "title": "Finding shadowed rules",
+     "level": "exam",
+     "problem": "A rule is **shadowed** if an earlier rule matches every packet it could match, so it can never fire. Audit: (1) permit TCP any to `10.1.0.0/16` any port; (2) deny TCP any to `10.1.5.0/24` port 23; (3) deny UDP `172.16.0.0/12` to any port 161; (4) permit UDP `172.16.4.0/24` to any port 161; (5) permit TCP `10.9.0.0/16` to `10.1.5.5/32` port 22.",
+     "solution": "Compare each rule with every earlier one: an earlier rule covers it if its protocol is the same (or any), its source and destination prefixes contain the later rule's, and its port is the same (or any).\n\n- Rule 2 (deny telnet to `10.1.5.0/24`) is covered by rule 1 (all TCP to `10.1.0.0/16`): **shadowed**, and dangerously so: the intended block of telnet never happens.\n- Rule 4 (permit SNMP from `172.16.4.0/24`) is covered by rule 3 (deny SNMP from `172.16.0.0/12`): **shadowed**; the intended exception never works.\n- Rule 5 is covered by rule 1 (TCP to a host inside `10.1.0.0/16`): **shadowed** but harmless, because both permit: it is merely redundant.\n\nFixes: move rule 2 above rule 1 and rule 4 above rule 3; delete rule 5 or narrow rule 1.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress as ip\n\nrules = [\n    (\"permit\", \"tcp\", \"0.0.0.0/0\", \"10.1.0.0/16\", None),\n    (\"deny\", \"tcp\", \"0.0.0.0/0\", \"10.1.5.0/24\", 23),\n    (\"deny\", \"udp\", \"172.16.0.0/12\", \"0.0.0.0/0\", 161),\n    (\"permit\", \"udp\", \"172.16.4.0/24\", \"0.0.0.0/0\", 161),\n    (\"permit\", \"tcp\", \"10.9.0.0/16\", \"10.1.5.5/32\", 22),\n]\n\ndef covers(a, b):\n    return (a[1] == b[1] and ip.ip_network(b[2]).subnet_of(ip.ip_network(a[2]))\n            and ip.ip_network(b[3]).subnet_of(ip.ip_network(a[3]))\n            and (a[4] is None or a[4] == b[4]))\n\nfor j in range(len(rules)):\n    for i in range(j):\n        if covers(rules[i], rules[j]):\n            kind = \"redundant\" if rules[i][0] == rules[j][0] else \"SHADOWED, opposite action\"\n            print(f\"rule {j + 1} is covered by rule {i + 1}: {kind}\")\n            break\n",
+      "output": "rule 2 is covered by rule 1: SHADOWED, opposite action\nrule 4 is covered by rule 3: SHADOWED, opposite action\nrule 5 is covered by rule 1: redundant"
+     }
+    },
+    {
+     "title": "Stateless versus stateful return traffic",
+     "level": "tricky",
+     "problem": "An inside client `10.0.0.5` port 51000 connects to `93.184.216.34` port 443. Then an attacker sends a packet from `198.51.100.66` port 443 to `10.0.0.5` port 51001 with the ACK flag set. A stateless inbound ACL permits \"TCP from port 443 with ACK to any high port\". A stateful firewall permits only outbound connection starts. Which packets enter in each case?",
+     "solution": "**Stateless ACL.** It judges each packet only by its fields.\n1. The genuine reply (from `93.184.216.34`:443 to `10.0.0.5`:51000, ACK) matches: **permitted**.\n2. The attacker's packet (from port 443, ACK set, to a high port) **also matches**: permitted. The ACL cannot know no connection exists. The host will usually answer with a reset, but the packet reached it, which is enough for scanning and some attacks.\n\n**Stateful firewall.**\n1. The outbound SYN creates a table entry for (`10.0.0.5`:51000, `93.184.216.34`:443, TCP).\n2. The genuine reply matches the entry: **permitted**.\n3. The attacker's packet matches no entry (different address and port): **dropped**.\n\nStateful filtering lets rules describe intent (\"inside may start web connections\") and closes the gap stateless filters leave for return traffic, at the cost of a state table that must be sized and protected.",
+     "code": {
+      "lang": "python",
+      "src": "def stateless(pkt):\n    return pkt[\"proto\"] == \"tcp\" and pkt[\"sport\"] == 443 and pkt[\"ack\"] and pkt[\"dport\"] >= 1024\n\ntable = set()\ndef stateful_out(pkt):\n    table.add((pkt[\"src\"], pkt[\"sport\"], pkt[\"dst\"], pkt[\"dport\"]))\ndef stateful_in(pkt):\n    return (pkt[\"dst\"], pkt[\"dport\"], pkt[\"src\"], pkt[\"sport\"]) in table\n\nout = {\"src\": \"10.0.0.5\", \"sport\": 51000, \"dst\": \"93.184.216.34\", \"dport\": 443, \"proto\": \"tcp\", \"ack\": False}\nstateful_out(out)\nreply = {\"src\": \"93.184.216.34\", \"sport\": 443, \"dst\": \"10.0.0.5\", \"dport\": 51000, \"proto\": \"tcp\", \"ack\": True}\nforged = {\"src\": \"198.51.100.66\", \"sport\": 443, \"dst\": \"10.0.0.5\", \"dport\": 51001, \"proto\": \"tcp\", \"ack\": True}\nfor name, pkt in ((\"genuine reply\", reply), (\"forged packet\", forged)):\n    print(f\"{name}: stateless {'permit' if stateless(pkt) else 'deny'}, \"\n          f\"stateful {'permit' if stateful_in(pkt) else 'deny'}\")\n",
+      "output": "genuine reply: stateless permit, stateful permit\nforged packet: stateless permit, stateful deny"
+     }
+    }
+   ],
+   "exam_angle": "The classic question is an ordered ACL plus a list of packets: decide permit or deny for each, remembering first match wins and the implicit deny. Variants ask you to write the rules for a requirement (with correct order) or to find why a rule never takes effect (shadowing). Concept questions compare packet filters with stateful and application-aware firewalls, and ask where to place an ACL and in which direction. Traps: placing a broad permit above a specific deny; forgetting the implicit deny blocks needed services (DNS, routing protocols); getting wildcard masks backwards; and assuming a stateless filter knows which packets are replies. Have ready: **top to bottom, first match wins, everything else is denied; stateful firewalls admit only replies to connections they saw start.**",
+   "practice": [
+    {
+     "q": "Rules: (1) deny TCP any to `10.0.0.0/8` port 23; (2) permit TCP any to any; (3) deny any. Does a TCP packet to `10.2.3.4` port 23 pass? A UDP packet to `10.2.3.4` port 53?",
+     "hint": "First match wins; rule 3 also matches anything left.",
+     "solution": "TCP to port 23: rule 1 matches first: **denied**. UDP to port 53: rule 1 is TCP only, rule 2 is TCP only, rule 3 matches: **denied**. Note that rule 3 just writes out the implicit deny, so DNS over UDP is blocked; if it is needed, add a permit for UDP 53 above rule 3."
+    },
+    {
+     "q": "Write the wildcard mask that matches exactly the hosts of `172.16.32.0/20`.",
+     "hint": "Wildcard = inverted subnet mask.",
+     "solution": "The /20 subnet mask is `255.255.240.0`. Inverting each byte: 255 - 255 = 0, 255 - 255 = 0, 255 - 240 = 15, 255 - 0 = 255. Wildcard: **`0.0.15.255`**, so the rule reads `172.16.32.0 0.0.15.255`, covering `172.16.32.0` to `172.16.47.255`."
+    },
+    {
+     "q": "Requirement: hosts in `10.20.0.0/16` may reach the database `10.50.0.10` on TCP 5432; nothing else may reach the database; everything else is allowed. Write an ordered rule list for an interface in front of the database subnet.",
+     "hint": "Specific permit, then the deny, then the broad permit.",
+     "solution": "1. permit TCP `10.20.0.0/16` to `10.50.0.10/32` port 5432\n2. deny ip any to `10.50.0.10/32`\n3. permit ip any to any\n\nOrder matters: rule 1 must precede rule 2 so the application subnet gets in; rule 2 must precede rule 3 so everyone else is blocked from the database; rule 3 keeps other traffic flowing (otherwise the implicit deny would block it). In a default-deny design, rule 3 would instead list only the flows actually required."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How does a router evaluate an access control list?",
+     "a": "It compares each packet against the rules in order, from the top. Each rule matches on fields such as source and destination prefix, protocol and ports, and has a permit or deny action. The first rule that matches decides the packet's fate and evaluation stops; if nothing matches, an implicit deny at the end drops it. So specific rules must come before broader ones, and a permit-only list blocks anything not listed. ACLs are applied per interface and direction, and many devices keep hit counters per rule, which help verify and clean up the list."
+    },
+    {
+     "level": "intermediate",
+     "q": "What is the difference between a stateless packet filter and a stateful firewall?",
+     "a": "A stateless filter judges every packet in isolation by its header fields. To let replies in, it must permit broad patterns, such as traffic from port 443 to high ports, which also admits crafted packets, and it cannot handle protocols that open dynamic ports. A stateful firewall tracks connections: an allowed outgoing packet creates an entry, and only packets belonging to a known connection are admitted back, with TCP state validated. Rules become shorter and safer. The costs are memory and CPU for the state table, vulnerability to state-exhaustion floods, and the need for symmetric routing through the firewall."
+    },
+    {
+     "level": "senior",
+     "q": "You inherit a firewall with 4,000 rules. How do you make it manageable without breaking production?",
+     "a": "First gain visibility: export the rules, collect hit counters and flow logs over a full business cycle, and map rules to owners and applications. Then remove safely: rules with zero hits, shadowed rules that can never match, and redundant duplicates, disabling before deleting and watching for breakage. Consolidate with named object groups. Move toward default deny with documented, least-privilege flows and expiry dates. Put the rule base under version control with peer review and automated checks for shadowing and overly broad rules, and schedule periodic recertification with owners."
+    }
+   ],
+   "remember": [
+    "ACLs are read top to bottom; the first match decides.",
+    "Anything unmatched hits the implicit deny.",
+    "Put specific rules above general ones, or they are shadowed.",
+    "Wildcard masks are inverted subnet masks.",
+    "Stateful firewalls admit only replies to connections they saw start."
+   ]
+  },
+  "first-hop-redundancy": {
+   "first_principles": "Every host on a LAN is configured with one **default gateway** address, by hand or through DHCP, and sends all off-subnet traffic there. Hosts have no routing protocol and no way to notice that the gateway has died, so a single router failure strands the whole subnet even if a second router is sitting on the same LAN, ready to forward.\n\nThe fix cannot change the hosts, so it changes the routers: two or more routers share one **virtual IP address** and a **virtual MAC address**, and agree among themselves which one currently answers for them. That is **first-hop redundancy**, implemented by VRRP (an open standard), HSRP and GLBP (vendor protocols). The costs: extra configuration, a few seconds of loss during failover unless timers are tuned, and the need to make the active router's role depend on more than whether it is merely alive.",
+   "intuition": "Picture a shop with one advertised phone number. Behind it, two staff members share the line: whoever is \"on duty\" picks up. They ping each other every few seconds: \"still here\". If the on-duty person stops responding, the other takes over the line. Customers keep dialling the same number and never learn anything changed.\n\nThe virtual IP is the advertised number, the virtual MAC is the line itself, and the hello messages are the \"still here\" pings.",
+   "steps": [
+    "**Routers form a group with one virtual address.** Each router keeps its own real IP on the LAN; the group adds a **virtual IP** (the hosts' gateway) and a **virtual MAC** derived from the group number. Hosts ARP for the virtual IP and get the virtual MAC, whichever router currently owns it.",
+    "**An election chooses who forwards.** Each router has a **priority** (default 100, range up to 255). The highest becomes **active** (HSRP) or **master** (VRRP); ties go to the highest real IP address. The others are standby or backup. In VRRP, a router that actually owns the virtual IP as its real address uses priority 255 and always wins.",
+    "**Hellos detect failure.** The active router sends periodic hellos or advertisements: HSRP defaults to hello 3 s and hold 10 s; VRRP advertises every 1 s, and backups declare the master down after 3 intervals plus a short skew time that favours higher priorities. When the timer expires, the best backup takes over and sends **gratuitous ARP** so switches learn where the virtual MAC now lives.",
+    "**Preemption decides what happens on recovery.** With **preemption** enabled, a router with higher priority that comes back takes the active role again (VRRP preempts by default; HSRP does not). Without it, the current active router keeps the role until it fails, which avoids a second interruption.",
+    "**Tracking makes priority reflect real usefulness.** A router whose uplink has failed is alive on the LAN but useless as a gateway. **Object tracking** lowers its priority when an uplink or a probed destination goes down (for example 120 minus 30 = 90), so a backup with priority 100 and preemption takes over.",
+    "**Load sharing needs more than one group.** In a single group only the active router forwards. To use both, configure two groups with two virtual IPs, each router active for one, and hand half the hosts each gateway (for example through two DHCP scopes). GLBP instead answers ARP requests with different virtual MACs so that one virtual IP is spread across routers."
+   ],
+   "examples": [
+    {
+     "title": "Election, failure and preemption",
+     "level": "basic",
+     "problem": "R1 (priority 120, IP .2), R2 (priority 100, IP .3) and R3 (priority 100, IP .4) share virtual IP .1. Who is master? R1 fails; who takes over? R1 returns: who is master with preemption, and without?",
+     "solution": "1. Highest priority wins: **R1** (120) is master.\n2. R1 fails. R2 and R3 tie at 100; the tie-break is the highest real IP, so **R3** (.4) becomes master and sends gratuitous ARP for the virtual MAC.\n3. R1 returns with priority 120:\n   - **With preemption**: R1 is higher than the current master, so it takes over again: master **R1** (a second short interruption).\n   - **Without preemption**: R3 keeps the role until it fails: master **R3**.\n\nHosts kept the gateway `.1` throughout; only the router answering for it changed.",
+     "code": {
+      "lang": "python",
+      "src": "routers = {\"R1\": (120, 2), \"R2\": (100, 3), \"R3\": (100, 4)}       # priority, last IP byte\nalive = {r: True for r in routers}\n\ndef elect():\n    up = [r for r in routers if alive[r]]\n    return max(up, key=lambda r: routers[r])                     # priority, then IP\n\nmaster = elect()\nprint(\"initial master:\", master)\nalive[\"R1\"] = False\nmaster = elect()\nprint(\"R1 fails, master:\", master)\nalive[\"R1\"] = True\nprint(\"R1 returns, preemption on:\", elect())\nprint(\"R1 returns, preemption off:\", master)\n",
+      "output": "initial master: R1\nR1 fails, master: R3\nR1 returns, preemption on: R1\nR1 returns, preemption off: R3"
+     }
+    },
+    {
+     "title": "How long is the outage?",
+     "level": "exam",
+     "problem": "Estimate the time from the master's failure until a backup takes over for: HSRP with defaults (hello 3 s, hold 10 s); HSRP tuned to hello 1 s, hold 3 s; VRRP with advertisement interval 1 s and backup priority 100, where master-down interval = 3 x interval + skew and skew = (256 - priority) / 256 x interval.",
+     "solution": "- **HSRP defaults**: standby waits the hold time after the last hello: up to **10 s** (between 7 and 10 s depending on when the last hello arrived).\n- **HSRP tuned**: up to **3 s**.\n- **VRRP**: skew = (256 - 100) / 256 x 1 = 0.609 s; master-down interval = 3 + 0.609 = **3.61 s**. A backup with priority 200 would wait 3 + 0.219 = 3.22 s, so higher-priority backups react first and do not collide.\n\nAdd a little for gratuitous ARP to update switch tables. For sub-second failover, protocols support millisecond timers, or tie into fast failure detection, at the cost of more hello traffic and the risk of false failovers on a busy CPU.",
+     "code": {
+      "lang": "python",
+      "src": "print(\"HSRP default: up to 10 s (hold time)\")\nprint(\"HSRP tuned:   up to 3 s\")\nfor prio in (100, 200):\n    interval = 1.0\n    skew = (256 - prio) / 256 * interval\n    print(f\"VRRP backup priority {prio}: skew {skew:.3f} s, master down after {3 * interval + skew:.3f} s\")\n",
+      "output": "HSRP default: up to 10 s (hold time)\nHSRP tuned:   up to 3 s\nVRRP backup priority 100: skew 0.609 s, master down after 3.609 s\nVRRP backup priority 200: skew 0.219 s, master down after 3.219 s"
+     }
+    },
+    {
+     "title": "Alive but useless: tracking the uplink",
+     "level": "tricky",
+     "problem": "R1 (priority 120, preemption on) is active; R2 (priority 100, preemption on) is standby. R1's uplink to the core fails, but its LAN interface stays up. What happens to host traffic without tracking? With tracking that lowers R1's priority by 30 when the uplink is down?",
+     "solution": "**Without tracking.**\n1. R1 still sends hellos on the LAN, so R2 sees nothing wrong and stays standby.\n2. Hosts keep sending to the virtual MAC owned by R1, and R1 has no route out (or sends traffic back across the LAN toward R2: an extra hop at best, a black hole at worst).\n\n**With tracking.**\n1. The uplink goes down; R1's priority drops to 120 - 30 = **90**.\n2. R2 (100) now has the higher priority and preemption on, so it takes the active role.\n3. Traffic flows out through R2's working uplink.\n4. When R1's uplink returns, its priority goes back to 120 and, with preemption, it becomes active again.\n\nThe decrement must be large enough to drop below the standby's priority: decrementing by 10 (to 110) would change nothing.",
+     "code": {
+      "lang": "python",
+      "src": "def active(prio, preempt_ok=True):\n    return max(prio, key=prio.get)\n\nfor decrement in (0, 10, 30):\n    prio = {\"R1\": 120 - decrement, \"R2\": 100}\n    note = \"no tracking\" if decrement == 0 else f\"tracking -{decrement}\"\n    winner = active(prio)\n    status = \"traffic black-holed\" if winner == \"R1\" else \"traffic flows via R2\"\n    print(f\"{note:13}: R1={prio['R1']} R2={prio['R2']} -> active {winner}, {status}\")\n",
+      "output": "no tracking  : R1=120 R2=100 -> active R1, traffic black-holed\ntracking -10 : R1=110 R2=100 -> active R1, traffic black-holed\ntracking -30 : R1=90 R2=100 -> active R2, traffic flows via R2"
+     }
+    }
+   ],
+   "exam_angle": "Expect mechanism questions (virtual IP and MAC, election by priority with highest IP as tie-break, hellos, preemption), comparisons (VRRP open standard versus HSRP and GLBP vendor protocols; active/standby versus master/backup; which preempts by default), and scenarios: \"the active router's uplink fails; why does traffic stop?\" (no tracking), \"how do we use both routers?\" (two groups or GLBP). Traps: giving hosts a router's real address as gateway, believing both routers forward in one group, forgetting preemption so a repaired router never resumes, and choosing a tracking decrement too small to change the election. Have ready: **hosts point at a virtual IP; the highest priority router owns it; hellos detect failure; tracking and preemption make the right router active.**",
+   "practice": [
+    {
+     "q": "Three routers with priorities 110, 110 and 90 and addresses .2, .3 and .4 form a VRRP group. Which becomes master?",
+     "hint": "Priority first, then the highest address.",
+     "solution": "The two routers with priority 110 tie; the tie-break is the highest primary IP address, so the router at **.3** becomes master. The 90-priority router is a backup."
+    },
+    {
+     "q": "A network team configured hosts' default gateway as `10.0.0.2`, which is R1's real address, while VRRP runs with virtual IP `10.0.0.1`. What happens when R1 fails?",
+     "hint": "Which address do hosts actually use?",
+     "solution": "The hosts send to `10.0.0.2`, R1's own address, not the virtual IP. When R1 fails, VRRP moves `10.0.0.1` to R2, but nobody is using that address, so hosts lose off-subnet connectivity. Fix: set the gateway to the **virtual IP** `10.0.0.1` (usually via DHCP)."
+    },
+    {
+     "q": "How can two routers both carry traffic from one subnet using HSRP or VRRP?",
+     "hint": "One group has one active forwarder.",
+     "solution": "Create **two groups** on the subnet with two virtual IPs: R1 active for group 1 (`.1`), R2 active for group 2 (`.254`), each standby for the other's group. Give half the hosts `.1` and half `.254` as their gateway, for example with two DHCP pools or per-VLAN design. Each router forwards for its half, and either takes over both groups if the other fails. GLBP achieves load sharing with one virtual IP by handing out different virtual MACs."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Why do we need first-hop redundancy protocols?",
+     "a": "Hosts use a single configured default gateway and have no way to detect its failure or switch to another router. Without help, a gateway failure cuts the whole subnet off even if another router is available. First-hop redundancy protocols such as VRRP and HSRP let several routers share one virtual IP and virtual MAC. They elect one active router by priority, monitor it with hellos, and move the virtual address to a backup within seconds of a failure. Hosts keep the same gateway address and notice only a brief interruption, so no host reconfiguration is needed."
+    },
+    {
+     "level": "intermediate",
+     "q": "What does preemption do in VRRP or HSRP, and when might you disable it?",
+     "a": "Preemption lets a router with a higher priority take over the active role whenever it is available, for example after recovering from a reboot. That keeps traffic on the preferred router and is needed for tracking to work, since a standby must be able to take over when the active router's priority drops. You might disable it, or add a preemption delay, to avoid a second disruption when a recovered router returns before its routing tables have converged, or to prevent flapping when a router keeps failing and recovering. A delay is usually the better compromise."
+    },
+    {
+     "level": "senior",
+     "q": "How would you design gateway redundancy for a data-centre or campus distribution pair?",
+     "a": "Pair it with the layer-2 design: align the active gateway for each VLAN with the spanning-tree root or use multi-chassis link aggregation so traffic does not take a detour. Use VRRP or an equivalent with tracking of uplinks, or of probed core reachability, plus preemption with a delay. Split VLANs between the two switches for load sharing. Tune timers or use fast failure detection for sub-second failover. In modern fabrics, an anycast gateway on every leaf can replace the active-standby model entirely. Always test failover under load, including return traffic and the ARP behaviour of the hosts."
+    }
+   ],
+   "remember": [
+    "Hosts point at a virtual IP that several routers share.",
+    "Highest priority becomes active or master; ties go to the highest IP.",
+    "Hellos detect failure; the backup takes over and sends gratuitous ARP.",
+    "Preemption returns the role to the preferred router; tracking lowers priority when uplinks fail.",
+    "One group forwards through one router; use two groups to share load."
+   ]
+  },
+  "sdn": {
+   "first_principles": "In a traditional network every router and switch is configured on its own and works out its own forwarding decisions. A change such as \"send backup traffic the long way at night\" means logging into many devices, hoping their distributed protocols can express the wish, and hoping nobody mistypes. Destination-based shortest-path routing in particular has no easy way to say \"these flows go one way, those another\".\n\n**Software-defined networking** pulls the decision making (the **control plane**) out of the boxes into a **controller**, ordinary software with a view of the whole network, and leaves the boxes to forward (the **data plane**) according to rules the controller installs through an open interface such as **OpenFlow**. The gain is central, programmable policy. The costs: the controller must be replicated and secured, switches have limited rule memory, and the control channel adds delay whenever a switch has to ask.",
+   "intuition": "Picture an orchestra. In the old model each musician listens to the neighbours and decides what to play next; it can work, but changing the piece means persuading everyone one at a time. With a conductor, one person holds the whole score and signals each section. The musicians still make all the sound, just as switches still move every packet. The conductor makes no sound at all. And if the conductor walks out, players can keep repeating their current bar but cannot start anything new.",
+   "steps": [
+    "**Separate the two jobs.** The **control plane** answers \"where should this kind of traffic go?\"; the **data plane** answers \"which port does this packet leave by, right now?\". A traditional router holds both. SDN moves the first into a central controller and keeps the second in the switch, where hardware can act on millions of packets per second.",
+    "**Give the switch a flow table.** Each entry has a **match** (any mix of header fields and input port), a **priority**, one or more **actions** (forward, drop, rewrite a field, send to the controller) and **counters**. The highest-priority matching entry wins. A lowest-priority **table-miss** entry says what to do with everything else.",
+    "**Connect controller and switches.** The **southbound** interface, classically OpenFlow over TCP or TLS, lets the controller add, change and delete entries, read counters and receive events such as a link failing. Applications talk to the controller through a **northbound** API, so a firewall or traffic-engineering program need not know switch details.",
+    "**Choose when to install rules.** **Reactive**: a miss sends the packet to the controller, which computes a path and installs entries; flexible, but the first packet waits and the controller can be overloaded. **Proactive**: rules are installed in advance for expected traffic. Real deployments lean proactive, often with broad wildcard rules.",
+    "**Respect the limits.** Fast wildcard matching usually uses **TCAM** (ternary content-addressable memory), which is expensive and holds a limited number of entries. Entries carry **idle** and **hard timeouts** so stale ones disappear, and rules are aggregated by prefix where possible instead of one per connection.",
+    "**Keep the controller alive.** It is logically central but physically a **cluster**, typically agreeing on state by consensus. Switches that lose it keep forwarding with installed rules in most designs, but cannot handle new cases. The control channel must be authenticated and isolated: whoever controls the controller controls the network."
+   ],
+   "examples": [
+    {
+     "title": "Which entry wins?",
+     "level": "basic",
+     "problem": "A switch has: priority 300, match TCP destination port 23: drop. Priority 200, match destination `10.0.0.5` and TCP port 80: port 1. Priority 100, match destination in `10.0.0.0/24`: port 2. Priority 0, match anything: controller. Decide four packets: to `10.0.0.5` port 80; to `10.0.0.5` port 23; to `10.0.0.9` port 80; to `10.0.1.1` port 80. All are TCP.",
+     "solution": "Check which entries match and take the highest priority.\n\n| Packet | Matching priorities | Winner | Action |\n|---|---|---|---|\n| `10.0.0.5`:80 | 200, 100, 0 | 200 | port 1 |\n| `10.0.0.5`:23 | 300, 100, 0 | 300 | drop |\n| `10.0.0.9`:80 | 100, 0 | 100 | port 2 |\n| `10.0.1.1`:80 | 0 | 0 | to controller |\n\nThe second packet shows why priority matters: a forwarding rule also matches it, but the security rule ranks higher. Order of installation is irrelevant; priority decides.",
+     "code": {
+      "lang": "python",
+      "src": "import ipaddress as ip\n\ntable = [\n    (100, \"10.0.0.0/24\", None, \"port 2\"),\n    (0, \"0.0.0.0/0\", None, \"controller\"),\n    (300, \"0.0.0.0/0\", 23, \"drop\"),\n    (200, \"10.0.0.5/32\", 80, \"port 1\"),\n]\n\ndef handle(dst, port):\n    hits = [(pr, act) for pr, net, p, act in table\n            if ip.ip_address(dst) in ip.ip_network(net) and p in (None, port)]\n    return [pr for pr, _ in sorted(hits, reverse=True)], max(hits)[1]\n\nfor dst, port in ((\"10.0.0.5\", 80), (\"10.0.0.5\", 23), (\"10.0.0.9\", 80), (\"10.0.1.1\", 80)):\n    print(dst, port, *handle(dst, port))\n",
+      "output": "10.0.0.5 80 [200, 100, 0] port 1\n10.0.0.5 23 [300, 100, 0] drop\n10.0.0.9 80 [100, 0] port 2\n10.0.1.1 80 [0] controller"
+     }
+    },
+    {
+     "title": "Reactive setup: what the first packet pays",
+     "level": "exam",
+     "problem": "A path crosses 3 switches. Forwarding takes 10 microseconds per switch. A miss costs a round trip to the controller of 2 ms plus 1 ms of controller computation. Case A: the controller installs rules on all 3 switches when the first switch misses. Case B: each switch misses and asks separately. Ignore link delays. Find the switching delay of the first and of later packets, and the average over a 10-packet flow in case A.",
+     "solution": "All in microseconds: a miss costs 2,000 + 1,000 = 3,000.\n\n1. **Later packets** hit installed rules: 3 x 10 = **30**.\n2. **Case A, first packet**: one miss plus forwarding: 3,000 + 30 = **3,030**.\n3. **Case B, first packet**: three misses: 9,000 + 30 = **9,030**.\n4. **Case A average over 10 packets**: (3,030 + 9 x 30) / 10 = 3,300 / 10 = **330**.\n\nThe first packet is about 100 times slower than the rest in case A. Short flows of one or two packets suffer most, which is why common traffic is given proactive rules. (This assumes later packets arrive after the rules are installed.)",
+     "code": {
+      "lang": "python",
+      "src": "hop, miss, switches, n = 10, 2000 + 1000, 3, 10\nlater = switches * hop\na = miss + later\nb = switches * miss + later\nprint(\"later packets:\", later, \"us\")\nprint(\"first packet, rules pushed to whole path:\", a, \"us\")\nprint(\"first packet, one miss per switch:\", b, \"us\")\nprint(\"case A average:\", (a + (n - 1) * later) / n, \"us\")\nprint(\"first / later:\", round(a / later))\n",
+      "output": "later packets: 30 us\nfirst packet, rules pushed to whole path: 3030 us\nfirst packet, one miss per switch: 9030 us\ncase A average: 330.0 us\nfirst / later: 101"
+     }
+    },
+    {
+     "title": "The rule table explodes",
+     "level": "tricky",
+     "problem": "A design installs one exact-match entry per (source host, destination host) pair. There are 500 hosts and a switch holds 4,000 wildcard entries. Do the rules fit? How many entries does destination-only matching need, and how many if the hosts sit in 20 subnets with one prefix rule each?",
+     "solution": "1. **Per pair**: each of 500 sources talks to 499 others: 500 x 499 = **249,500** entries, about 62 times the capacity. It does not fit.\n2. **Per destination host**: **500** entries. It fits.\n3. **Per destination subnet**: **20** entries.\n\nThe price of aggregating is control and visibility: with 20 prefix rules you can no longer steer or count one pair of hosts separately. A common compromise is broad prefix rules at low priority plus a few specific high-priority entries for the flows that need special treatment. The growth of the first design is quadratic: doubling the hosts roughly quadruples the entries.",
+     "code": {
+      "lang": "python",
+      "src": "hosts, capacity, subnets = 500, 4000, 20\nfor name, n in ((\"per host pair\", hosts * (hosts - 1)), (\"per destination\", hosts),\n                (\"per subnet\", subnets)):\n    print(f\"{name:16}{n:>8}  {'fits' if n <= capacity else 'does not fit'}\")\nprint(\"pair rules / capacity:\", round(hosts * (hosts - 1) / capacity, 1))\nprint(\"growth when hosts double:\", round(1000 * 999 / (500 * 499), 2))\n",
+      "output": "per host pair     249500  does not fit\nper destination      500  fits\nper subnet            20  fits\npair rules / capacity: 62.4\ngrowth when hosts double: 4.0"
+     }
+    }
+   ],
+   "exam_angle": "Expect definitions of control plane and data plane, the roles of the controller, southbound and northbound interfaces, and a flow-table lookup where you pick the winning entry by priority. Comparisons ask for SDN against traditional distributed routing: advantages (central view, programmability, fine-grained policy) and drawbacks (controller availability, attack target, rule-table limits, first-packet delay). Traps: saying the controller forwards all packets; thinking OpenFlow is the only way to do SDN; confusing SDN with virtualising network functions; and assuming traffic stops at once if the controller fails. Have ready: **the controller decides, switches match and act; only misses (or rules that say so) reach the controller.**",
+   "practice": [
+    {
+     "q": "Name the plane that handles each: computing shortest paths, decrementing TTL, installing a rule, rewriting a destination MAC on every packet.",
+     "hint": "Ask whether it happens per packet or per decision.",
+     "solution": "Computing shortest paths: **control**. Decrementing TTL: **data**. Installing a rule: **control** (it changes how future packets are treated). Rewriting a destination MAC on each packet: **data**, performed as an action the control plane chose earlier."
+    },
+    {
+     "q": "A switch has entries: priority 10, destination `10.1.0.0/16`: port 1; priority 20, destination `10.1.2.0/24`: port 2; priority 30, source `10.9.9.9`: drop. Where does a packet from `10.9.9.9` to `10.1.2.3` go, and one from `10.8.8.8` to `10.1.2.3`?",
+     "hint": "Highest priority among the matches, not longest prefix.",
+     "solution": "From `10.9.9.9`: all three match; priority 30 wins: **dropped**. From `10.8.8.8`: the /16 and /24 entries match; priority 20 wins: **port 2**. Flow tables use the assigned priority; to get longest-prefix behaviour the controller must give longer prefixes higher priority."
+    },
+    {
+     "q": "A controller can process 50,000 miss events per second. A network sees 2,000 new flows per second normally, but a host scans at 100,000 new destinations per second under purely reactive rules. What happens, and give two defences.",
+     "hint": "Compare arrival rate with capacity.",
+     "solution": "Demand becomes 102,000 events per second against 50,000, over twice capacity, so events queue or drop and **legitimate new flows are delayed or lost**, though already installed flows continue. Defences: rate-limit miss messages per port at the switch; install proactive rules for expected traffic and a default drop for the rest; detect the scanning port and install a single rule that drops it."
+    },
+    {
+     "q": "Design the rules for a guest network `10.50.0.0/16` that may reach DNS at `10.0.0.53` (UDP 53) and the internet, but nothing else in `10.0.0.0/8`.",
+     "hint": "Specific permits above a broad drop above a general forward.",
+     "solution": "| Priority | Match | Action |\n|---|---|---|\n| 300 | src `10.50.0.0/16`, dst `10.0.0.53`, UDP 53 | to DNS server |\n| 200 | src `10.50.0.0/16`, dst `10.0.0.0/8` | drop |\n| 100 | src `10.50.0.0/16` | to internet gateway |\n\nReturn traffic needs its own entries, for example toward `10.50.0.0/16` to the guest port, allowing only what the policy intends, since a flow table of this kind is stateless. DHCP also needs a higher-priority permit."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "In software-defined networking, what exactly is separated from what?",
+     "a": "The control plane is separated from the data plane. Deciding paths and policy moves into a controller, software that sees the whole topology, while switches only match packet headers against a flow table and apply actions. The controller programs those tables through a southbound protocol such as OpenFlow, and applications drive the controller through a northbound API. The point is central, programmable management: one policy change instead of many device logins. The caveat is that the controller becomes critical infrastructure and must be replicated and protected."
+    },
+    {
+     "level": "intermediate",
+     "q": "What happens to traffic if the SDN controller becomes unreachable?",
+     "a": "It depends on how rules were installed and how the switch is configured. Flows already in the table normally keep being forwarded, because the data plane does not consult the controller per packet. New flows that miss are affected: they are dropped, or handled by a fallback such as ordinary switching if configured. Entries with hard or idle timeouts gradually expire, so the network degrades over time, and it cannot react to failures unless backup paths were pre-installed. So I would run a controller cluster, prefer proactive rules with local failover, and test this case deliberately."
+    },
+    {
+     "level": "senior",
+     "q": "Would you introduce SDN into a network of 50 switches that is currently run by hand? How would you decide?",
+     "a": "I would start from the problem, not the architecture. If the pain is configuration mistakes and slow changes, templated automation through device APIs may solve it with far less change. SDN earns its cost when I need central, dynamic decisions: per-tenant segmentation, traffic engineering across paths, or frequent programmatic changes. I would check hardware support and table sizes, controller redundancy, failure behaviour, security of the control channel and team skills, then pilot one segment with a rollback path. At 50 switches the answer is often automation first, SDN where a clear use case remains."
+    }
+   ],
+   "remember": [
+    "Control plane decides; data plane forwards.",
+    "A flow entry is match, priority, actions and counters.",
+    "Southbound programs switches; northbound serves applications.",
+    "Reactive rules delay first packets; proactive rules avoid that.",
+    "Replicate and secure the controller, and watch rule-table limits."
+   ]
+  },
+  "ppp-hdlc": {
+   "first_principles": "Two routers joined by a serial line receive nothing but a stream of bits. Without rules, the receiver cannot tell where a message starts, where it ends, whether it was damaged, or what kind of packet it carries. **HDLC** solved the framing part: mark frames with a special **flag** pattern, stop data from imitating it, and append a check value. \n\nDial-up and carrier links needed more: check that the line works, agree on options, prove who is calling, and hand out an IP address. **PPP** added those on top of HDLC-style framing, so equipment from different makers could interoperate. The costs are overhead bytes on every frame, data that grows when stuffing is needed, and a negotiation that must finish before any IP packet can flow. PPP survives mainly as **PPPoE** on subscriber access links.",
+   "intuition": "Imagine dictating messages over a radio that is always on. You agree that the word \"BREAK\" separates messages. If a message itself contains \"BREAK\", you must disguise it, and the listener undoes the disguise. That is stuffing. Before the real messages, a short ritual takes place: \"can you hear me?\" (link setup), \"who are you?\" (authentication), \"which language shall we use?\" (network protocol setup). Only then does business begin.",
+   "steps": [
+    "**Mark the edges with a flag.** A frame begins and ends with `01111110` (hex `7E`). One flag may close a frame and open the next. The receiver hunts for the flag to get into step, so after a burst of errors it can resynchronise at the next flag.",
+    "**Stop data from faking the flag.** On synchronous lines, **bit stuffing** inserts a 0 after any five consecutive 1s, so six 1s in a row occur only in a flag (or an abort signal). On asynchronous lines, PPP uses **byte stuffing**: data byte `7E` is sent as `7D 5E`, and `7D` as `7D 5D` (the escape `7D` followed by the byte XOR `20`).",
+    "**Lay out the frame.** PPP in HDLC-like framing is: flag, address `FF`, control `03`, a 2-byte **protocol** field, the payload, a **frame check sequence** (usually 16 bits, a CRC), flag. The protocol field says what is inside: `0021` IPv4, `0057` IPv6, `C021` LCP, `C223` CHAP. A frame with a bad check value is discarded.",
+    "**Bring the link up with LCP.** The **link control protocol** exchanges configure-request and configure-ack messages to agree options such as the maximum receive unit and which authentication to use. It also offers echo requests to test the link, and a **magic number** to detect a looped-back line.",
+    "**Authenticate, then configure the network layer.** **PAP** sends a name and password in clear text. **CHAP** sends a random challenge; the peer returns a hash of an identifier, the shared secret and the challenge, so the secret never crosses the link. Then an **NCP** such as IPCP assigns addresses, and IP packets flow.",
+    "**Carry PPP over Ethernet.** **PPPoE** keeps PPP's login and address assignment on a shared Ethernet access network. A discovery exchange (PADI, PADO, PADR, PADS) finds the server and sets a session ID. The 6-byte PPPoE header plus 2-byte PPP protocol field cut the usual 1,500-byte MTU to **1,492**."
+   ],
+   "examples": [
+    {
+     "title": "Byte stuffing a payload",
+     "level": "basic",
+     "problem": "An asynchronous PPP link must send the payload bytes `41 7E 7D 42`. Write the bytes that appear between the framing fields, and show that the receiver recovers the original. (Ignore escaping of control characters.)",
+     "solution": "Scan each byte:\n- `41`: ordinary, sent as `41`.\n- `7E`: would look like a flag, sent as `7D 5E` (because `7E` XOR `20` = `5E`).\n- `7D`: the escape itself, sent as `7D 5D`.\n- `42`: sent as `42`.\n\nOn the wire: **`41 7D 5E 7D 5D 42`**, 6 bytes for 4. The receiver, on seeing `7D`, drops it and XORs the next byte with `20`: `5E` becomes `7E`, `5D` becomes `7D`. In the worst case, a payload made entirely of `7E` and `7D` doubles in size.",
+     "code": {
+      "lang": "python",
+      "src": "def stuff(data):\n    out = bytearray()\n    for b in data:\n        if b in (0x7E, 0x7D):\n            out += bytes([0x7D, b ^ 0x20])\n        else:\n            out.append(b)\n    return bytes(out)\n\ndef unstuff(data):\n    it = iter(data)\n    return bytes(next(it) ^ 0x20 if b == 0x7D else b for b in it)\n\ndata = bytes([0x41, 0x7E, 0x7D, 0x42])\nsent = stuff(data)\nprint(\"sent     \", sent.hex(\" \"), f\"({len(sent)} bytes for {len(data)})\")\nprint(\"received \", unstuff(sent).hex(\" \"))\n",
+      "output": "sent      41 7d 5e 7d 5d 42 (6 bytes for 4)\nreceived  41 7e 7d 42"
+     }
+    },
+    {
+     "title": "Bit stuffing and unstuffing",
+     "level": "exam",
+     "problem": "Bit-stuff the data `11111111111100`. How many bits are added? Then describe what the receiver does when it sees five 1s.",
+     "solution": "Count consecutive 1s and insert a 0 after each run of five.\n\n1. Data: twelve 1s then `00`.\n2. After the first five 1s insert 0; after the next five insert another 0; two 1s remain, then `00`.\n3. Sent: `11111 0 11111 0 11 00` = **`1111101111101100`**: 16 bits, **2 added**.\n\n**Receiver**, after five 1s, looks at the next bit:\n- `0`: it was stuffed, delete it.\n- `1` followed by `0`: this is the flag pattern `01111110`.\n- seven or more 1s: an abort or idle line, discard the frame.",
+     "code": {
+      "lang": "python",
+      "src": "def stuff(bits):\n    out, ones = \"\", 0\n    for b in bits:\n        out += b\n        ones = ones + 1 if b == \"1\" else 0\n        if ones == 5:\n            out, ones = out + \"0\", 0\n    return out\n\ndef unstuff(bits):\n    out, ones, skip = \"\", 0, False\n    for b in bits:\n        if skip:\n            skip, ones = False, 0\n            continue\n        out += b\n        ones = ones + 1 if b == \"1\" else 0\n        skip = ones == 5\n    return out\n\ndata = \"11111111111100\"\ns = stuff(data)\nprint(s, len(s), \"bits, added\", len(s) - len(data))\nprint(unstuff(s) == data)\n",
+      "output": "1111101111101100 16 bits, added 2\nTrue"
+     }
+    },
+    {
+     "title": "The PPPoE MTU trap",
+     "level": "tricky",
+     "problem": "A customer connects through PPPoE. Small web pages load, but large uploads hang. A host sends 1,500-byte IP packets with fragmentation forbidden. What is the largest IP packet that fits, what TCP MSS follows (20-byte IPv4 and 20-byte TCP headers), and why might the transfer hang instead of adapting?",
+     "solution": "1. Ethernet payload limit: 1,500 bytes.\n2. PPPoE header 6 bytes + PPP protocol field 2 bytes = 8 bytes.\n3. Largest IP packet: 1,500 - 8 = **1,492** bytes.\n4. TCP MSS: 1,492 - 20 - 20 = **1,452** bytes.\n\nA 1,500-byte packet with the don't-fragment bit set cannot be forwarded. The router should return an ICMP \"fragmentation needed\" message so the sender lowers its packet size (path MTU discovery). If a firewall drops that ICMP message, the sender keeps retransmitting the same large packet: a **black hole**. The handshake and small replies succeed because they fit. Fixes: let the ICMP message through, or have the router clamp the MSS to 1,452.",
+     "code": {
+      "lang": "python",
+      "src": "ethernet, pppoe, ppp, ip, tcp = 1500, 6, 2, 20, 20\nmtu = ethernet - pppoe - ppp\nprint(\"IP MTU:\", mtu)\nprint(\"TCP MSS:\", mtu - ip - tcp)\nfor size in (60, 576, 1492, 1500):\n    print(size, \"fits\" if size <= mtu else \"needs ICMP fragmentation-needed\")\n",
+      "output": "IP MTU: 1492\nTCP MSS: 1452\n60 fits\n576 fits\n1492 fits\n1500 needs ICMP fragmentation-needed"
+     }
+    }
+   ],
+   "exam_angle": "Expect bit-stuffing questions in both directions, byte-stuffing of a short sequence, the fields of a PPP frame and their purpose, the order of link bring-up (LCP, then authentication, then NCP), and PAP against CHAP. PPPoE questions usually concern the reduced MTU of 1,492. Traps: stuffing after six 1s instead of five; stuffing the flags themselves; forgetting that stuffing applies to the check sequence too; claiming CHAP encrypts the data (it only authenticates); and thinking PPP provides retransmission (by default it detects errors and discards). Have ready: **flag `7E`, stuff after five 1s, LCP then authentication then NCP.**",
+   "practice": [
+    {
+     "q": "Unstuff the received bit string `011111011111010`.",
+     "hint": "Delete the 0 that follows every five 1s.",
+     "solution": "Read it as `0`, `11111`, `0` (stuffed), `11111`, `0` (stuffed), `10`. Removing the two stuffed zeros gives **`0111111111110`**: a 0, eleven 1s and a 0, which is 13 bits from 15."
+    },
+    {
+     "q": "A PPP frame carries 100 bytes of payload containing four bytes equal to `7E` or `7D`. With flag, address, control, 2-byte protocol and 2-byte FCS, how many bytes go on an asynchronous line, assuming no other byte needs escaping and counting one opening and one closing flag?",
+     "hint": "Each special byte costs one extra.",
+     "solution": "Stuffed payload: 100 + 4 = 104. Other fields: 2 flags + 1 address + 1 control + 2 protocol + 2 FCS = 8. Total **112 bytes**. In a real link, escaping may also apply to the FCS or to negotiated control characters, adding more, and back-to-back frames can share a flag."
+    },
+    {
+     "q": "Order these events when a PPP link comes up and say what each does: IPCP, CHAP, LCP, first IP packet.",
+     "hint": "Link first, identity next, network last.",
+     "solution": "1. **LCP**: opens the link and agrees options, including that CHAP will be used.\n2. **CHAP**: the authenticator sends a challenge; the peer answers with a hash; success or failure follows.\n3. **IPCP**: negotiates IP settings such as the peer's address.\n4. **IP packet**: protocol field `0021`, sent only once IPCP has opened."
+    },
+    {
+     "q": "Why does CHAP resist a recorded-and-replayed login, and what weakness remains?",
+     "hint": "The challenge changes each time.",
+     "solution": "Each authentication uses a fresh random **challenge**, so an old response is wrong for the new challenge, and the authenticator may re-challenge during the session. Weaknesses: an eavesdropper who captures a challenge and response can **guess passwords offline**; the authenticator must store the secret in a recoverable form; the hash originally specified, MD5, is dated; and CHAP neither encrypts nor protects later traffic. Use a long random secret, and a stronger method with encryption where confidentiality matters."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What does PPP add on top of simple HDLC-style framing?",
+     "a": "Three things beyond marking frames and checking errors. A protocol field, so one link can carry IPv4, IPv6 and control messages. The link control protocol, which opens, configures, tests and closes the link. And network control protocols such as IPCP, which set up each network layer, for example by assigning an address. It also supports optional authentication with PAP or CHAP. The trade-off is negotiation time and a few extra bytes per frame, and it does not encrypt or, by default, retransmit."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why is PPPoE used on broadband access when Ethernet could carry IP directly?",
+     "a": "It gives a provider a per-subscriber session on top of a shared Ethernet-style access network: a username and password login, address assignment through IPCP, accounting, and the ability to hand the session to another operator that sells the service. Plain IP over Ethernet with DHCP can do some of this with extra mechanisms, and many providers now use that instead. The costs of PPPoE are 8 bytes of overhead per frame, an MTU of 1,492 that can break path MTU discovery, and session state on the provider's equipment."
+    },
+    {
+     "level": "senior",
+     "q": "A serial link's interface is physically up but the PPP protocol stays down. How do you troubleshoot it?",
+     "a": "Work up the negotiation in order. First check the physical side: clocking, cabling and error counters, since corrupted frames fail the check sequence and are silently discarded. Then watch LCP messages: no replies suggests the far end is not running PPP or uses another encapsulation; repeated rejects point to an option mismatch; a matching magic number suggests a looped line. If LCP opens and then drops, check authentication names and secrets. If only IPCP fails, check address configuration. I would capture negotiation debug output briefly and compare both ends."
+    }
+   ],
+   "remember": [
+    "Frames are delimited by the flag `7E`.",
+    "Bit stuffing: a 0 after five 1s; byte stuffing: `7D` then the byte XOR `20`.",
+    "Bring-up order: LCP, authentication, NCP.",
+    "CHAP proves knowledge of a secret without sending it; it does not encrypt.",
+    "PPPoE lowers the MTU to 1,492."
+   ]
+  },
+  "wan-technologies": {
+   "first_principles": "An organisation can run its own cable inside a building, but not between cities: it cannot dig up roads or cross other people's land. It must buy connectivity from a **carrier**. The first answer was a **leased line**, a private circuit per pair of sites, predictable but costly, and wasteful when idle; linking many sites pairwise multiplies circuits quickly. Shared services such as Frame Relay, then **MPLS VPNs**, let one access line per site reach all the others over the carrier's network. Cheap broadband made **internet VPNs** attractive, at the price of no end-to-end guarantee. **SD-WAN** then combined several links and chose among them by measured quality. Every choice trades money against predictability, delivery time and operational effort.",
+   "intuition": "Think of travel between branch offices. A leased line is a private road you rent: empty or full, you pay the same. An MPLS VPN is a reserved lane on a toll motorway that many companies share without seeing each other. An internet VPN is a locked van on public roads: cheap, private inside, but stuck in whatever traffic there is. SD-WAN is a dispatcher watching every route live and sending each van the best way for its cargo.",
+   "steps": [
+    "**Count the links.** Connecting n sites directly pair by pair (a **full mesh**) needs n(n − 1)/2 circuits: 45 for 10 sites. A **hub and spoke** needs n − 1, but traffic between branches detours through the hub and the hub is a single point of failure. A shared carrier network needs one **access link** per site.",
+    "**Leased line: dedicated capacity.** A circuit between two points with a fixed rate in both directions, such as classic T1 (1.544 Mb/s) or E1 (2.048 Mb/s), or today an Ethernet private line at much higher rates. Nothing is shared with other customers' traffic in the contracted rate, delay is stable, and price grows with distance and speed.",
+    "**MPLS VPN: shared but separated.** The customer router connects to the provider's edge router, which keeps a separate routing table per customer and labels packets across the core. Sites get any-to-any reach and classes of service. Separation is **not encryption**; add IPsec if the carrier must not be able to read the data.",
+    "**Internet VPN: encrypted tunnels over cheap links.** IPsec tunnels between sites protect confidentiality and integrity. Deployment is quick and bandwidth inexpensive, but loss and delay vary, no end-to-end quality is promised, and each tunnel adds header overhead that lowers the usable MTU.",
+    "**SD-WAN: steer across several links.** Edge devices build encrypted tunnels over MPLS, broadband and mobile, probe each for loss, delay and jitter, and send each application on a path meeting its policy, failing over when quality drops. A central controller manages policy. It can use good links well but cannot make a bad link good.",
+    "**Choose with numbers.** Work out bandwidth needed, delay tolerance (propagation in fibre is roughly 5 microseconds per km), and required **availability**. Two independent links that are each up 99% of the time are both down about 0.01% of the time, but only if they share no duct, pole or provider equipment. Read the service-level agreement, then measure."
+   ],
+   "examples": [
+    {
+     "title": "Full mesh against hub and spoke",
+     "level": "basic",
+     "problem": "A firm has 4, 10 and then 50 sites. How many circuits does a full mesh need, how many does hub and spoke need, and how many access links does a shared carrier service need?",
+     "solution": "Full mesh: n(n − 1)/2. Hub and spoke: n − 1. Shared service: one access link per site, n.\n\n| Sites | Full mesh | Hub and spoke | Shared service |\n|---|---|---|---|\n| 4 | 6 | 3 | 4 |\n| 10 | 45 | 9 | 10 |\n| 50 | **1,225** | 49 | 50 |\n\nThe mesh grows with the square of the site count, which is why nobody builds a 50-site mesh from leased lines. Encrypted tunnels can form a logical mesh over one internet access link per site, often created on demand.",
+     "code": {
+      "lang": "python",
+      "src": "for n in (4, 10, 50):\n    print(n, \"sites: mesh\", n * (n - 1) // 2, \"hub\", n - 1, \"shared\", n)\n",
+      "output": "4 sites: mesh 6 hub 3 shared 4\n10 sites: mesh 45 hub 9 shared 10\n50 sites: mesh 1225 hub 49 shared 50"
+     }
+    },
+    {
+     "title": "Will the nightly backup fit?",
+     "level": "exam",
+     "problem": "A branch must send 20 GB (20 x 10^9 bytes) in an 8-hour night. Compare an E1 leased line (2.048 Mb/s), a 10 Mb/s MPLS access and a 100 Mb/s broadband uplink, assuming 80% of each rate is usable. What minimum usable rate is needed?",
+     "solution": "1. Data: 20 x 10^9 x 8 = 160 x 10^9 bits. Window: 8 x 3,600 = 28,800 s.\n2. Minimum usable rate: 160 x 10^9 / 28,800 = **5.56 Mb/s**.\n3. Time = bits / (0.8 x rate):\n\n| Link | Usable | Time | Fits in 8 h? |\n|---|---|---|---|\n| E1 | 1.64 Mb/s | 27.13 h | no |\n| 10 Mb/s | 8 Mb/s | 5.56 h | yes |\n| 100 Mb/s | 80 Mb/s | 0.56 h | yes |\n\nThe 80% figure is an assumption for overhead and other traffic; a lossy long path can achieve much less with one TCP stream. Sending only changed data would reduce the need more than buying bandwidth.",
+     "code": {
+      "lang": "python",
+      "src": "bits, window = 20e9 * 8, 8 * 3600\nprint(f\"minimum usable rate: {bits / window / 1e6:.2f} Mb/s\")\nfor name, rate in ((\"E1\", 2.048e6), (\"MPLS 10M\", 10e6), (\"broadband 100M\", 100e6)):\n    usable = 0.8 * rate\n    hours = bits / usable / 3600\n    print(f\"{name}: usable {usable / 1e6:.2f} Mb/s, {hours:.2f} h, {'fits' if hours <= 8 else 'too slow'}\")\n",
+      "output": "minimum usable rate: 5.56 Mb/s\nE1: usable 1.64 Mb/s, 27.13 h, too slow\nMPLS 10M: usable 8.00 Mb/s, 5.56 h, fits\nbroadband 100M: usable 80.00 Mb/s, 0.56 h, fits"
+     }
+    },
+    {
+     "title": "Two links are not always two chances",
+     "level": "tricky",
+     "problem": "A site has two links, each available 99% of the time. Find the expected downtime per 365-day year for one link, for two fully independent links, and for two links that also share a single duct that is available 99.9% of the time.",
+     "solution": "1. **One link**: down 1% of 8,760 h = **87.6 h**.\n2. **Two independent links**: both down with probability 0.01 x 0.01 = 0.0001: **0.88 h** per year (99.99% available).\n3. **Shared duct**: the site is up only if the duct is up **and** at least one link is up: 0.999 x 0.9999 = 0.998900, so down about 0.11%: **9.64 h** per year.\n\nThe shared duct, 10 times more reliable than either link, still causes about nine tenths of the downtime. Ask for physically diverse entry points and paths; two contracts with different sellers may use the same cable. The calculation also assumes failover itself works and takes negligible time.",
+     "code": {
+      "lang": "python",
+      "src": "year, a, duct = 8760, 0.99, 0.999\none = 1 - a\ntwo = one ** 2\nshared = 1 - duct * (1 - two)\nfor name, p in ((\"one link\", one), (\"two independent\", two), (\"two sharing a duct\", shared)):\n    print(f\"{name}: {p * year:.2f} h down per year\")\nprint(f\"share of downtime from the duct: {(1 - duct) / shared:.2f}\")\n",
+      "output": "one link: 87.60 h down per year\ntwo independent: 0.88 h down per year\ntwo sharing a duct: 9.64 h down per year\nshare of downtime from the duct: 0.91"
+     }
+    }
+   ],
+   "exam_angle": "Expect comparisons of leased line, MPLS VPN, internet VPN and SD-WAN on cost, guarantees, security and setup time; recognition that Frame Relay and ATM are legacy; circuit counting for mesh and hub-and-spoke; and simple transfer-time or delay calculations. Scenario questions ask you to choose for a given need, such as voice quality or many small branches. Traps: assuming MPLS VPN means encrypted; calling SD-WAN a physical link; confusing bits with bytes; believing more bandwidth removes propagation delay; and treating two links in one duct as independent. Have ready: **dedicated gives predictability, shared gives reach, internet gives price, SD-WAN combines them.**",
+   "practice": [
+    {
+     "q": "What is the one-way propagation delay over 4,000 km of fibre at about 200,000 km/s, and can a faster link reduce it?",
+     "hint": "Delay = distance / speed.",
+     "solution": "4,000 / 200,000 = 0.02 s = **20 ms** one way, so at least **40 ms** round trip. A higher data rate does not change it: it only shortens the time to put bits on the wire. Real paths are longer than the straight-line distance and add queuing. To cut it, move data or services closer to users."
+    },
+    {
+     "q": "A link carries voice calls that each use about 80 kb/s in each direction at the IP layer. If voice may use at most 30% of a 10 Mb/s link, how many calls fit?",
+     "hint": "Divide the voice budget by one call's rate.",
+     "solution": "Voice budget: 0.3 x 10,000 kb/s = 3,000 kb/s. 3,000 / 80 = 37.5, so **37 calls**. Link-layer and any tunnel headers raise the real per-call rate, so fewer would fit in practice. Admission control should refuse the next call instead of degrading all of them."
+    },
+    {
+     "q": "Choose a WAN design for 30 small shops that need card payments and cloud applications, with a tight budget and little local IT skill. Justify it.",
+     "hint": "Think of cost, resilience and central management.",
+     "solution": "Give each shop a **broadband** link plus a **mobile** backup, with managed SD-WAN or preconfigured VPN edge devices, and let cloud traffic exit to the internet locally under central security policy. Reasons: low price, quick installation, no need for site-to-site private circuits since applications are in the cloud, automatic failover for payments, and remote management. MPLS would cost more and detour cloud traffic. Test failover, and check the two access paths are really separate."
+    },
+    {
+     "q": "A head office has 200 Mb/s of internet bandwidth. Twenty branches connected by hub-and-spoke VPN each send up to 15 Mb/s of internet-bound traffic through it. Is the hub enough, and what is the alternative?",
+     "hint": "Add up the branch demand; remember traffic passes in and out.",
+     "solution": "Peak demand is 20 x 15 = **300 Mb/s**, above 200 Mb/s. Worse, backhauled traffic enters the hub through the tunnel and leaves again toward the internet, using both download and upload capacity, alongside the head office's own traffic. So the hub is a bottleneck at peak. Options: upgrade the hub, or use **local internet breakout** at branches for trusted traffic, with security filtering at each branch or in a cloud service."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is a leased line, and when is it still worth paying for?",
+     "a": "It is a circuit rented from a carrier between two fixed points, with a committed rate, usually equal in both directions, that is not contended by other customers. It is worth it when predictability matters more than price: linking data centres, replicating databases, or a site whose outage is very costly, backed by a service-level agreement on repair time. The drawbacks are cost that rises with distance and speed, long delivery times and one circuit per destination. One line is still a single point of failure, so pair it with a diverse backup."
+    },
+    {
+     "level": "intermediate",
+     "q": "An MPLS VPN is called private. Does that mean the data on it is secure?",
+     "a": "It means the provider keeps each customer's routes and packets logically separate, using per-customer routing tables and labels. It does not mean the data is encrypted. Anyone with access to the provider's equipment or a tapped circuit, or a provider misconfiguration that joins two VPNs, could expose it. If confidentiality or integrity matters, or regulation requires it, I would encrypt on top with IPsec or protect each application with TLS. The cost is some overhead, a lower effective MTU, key management and possibly less visibility for the provider's quality classes."
+    },
+    {
+     "level": "senior",
+     "q": "How would you migrate a company from MPLS to SD-WAN without an outage?",
+     "a": "Start by measuring: applications, bandwidth, delay sensitivity and security controls that depend on the current paths. Install new access links early, since delivery times are long. Run SD-WAN alongside MPLS at a pilot site, with MPLS as one of its transports, and verify routing between migrated and unmigrated sites to avoid loops and asymmetry. Define failover and security policy, including local internet breakout. Move sites in waves with a tested rollback, and end MPLS contracts only after quality data from a full business cycle shows the replacement meets the targets."
+    }
+   ],
+   "remember": [
+    "Leased line: dedicated and predictable, but costly.",
+    "MPLS VPN separates customers; it does not encrypt.",
+    "Internet VPN is cheap and encrypted, with no quality guarantee.",
+    "SD-WAN steers traffic across links by measured quality.",
+    "Redundancy counts only if the paths fail independently."
+   ]
   }
  }
 }

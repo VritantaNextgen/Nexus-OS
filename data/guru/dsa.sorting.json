@@ -1417,6 +1417,288 @@
     "Python and Java object sorts are stable; C++ `std::sort` is not.",
     "A comparator must be a consistent, transitive ordering; never subtract or cast differences."
    ]
+  },
+  "binary-search": {
+   "first_principles": "Looking up one name in an unsorted list of a million means checking, on average, half a million entries. Do that per request, thousands of times a second, and the machine does nothing else. People solved this long before computers: dictionaries and phone books are **sorted**, and nobody reads them from the first page. You open near the middle, see whether your word comes before or after, and throw away the half that cannot contain it.\n\n**Binary search** is that habit made exact. Each comparison against the middle of the remaining range halves it, so a million items need at most 20 comparisons and a billion at most 30: O(log n).\n\nIt has two prerequisites, and they are its costs: the data must be **sorted** (sorting costs O(n log n) once, and keeping it sorted under inserts costs more), and you need **random access** to the middle element, which arrays give and linked lists do not.",
+   "intuition": "Play \"guess my number between 1 and 100\" with a friend who answers \"higher\" or \"lower\". The worst strategy guesses 1, 2, 3, ...; the best always guesses the middle of what is still possible. 50? Higher. 75? Lower. 62? Higher. Each answer cuts the candidates in half: 100, 50, 25, 12, 6, 3, 1. Seven guesses always suffice, because 2⁷ = 128 ≥ 100. Binary search is that game played against a sorted array, where the array itself answers \"higher\" or \"lower\" at each probe.",
+   "steps": [
+    "**Name the search range.** Keep `low` and `high`, the first and last indexes that could still hold the target. Initially 0 and n − 1. The **invariant**: if the target is present, it lies in `a[low..high]`. Every step must preserve it.",
+    "**Probe the middle.** `mid = (low + high) // 2`. If `a[mid]` equals the target, return mid. If `a[mid]` is less than the target, everything at or left of mid is too small, so `low = mid + 1`. Otherwise `high = mid − 1`. Each case shrinks the range by at least one, so the loop always ends.",
+    "**Detect absence.** When `low > high`, the range is empty and, by the invariant, the target is absent. At that moment `low` is the index where the target would be inserted to keep the array sorted, which is useful for insertion and for the bound variants.",
+    "**Count the probes.** The range shrinks from n to at most ⌊n/2⌋ each step, so the maximum number of probes is ⌊log₂ n⌋ + 1: 4 for 15 items, 10 for 1,000, 20 for 1,000,000, 30 for 1,000,000,000. On a successful search, the average is about log₂ n − 1.",
+    "**Avoid overflow.** In languages with fixed-width integers (C, C++, Java, C#), `(low + high) / 2` can exceed the maximum int when both are large, producing a negative index. Write `low + (high − low) / 2`, or in Java `(low + high) >>> 1`. Python's integers do not overflow.",
+    "**Know when not to use it.** For a single lookup in unsorted data, a linear scan (O(n)) beats sorting first (O(n log n)). For many lookups, sort once and binary search, or use a hash table for exact matches in O(1) average. Binary search wins when you also need ordered queries: ranges, nearest values, ranks."
+   ],
+   "examples": [
+    {
+     "title": "Every probe for every target",
+     "level": "basic",
+     "problem": "In the sorted array `[3, 8, 15, 21, 27, 33, 37, 42, 50, 58, 61, 70, 77, 85, 94]` (15 items), trace the search for 37 and for 40, then count the probes needed for each of the 15 values.",
+     "solution": "**Search 37**:\n\n| low | high | mid | a[mid] | Decision |\n|---|---|---|---|---|\n| 0 | 14 | 7 | 42 | 37 < 42: high = 6 |\n| 0 | 6 | 3 | 21 | 37 > 21: low = 4 |\n| 4 | 6 | 5 | 33 | 37 > 33: low = 6 |\n| 6 | 6 | 6 | 37 | found at index 6 |\n\n4 probes. **Search 40**: the same path to low = high = 6, where 37 < 40 gives low = 7 > high: absent after **4** probes, and 7 is its insertion point.\n\n**All 15 targets**: one value needs 1 probe (the root, 42), two need 2, four need 3, eight need 4: 1 + 4 + 12 + 32 = **49** probes in total, average 49/15 ≈ 3.27, maximum 4 = ⌊log₂ 15⌋ + 1. The probes form a perfectly balanced binary search tree.",
+     "code": {
+      "lang": "python",
+      "src": "def search(a, t):\n    low, high, probes = 0, len(a) - 1, 0\n    while low <= high:\n        probes += 1\n        mid = (low + high) // 2\n        if a[mid] == t:\n            return mid, probes\n        if a[mid] < t:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return -1, probes\n\na = [3, 8, 15, 21, 27, 33, 37, 42, 50, 58, 61, 70, 77, 85, 94]\nprint(\"37 ->\", search(a, 37), \" 40 ->\", search(a, 40))\nprobes = [search(a, x)[1] for x in a]\nprint(\"probes per target\", probes)\nprint(\"total\", sum(probes), \"max\", max(probes))\n",
+      "output": "37 -> (6, 4)  40 -> (-1, 4)\nprobes per target [4, 3, 4, 2, 4, 3, 4, 1, 4, 3, 4, 2, 4, 3, 4]\ntotal 49 max 4"
+     }
+    },
+    {
+     "title": "Probes for huge arrays",
+     "level": "exam",
+     "problem": "What is the maximum number of probes binary search needs for n = 1,000, 1,000,000 and 1,000,000,000? Derive the formula and verify it by running the search on the worst-case target in arrays of 1,000 and 1,000,000.",
+     "solution": "Each probe that misses leaves at most ⌊n/2⌋ candidates. Starting from n, after k probes at most ⌊n/2ᵏ⌋ remain, so the search must stop once 2ᵏ > n: the maximum is **⌊log₂ n⌋ + 1**, which equals the number of bits in n.\n\n- n = 1,000: 2⁹ = 512 ≤ 1,000 < 1,024 = 2¹⁰, so ⌊log₂ n⌋ = 9 and the maximum is **10**.\n- n = 1,000,000: 2¹⁹ = 524,288 ≤ n < 2²⁰, maximum **20**.\n- n = 1,000,000,000: 2²⁹ ≤ n < 2³⁰, maximum **30**.\n\nThe program finds, by brute force over every target, the worst probe count for n = 1,000 (10), and for n = 1,000,000 it searches for the last element, which follows a worst-case path: 20 probes. A linear scan would need up to 1,000,000.",
+     "code": {
+      "lang": "python",
+      "src": "def probes(a, t):\n    low, high, p = 0, len(a) - 1, 0\n    while low <= high:\n        p += 1\n        mid = (low + high) // 2\n        if a[mid] == t:\n            return p\n        if a[mid] < t:\n            low = mid + 1\n        else:\n            high = mid - 1\n    return p\n\nfor n in (1000, 10 ** 6, 10 ** 9):\n    print(n, \"formula\", n.bit_length())\nsmall = list(range(1000))\nprint(\"worst over all targets, n = 1000:\", max(probes(small, t) for t in small))\nbig = range(10 ** 6)\nprint(\"last element, n = 10^6:\", probes(big, 10 ** 6 - 1))\n",
+      "output": "1000 formula 10\n1000000 formula 20\n1000000000 formula 30\nworst over all targets, n = 1000: 10\nlast element, n = 10^6: 20"
+     }
+    },
+    {
+     "title": "The midpoint overflow",
+     "level": "tricky",
+     "problem": "In Java, an array index range has `low = 1,500,000,000` and `high = 2,000,000,000` (possible for a large memory-mapped file or a search over an index space, not an ordinary array). Compute `(low + high) / 2`, `low + (high - low) / 2` and `(low + high) >>> 1` as 32-bit ints.",
+     "solution": "The largest 32-bit int is 2,147,483,647.\n\n1. `low + high` = 3,500,000,000, which exceeds the maximum. In 32-bit two's complement it wraps to 3,500,000,000 − 4,294,967,296 = **−794,967,296**. Divided by 2: **−397,483,648**, a negative \"index\", which throws an exception or reads garbage.\n2. `low + (high - low) / 2` = 1,500,000,000 + 250,000,000 = **1,750,000,000**: correct, because no intermediate value exceeds the maximum.\n3. `(low + high) >>> 1`: the sum wraps to the same bit pattern, but `>>>` is an unsigned shift, which reinterprets those 32 bits as the unsigned value 3,500,000,000 and halves it: **1,750,000,000**. Correct as long as both values are non-negative.\n\nThis exact bug sat unnoticed for years in widely used library binary searches because test arrays were never that large.",
+     "code": {
+      "lang": "java",
+      "src": "public class Main {\n    public static void main(String[] args) {\n        int low = 1_500_000_000, high = 2_000_000_000;\n        System.out.println(\"(low + high) / 2      = \" + (low + high) / 2);\n        System.out.println(\"low + (high - low) / 2 = \" + (low + (high - low) / 2));\n        System.out.println(\"(low + high) >>> 1    = \" + ((low + high) >>> 1));\n    }\n}\n",
+      "output": "(low + high) / 2      = -397483648\nlow + (high - low) / 2 = 1750000000\n(low + high) >>> 1    = 1750000000"
+     }
+    }
+   ],
+   "exam_angle": "Expect a trace table (low, high, mid, comparison, decision) for a target that is present and one that is absent; follow the exact midpoint rule given, since `(low + high) // 2` and rounding up produce different paths. Know: O(log n) time, O(1) space iteratively, requires sorted data with random access, maximum comparisons ⌊log₂ n⌋ + 1. Common questions: \"how many comparisons to search 1,000 (or 1,000,000) items?\" (10, 20), \"why not on a linked list?\" (no O(1) access to the middle), \"what happens on unsorted input?\" (wrong answers, not errors). Code-reading questions plant off-by-one bugs: `low = mid` instead of `mid + 1` (infinite loop when `low + 1 == high`), `while low < high` with inclusive `high` (misses the last candidate), and the integer-overflow midpoint.",
+   "practice": [
+    {
+     "q": "Trace binary search for 12 in `[1, 4, 6, 9, 12, 15, 20]`, giving low, high and mid at each step.",
+     "hint": "mid = (low + high) // 2.",
+     "solution": "low 0, high 6, mid 3: a[3] = 9 < 12, low = 4. low 4, high 6, mid 5: a[5] = 15 > 12, high = 4. low 4, high 4, mid 4: a[4] = 12, **found at index 4** after 3 probes."
+    },
+    {
+     "q": "What is the maximum number of probes for an array of 100 items? For 128? For 127?",
+     "hint": "⌊log₂ n⌋ + 1.",
+     "solution": "100: ⌊log₂ 100⌋ = 6, so **7**. 128: ⌊log₂ 128⌋ = 7, so **8**. 127: ⌊log₂ 127⌋ = 6, so **7**. (127 = 2⁷ − 1 is a perfect tree of height 7; adding one item to reach 128 adds a level.)"
+    },
+    {
+     "q": "This loop has a bug: `while low < high: mid = (low + high) // 2; if a[mid] < t: low = mid + 1; else: high = mid` followed by `return low if a[low] == t else -1`. Is it actually wrong? Test it on `[2, 4]` with t = 4 and with t = 5, and on an empty array.",
+     "hint": "This is the lower-bound pattern; check the edges.",
+     "solution": "It is the **lower-bound** pattern, and it is correct for non-empty arrays: it narrows to the first index with `a[i] >= t`, then checks equality. `[2, 4]`, t = 4: low 0, high 1, mid 0, 2 < 4, low = 1; loop ends; a[1] = 4: returns **1**. t = 5: low becomes 1, a[1] = 4 ≠ 5: returns **−1**, correct. But with `high = len(a) − 1` initialised, it never considers position len(a) and needs a non-empty array: an **empty array** makes `a[low]` raise an error. Fix: start with `high = len(a)` and check `low < len(a) and a[low] == t`."
+    },
+    {
+     "q": "A sorted array of 1,000,000 user ids receives 10,000 lookups per second. Compare the per-second comparisons of linear scan, binary search and a hash set, and state when you would still pick binary search over the hash set.",
+     "hint": "Average linear cost is n/2 for present keys.",
+     "solution": "- **Linear scan**: about 500,000 comparisons per present lookup, so 10,000 × 500,000 = **5 × 10⁹** per second: far too slow.\n- **Binary search**: at most 20 probes, so at most **200,000** comparisons per second, trivial.\n- **Hash set**: about 1 to 2 probes on average, around **10,000 to 20,000**, plus hashing cost and roughly double the memory of a plain sorted array.\n\nI would still pick the sorted array with binary search when I also need **ordered queries** (range scans, nearest id, rank, prefix), when memory matters (a compact sorted array has no hash overhead), or when the data is static and shared read-only, for example memory-mapped from disk."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Implement binary search and state its preconditions and complexity.",
+     "a": "Keep `low = 0`, `high = n − 1`. While `low <= high`: compute `mid = low + (high − low) / 2`; if `a[mid]` equals the target return mid; if it is smaller set `low = mid + 1`, else `high = mid − 1`. Return −1 (or the insertion point `low`) when the loop ends. Preconditions: the array is sorted by the same ordering used in the comparisons, and it supports O(1) indexing. Complexity: O(log n) time, at most ⌊log₂ n⌋ + 1 probes, O(1) extra space iteratively. The invariant, that the target can only be in `a[low..high]`, is how I convince myself the off-by-ones are right."
+    },
+    {
+     "level": "intermediate",
+     "q": "Why is binary search notoriously easy to get wrong, and how do you write it reliably?",
+     "a": "Because three small decisions must agree: whether `high` is inclusive or exclusive, the loop condition (`<=` or `<`), and how the bounds move (`mid ± 1` or `mid`). Mixing conventions causes infinite loops (setting `low = mid` when the range has two items), skipped candidates, or index errors, plus the midpoint overflow in fixed-width integers. I pick one convention and state its invariant explicitly, for example half-open `[low, high)` with `while low < high`, `low = mid + 1` or `high = mid`, which converges to a boundary. Then I test the edge cases every time: empty array, one element, target smaller than all, larger than all, duplicates, and the first and last positions."
+    },
+    {
+     "level": "senior",
+     "q": "Binary search is O(log n), yet in practice a search over a large sorted array can be slow. Why, and what alternatives exist?",
+     "a": "Memory, not comparisons. In a large array, each probe jumps far from the previous one, so every probe after the first few is a cache miss, and the branch on the comparison is unpredictable; 20 probes over a 1 GB array can cost 20 memory round trips. Alternatives: a branchless binary search that uses conditional moves and prefetches both possible next probes; an Eytzinger layout, storing the array in breadth-first tree order so the first levels share cache lines; B-tree-like layouts that pack many keys per cache line or disk page, which is why databases use B+ trees; and learned or interpolation-based indexes when keys are evenly spread. For small arrays, a linear scan with SIMD can beat binary search outright."
+    }
+   ],
+   "remember": [
+    "Binary search needs sorted data and O(1) access to the middle.",
+    "Each probe halves the range: at most ⌊log₂ n⌋ + 1 probes (20 for a million).",
+    "Invariant: the target, if present, is in `a[low..high]`; move to `mid + 1` or `mid − 1`.",
+    "When it fails, `low` is the insertion point.",
+    "Use `low + (high − low) / 2` to avoid overflow in fixed-width integers."
+   ]
+  },
+  "binary-search-variants": {
+   "first_principles": "Plain binary search answers \"is x here?\", but real questions are richer. Where does x first appear among duplicates? How many entries fall between two dates? Where should a new value go to keep a list sorted? Each needs a **boundary**, not merely a match, and plain binary search returns whichever duplicate it happens to hit.\n\nThe key realisation: a sorted array, viewed through a yes/no question such as \"is `a[i] >= x`?\", reads **no, no, ..., no, yes, yes, ..., yes**. Binary search can find where the answer flips, and that flip point is the boundary you want.\n\nThe question does not even need an array. Any test that flips once as a number grows, such as \"can we finish in t hours?\", can be searched over the number itself: **search on the answer**. The cost: you must show the test is monotonic and choose bounds that contain the answer, or the result is silently wrong.",
+   "intuition": "Imagine a row of street lamps where everything to some point is dark and everything after it is lit, and you want the first lit lamp. You do not care about any particular lamp being \"the one\"; you care about the edge between dark and lit. Look at the middle lamp: if it is lit, the edge is here or to the left; if dark, the edge is to the right. Keep halving until the dark region and the lit region meet. Lower bound, upper bound, first occurrence, insertion point and \"smallest capacity that works\" are all the same picture with a different rule for which lamps are lit.",
+   "steps": [
+    "**Turn the question into a predicate.** Define `ok(i)` that is false then true along the array: for lower bound, `a[i] >= x`; for upper bound, `a[i] > x`. The answer is the first index where `ok` is true, or n if it is never true. Monotonicity (false, ..., false, true, ..., true) is what makes halving valid.",
+    "**Use a half-open range.** Keep `lo = 0`, `hi = n`, meaning the answer lies in `[lo, hi]` and every index below `lo` is false, every index from `hi` on is true. While `lo < hi`: `mid = (lo + hi) // 2`; if `ok(mid)`, set `hi = mid` (mid could be the answer); else `lo = mid + 1`. The loop ends with `lo == hi`, the first true index.",
+    "**Read off the classic answers.** Lower bound L = first index with `a[i] >= x`; upper bound U = first with `a[i] > x`. Then: x is present iff `L < n and a[L] == x`; count of x is `U − L`; first occurrence is L, last is `U − 1`; the insertion point that keeps equal items in order is U. Python provides these as `bisect_left` and `bisect_right`.",
+    "**Searching for the last true instead.** For \"largest i with `a[i] <= x`\" the predicate is true then false. Either compute it as `upper_bound(x) − 1`, or binary search with `lo = mid` when true, which requires rounding mid **up**, `mid = (lo + hi + 1) // 2`; otherwise, when `hi = lo + 1`, mid equals lo and the loop never progresses.",
+    "**Search on the answer.** For an optimisation such as \"smallest ship capacity that delivers everything within D days\", write `feasible(c)`, check it is monotonic (if capacity c works, any larger capacity works), pick bounds that surely contain the answer (the heaviest package and the total weight), and find the first feasible value. Cost: O(log(range) × cost of feasible).",
+    "**Real-valued answers.** For continuous answers (a square root, a time), loop a fixed number of times, such as 100 iterations, or until `hi − lo` is below a tolerance, setting `lo = mid` or `hi = mid` without ±1. Fixed iteration counts avoid infinite loops caused by floating-point rounding."
+   ],
+   "examples": [
+    {
+     "title": "Bounds on an array with duplicates",
+     "level": "basic",
+     "problem": "For `a = [1, 3, 3, 3, 5, 8, 8, 10]`, compute lower and upper bounds for 3, 8, 4, 0 and 11, and derive presence, count, first and last occurrence.",
+     "solution": "| x | lower L | upper U | count U − L | present? | first, last |\n|---|---|---|---|---|---|\n| 3 | 1 | 4 | 3 | yes | 1, 3 |\n| 8 | 5 | 7 | 2 | yes | 5, 6 |\n| 4 | 4 | 4 | 0 | no (insert at 4) | none |\n| 0 | 0 | 0 | 0 | no (insert at front) | none |\n| 11 | 8 | 8 | 0 | no (insert at end, n = 8) | none |\n\nTrace lower bound for 3 with the half-open loop: lo 0, hi 8, mid 4: a[4] = 5 ≥ 3, hi = 4. mid 2: a[2] = 3 ≥ 3, hi = 2. mid 1: a[1] = 3 ≥ 3, hi = 1. mid 0: a[0] = 1 < 3, lo = 1. lo == hi = **1**. The hand-written function agrees with `bisect` on every case.",
+     "code": {
+      "lang": "python",
+      "src": "import bisect\n\ndef lower(a, x):\n    lo, hi = 0, len(a)\n    while lo < hi:\n        mid = (lo + hi) // 2\n        if a[mid] >= x:\n            hi = mid\n        else:\n            lo = mid + 1\n    return lo\n\ndef upper(a, x):\n    lo, hi = 0, len(a)\n    while lo < hi:\n        mid = (lo + hi) // 2\n        if a[mid] > x:\n            hi = mid\n        else:\n            lo = mid + 1\n    return lo\n\na = [1, 3, 3, 3, 5, 8, 8, 10]\nfor x in (3, 8, 4, 0, 11):\n    L, U = lower(a, x), upper(a, x)\n    assert (L, U) == (bisect.bisect_left(a, x), bisect.bisect_right(a, x))\n    print(x, \"lower\", L, \"upper\", U, \"count\", U - L, \"present\", L < len(a) and a[L] == x)\n",
+      "output": "3 lower 1 upper 4 count 3 present True\n8 lower 5 upper 7 count 2 present True\n4 lower 4 upper 4 count 0 present False\n0 lower 0 upper 0 count 0 present False\n11 lower 8 upper 8 count 0 present False"
+     }
+    },
+    {
+     "title": "Search on the answer: machines and a deadline",
+     "level": "exam",
+     "problem": "Three machines take 2, 3 and 7 minutes per item and work in parallel. What is the minimum whole number of minutes to produce at least 10 items? Set up the predicate, the bounds and the search.",
+     "solution": "**Predicate**: in t minutes the machines make ⌊t/2⌋ + ⌊t/3⌋ + ⌊t/7⌋ items; `ok(t)` is \"that is at least 10\". More time never makes fewer items, so `ok` is monotonic.\n\n**Bounds**: t = 1 makes 0 items; the fastest machine alone makes 10 items in 2 × 10 = 20 minutes, so the answer is in [1, 20].\n\n**Search** (find the first true):\n- lo 1, hi 20, mid 10: 5 + 3 + 1 = 9 < 10, so lo = 11.\n- lo 11, hi 20, mid 15: 7 + 5 + 2 = 14 ≥ 10, hi = 15.\n- lo 11, hi 15, mid 13: 6 + 4 + 1 = 11, hi = 13.\n- lo 11, hi 13, mid 12: 6 + 4 + 1 = 11, hi = 12.\n- lo 11, hi 12, mid 11: 5 + 3 + 1 = 9, lo = 12. Done: **12 minutes**.\n\nCheck: 11 minutes gives 9 items (not enough), 12 gives 11. Five predicate evaluations instead of trying all 20 values.",
+     "code": {
+      "lang": "python",
+      "src": "def made(t, times):\n    return sum(t // x for x in times)\n\ntimes, target = [2, 3, 7], 10\nlo, hi = 1, min(times) * target\nwhile lo < hi:\n    mid = (lo + hi) // 2\n    ok = made(mid, times) >= target\n    print(\"lo\", lo, \"hi\", hi, \"mid\", mid, \"items\", made(mid, times), \"ok\" if ok else \"not enough\")\n    if ok:\n        hi = mid\n    else:\n        lo = mid + 1\nprint(\"answer\", lo, \"| items at answer\", made(lo, times), \"| at answer - 1\", made(lo - 1, times))\n",
+      "output": "lo 1 hi 20 mid 10 items 9 not enough\nlo 11 hi 20 mid 15 items 14 ok\nlo 11 hi 15 mid 13 items 11 ok\nlo 11 hi 13 mid 12 items 11 ok\nlo 11 hi 12 mid 11 items 9 not enough\nanswer 12 | items at answer 11 | at answer - 1 9"
+     }
+    },
+    {
+     "title": "Last true and the rounding trap",
+     "level": "tricky",
+     "problem": "Find the largest index i with `a[i] <= 6` in `a = [1, 2, 4, 4, 7, 9]` using a loop that sets `lo = mid` when the test is true. Show what happens with `mid = (lo + hi) // 2` versus `mid = (lo + hi + 1) // 2`.",
+     "solution": "Range `[lo, hi] = [0, 5]`, and we know `a[0] <= 6`, so the answer exists. Loop while `lo < hi`: if `a[mid] <= 6`, `lo = mid`, else `hi = mid − 1`.\n\n**Rounding down**:\n- lo 0, hi 5, mid 2: 4 ≤ 6, lo = 2. lo 2, hi 5, mid 3: 4 ≤ 6, lo = 3. lo 3, hi 5, mid 4: 7 > 6, hi = 3. Ends at 3, correct here, but only by luck.\n- Searching `<= 9` instead: ... lo 4, hi 5, mid 4: 7 ≤ 9, lo = 4: **no progress**, the loop repeats forever. The program caps the iterations and reports the stall.\n\n**Rounding up**, `(lo + hi + 1) // 2`: when hi = lo + 1, mid = hi, so either lo moves up or hi moves down; the range always shrinks. For `<= 6`: answer **3**; for `<= 9`: **5**.\n\nEquivalent and safer: `upper_bound(x) − 1`, which reuses the standard loop.",
+     "code": {
+      "lang": "python",
+      "src": "def last_leq(a, x, round_up, cap=50):\n    lo, hi, steps = 0, len(a) - 1, 0\n    while lo < hi:\n        steps += 1\n        if steps > cap:\n            return \"stuck at lo=%d hi=%d\" % (lo, hi)\n        mid = (lo + hi + 1) // 2 if round_up else (lo + hi) // 2\n        if a[mid] <= x:\n            lo = mid\n        else:\n            hi = mid - 1\n    return lo\n\na = [1, 2, 4, 4, 7, 9]\nfor x in (6, 9):\n    print(\"x =\", x, \"round down:\", last_leq(a, x, False), \"| round up:\", last_leq(a, x, True))\n",
+      "output": "x = 6 round down: 3 | round up: 3\nx = 9 round down: stuck at lo=4 hi=5 | round up: 5"
+     }
+    }
+   ],
+   "exam_angle": "Exams ask for lower and upper bounds on arrays with duplicates, the number of occurrences (upper − lower) and first or last occurrence, often as \"modify binary search to return the first position of x\". Know the half-open template and the meaning of the returned index when the value is absent (insertion point). Search-on-the-answer problems are increasingly common: minimum capacity, minimum time, maximum minimum distance, integer square root; you must state the predicate, argue monotonicity and choose bounds. Classic traps: an infinite loop from `lo = mid` with mid rounded down, bounds that exclude the answer (starting `hi` at n − 1 when the answer can be n), and applying the technique to a non-monotonic test. Complexity: O(log n) per bound query, O(log(range) × check) for answer search.",
+   "practice": [
+    {
+     "q": "For `a = [2, 2, 4, 6, 6, 6, 9]`, give `bisect_left` and `bisect_right` for 6 and for 5, and the count of 6s.",
+     "hint": "First index ≥ x, first index > x.",
+     "solution": "For 6: lower = **3**, upper = **6**, count 6 − 3 = **3**. For 5: lower = upper = **3** (5 would be inserted between 4 and the first 6), count 0."
+    },
+    {
+     "q": "Write the predicate and bounds to find the integer square root ⌊√n⌋ of n = 1,000,000,007 by binary search, and say how many iterations are needed at most.",
+     "hint": "Find the last k with k² ≤ n.",
+     "solution": "Predicate `k * k <= n` is true then false as k grows. Bounds: lo = 0, hi = n (or tighter, 50,000 since 50,000² = 2.5 × 10⁹ > n). Find the last true k, rounding mid up: answer **31,622** (31,622² = 999,950,884 ≤ n and 31,623² = 1,000,014,129 > n). With hi = 50,000 the range has about 2¹⁵·⁶ values, so at most **16** iterations; with hi = n, about 30."
+    },
+    {
+     "q": "Why is binary search on the answer invalid for 'the smallest number of workers such that the job finishes exactly at 5 pm'? Give a concrete reason.",
+     "hint": "Check monotonicity of the test.",
+     "solution": "The test \"finishes **exactly** at 5 pm\" is not monotonic: with 3 workers it might finish at 6 pm (false), with 4 at exactly 5 pm (true), with 5 at 4 pm (false again). The pattern false, true, false has no single flip point, so halving can discard the true region. The monotonic version, \"finishes **by** 5 pm\", is false then true and can be binary searched."
+    },
+    {
+     "q": "Packages of weights `[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]` must ship in order within 5 days. Find the minimum ship capacity by binary search, showing the bounds, two feasibility checks around the answer, and the number of predicate evaluations.",
+     "hint": "Bounds: the heaviest package and the total weight.",
+     "solution": "Bounds: lo = 10 (the heaviest package must fit), hi = 55 (everything in one day). `days(c)` greedily fills each day up to c.\n\n- c = 15: days `[1..5]` = 15, `[6, 7]` = 13, `[8]`, `[9]`, `[10]`: **5 days**, feasible.\n- c = 14: `[1..4]` = 10 (adding 5 makes 15 > 14), `[5, 6]` = 11, `[7]`, `[8]`, `[9]`, `[10]`: **6 days**, infeasible.\n\nSo the answer is **15**. The search over [10, 55] examines mids 32, 21, 15, 12 and 14 and ends at 15: **5** predicate evaluations, within the bound of ⌈log₂ 46⌉ = 6, each O(n)."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "How do you find the first and last occurrence of a value in a sorted array with duplicates?",
+     "a": "Two boundary searches. The first occurrence is the lower bound, the first index with `a[i] >= x`; the value is present only if that index is in range and holds x. The last occurrence is the upper bound, the first index with `a[i] > x`, minus one. Each uses the half-open loop: `lo = 0, hi = n`, while `lo < hi`, move `hi = mid` when the predicate holds, else `lo = mid + 1`. That is O(log n) each, and `upper − lower` gives the count. Plain binary search is not enough: it stops at whichever copy it probes first, which could be any of them."
+    },
+    {
+     "level": "intermediate",
+     "q": "Explain 'binary search on the answer' with an example, and how you decide it applies.",
+     "a": "When the question is \"what is the smallest (or largest) value v such that some condition holds\", and the condition is monotonic in v, you can binary search over v instead of over an array. Example: the minimum capacity for a ship to deliver packages in order within D days. `feasible(c)` simulates greedily in O(n); if c works, any larger capacity also works, so the predicate flips once. Search c between the heaviest package and the total, O(n log(sum)). My checklist: prove monotonicity, choose bounds that definitely contain the answer, decide which side to return, and test the boundary values directly. If monotonicity fails, the method silently returns a wrong value."
+    },
+    {
+     "level": "senior",
+     "q": "Where does boundary-style binary search appear in production systems?",
+     "a": "Everywhere ordered data is queried. Databases use it inside B+ tree nodes to find the first key at or above a range start. Time-series stores find the first sample after a timestamp in sorted blocks. Version-control bisection finds the first bad commit by testing a monotonic predicate over history, which needs only about log₂ of the number of commits builds. Capacity planning and load testing search for the maximum throughput that meets a latency target. Rate limiters and schedulers find insertion points in sorted queues. The engineering concerns are monotonicity under noise (flaky tests or variable latency need repetition or tolerance) and the cost of each probe, which often dominates the log factor."
+    }
+   ],
+   "remember": [
+    "Lower bound: first index with `a[i] >= x`; upper bound: first with `a[i] > x`.",
+    "Count of x = upper − lower; first occurrence = lower; last = upper − 1.",
+    "Half-open template: `hi = n`, `while lo < hi`, `hi = mid` or `lo = mid + 1`.",
+    "If you set `lo = mid`, round mid up, or the loop can stall.",
+    "Search on the answer needs a monotonic predicate and bounds that contain the answer."
+   ]
+  },
+  "other-searches": {
+   "first_principles": "Binary search assumes three things: a sorted array, cheap random access to any position, and nothing known about how values are spread. Change any of these and a different search can do better.\n\nIf jumping backwards is expensive (tape, some sequential storage), **jump search** moves forward in fixed blocks and then scans one block. If the array's size is unknown or the target is probably near the start, **exponential search** doubles its probe position until it overshoots, then binary searches only that stretch. If values are spread evenly, like numbers in a phone directory, **interpolation search** estimates the target's position from its value and can need only a handful of probes even in millions of items.\n\n**Ternary search** solves a different problem: finding the peak or valley of a function that rises then falls. Each method buys its advantage with an assumption, and when that assumption fails (skewed values, plateaus), it can be worse than binary search.",
+   "intuition": "Think of finding a page in a book. **Binary search** opens at the middle each time. **Interpolation** is what you actually do for a word starting with \"W\": you open near the end, because you know roughly where W lives. **Jump search** is flipping forward a chapter at a time, then reading pages one by one within the chapter. **Exponential search** is checking page 1, 2, 4, 8, 16, ... when you suspect the word is early and do not know how long the book is. **Ternary search** is not looking up a word at all: it is climbing a hill in fog, comparing two points to decide which third of the path cannot contain the summit.",
+   "steps": [
+    "**Jump search.** With step m = ⌊√n⌋, check positions m − 1, 2m − 1, ... until the value there is at least the target, then scan the previous block linearly. At most about n/m + m probes, minimised at m = √n: O(√n). It only ever moves forward, which suits media where moving back is costly.",
+    "**Exponential search.** Check index 1, 2, 4, 8, ... until `a[i] >= target` or the end is passed, then binary search in `[i/2, i]`. If the target is at position p, the doubling takes about log₂ p steps and the final search another log₂ p: O(log p). It works on unbounded or streamed sorted sequences and beats binary search when p is much smaller than n.",
+    "**Interpolation search.** Probe `pos = lo + (t − a[lo]) × (hi − lo) / (a[hi] − a[lo])`, where the target would sit if values grew linearly between the ends. Then narrow as in binary search. On uniformly spread keys the expected number of probes is O(log log n), about 5 for a billion items; on skewed data it can degrade to O(n). Guard the division when `a[hi] == a[lo]`.",
+    "**Ternary search on a function.** For f that strictly increases then strictly decreases on [lo, hi] (unimodal), pick m1 and m2 at one-third and two-thirds. If f(m1) < f(m2), the peak cannot be in [lo, m1], so discard it; otherwise discard [m2, hi]. Each step keeps two thirds: O(log n) evaluations of f. It fails on plateaus, where f(m1) = f(m2) gives no information.",
+    "**Do not use ternary search on sorted arrays.** It cuts the range to one third per step but needs two comparisons to do so; binary search cuts to one half with one. Two ternary comparisons reduce the range by a factor of 3; two binary comparisons by a factor of 4. Binary search needs fewer comparisons.",
+    "**Choose by assumption.** Sorted array in memory, nothing special: binary search. Unknown length or target near the front: exponential. Evenly spread numeric keys and expensive probes (disk pages): interpolation, often hybridised with binary search for safety. Forward-only access: jump. Peak of a unimodal function: ternary, or binary search on the sign of the slope."
+   ],
+   "examples": [
+    {
+     "title": "Jump search trace",
+     "level": "basic",
+     "problem": "Search `[0, 2, 4, ..., 30]` (16 items) for 22, for 30 and for 0 with jump search, step ⌊√16⌋ = 4. Count probes (block checks plus linear checks).",
+     "solution": "Block ends are indexes 3, 7, 11, 15, holding 6, 14, 22, 30.\n\n**Target 22**: check a[3] = 6 < 22, jump; a[7] = 14 < 22, jump; a[11] = 22, not less, stop (3 block checks). Scan indexes 8, 9, 10, 11: 16, 18, 20, 22, found at index 11 after 4 linear checks. **7 probes**.\n\n**Target 30**: block checks a[3], a[7], a[11] (all smaller) and a[15] = 30 (stop): 4. Scan indexes 12 to 15: found at 15 after 4. **8 probes**, the worst case here, about 2√n.\n\n**Target 0**: a[3] = 6 ≥ 0 at once (1 block check), scan index 0: found. **2 probes**.\n\nBinary search would need at most ⌊log₂ 16⌋ + 1 = 5 probes; jump search's advantage is only that it never moves backwards.",
+     "code": {
+      "lang": "python",
+      "src": "import math\n\ndef jump(a, t):\n    n = len(a); step = math.isqrt(n)\n    prev, cur, probes = 0, step, 0\n    while cur < n and a[cur - 1] < t:\n        probes += 1\n        prev, cur = cur, cur + step\n    probes += 1                      # the block check that stopped the jumping\n    for i in range(prev, min(cur, n)):\n        probes += 1\n        if a[i] == t:\n            return i, probes\n    return -1, probes\n\na = list(range(0, 32, 2))\nfor t in (22, 30, 0):\n    print(\"target\", t, \"-> index, probes =\", jump(a, t))\n",
+      "output": "target 22 -> index, probes = (11, 7)\ntarget 30 -> index, probes = (15, 8)\ntarget 0 -> index, probes = (0, 2)"
+     }
+    },
+    {
+     "title": "Interpolation and exponential search, measured",
+     "level": "exam",
+     "problem": "On 1,000,000 sorted keys, compare probes of binary search and interpolation search for about 100 targets, on uniform keys (multiples of 7) and on skewed keys (perfect squares). Then compare exponential and binary search for a target at index 5 and at index 900,000.",
+     "solution": "**Uniform keys** `0, 7, 14, ...`: the interpolation formula lands exactly on the target every time: maximum **1** probe, against binary search's **20**.\n\n**Squares** `0, 1, 4, 9, ...`: values grow faster than positions, so the linear estimate lands too far left and the range shrinks slowly: average **26.6** probes, worst **329**, now far worse than binary search's 20.\n\n**Exponential search**: for index 5 it checks 1, 2, 4, 8 (4 doublings), then binary searches [4, 8]: **7** probes in total, versus binary search's 20 over the whole array. For index 900,000 it needs 20 doublings plus a binary search over a range of 524,288: **39** probes, about twice binary search's 19.\n\nSo interpolation is excellent only when the key distribution matches its linear assumption, and exponential search pays off only when the target is near the front.",
+     "code": {
+      "lang": "python",
+      "src": "def binary(a, t):\n    lo, hi, p = 0, len(a) - 1, 0\n    while lo <= hi:\n        p += 1; m = (lo + hi) // 2\n        if a[m] == t: return p\n        if a[m] < t: lo = m + 1\n        else: hi = m - 1\n    return p\n\ndef interpolation(a, t):\n    lo, hi, p = 0, len(a) - 1, 0\n    while lo <= hi and a[lo] <= t <= a[hi]:\n        p += 1\n        pos = lo if a[hi] == a[lo] else lo + (t - a[lo]) * (hi - lo) // (a[hi] - a[lo])\n        if a[pos] == t: return p\n        if a[pos] < t: lo = pos + 1\n        else: hi = pos - 1\n    return p\n\ndef exponential(a, t):\n    if a[0] == t: return 1\n    i, p = 1, 0\n    while i < len(a):\n        p += 1\n        if a[i] >= t: break\n        i *= 2\n    lo, hi = i // 2, min(i, len(a) - 1)\n    while lo <= hi:\n        p += 1; m = (lo + hi) // 2\n        if a[m] == t: return p\n        if a[m] < t: lo = m + 1\n        else: hi = m - 1\n    return p\n\nn = 10 ** 6\nfor name, arr in ((\"uniform\", list(range(0, 7 * n, 7))), (\"squares\", [i * i for i in range(n)])):\n    ts = [arr[i] for i in range(0, n, 9973)]\n    ip = [interpolation(arr, t) for t in ts]\n    print(name, \"binary max\", max(binary(arr, t) for t in ts),\n          \"interpolation max\", max(ip), \"avg\", round(sum(ip) / len(ip), 2))\nuni = list(range(0, 7 * n, 7))\nfor idx in (5, 900000):\n    print(\"index\", idx, \"exponential\", exponential(uni, uni[idx]), \"binary\", binary(uni, uni[idx]))\n",
+      "output": "uniform binary max 20 interpolation max 1 avg 1.0\nsquares binary max 20 interpolation max 329 avg 26.64\nindex 5 exponential 7 binary 20\nindex 900000 exponential 39 binary 19"
+     }
+    },
+    {
+     "title": "Ternary versus binary on a sorted array",
+     "level": "tricky",
+     "problem": "Someone argues that splitting into three parts must beat splitting into two. On a sorted array of 3¹⁰ = 59,049 items, count three-way comparisons (each `==`, `<` or `>` test counts as one) for ternary and binary search over every target. Then use ternary search where it belongs: the peak of f(x) = −(x − 37)² on [0, 100].",
+     "solution": "**Counts over all 59,049 targets** (from the program):\n- Ternary: average **32.67**, maximum **41** comparisons.\n- Binary: average **28.78**, maximum **31**.\n\nWhy: per round, ternary makes up to 4 tests to keep one third; binary makes up to 2 tests to keep one half. Per test, binary shrinks the range by √2 ≈ 1.41, ternary by about 3^(1/4) ≈ 1.32 at best. More pieces per round is not more information per comparison.\n\n**Where ternary search is right**: f rises to x = 37 then falls. On [0, 100]: m1 = 33, m2 = 67; f(33) = −16 > f(67) = −900, so the peak is not in (67, 100]: hi = 67. Repeating narrows to a few integers, and checking them returns **37**. No sorted array exists here, only comparisons of function values, which is exactly the setting ternary search is for.",
+     "code": {
+      "lang": "python",
+      "src": "def ternary_count(a, t):\n    lo, hi, c = 0, len(a) - 1, 0\n    while lo <= hi:\n        m1 = lo + (hi - lo) // 3; m2 = hi - (hi - lo) // 3\n        c += 1\n        if a[m1] == t: return c\n        c += 1\n        if a[m2] == t: return c\n        c += 1\n        if t < a[m1]:\n            hi = m1 - 1\n        else:\n            c += 1\n            if t > a[m2]: lo = m2 + 1\n            else: lo, hi = m1 + 1, m2 - 1\n    return c\n\ndef binary_count(a, t):\n    lo, hi, c = 0, len(a) - 1, 0\n    while lo <= hi:\n        m = (lo + hi) // 2\n        c += 1\n        if a[m] == t: return c\n        c += 1\n        if a[m] < t: lo = m + 1\n        else: hi = m - 1\n    return c\n\nN = 3 ** 10\ns = list(range(N))\nfor name, f in ((\"ternary\", ternary_count), (\"binary\", binary_count)):\n    cs = [f(s, t) for t in s]\n    print(name, \"avg\", round(sum(cs) / N, 2), \"max\", max(cs))\n\ndef peak(f, lo, hi):\n    while hi - lo > 2:\n        m1, m2 = lo + (hi - lo) // 3, hi - (hi - lo) // 3\n        if f(m1) < f(m2):\n            lo = m1\n        else:\n            hi = m2\n    return max(range(lo, hi + 1), key=f)\n\nprint(\"peak of -(x-37)^2 on [0, 100]:\", peak(lambda x: -(x - 37) ** 2, 0, 100))\n",
+      "output": "ternary avg 32.67 max 41\nbinary avg 28.78 max 31\npeak of -(x-37)^2 on [0, 100]: 37"
+     }
+    }
+   ],
+   "exam_angle": "Expect a comparison table of searches: requirements (sorted array, random access, uniform distribution, unimodal function) and complexities (jump O(√n), exponential O(log p), interpolation O(log log n) average and O(n) worst, ternary O(log n) evaluations). Calculation questions: the optimal jump size (√n) and the worst-case probes for given n; the interpolation probe position for given values (apply the formula with integer division); the doubling sequence for exponential search. Conceptual traps: claiming ternary search beats binary search on sorted arrays (it makes more comparisons), using interpolation on skewed data, and applying ternary search to functions with flat regions. Have ready which method suits an unbounded sorted stream (exponential search).",
+   "practice": [
+    {
+     "q": "Compute the first interpolation probe for target 70 in `a = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]`.",
+     "hint": "pos = lo + (t − a[lo]) × (hi − lo) // (a[hi] − a[lo]).",
+     "solution": "lo = 0, hi = 9: pos = 0 + (70 − 10) × 9 // (100 − 10) = 540 // 90 = **6**, and a[6] = 70: found in **one** probe, because the values are perfectly evenly spaced."
+    },
+    {
+     "q": "For jump search on n = 10,000 items, what step size minimises the worst case, and roughly how many probes is that worst case? Compare with binary search.",
+     "hint": "Worst case is about n/m + m.",
+     "solution": "The worst case is about n/m block checks plus m linear checks; n/m + m is smallest at m = √n = **100**, giving about **200** probes. Binary search needs at most ⌊log₂ 10,000⌋ + 1 = **14**. Jump search is only worth it when moving backwards is expensive."
+    },
+    {
+     "q": "Exponential search for a target at index 300 in a very long sorted array: list the doubling probes and the range of the final binary search, and estimate total probes.",
+     "hint": "Double until the value at i is at least the target.",
+     "solution": "Probes at indexes 1, 2, 4, 8, 16, 32, 64, 128, 256 (all smaller than the target), then 512 (≥ target): **10** doubling probes. Binary search in [256, 512], 257 positions: at most ⌊log₂ 257⌋ + 1 = **9** probes. Total about **19**, independent of the array's total length, which may be unknown or unbounded."
+    },
+    {
+     "q": "A function on integers 0 to 1,000 increases, stays flat at its maximum from 400 to 600, then decreases. Show how ternary search can fail on the flat region, and give a robust alternative.",
+     "hint": "What does f(m1) = f(m2) tell you?",
+     "solution": "Ternary search compares f(m1) and f(m2). If both land on the plateau, f(m1) = f(m2), and the rule \"else hi = m2\" discards [m2, hi]. That is harmless here, since the plateau itself is the maximum. The failure comes when the function has a plateau that is **not** the maximum: for example a flat shelf at a lower level on one side of the peak; with m1 and m2 both on that shelf, equality gives no information, and discarding the wrong third loses the peak.\n\nRobust alternatives: if the function is strictly unimodal except at its maximum plateau, binary search on the **slope**, finding the first x where f(x + 1) ≤ f(x), handles plateaus at the top; for functions with flat regions elsewhere, no comparison-based shortcut is safe, so scan or use problem-specific structure. Always state the strict unimodality assumption when using ternary search."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "When would you use exponential search instead of binary search?",
+     "a": "When the size of the sorted data is unknown or unbounded, such as a sorted stream or an API that only lets you fetch the item at an index, and when the target is likely near the beginning. It probes 1, 2, 4, 8, ... until it passes the target, then binary searches that last interval, so it costs O(log p) where p is the target's position rather than O(log n). For a target at position 5 in a million items that is about 7 probes instead of 20. If the target is uniformly random in a known array, plain binary search is slightly better, since exponential search spends about twice log p probes."
+    },
+    {
+     "level": "intermediate",
+     "q": "Interpolation search is O(log log n) on average. Why isn't it the default?",
+     "a": "Because that bound assumes keys are roughly uniformly distributed between the ends. Real keys are often skewed, clustered or exponential, and then the position estimate is consistently wrong, the range shrinks slowly, and the worst case is O(n): on a million perfect squares I have seen hundreds of probes versus binary search's 20. Each probe also costs a multiplication and division, and it needs numeric keys, not arbitrary comparable ones. It shines when probes are expensive and keys are known to be uniform, such as hashed identifiers or evenly spaced timestamps on disk; a safe hybrid alternates interpolation steps with binary steps to cap the worst case at O(log n)."
+    },
+    {
+     "level": "senior",
+     "q": "How do these ideas show up in modern indexing, for example learned indexes?",
+     "a": "A learned index generalises interpolation search: instead of assuming a straight line between the first and last key, it fits a model, often piecewise linear, of the key's position as a function of its value, predicts the position, and then corrects with a bounded local search, exponential or binary, inside a known error window. On data whose distribution the model captures it uses less memory than a B-tree and needs fewer cache misses per lookup. The trade-offs are the ones interpolation search already has: performance depends on the data distribution, inserts and distribution shifts require retraining or buffering, and worst-case guarantees come only from the error bounds of the fallback search."
+    }
+   ],
+   "remember": [
+    "Jump search: blocks of √n, then a linear scan; O(√n), forward-only.",
+    "Exponential search: double to overshoot, then binary search; O(log p) for position p.",
+    "Interpolation: probe where the value should be; O(log log n) if uniform, O(n) if skewed.",
+    "Ternary search finds the peak of a strictly unimodal function, not values in sorted arrays.",
+    "On sorted arrays, binary search uses fewer comparisons than ternary search."
+   ]
   }
  }
 }

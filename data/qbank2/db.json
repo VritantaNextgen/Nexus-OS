@@ -668,7 +668,7 @@
    "Trailing spaces in the stored codes defeat the pattern; compare TRIM(code) instead of code"
   ],
   "correct_index": 0,
-  "explanation": "LIKE has two wildcards: % for any run of characters and _ for exactly one character. 'X_%' therefore means 'X, any one character, anything', which every code here satisfies. ESCAPE names a character that makes the next wildcard literal, so 'X!_%' ESCAPE '!' matches only a real underscore. Case is irrelevant since every code starts with an upper-case X, a leading % would match X_ anywhere in the code, and no code has trailing spaces.",
+  "explanation": "LIKE has two wildcards: % for any run of characters and _ for exactly one character. 'X_%' therefore means 'X, any one character, anything', which every code here satisfies. ESCAPE names a character that makes the next wildcard literal, so 'X!_%' ESCAPE '!' matches only a real underscore. Case is irrelevant since every code starts with an upper-case X, a leading %, as in '%X_', would test the end of the code instead of its start, and no code has trailing spaces.",
   "remediation_sim_id": "query-dungeon",
   "run": {
    "stdout": "XA200\nXB_40\nX_100\nX_300"
@@ -1333,6 +1333,639 @@
   ],
   "correct_index": 3,
   "explanation": "All rows of a group share a hash value, so partitioning on the group key sends each group to exactly one spill file; with about 16 partitions each one's hash table fits in memory, and the aggregation finishes with one extra write and read of the data. Sort-based aggregation (external sort, then a streaming group pass) is the other standard answer. Dropping groups gives wrong results, rescanning 2 billion rows for each of 300 million groups is hopeless, and aborting is unnecessary because spilling exists precisely for this.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-068",
+  "domain": "db",
+  "subtopic": "db.txn",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Which pairing of ACID properties with the mechanisms that mainly provide them is correct?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Atomicity: locking; isolation: the undo log; durability: replication to a standby; consistency: the buffer pool",
+   "Atomicity and durability: logging and recovery; isolation: concurrency control; consistency: constraints plus correct transaction logic",
+   "All four come from two-phase locking, which is why ACID engines cannot use multiversion concurrency control",
+   "Atomicity and isolation: the redo log; durability: checkpoints alone; consistency: the query optimizer"
+  ],
+  "correct_index": 1,
+  "explanation": "The recovery manager provides atomicity (undo removes the effects of transactions that did not commit) and durability (redo, from a log forced at commit, restores committed work). Concurrency control, by locking, MVCC or validation, provides isolation. Consistency is shared: the engine enforces declared constraints, but only the application's logic can make a transfer debit one account and credit another. Replication helps availability rather than defining durability, checkpoints only shorten recovery, and MVCC engines are fully ACID.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-069",
+  "domain": "db",
+  "subtopic": "db.txn",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "A transaction has executed its last statement, but its commit record has not yet reached stable storage. Which state is it in, and can it still abort?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Failed; any transaction whose commit record is not yet durable counts as failed",
+   "Committed; after the last statement only a compensating transaction can undo it",
+   "Active; a transaction leaves the active state only when it releases its locks",
+   "Partially committed; it can still abort, for example if the log write fails"
+  ],
+  "correct_index": 3,
+  "explanation": "The textbook life cycle is active, partially committed (last statement done, commit in progress), then committed once the commit record is durable; a failure along the way leads to failed and then aborted. Until the commit record is on stable storage a crash or I/O error still forces an abort, which is why a client must not be told 'committed' earlier. Lock release is a concurrency-control detail, not a state transition, and a transaction is not failed merely because its log write is still in flight.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-070",
+  "domain": "db",
+  "subtopic": "db.txn",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "How does shadow paging make a transaction's updates atomic?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Changed pages stay pinned in memory until commit, and then all of them are written to disk in one single I/O request",
+   "Each page is written twice in place, and at restart a checksum decides which of the two copies holds the newer version",
+   "Updates go to new copies of pages reached through a new page table, and commit atomically switches the root pointer to that table",
+   "Every change is written to a log before its page, and at restart recovery redoes committed work and undoes the rest"
+  ],
+  "correct_index": 2,
+  "explanation": "Shadow paging never overwrites a page in place: modified pages are written to fresh locations, and the transaction's page table points at them while the old (shadow) table still describes the last committed state. Committing is one atomic write of the root pointer, and aborting just discards the new pages, so no undo or redo log is needed. The costs are fragmentation of data that used to be contiguous, copying page-table paths, and garbage collection. The logging description is write-ahead logging; double writes are a torn-page defence; and no disk writes many scattered pages atomically.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-071",
+  "domain": "db",
+  "subtopic": "db.txn",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "A transaction uses two nested savepoints. Which rows does the final query return?",
+  "code_snippet": "CREATE TABLE t(x INTEGER);\nBEGIN;\nINSERT INTO t VALUES (1);\nSAVEPOINT a;\nINSERT INTO t VALUES (2);\nSAVEPOINT b;\nINSERT INTO t VALUES (3);\nROLLBACK TO a;\nINSERT INTO t VALUES (4);\nRELEASE a;\nCOMMIT;\nSELECT x FROM t ORDER BY x;",
+  "code_lang": "sql",
+  "options": [
+   "1, 4",
+   "1, 2, 3, 4",
+   "1, 2, 4",
+   "4"
+  ],
+  "correct_index": 0,
+  "explanation": "ROLLBACK TO a undoes everything after savepoint a was set, including the rows 2 and 3 and the nested savepoint b, but it keeps the work before a (row 1) and leaves the transaction open. Row 4 is then inserted, RELEASE a merely discards the savepoint marker (it does not commit anything by itself), and COMMIT makes 1 and 4 permanent. '1, 2, 4' treats ROLLBACK TO a as undoing only back to b; '4' treats it as rolling back the whole transaction.",
+  "remediation_sim_id": "query-dungeon",
+  "run": {
+   "stdout": "1\n4"
+  }
+ },
+ {
+  "id": "db-s-072",
+  "domain": "db",
+  "subtopic": "db.txn",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "An ARIES-style log holds: 10 T1 updates P1; 20 T2 updates P2; 30 T1 commits; 40 T3 updates P3; 50 checkpoint with active transactions {T2, T3} and dirty pages {P2: recLSN 20, P3: recLSN 40}; 60 T2 updates P1; 70 T3 commits; 80 T4 updates P4; then a crash. Where does redo start, and which transactions are undone?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Redo starts at LSN 50, the checkpoint; T2 and T4 are undone",
+   "Redo starts at LSN 20; T2 and T4 are undone",
+   "Redo starts at LSN 10; T2, T3 and T4 are undone",
+   "Redo starts at LSN 20; only T2 is undone"
+  ],
+  "correct_index": 1,
+  "explanation": "Analysis starts from the checkpoint's tables and scans forward: P1 (recLSN 60) and P4 (recLSN 80) join the dirty page table, T3 leaves the active set when it commits at 70, and T4 joins it at 80. Redo begins at the smallest recLSN among dirty pages, 20, which is earlier than the checkpoint because P2 was still dirty then; P1's change at LSN 10 is not needed since P1 was clean at the checkpoint. The losers are the transactions still active at the crash, T2 and T4, undone in reverse LSN order (80, 60, 20). T3 committed, and T4, which began after the checkpoint, is easy to forget.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-073",
+  "domain": "db",
+  "subtopic": "db.txn",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "In two-phase commit, participant P2 has force-written its <ready T> record and voted yes. The coordinator then crashes before P2 hears any decision. P2 can reach participant P1, but not the coordinator. What may P2 do?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Commit T, because it voted yes and the coordinator would only have crashed after collecting all yes votes",
+   "Release T's locks but keep its changes uncommitted, so that other work can go on until the coordinator returns",
+   "Abort T after a timeout, because a participant may abort on its own at any time until it hears the decision",
+   "Adopt the outcome if P1 has a commit or abort record for T; if P1 is also only ready, P2 stays blocked, holding T's locks"
+  ],
+  "correct_index": 3,
+  "explanation": "Once a participant votes yes it has given up the right to decide alone: the coordinator may have committed (if all voted yes) or aborted (if any voted no or timed out). If another participant knows the outcome, or has not voted yes at all (so commit is impossible), P2 can safely follow; otherwise it is in doubt and must keep its locks until the coordinator recovers. That blocking is the well-known weakness of 2PC. Committing or aborting unilaterally risks a split outcome, and releasing locks on uncommitted changes breaks isolation.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-074",
+  "domain": "db",
+  "subtopic": "db.txn",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "After a nightly import, some orders exist with only part of their lines, and finance cannot tell which ones. The importer is shown below. What is the defect?",
+  "code_snippet": "def import_orders(con, orders, log):\n    for order in orders:\n        con.execute(\"INSERT INTO orders(id, customer) VALUES (?, ?)\",\n                    (order.id, order.customer))\n        for line in order.lines:\n            try:\n                con.execute(\"INSERT INTO order_line(order_id, sku, qty) VALUES (?, ?, ?)\",\n                            (order.id, line.sku, line.qty))\n            except Exception as e:\n                log.warning(\"skipped line %s: %s\", line.sku, e)\n    con.commit()",
+  "code_lang": "python",
+  "options": [
+   "Line failures are swallowed and the batch still commits, so orders are not atomic; give each order a savepoint and roll it back whole on any error",
+   "The lines should be inserted before their order row, so that a failing line stops the order itself from being created",
+   "commit() should run after every single line, so that a failing line can no longer undo the lines inserted before it",
+   "The except clause should re-raise only for duplicate keys, and keep logging and skipping every other kind of error"
+  ],
+  "correct_index": 0,
+  "explanation": "Atomicity is defined by the transaction boundaries the code chooses. Here the unit is the whole batch, and catching errors inside it means a half-built order is committed with everything else. Making each order its own unit (a savepoint or a transaction per order, rolled back entirely when any line fails, and logged as rejected) keeps every order all-or-nothing. Committing per line makes partial orders even more likely. Re-raising for some errors still commits partial orders for the rest, and inserting children first breaks the foreign key without solving anything.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-075",
+  "domain": "db",
+  "subtopic": "db.txn",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "At 14:05 someone ran a DELETE with no WHERE clause on the invoice table. The team restored the 01:00 nightly backup and lost every invoice written between 01:00 and 14:05, although the server archives its write-ahead log continuously. What should they have done?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Run ROLLBACK on the live server, because a committed DELETE stays undoable until the next checkpoint has been taken",
+   "Restore the 01:00 base backup to a separate instance, replay the archived log to just before 14:05, and copy the invoices back",
+   "Apply only the newest archived log segments to the live database, which reverses the DELETE without touching any of the other tables",
+   "Restore the 01:00 backup, then replay the application's requests from its access logs to rebuild the day's invoices"
+  ],
+  "correct_index": 1,
+  "explanation": "Point-in-time recovery combines a base backup with the archived log: replaying the log up to a target time just before the mistake rebuilds the database as it was at 14:04. Doing it on a separate instance and copying the lost rows back keeps every other change made after 14:05 on the live system. The log redoes changes forward; it cannot be applied 'backwards' to the live database. A committed DELETE cannot be rolled back at all, checkpoint or not, and replaying requests from access logs is neither complete nor deterministic.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-076",
+  "domain": "db",
+  "subtopic": "db.txn",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Events are range-sharded on created_at, each of 16 shards owning a span of dates. Write throughput is stuck at what one node can handle while 15 nodes sit idle. Why, and what is the fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Every new event carries the current time, so all inserts hit the shard owning 'now'; shard on a hash of a well-spread key such as device_id",
+   "The shards need more replicas, because each replica takes over part of its primary's insert load during busy periods",
+   "Range sharding needs a nightly rebalance, after which incoming writes are spread evenly across all sixteen shards",
+   "created_at needs an index on every shard, so that each insert can locate the right target shard more quickly"
+  ],
+  "correct_index": 0,
+  "explanation": "With range sharding on a monotonically increasing key, the newest range receives every write, so the cluster's write capacity is that of one node; old shards only serve reads. Hashing a high-cardinality key spreads inserts uniformly (time-range queries then fan out to all shards, or a compound key such as (device_id, created_at) keeps per-device ranges local). Replicas copy writes rather than share them, rebalancing old ranges does not change where tomorrow's inserts go, and routing is decided by the shard map, not by an index.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-077",
+  "domain": "db",
+  "subtopic": "db.txn",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A database checkpoints every 60 minutes, and after a crash its recovery replays up to 40 minutes of log. The business wants restarts in under 5 minutes. Which change addresses this, and at what cost?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Enlarge the buffer pool, since recovery time depends on how many pages fit in memory rather than on the log",
+   "Rely on nightly backups instead, because restoring a backup is always faster than replaying the log after a crash",
+   "Checkpoint far more often, or continuously with fuzzy checkpoints, so less log is replayed, at the cost of more background page writes",
+   "Turn off logging for the largest tables, which shortens the log to replay without any loss of safety or durability"
+  ],
+  "correct_index": 2,
+  "explanation": "Restart time is dominated by redo from the oldest dirty page's recLSN, and checkpoints (with background flushing of dirty pages) move that point forward. Frequent fuzzy checkpoints bound the redo work without stopping transactions; the price is extra write I/O, since hot pages are flushed more often. Unlogged tables are lost or emptied after a crash. A larger buffer pool can hold more dirty pages and so lengthen recovery, and restoring a backup loses everything after it while usually taking far longer than a bounded replay.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-078",
+  "domain": "db",
+  "subtopic": "db.txn",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A service may lose at most 5 minutes of data (RPO) and must be back within 1 hour (RTO) after losing its primary storage. Which backup design meets both?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "A synchronous replica and nothing else, since a replica also protects against accidental deletes and logical corruption",
+   "Weekly full backups with a daily export of the changed tables, compressed to keep the cost of storing them low",
+   "Regular full backups plus continuous archiving of the write-ahead log to separate storage, with restores rehearsed against the 1-hour goal",
+   "A nightly full backup kept on the same disk array as the database, so that a restore never needs to copy data over the network"
+  ],
+  "correct_index": 2,
+  "explanation": "An RPO of 5 minutes means changes must leave the machine within minutes, which continuous log archiving (or log shipping) does; periodic base backups bound how much log a restore must replay, and only a timed rehearsal shows that the 1-hour RTO is real. A backup on the same storage dies with it. A synchronous replica gives excellent RPO for hardware loss but faithfully copies a bad DELETE or corruption, so it complements backups rather than replacing them. Daily or weekly copies miss the RPO by hours or days.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-079",
+  "domain": "db",
+  "subtopic": "db.txn",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "Booking a trip reserves a flight, a hotel and a car through three services, each with its own database. Each step can take seconds, and a failure in a later step must undo the earlier ones. Which approach fits?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Retrying each failed step indefinitely, since every step will succeed in the end if it is retried often enough",
+   "A saga: each step commits locally, and on failure compensating actions such as cancelling the hotel and flight run in reverse order",
+   "A single shared database for all three services, so that one local transaction can cover the three reservations",
+   "One distributed transaction with two-phase commit that holds locks in all three databases until the car is confirmed"
+  ],
+  "correct_index": 1,
+  "explanation": "Long-running steps across independent services rule out holding locks everywhere: 2PC would block inventory in three systems for seconds, and an unreachable coordinator leaves participants in doubt. A saga gives up isolation across steps in exchange for availability: each local transaction commits, and semantic compensations (cancellations, refunds) undo completed steps when a later one fails, so compensations must be idempotent and retryable. Merging the databases couples the services, and endless retries cannot fix a definitive failure such as 'no cars available'.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-080",
+  "domain": "db",
+  "subtopic": "db.isolation",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Under the SQL standard's definitions, which isolation level forbids dirty reads and non-repeatable reads but still permits phantoms?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "READ UNCOMMITTED",
+   "READ COMMITTED",
+   "REPEATABLE READ",
+   "SERIALIZABLE"
+  ],
+  "correct_index": 2,
+  "explanation": "The standard defines the levels by the phenomena they exclude: READ UNCOMMITTED allows all three, READ COMMITTED excludes dirty reads, REPEATABLE READ also excludes non-repeatable reads, and SERIALIZABLE excludes phantoms too. A phantom is a new row appearing in a repeated range query, which row locks on existing rows cannot prevent. Real engines often give more than the minimum: snapshot-based REPEATABLE READ, for example, also hides phantoms from plain reads.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-081",
+  "domain": "db",
+  "subtopic": "db.isolation",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "How does view serializability relate to conflict serializability?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "View serializability considers only reads, so it ignores the order in which writes to the same item happen",
+   "Every view-serializable schedule is conflict-serializable, but some conflict-serializable ones are not view-serializable",
+   "They are equivalent: a schedule is view-serializable exactly when its precedence graph has no cycle in it",
+   "Every conflict-serializable schedule is view-serializable, and the extra view-serializable schedules all contain blind writes"
+  ],
+  "correct_index": 3,
+  "explanation": "Conflict equivalence preserves the order of every conflicting pair, which also preserves who reads from whom and the final writer, so conflict-serializable implies view-serializable. The converse fails only through blind writes (writes without a prior read of the item), whose order may not matter for the final state. Testing view serializability is NP-complete, which is why engines and textbooks use the precedence-graph test. View equivalence does consider writes: the final write of each item must match.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-082",
+  "domain": "db",
+  "subtopic": "db.isolation",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Classify the schedule r1(A), w2(A), w1(A), w3(A).",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Neither conflict- nor view-serializable, because the precedence graph has a cycle between T1 and T2",
+   "View-serializable (equivalent to T1, T2, T3) but not conflict-serializable",
+   "Conflict-serializable, equivalent to the serial order T2, T1, T3",
+   "Conflict-serializable, equivalent to the serial order T1, T2, T3"
+  ],
+  "correct_index": 1,
+  "explanation": "r1(A) before w2(A) gives T1 → T2, and w2(A) before w1(A) gives T2 → T1, a cycle, so no conflict-equivalent serial order exists. View equivalence asks only that each read sees the same writer and that the final write is the same. In the serial order T1, T2, T3, T1 reads the initial A (as in the schedule) and T3 writes A last (as in the schedule), so the schedule is view-serializable. The blind writes w2(A) and w3(A) are what make this possible. A cycle rules out conflict serializability only, not view serializability.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-083",
+  "domain": "db",
+  "subtopic": "db.isolation",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Under snapshot isolation with first-committer-wins, x = 5 and each transaction takes its snapshot when it begins. T1 begins. T2 then sets x = 7 and commits. Next, T1 reads x and tries to set x = x + 1 and commit. What happens?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "T1 reads 5, and its update fails with a serialization error because T2 changed x after T1's snapshot",
+   "T1 blocks on its read until T2 has ended, then reads 7 and commits x = 8",
+   "T1 reads 5 and commits x = 6, silently overwriting the value that T2 committed",
+   "T1 reads 7 and commits x = 8, because T2 had already committed its change by the time T1 first issued its read of x"
+  ],
+  "correct_index": 0,
+  "explanation": "T1 sees the database as of its snapshot, taken before T2 committed, so it reads 5 even though 7 is committed. When T1 writes x, the engine notices that a transaction that committed after T1's snapshot already wrote x, and first-committer-wins aborts T1 (the application retries). That rule is what prevents the lost update that '6' describes. Reading 7 is READ COMMITTED behaviour with a per-statement snapshot, and under MVCC readers never block on writers.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-084",
+  "domain": "db",
+  "subtopic": "db.isolation",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Under load, transfers fail with 'current transaction is aborted' errors, and earlier, when the retry appeared to work, balances drifted. What is wrong with the retry?",
+  "code_snippet": "def transfer(con, src, dst, amt):\n    with con.transaction(isolation=\"serializable\"):\n        bal = con.fetchval(\"SELECT bal FROM acct WHERE id = $1\", src)\n        if bal < amt:\n            raise InsufficientFunds(src)\n        for attempt in range(3):\n            try:\n                con.execute(\"UPDATE acct SET bal = $1 WHERE id = $2\", bal - amt, src)\n                con.execute(\"UPDATE acct SET bal = bal + $1 WHERE id = $2\", amt, dst)\n                break\n            except SerializationError:\n                continue",
+  "code_lang": "python",
+  "options": [
+   "SERIALIZABLE should be lowered to READ COMMITTED inside the loop, so that the retried UPDATE always succeeds",
+   "The two UPDATEs should be swapped, because the destination row must always be locked before the source row",
+   "Three attempts are too few under load; the loop needs at least ten retries of the same two UPDATE statements",
+   "A serialization failure aborts the whole transaction, and bal was read inside it; retry by starting a new transaction that redoes the read and the check"
+  ],
+  "correct_index": 3,
+  "explanation": "A serialization failure means the transaction as a whole could not be placed in a serial order, so the unit of retry is the whole transaction: most engines refuse any further statement in it, which produces the 'aborted' errors. Worse, bal was computed from a snapshot that lost the race, so writing bal - amt in any retry reinstates a stale balance, which is the drift. The fix moves the loop outside the transaction and re-runs the read, the check and both updates each time. More attempts or reordering keep the same bug, and lowering isolation removes the protection.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-085",
+  "domain": "db",
+  "subtopic": "db.isolation",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A worker opens one REPEATABLE READ transaction at startup and then, in a loop, runs SELECT id FROM job WHERE status = 'new' every few seconds. It never picks up jobs created after it started, although a fresh session sees them. Why?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "REPEATABLE READ locks the job table against inserts, so new jobs wait until the worker's long transaction has ended",
+   "New jobs remain dirty, uncommitted data, which REPEATABLE READ hides until the transaction creating them checkpoints",
+   "The driver caches the query's result, so statement caching must be switched off for the polling loop to see changes",
+   "Under MVCC, every statement at REPEATABLE READ reads the snapshot from the transaction's start; end the transaction after each poll"
+  ],
+  "correct_index": 3,
+  "explanation": "A snapshot-based REPEATABLE READ fixes the visible state at the transaction's first read, so a long-lived transaction keeps seeing the world as it was at startup. Each poll should run in its own short transaction (or at READ COMMITTED, where each statement takes a fresh snapshot). The open transaction also holds back cleanup of old row versions, which bloats tables. The jobs are committed (a fresh session sees them), drivers do not cache result sets across executions, and the inserts plainly were not blocked.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-086",
+  "domain": "db",
+  "subtopic": "db.isolation",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A sales dashboard was switched to READ UNCOMMITTED for speed. Twice this month it showed a 2-million order that never existed: the import that wrote it failed and rolled back. What happened, and what is the fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Aggregates at READ UNCOMMITTED are computed from stale statistics, so statistics need refreshing before each query",
+   "The dashboard saw rows that were later rolled back, which is a dirty read; read at READ COMMITTED or from snapshots, which under MVCC do not block writers",
+   "The import transaction was too large; committing every row separately makes READ UNCOMMITTED safe for the dashboard",
+   "The rollback left the row on disk until the next checkpoint, so a checkpoint should be scheduled right after every import"
+  ],
+  "correct_index": 1,
+  "explanation": "READ UNCOMMITTED lets a reader see changes that have not committed and may never commit; the failed import's row was visible for a while and then undone, so the dashboard reported fiction. READ COMMITTED never shows such rows, and in MVCC engines snapshot reads cost little and do not wait for writers, so the 'speed' argument rarely holds. Checkpoints do not decide visibility, aggregates use the rows themselves rather than statistics, and committing row by row would publish half-imported batches as committed data, a different correctness bug.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-087",
+  "domain": "db",
+  "subtopic": "db.isolation",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A shopping-cart service replicates between two regions. During a network partition between them, the business prefers that customers can always add items, even if a cart briefly differs between regions. Which design matches this choice?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Use synchronous replication with two-phase commit between the regions, which stays available throughout a partition",
+   "Send all writes to one primary region and fail requests elsewhere, which keeps both consistency and availability",
+   "Accept writes in both regions during the partition and merge cart versions afterwards, for example by taking the union of added items",
+   "Reject writes in the minority region until the partition heals, so that every read returns the latest version of the cart"
+  ],
+  "correct_index": 2,
+  "explanation": "During a partition a replicated system must choose between availability and consistency (CAP). The stated preference is availability, so both sides accept writes and the divergent versions are reconciled when the link returns, using version vectors and a merge rule suited to the data (a set union for added items, with care for deletions). Rejecting writes, or demanding synchronous agreement across regions, chooses consistency and makes one side unavailable. A single primary fails the requests in the cut-off region, so it does not give both properties.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-088",
+  "domain": "db",
+  "subtopic": "db.isolation",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "One database serves long analytical reports and short money transfers. Reports must not block transfers, and transfers must never overdraw an account. Which combination achieves both?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Run reports on MVCC snapshot reads, and have transfers lock the rows they check (SELECT ... FOR UPDATE) or run at SERIALIZABLE",
+   "Run transfers at plain snapshot isolation, because a snapshot prevents every anomaly, write skew included",
+   "Run everything at READ UNCOMMITTED, so that no transaction ever waits and the overdraft check always sees the newest data",
+   "Run reports at SERIALIZABLE under two-phase locking, so that they see a stable picture while the transfers proceed"
+  ],
+  "correct_index": 0,
+  "explanation": "MVCC snapshot reads give a long report a consistent picture without taking locks, so writers are never blocked by it. Transfers are short and need their check-then-write to be safe against concurrent transfers, which row locks on the checked accounts or a truly serializable level provide. READ UNCOMMITTED lets the check see uncommitted, possibly rolled-back balances. Long serializable reports under 2PL hold shared locks that block transfers, the opposite of the goal. Plain snapshot isolation allows write skew, for example two transfers drawing on a shared overdraft limit.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-089",
+  "domain": "db",
+  "subtopic": "db.locking",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "What does a cascadeless schedule guarantee beyond being recoverable?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "No transaction commits before every transaction it has read from has committed, so commits happen in a safe order",
+   "Transactions read only values written by committed transactions, so one abort never forces other transactions to abort",
+   "No transaction may read or overwrite a value that another transaction has written until that writer either commits or aborts",
+   "The schedule is also conflict-serializable, so its precedence graph is guaranteed to contain no cycles"
+  ],
+  "correct_index": 1,
+  "explanation": "Recoverable means a reader commits only after the writers it read from have committed; that prevents committing on top of data that may vanish but still allows cascading aborts. Cascadeless (avoiding cascading aborts) is stronger: reads see committed data only, so an abort never drags readers down with it. Forbidding overwrites of uncommitted data as well gives strict schedules, a further step that strict 2PL provides. None of these recovery properties implies serializability, which is a separate axis.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-090",
+  "domain": "db",
+  "subtopic": "db.locking",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In timestamp ordering, T with timestamp 10 wants to write X, but a transaction with timestamp 15 has already written X and no transaction younger than T has read X. What does the Thomas write rule do?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Makes T wait until the transaction with timestamp 15 commits, and then applies T's write",
+   "Skips T's write as obsolete and lets T continue, since the later write overrides it in the timestamp order anyway",
+   "Applies T's write and aborts the transaction with timestamp 15, since older transactions have priority",
+   "Aborts T and restarts it with a new timestamp, exactly as basic timestamp ordering would do"
+  ],
+  "correct_index": 1,
+  "explanation": "In the serial order given by timestamps, T (10) writes X before the transaction with timestamp 15 does, so T's value would be overwritten without anyone reading it in between (no younger reader exists). Ignoring the outdated write therefore yields the same result, and T avoids a needless restart. Basic timestamp ordering would abort T. Waiting belongs to lock-based schemes, and undoing the younger write would discard the value that should survive. The rule accepts some schedules that are view-serializable but not conflict-serializable.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-091",
+  "domain": "db",
+  "subtopic": "db.locking",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Is the schedule r1(Q), r2(X), w2(Y), r3(Y), w3(Z), r1(Z), w1(X) conflict-serializable, and if so, to which serial order is it equivalent?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Yes, equivalent to T2, T1, T3",
+   "Yes, equivalent to T2, T3, T1",
+   "Yes, equivalent to T1, T2, T3",
+   "No, because T1 and T2 form a cycle"
+  ],
+  "correct_index": 1,
+  "explanation": "List the conflicting pairs (same item, different transactions, at least one write): w2(Y) before r3(Y) gives T2 → T3; w3(Z) before r1(Z) gives T3 → T1; r2(X) before w1(X) gives T2 → T1. Nothing else conflicts, since Q is only read. The graph is acyclic, and its only topological order is T2, T3, T1. T1 starting first does not make it first in the equivalent serial order, which is the trap behind 'T1, T2, T3'. There is no edge from T1 to T2, so no cycle, and T2, T1, T3 breaks the T3 → T1 edge.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-092",
+  "domain": "db",
+  "subtopic": "db.locking",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Under wound-wait, smaller timestamps are older. T3 (timestamp 3) requests a lock held by T7 (timestamp 7), and T9 (timestamp 9) requests another lock held by T7. What happens?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "T7 is wounded (rolled back) so that T3 gets its lock, and T9 waits for T7",
+   "T3 is rolled back with its original timestamp, and T9 waits",
+   "T3 waits for T7, and T9 also waits for T7",
+   "T3 waits for T7, and T9 is rolled back and later restarted"
+  ],
+  "correct_index": 0,
+  "explanation": "Wound-wait is preemptive: an older requester wounds (aborts) a younger holder, while a younger requester waits for an older holder. T3 is older than T7, so T7 is rolled back; T9 is younger than T7, so it waits. 'T3 waits, T9 is rolled back' is wait-die, the non-preemptive twin, where older transactions wait and younger ones die. Letting everyone wait allows cycles, which these schemes exist to prevent. In both schemes a restarted transaction keeps its original timestamp, so it eventually becomes the oldest and cannot starve.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-093",
+  "domain": "db",
+  "subtopic": "db.locking",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "T1 holds an SIX lock on table orders: it reads the whole table and updates a few rows. Which of T2's requests on the same table, IS, IX or S, can be granted at once?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "IS and IX",
+   "None of them, since SIX is exclusive",
+   "IS only",
+   "IS, IX and S"
+  ],
+  "correct_index": 2,
+  "explanation": "SIX combines S on the whole table with IX (intent to take X locks on some rows). Another transaction's S on the table conflicts with T1's IX part, since T1 is changing rows; IX conflicts with T1's S part, since T2 would change rows T1 is reading as a whole; only IS, intent to read some rows, is compatible, because T2's row-level S locks will still be checked against T1's row-level X locks. SIX is not a full exclusive lock, and allowing IX alongside it would let T2 modify rows under T1's table-wide read.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-094",
+  "domain": "db",
+  "subtopic": "db.locking",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Two editors loaded version 1 of a document and both saves succeeded, so A's edit is silently lost, although the table has a version column. The statements are replayed below. What is missing?",
+  "code_snippet": "CREATE TABLE doc(id INTEGER PRIMARY KEY, body TEXT, version INTEGER);\nINSERT INTO doc VALUES (1, 'v1 text', 1);\n-- editors A and B both read version 1, then each saves:\nUPDATE doc SET body = 'A edit', version = version + 1 WHERE id = 1;\nUPDATE doc SET body = 'B edit', version = version + 1 WHERE id = 1;\nSELECT body, version FROM doc;",
+  "code_lang": "sql",
+  "options": [
+   "The version must be incremented in the application instead of in SQL, so that each editor writes the number it computed",
+   "Each UPDATE must also require version = 1, the version read, and the app must treat 0 affected rows as a conflict",
+   "The version column needs a UNIQUE constraint, so that the second increment to 3 is rejected as a duplicate value",
+   "Each save needs SELECT ... FOR UPDATE just before its UPDATE, run as part of the same autocommit statement"
+  ],
+  "correct_index": 1,
+  "explanation": "Optimistic concurrency control validates at write time: UPDATE ... SET ..., version = version + 1 WHERE id = 1 AND version = 1. The first save matches and bumps the version to 2; the second matches no row, and the application, seeing 0 rows affected, reports a conflict instead of overwriting. Incrementing in the application has both editors write 2, which still loses A's edit. A lock taken just before the save does not cover the minutes of editing, and UNIQUE on a single row's column can never see a duplicate.",
+  "remediation_sim_id": "query-dungeon",
+  "run": {
+   "stdout": "B edit|3"
+  }
+ },
+ {
+  "id": "db-s-095",
+  "domain": "db",
+  "subtopic": "db.locking",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Two batch jobs regularly deadlock and the engine picks one as the victim. Both jobs catch the error and retry immediately with the same statements in the same order, and at peak they can spend minutes aborting each other while neither finishes. What is the fix?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Raise both jobs to SERIALIZABLE, which makes the engine run conflicting transactions strictly one after the other",
+   "Retry even faster in a tight loop, so that the restarted job manages to grab its locks before the other job can",
+   "Disable deadlock detection and rely instead on lock timeouts of several minutes, so that neither job is ever chosen as the deadlock victim",
+   "Retry after a randomised, growing backoff, and better still make both jobs lock rows in one agreed order so the cycle cannot form"
+  ],
+  "correct_index": 3,
+  "explanation": "Immediate, symmetric retries recreate the same interleaving, a livelock: work is constantly being done and undone without progress. Random backoff breaks the symmetry so one job gets through, and a consistent lock order (sorting the keys each job touches) removes the cycle altogether. Long timeouts replace quick detection with minutes of blocking, a tighter loop makes the collision more likely, and SERIALIZABLE adds more conflicts rather than serialising execution.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-096",
+  "domain": "db",
+  "subtopic": "db.locking",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A custom lock manager follows two-phase locking but releases each exclusive lock right after the transaction's last write, before COMMIT. T1 wrote X and released its lock, T2 read X and committed, and then T1 aborted. What went wrong, and which rule prevents it?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The deadlock detector should have chosen T2 as its victim as soon as T1 aborted, which rolls back the bad read",
+   "T2 committed after reading uncommitted data, so the schedule is not recoverable; strict 2PL holds exclusive locks until commit or abort",
+   "Nothing went wrong: two-phase locking guarantees serializability, so T2's read stays valid even after T1 has aborted",
+   "T2 should have read X under a shared lock, since a shared lock held until commit makes the dirty read impossible"
+  ],
+  "correct_index": 1,
+  "explanation": "Basic 2PL only requires that no lock is acquired after the first release; it says nothing about when relative to commit the releases happen. Releasing X early lets T2 read a value that T1 later undoes, and because T2 has already committed it cannot be rolled back, so the schedule is unrecoverable. Strict 2PL keeps exclusive locks until the transaction ends, so nobody reads or overwrites uncommitted data. T2's shared lock does not help once T1's exclusive lock is gone, and there is no deadlock here for a detector to resolve.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-097",
+  "domain": "db",
+  "subtopic": "db.locking",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A billing job takes a session-level advisory lock named 'billing' on a pooled connection. When the job hits an error, it returns the connection to the pool without releasing the lock. Afterwards no billing job can run until the application server restarts. Why?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The pool opened a second session for the retry, and two sessions of one application can never take the same advisory lock",
+   "The error rolled back the transaction, and rolling back turns an advisory lock into a permanent exclusive table lock",
+   "A session-level lock belongs to the database session, which the pool keeps open, so it outlives the job; release it in finally or use a transaction-scoped lock",
+   "Advisory locks are only released at the next checkpoint, so the next job must wait until the database runs one"
+  ],
+  "correct_index": 2,
+  "explanation": "A session-level advisory lock lasts until it is released or the session ends. Pooling keeps physical sessions alive across requests, so the leaked lock stays held by an idle pooled connection, and restarting the application closes the session, which is why that 'fixes' it. Releasing in a finally block, or taking a transaction-scoped advisory lock that ends with COMMIT or ROLLBACK, ties the lock's life to the work. Checkpoints have nothing to do with locks, any session may take the lock once it is free, and rollback does not convert lock types.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-098",
+  "domain": "db",
+  "subtopic": "db.locking",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A timestamp-ordering scheduler aborts a transaction when it tries to write an item that a younger transaction has already read. One long report-and-adjust job is aborted dozens of times in a row, and on each abort the scheduler restarts it with its original timestamp. Why does it never finish?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Timestamp ordering never aborts a transaction, so the aborts must be coming from a deadlock detector somewhere else",
+   "Its timestamp is too new, so it should be restarted with an even older timestamp in order to gain priority",
+   "Restarted with the same old timestamp, it keeps conflicting with the younger transactions that ran meanwhile; basic TO assigns a new timestamp on restart",
+   "The scheduler should switch the job to wound-wait, which never restarts a transaction once it has begun"
+  ],
+  "correct_index": 2,
+  "explanation": "Under timestamp ordering, a transaction's operations must fit the order of its timestamp. Every younger transaction that reads the job's items while it runs makes the job's later writes 'too late', and reusing the old timestamp guarantees the same conflicts on every restart. Basic TO gives the restarted transaction a fresh, current timestamp. Keeping the original timestamp is the right anti-starvation move in wound-wait and wait-die, where age wins conflicts, not in TO, where age is what loses them. Long transactions remain at a disadvantage under TO, which is one reason MVCC variants are preferred.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-099",
+  "domain": "db",
+  "subtopic": "db.locking",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "Workers take a lease-based lock from a coordination service before writing a shared file to object storage. One worker, paused for 40 seconds by garbage collection, resumed and wrote after its 30-second lease had expired and another worker held the lock. What prevents such stale writes?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Having each worker check that it still holds the lease immediately before issuing every write to the storage",
+   "A longer lease of five minutes, so that a pause of the worker process can never outlast the time the lease is valid",
+   "Using two independent coordination services and requiring the lock from both of them before any write is made",
+   "Fencing tokens: each lease carries a number that only ever grows, and the storage rejects writes whose token is lower than one it has seen"
+  ],
+  "correct_index": 3,
+  "explanation": "A paused process cannot know it was paused, so any check it makes (including 'do I still hold the lease?') can be stale by the time the write lands. The protection must be at the resource: the lock service issues monotonically increasing tokens, the writer sends its token, and storage refuses any write with a token older than one already seen. Longer leases only make pauses less likely to exceed them and slow failover, and two lock services have the same blind spot for paused clients.",
+  "remediation_sim_id": "query-dungeon"
+ },
+ {
+  "id": "db-s-100",
+  "domain": "db",
+  "subtopic": "db.locking",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A sharded database runs transactions that lock rows on several nodes, and building a global wait-for graph would need constant cross-node messaging. Which deadlock strategy suits this best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Locking whole shards instead of rows, so that each transaction only ever holds one lock at any moment",
+   "Timestamp-based prevention such as wait-die or wound-wait, which decides locally at each wait and can never form a cycle",
+   "Centralised detection that ships every node's complete set of wait-for edges to a single coordinator once every millisecond",
+   "Granting every lock without checks and aborting transactions at random whenever overall throughput falls"
+  ],
+  "correct_index": 1,
+  "explanation": "Wait-die and wound-wait only compare the requester's and holder's timestamps, which each node can do locally, and because waits always go in one age direction no cycle can arise anywhere in the cluster. The price is some unnecessary aborts. Shipping edges to a coordinator that often is exactly the messaging cost to avoid (and a periodic version can still report phantom deadlocks). Random aborts are not a strategy, and a transaction touching several shards would still hold several shard locks, now with far worse concurrency.",
   "remediation_sim_id": "query-dungeon"
  }
 ]
