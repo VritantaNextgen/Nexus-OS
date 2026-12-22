@@ -1103,6 +1103,476 @@
     "Step definitions link text to code; prefer the service layer to the browser.",
     "Write declarative scenarios in business words, not click scripts."
    ]
+  },
+  "test-frameworks": {
+   "first_principles": "Writing a test is easy; running hundreds of them well is not. Someone must find the test functions, run each in isolation so one crash does not stop the rest, set up and clean up shared resources, compare values and describe differences readably, count results, and exit with a status a build server understands. Early projects wrote this plumbing themselves, each slightly differently. **Test frameworks** standardised it: the xUnit family (JUnit and its relatives in many languages) introduced test classes, setup and teardown, and assertions; later tools such as pytest, Jest and Vitest simplified the syntax and added fixtures, parametrisation, mocking and watch modes; browser tools such as Playwright and Cypress applied the same ideas to end-to-end tests. The ideas transfer between languages; the cost is learning each tool's conventions, especially how it discovers tests.",
+   "intuition": "A test framework is the **referee and scoreboard** of a match. You (the tests) play; the framework decides which games happen (discovery), keeps each game separate (isolation), blows the whistle on a foul with a clear reason (assertion messages), sets up and clears the pitch between games (fixtures, setup and teardown), and posts the final score with a verdict the league accepts (summary and exit code). Players move between leagues; the rules of football stay the same.",
+   "steps": [
+    "**Discovery by convention.** Runners find tests by name. pytest collects files named `test_*.py` or `*_test.py`, functions starting with `test` and classes starting with `Test`. Jest and Vitest pick files such as `*.test.js` or `*.spec.ts`. JUnit runs methods annotated `@Test`. A misnamed file or function is silently skipped, so check the count of collected tests.",
+    "**Assertions and their messages.** pytest uses plain `assert` and rewrites it to show both sides on failure. Jest and Vitest use `expect(actual).toBe(expected)` (identity or primitive equality) and `toEqual` (deep, structural equality for objects and arrays). JUnit uses `assertEquals(expected, actual)`. The difference between identity and structural equality is a classic source of confusing failures.",
+    "**Setup, teardown and fixtures.** Shared preparation goes into hooks: `setUp`/`tearDown` in unittest, `@BeforeEach`/`@AfterEach` in JUnit, `beforeEach`/`afterEach` in Jest, and **fixtures** in pytest, functions that provide a fresh resource to any test that names it as a parameter, with optional scopes (per test, per module, per session).",
+    "**Parametrised tests.** One test body runs over a table of inputs and expected outputs: `@pytest.mark.parametrize`, `test.each` in Jest, `@ParameterizedTest` in JUnit, `subTest` in unittest. Each row is reported separately, so one failing row does not hide the others.",
+    "**Doubles, snapshots and watch mode.** Frameworks bundle helpers: mock functions (`jest.fn()`, `vi.fn()`, `unittest.mock`), **snapshot** tests that store a serialised output and fail when it changes (useful, but easily approved without thought), and watch modes that rerun affected tests on save.",
+    "**Results for machines.** Every runner exits non-zero when a test fails (and pytest uses a distinct code, 5, when no tests were collected), and can write machine-readable reports (often the JUnit XML format) for CI servers. Browser tools such as Playwright and Cypress add traces, screenshots and videos for end-to-end failures."
+   ],
+   "examples": [
+    {
+     "title": "What expect().toBe() really does",
+     "level": "basic",
+     "problem": "Implement a tiny `test` and `expect` in JavaScript with `toBe` (using `Object.is`) and `toEqual` (structural), and run four tests: 2 + 3, splitting tags, comparing arrays with `toBe`, and 0.1 + 0.2 with `toBe`. Predict which fail and the exit status.",
+     "solution": "- `add(2, 3)` toBe 5: primitives compare by value, **pass**.\n- `tags(\"a, b ,c\")` toEqual `[\"a\", \"b\", \"c\"]`: deep comparison of contents, **pass**.\n- `tags(\"a\")` toBe `[\"a\"]`: two different array objects, so `Object.is` is false even though the contents match. **Fail**, with the confusing message \"expected [\\\"a\\\"], received [\\\"a\\\"]\". Use `toEqual` for objects and arrays.\n- `add(0.1, 0.2)` toBe 0.3: the sum is 0.30000000000000004. **Fail**; real frameworks offer `toBeCloseTo`.\n\nSummary: 2 passed, 2 failed, and `process.exitCode = 1`, which is what makes a CI step red. This is, in miniature, what a real runner does: run each test in its own try block, record the outcome, report, exit.",
+     "code": {
+      "lang": "javascript",
+      "src": "// A tiny version of the test / expect API that Jest-style runners provide.\nconst results = [];\nfunction test(name, fn) {\n  try { fn(); results.push([\"PASS\", name]); }\n  catch (e) { results.push([\"FAIL\", name, e.message]); }\n}\nfunction expect(actual) {\n  return {\n    toBe(expected) {\n      if (!Object.is(actual, expected)) throw new Error(`expected ${JSON.stringify(expected)}, received ${JSON.stringify(actual)}`);\n    },\n    toEqual(expected) {\n      if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`expected ${JSON.stringify(expected)}, received ${JSON.stringify(actual)}`);\n    },\n  };\n}\n\nconst add = (a, b) => a + b;\nconst tags = (s) => s.split(\",\").map((t) => t.trim());\n\ntest(\"adds numbers\", () => expect(add(2, 3)).toBe(5));\ntest(\"splits and trims tags\", () => expect(tags(\"a, b ,c\")).toEqual([\"a\", \"b\", \"c\"]));\ntest(\"arrays are not toBe-equal\", () => expect(tags(\"a\")).toBe([\"a\"]));\ntest(\"floating point trap\", () => expect(add(0.1, 0.2)).toBe(0.3));\n\nfor (const r of results) console.log(r.join(\" | \"));\nconst failed = results.filter((r) => r[0] === \"FAIL\").length;\nconsole.log(`${results.length - failed} passed, ${failed} failed`);\nprocess.exitCode = failed ? 1 : 0;\n",
+      "output": "PASS | adds numbers\nPASS | splits and trims tags\nFAIL | arrays are not toBe-equal | expected [\"a\"], received [\"a\"]\nFAIL | floating point trap | expected 0.3, received 0.30000000000000004\n2 passed, 2 failed"
+     }
+    },
+    {
+     "title": "Parametrised rows: see every failure",
+     "level": "exam",
+     "problem": "A password-strength rule should accept 8 or more characters with at least one letter and one digit, but the code uses `len(pw) > 8`. Run a six-row table first as a plain loop of assertions, then with `subTest`. How many failures does each report?",
+     "solution": "Rows that should pass but fail because of `> 8`: \"abc12345\" (8 characters) and \"a1b2c3d4\" (8 characters). \"pass word1\" has 10 characters and passes; the three weak passwords and the empty string are rightly rejected.\n\n- **Plain loop**: the first failing assertion (\"abc12345\") ends the test. One failure report; \"a1b2c3d4\" never runs, so you fix one row, rerun, and find the next.\n- **subTest**: each row runs inside its own context; failures are recorded and the loop continues. **Two** reports, each labelled with its `pw`.\n\nSeeing both failing rows at once makes the pattern visible: both are exactly 8 characters, so the boundary is wrong. pytest's `parametrize` and Jest's `test.each` give the same benefit, reporting each row as a separate test.",
+     "code": {
+      "lang": "python",
+      "src": "import unittest\n\ndef is_strong(pw):\n    return len(pw) > 8 and any(c.isdigit() for c in pw) and any(c.isalpha() for c in pw)   # bug: 8 should pass\n\nCASES = [(\"abc12345\", True), (\"abcdefgh\", False), (\"1234567\", False),\n         (\"a1b2c3d4\", True), (\"pass word1\", True), (\"\", False)]\n\nclass PlainLoop(unittest.TestCase):\n    def test_table(self):\n        for pw, want in CASES:\n            self.assertEqual(is_strong(pw), want, pw)        # stops at the first failing row\n\nclass SubTests(unittest.TestCase):\n    def test_table(self):\n        for pw, want in CASES:\n            with self.subTest(pw=pw):                         # every row runs and is reported\n                self.assertEqual(is_strong(pw), want)\n\nfor case in (PlainLoop, SubTests):\n    r = unittest.TestResult()\n    unittest.defaultTestLoader.loadTestsFromTestCase(case).run(r)\n    rows = [getattr(t, \"params\", {}).get(\"pw\", \"(stopped at first)\") for t, _ in r.failures]\n    print(f\"{case.__name__}: {len(r.failures)} failure report(s): {rows}\")\n",
+      "output": "PlainLoop: 1 failure report(s): ['(stopped at first)']\nSubTests: 2 failure report(s): ['abc12345', 'a1b2c3d4']"
+     }
+    },
+    {
+     "title": "Tests the runner never saw",
+     "level": "tricky",
+     "problem": "A project has seven test-like functions across four files. Simulate a runner that collects only files matching `test_*.py` and functions whose names start with `test`. Which run, which are silently skipped, and what changes if `*_test.py` is also accepted?",
+     "solution": "Collected: `test_cart.py::test_total`, `test_cart.py::test_empty` and `test_tax.py::TestVat.test_rate`: **3** of 7.\n\nSilently skipped (**4**):\n\n- `helper_make_cart`: not a test name (correct to skip).\n- `tests_utils.py::test_slugify`: the file starts with `tests_`, not `test_`.\n- `cart_test.py::test_discount`: the file pattern does not include `*_test.py` in this configuration.\n- `test_tax.py::check_vat`: the function name does not start with `test`.\n\nAccepting `*_test.py` (pytest's default does) adds `test_discount`: 4 collected. The danger is that skipped tests produce no failure, so a suite can be green while important checks never run. Habits: watch the collected count, configure patterns explicitly, and treat \"no tests collected\" as an error (pytest exits with code 5 in that case).",
+     "code": {
+      "lang": "python",
+      "src": "from fnmatch import fnmatch\n\nfiles = {\n    \"test_cart.py\":   [\"test_total\", \"test_empty\", \"helper_make_cart\"],\n    \"tests_utils.py\": [\"test_slugify\"],\n    \"cart_test.py\":   [\"test_discount\"],\n    \"test_tax.py\":    [\"check_vat\", \"TestVat.test_rate\"],\n}\n\ndef collect(file_pattern=\"test_*.py\"):\n    found = []\n    for f, funcs in files.items():\n        if fnmatch(f, file_pattern):\n            found += [f\"{f}::{fn}\" for fn in funcs if fn.split(\".\")[-1].startswith(\"test\")]\n    return found\n\ngot = collect()\nprint(\"collected:\", got)\nmissed = sum(len(v) for v in files.values()) - len(got)\nprint(\"defined but never run:\", missed)\nprint(\"with the pattern also matching *_test.py:\", len(collect() + [x for x in collect(\"*_test.py\")]))\n",
+      "output": "collected: ['test_cart.py::test_total', 'test_cart.py::test_empty', 'test_tax.py::TestVat.test_rate']\ndefined but never run: 4\nwith the pattern also matching *_test.py: 4"
+     }
+    }
+   ],
+   "exam_angle": "Expect matching items: which tool belongs to which language and test level (pytest for Python, JUnit for Java, Jest and Vitest for JavaScript unit tests, Playwright and Cypress for browser end-to-end tests), and which feature does what (fixtures, setup and teardown, parametrised tests, mocks, snapshots, watch mode). Know the naming conventions that drive discovery and that a misnamed test is skipped silently. A frequent conceptual question is why a runner exits non-zero on failure (so CI can fail the build). Traps: confusing identity equality (`toBe`, `is`) with structural equality (`toEqual`, `==`), and believing a browser tool is the right choice for logic a unit test can check.",
+   "practice": [
+    {
+     "q": "Write the same test for `add(2, 3) == 5` in pytest, Jest and JUnit 5 style.",
+     "hint": "Plain assert; expect().toBe(); assertEquals(expected, actual).",
+     "solution": "pytest: `def test_adds_numbers(): assert add(2, 3) == 5`. Jest: `test(\"adds numbers\", () => { expect(add(2, 3)).toBe(5); });`. JUnit 5: `@Test void addsNumbers() { assertEquals(5, Calc.add(2, 3)); }`. Note JUnit's argument order: expected first, actual second, which affects the failure message."
+    },
+    {
+     "q": "Write a pytest fixture that gives each test a fresh temporary SQLite database with an `orders` table, and a test that uses it.",
+     "hint": "A function decorated with @pytest.fixture; yield for cleanup.",
+     "solution": "```python\nimport sqlite3\nimport pytest\n\n@pytest.fixture\ndef db():\n    conn = sqlite3.connect(\":memory:\")\n    conn.execute(\"CREATE TABLE orders (id INTEGER PRIMARY KEY, total INTEGER)\")\n    yield conn            # the test runs here\n    conn.close()          # teardown after each test\n\ndef test_new_db_has_no_orders(db):\n    assert db.execute(\"SELECT COUNT(*) FROM orders\").fetchone()[0] == 0\n```\nBecause the default scope is per test, each test gets a new empty database."
+    },
+    {
+     "q": "In Jest, `expect({a: 1}).toBe({a: 1})` fails but `expect({a: 1}).toEqual({a: 1})` passes. Explain, and say what Python's `is` and `==` correspond to.",
+     "hint": "Same object versus same contents.",
+     "solution": "`toBe` uses `Object.is`, an identity check: two separately created objects are different objects, so it fails. `toEqual` compares contents recursively, so it passes. In Python, `is` corresponds to identity (`toBe` for objects) and `==` to value equality (`toEqual`). For primitives such as numbers and strings, `toBe` compares values, which is why `toBe(5)` works."
+    },
+    {
+     "q": "A CI job runs `pytest tests/` and shows green, but a teammate's new tests in `tests/checks_payment.py` never ran. Explain and give two fixes.",
+     "hint": "Discovery patterns.",
+     "solution": "The file does not match the default patterns (`test_*.py` or `*_test.py`), so pytest never imported it: zero failures, zero runs. Fixes: rename it to `test_payment.py` (simplest, follows convention), or configure `python_files` in the project's pytest configuration to include `checks_*.py`. Also add a guard in CI, such as comparing the collected test count to the previous run, so silently dropped tests are noticed."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What does a test framework give you beyond plain assert statements in a script?",
+     "a": "**Discovery** of tests by convention, so adding a test needs no registration; **isolation**, so one failing or crashing test does not stop the others; **fixtures** or setup and teardown hooks for fresh resources; readable **failure reports** showing expected and actual values; **parametrisation** to run a table of cases; built-in **mocking**; filtering and parallel runs; and a **summary with an exit code** and machine-readable reports for CI. A plain script stops at the first failed assert and gives none of that. Frameworks also standardise structure, so any developer can read and run any team's tests."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do pytest fixtures differ from xUnit-style setUp and tearDown methods?",
+     "a": "In xUnit style, `setUp` runs before every test in a class and puts everything on `self`, whether a given test needs it or not. pytest **fixtures** are functions that a test requests by naming them as parameters, so each test declares exactly what it needs. Fixtures can depend on other fixtures, have scopes (per test, module or session) and do cleanup after `yield`, which keeps setup and teardown together. Built-ins such as `tmp_path` and `monkeypatch` cover common needs. The risk is over-clever fixture chains that hide what a test's arrange step really is, so I keep them shallow."
+    },
+    {
+     "level": "senior",
+     "q": "A polyglot organisation asks you to standardise testing across Python, Java and JavaScript teams. What do you standardise and what do you leave to teams?",
+     "a": "I would standardise **outcomes and interfaces**, not one tool: every repository runs its tests with a single documented command, fails CI on non-zero exit, publishes results in a common report format (JUnit XML is widely supported) plus coverage, and tracks runtime and flake rate. I would recommend a default per language (pytest, JUnit 5, Vitest or Jest, and one browser tool) to share knowledge and templates, while allowing exceptions with a reason. Conventions on test layers, naming and test data matter more than libraries. Teams keep freedom in fixtures and style within those boundaries."
+    }
+   ],
+   "remember": [
+    "Runners discover tests by naming convention; misnamed tests are silently skipped.",
+    "toBe and is check identity; toEqual and == check contents.",
+    "Fixtures and setup hooks give every test a fresh world.",
+    "Parametrised tests report each row separately.",
+    "Non-zero exit on failure is what lets CI fail the build."
+   ]
+  },
+  "load-performance-testing": {
+   "first_principles": "A feature can be perfectly correct and still fail users: a search that takes 12 seconds, a checkout that collapses on the first sales day, a service that slows down every afternoon until restarted. Functional tests cannot see these failures, because they run one request at a time on a quiet machine. **Performance testing** measures how fast the system responds and how much it can handle; **load**, **stress**, **spike** and **soak** tests apply different traffic shapes to find limits, breaking behaviour and slow leaks. Their foundation is a little queueing theory: as a server approaches full utilisation, waiting time grows sharply, not linearly. Their costs are realistic environments, realistic data and careful measurement, because a test against the wrong environment or with the wrong statistics produces confident nonsense.",
+   "intuition": "Think of a supermarket with a few tills. With few shoppers, you walk straight to a till: service time is all you wait. As the shop fills, queues appear, and near capacity a small extra crowd makes queues explode, because every till is busy and arrivals keep coming. Averages hide the experience: most shoppers wait a minute, but the few stuck behind a problem wait twenty, and those are the ones who complain. Load testing is opening the doors to a measured crowd and timing every shopper, especially the slowest.",
+   "steps": [
+    "**Name the kinds.** A **performance** test measures speed at normal load. A **load** test applies the expected peak (\"1,000 concurrent shoppers\") and checks targets. A **stress** test increases load beyond expectations to find the breaking point and how the system fails. A **spike** test jumps load suddenly. A **soak** (endurance) test holds normal load for hours to reveal leaks and slow degradation.",
+    "**Measure the right numbers.** **Latency**: time per request, reported as **percentiles**. With the nearest-rank method, p95 is the value at position ceil(0.95 x n) in the sorted list: 95% of requests were at least that fast. **Throughput**: requests per second. **Error rate**: share of failed requests. **Saturation**: CPU, memory, connection pools, queue lengths.",
+    "**Never judge by the average.** A few very slow requests distort the mean while most requests are fast, and the mean describes nobody's experience. Targets are therefore written on percentiles: \"p95 under 300 ms and p99 under 1 s at 1,000 requests per second with under 0.1% errors\".",
+    "**Know the queueing laws.** **Little's law**: requests in flight = throughput x latency (400 per second x 0.25 s = 100 at once), which sizes connection pools and thread counts. In a simple single-server queue, mean response time = service time / (1 - utilisation): at 50% utilisation response doubles, at 90% it is ten times the service time. Systems must run with headroom.",
+    "**Design a realistic test.** Use an environment like production (hardware, data volume, configuration), realistic user behaviour and data variety (not one cached URL), and a load generator that schedules requests at the target rate independently of responses (**open** model). A generator that waits for each reply before sending the next (**closed** model) slows down when the server stalls and under-reports the delay users feel.",
+    "**Find and fix the bottleneck, then repeat.** Increase load in steps; watch where latency bends upwards and which resource saturates first (often the database, a lock or a pool). Fix that bottleneck, rerun, and the next one appears. Run performance tests regularly, since every change can slow the system."
+   ],
+   "examples": [
+    {
+     "title": "Percentiles versus the average",
+     "level": "basic",
+     "problem": "Twenty requests took between 110 and 135 ms, except two that took 2,400 and 3,100 ms. Compute the mean and the p50, p90, p95 and p99 with the nearest-rank method. Which number would you report?",
+     "solution": "Sorted, the 18 fast requests come first, then 2,400, then 3,100. Nearest rank: position = ceil(p/100 x 20).\n\n| Statistic | Position | Value |\n|---|---|---|\n| p50 | ceil(10) = 10 | 123 ms |\n| p90 | ceil(18) = 18 | 135 ms |\n| p95 | ceil(19) = 19 | 2,400 ms |\n| p99 | ceil(19.8) = 20 | 3,100 ms |\n\nThe mean is 7,709 / 20 = **385.45 ms**, a value **no request** actually had: far slower than the typical 123 ms, far faster than the slow tail. Report the percentiles: \"median 123 ms, but 1 request in 10 takes over 2 seconds\", which is the real problem to investigate (2 of 20 over a second). With only 20 samples, p99 is just the maximum; real tests use thousands of requests.",
+     "code": {
+      "lang": "python",
+      "src": "import math\n\ntimes = [110, 120, 115, 130, 125, 118, 122, 135, 128, 119,\n         121, 117, 126, 124, 131, 116, 123, 129, 2400, 3100]      # ms, 20 requests\n\ndef percentile(values, p):\n    ordered = sorted(values)\n    rank = math.ceil(p / 100 * len(ordered))        # nearest-rank method\n    return ordered[rank - 1]\n\nprint(\"mean:\", sum(times) / len(times), \"ms\")\nfor p in (50, 90, 95, 99):\n    print(f\"p{p}: {percentile(times, p)} ms\")\nprint(\"requests over 1 s:\", sum(t > 1000 for t in times), \"of\", len(times))\n",
+      "output": "mean: 385.45 ms\np50: 123 ms\np90: 135 ms\np95: 2400 ms\np99: 3100 ms\nrequests over 1 s: 2 of 20"
+     }
+    },
+    {
+     "title": "Utilisation and Little's law",
+     "level": "exam",
+     "problem": "A server needs 20 ms per request with no queue. Using the single-server queue formula R = S / (1 - u), compute the mean response time at 50%, 70%, 80%, 90% and 95% utilisation. Then use Little's law for 400 requests per second at 0.25 s each.",
+     "solution": "R = 20 / (1 - u):\n\n| Utilisation | Calculation | Mean response |\n|---|---|---|\n| 50% | 20 / 0.5 | 40 ms |\n| 70% | 20 / 0.3 | 67 ms |\n| 80% | 20 / 0.2 | 100 ms |\n| 90% | 20 / 0.1 | 200 ms |\n| 95% | 20 / 0.05 | 400 ms |\n\nGoing from 90% to 95% busy doubles response time: the curve is a hockey stick, which is why load tests find a \"knee\" and why capacity is planned with headroom (often keeping peak utilisation around 60 to 70%). The formula assumes random arrivals and service times; real systems differ, but the shape holds.\n\nLittle's law: in flight = 400 x 0.25 = **100** concurrent requests. A pool of 50 database connections would therefore queue half of them, adding more latency.",
+     "code": {
+      "lang": "python",
+      "src": "service_ms = 20.0                    # time to serve one request with no queue\nprint(\"utilisation  mean response (M/M/1: S / (1 - u))\")\nfor u in (0.5, 0.7, 0.8, 0.9, 0.95):\n    print(f\"   {u:.0%}        {service_ms / (1 - u):6.0f} ms\")\nrate, latency = 400, 0.25            # requests per second, seconds each\nprint(\"Little's law: in flight =\", rate, \"x\", latency, \"=\", int(rate * latency), \"requests\")\n",
+      "output": "utilisation  mean response (M/M/1: S / (1 - u))\n   50%            40 ms\n   70%            67 ms\n   80%           100 ms\n   90%           200 ms\n   95%           400 ms\nLittle's law: in flight = 400 x 0.25 = 100 requests"
+     }
+    },
+    {
+     "title": "The load generator that hid a stall",
+     "level": "tricky",
+     "problem": "The server answers in 10 ms but stalls for 2 seconds starting at t = 1 s. A closed-loop generator (one user, next request only after the reply) and an open-loop generator (a request scheduled every 10 ms, latency measured from the scheduled time) both run for 4 seconds. Compare their reports.",
+     "solution": "- **Closed loop**: the request sent at t = 1.0 s waits through the stall (about 2.01 s). Meanwhile the generator sends **nothing**, because it waits for the reply. Result: 201 samples, only **1** slower than 100 ms, p99 = **10 ms**. The report says the system is fast.\n- **Open loop**: requests keep being scheduled every 10 ms during the stall: 200 of them are delayed until t = 3 s, with waits from about 2 s down to almost nothing. Result: 400 samples, **191** slower than 100 ms, p99 = **1,970 ms**.\n\nReal users arrive independently of your server's state, like the open loop. A closed-loop tool that waits for replies omits exactly the requests that would have suffered, a measurement error known as **coordinated omission**. Use load generators that schedule by rate, or correct for it, before trusting tail percentiles.",
+     "code": {
+      "lang": "python",
+      "src": "# The server answers in 10 ms, except for a 2-second stall starting at t = 1.0 s.\ndef service_time(start):\n    return 2.0 - (start - 1.0) + 0.01 if 1.0 <= start < 3.0 else 0.01\n\n# Closed loop: one virtual user sends the next request only after the previous reply.\nt, closed = 0.0, []\nwhile t < 4.0:\n    d = service_time(t)\n    closed.append(d)\n    t += d\n# Open loop: requests are scheduled every 10 ms whatever happens; latency counts from the scheduled time.\nopen_loop = []\nfor i in range(400):\n    sched = i * 0.01\n    start = max(sched, 3.0) if 1.0 <= sched < 3.0 else sched\n    open_loop.append(start - sched + 0.01)\n\ndef p99(xs):\n    s = sorted(xs)\n    return s[-(-99 * len(s) // 100) - 1]\n\nfor name, xs in ((\"closed loop\", closed), (\"open loop\", open_loop)):\n    slow = sum(x > 0.1 for x in xs)\n    print(f\"{name:<11}: {len(xs)} samples, {slow} slower than 100 ms, p99 = {p99(xs) * 1000:.0f} ms\")\n",
+      "output": "closed loop: 201 samples, 1 slower than 100 ms, p99 = 10 ms\nopen loop  : 400 samples, 191 slower than 100 ms, p99 = 1970 ms"
+     }
+    }
+   ],
+   "exam_angle": "Expect definitions and scenario matching for performance, load, stress, spike, soak (endurance) and scalability testing, and the key metrics: response time or latency, throughput, error rate and resource utilisation. Calculation items: percentiles from a small list (nearest-rank), why average misleads, Little's law (L = λW) and utilisation effects. Traps: drawing conclusions from a test environment unlike production, testing without a stated target, using only averages, and caching effects from testing one URL repeatedly. Be ready to say what each test type reveals: limits and bottlenecks (load), failure mode and recovery (stress), elasticity (spike), memory leaks and resource exhaustion (soak).",
+   "practice": [
+    {
+     "q": "Match each goal to a test type: (a) check memory stays flat over a working day; (b) find how many users break the system and what fails first; (c) confirm the system meets its target at the expected peak; (d) survive a flash sale that multiplies traffic tenfold within a minute.",
+     "hint": "Soak, stress, load, spike.",
+     "solution": "(a) **Soak** (endurance) test. (b) **Stress** test. (c) **Load** test. (d) **Spike** test."
+    },
+    {
+     "q": "Ten response times in ms: 80, 95, 70, 300, 85, 90, 75, 88, 92, 1200. Find the median (nearest rank), the p90 and the mean.",
+     "hint": "Sort first; position ceil(p x n / 100).",
+     "solution": "Sorted: 70, 75, 80, 85, 88, 90, 92, 95, 300, 1200. p50: position ceil(5) = 5, **88 ms**. p90: position ceil(9) = 9, **300 ms**. Mean: sum = 2,175, so **217.5 ms**, again higher than 8 of the 10 requests."
+    },
+    {
+     "q": "A service handles 1,200 requests per second with a mean latency of 50 ms. How many requests are in progress on average? If each in-progress request holds one database connection, is a pool of 40 enough?",
+     "hint": "Little's law.",
+     "solution": "L = 1,200 x 0.05 = **60** requests in progress on average. A pool of 40 is **not** enough: about a third of requests would wait for a connection, raising latency, which raises L further. Either enlarge the pool (if the database can handle it), shorten how long connections are held, or reduce per-request database time."
+    },
+    {
+     "q": "A soak test shows p95 latency creeping from 120 ms to 900 ms over six hours at constant load, while CPU stays flat. Suggest three causes and how to confirm each.",
+     "hint": "Things that grow with time.",
+     "solution": "(1) **Memory leak** causing longer garbage-collection pauses or swapping: watch process memory and GC pause metrics. (2) **Growing data structure or table** (an unbounded cache, a log table without index, a queue that never drains): check sizes over time and slow-query logs. (3) **Resource leak** such as connections or file handles not returned, so requests wait for a pool: watch pool usage and open file counts. Confirm by correlating the metric's growth with latency and testing the fix with a repeated soak."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Why do performance targets use percentiles such as p95 or p99 rather than the average?",
+     "a": "Because latency distributions are skewed: most requests are fast and a few are very slow, and the average mixes them into a number that describes nobody. A mean of 385 ms can hide that the median is 123 ms while 10% of requests take over two seconds. p95 says \"95% of requests are at least this fast\", which maps to user experience and catches tail problems such as lock contention, garbage-collection pauses or slow dependencies. With many requests per page, tails matter even more, since a page waiting on ten calls often hits at least one slow one. I report p50, p95 and p99 together with throughput and error rate."
+    },
+    {
+     "level": "intermediate",
+     "q": "How would you plan a load test for a new checkout service?",
+     "a": "Start with targets from the business: expected peak rate (for example 300 checkouts per second during a sale), p95 and p99 latency goals and an acceptable error rate. Build a workload model from real traffic: the mix of browse, cart and payment calls, think times and data variety, so caches behave realistically. Run against a production-like environment with realistic data volumes and stubbed external payment providers that simulate their latency. Ramp in steps beyond the target to find the knee, watch saturation of CPU, pools and the database, and use an open-model load generator so stalls are not hidden. Repeat after fixes and regularly before big events."
+    },
+    {
+     "level": "senior",
+     "q": "Your load test passed comfortably, but production fell over at half the tested load. What might the test have got wrong?",
+     "a": "Common gaps: **unrealistic data** (a small database that fit in memory, or one product id hitting the cache every time); a **different topology** (fewer service instances in production, shared databases, different limits or network latency); **missing dependencies** (stubs that responded instantly while the real provider slowed down under load); a **closed-model generator** that hid queueing; **traffic shape** (the real peak was a spike, or a retry storm amplified load when timeouts began); and background work in production such as batch jobs. I would compare production telemetry with the test's, find the first resource that saturated, and fold that behaviour into the next test."
+    }
+   ],
+   "remember": [
+    "Load checks the expected peak; stress finds the breaking point; soak finds leaks; spike tests sudden jumps.",
+    "Report p50, p95 and p99, never only the average.",
+    "Little's law: in flight = throughput x latency.",
+    "Response time explodes near full utilisation: S / (1 - u).",
+    "Test in a production-like setup with realistic data and an open load model."
+   ]
+  },
+  "flaky-tests-isolation": {
+   "first_principles": "A test suite is only useful if a red result means \"the code is broken\". A **flaky** test breaks that promise: it passes and fails on the same code. The causes are hidden inputs the test does not control, such as shared state left by another test, the real clock, random numbers, thread timing, the network, or machine settings. The damage is out of proportion to the number of flaky tests: people learn to re-run until green, then start ignoring red, and real failures slip through. **Test isolation** is the cure: each test creates the world it needs, controls every input that matters, and leaves nothing behind, so it gives the same answer alone, in any order and on any machine. The cost is the discipline of injecting clocks and randomness and resetting state, which also improves the design of the code.",
+   "intuition": "A flaky test is a **smoke alarm that goes off when someone makes toast**. After the third false alarm, people take the battery out, and the next real fire burns unnoticed. The fix is not to ignore the alarm or to press snooze automatically (retries); it is to find why it reacts to toast. For tests, the \"toast\" is any input the test did not choose: yesterday's leftovers in a shared table, the time of day, the order the runner picked, or a slow network.",
+   "steps": [
+    "**Recognise flakiness.** A test is flaky if it gives different results on the same code and environment. Signs: \"passes on re-run\", failures only in CI, failures only in the full suite but not alone, failures at certain times of day. Record each occurrence; the pattern of when it fails is the main clue.",
+    "**Shared state and order dependence.** Tests that use a module-level list, a shared database table, a file in a fixed location or a singleton can pass or fail depending on which test ran before. Each test must build its own state (or a fixture must reset it). Running tests in random order exposes hidden order dependence.",
+    "**Time and randomness.** The real clock makes results depend on when tests run (weekends, month ends, daylight-saving changes, time zones), and fixed `sleep` calls race against slow machines. Inject a clock or pass dates in; wait for conditions instead of sleeping; seed random generators or inject them.",
+    "**Concurrency and external services.** Race conditions between threads or async tasks make results depend on scheduling. Real network calls fail or slow down for reasons outside the code. Synchronise explicitly in tests (barriers, awaiting completion), and replace external services with fakes in unit and most integration tests.",
+    "**Environment differences.** Locale, time zone, file-system case sensitivity, path separators, CPU count and available memory differ between laptops and CI. Pin them in the test configuration (for example a fixed time zone) or make the code independent of them.",
+    "**Manage flakiness as a process.** Do not just re-run. **Quarantine** a flaky test (move it out of the blocking set, with a tracking issue), find and fix the cause, then bring it back. Track flake rates per test. Automatic retries can keep a build moving, but they also hide intermittent **real** bugs, so record every retry and investigate tests that need them."
+   ],
+   "examples": [
+    {
+     "title": "Order decides the result",
+     "level": "basic",
+     "problem": "`test_register_ana` adds \"ana\" to a module-level registry; `test_registry_starts_empty` asserts the registry is empty. Run both orders with shared state, then with a `setUp` that clears the registry.",
+     "solution": "Shared state:\n\n- ana first: the registry is `[\"ana\"]` when the second test runs, so it fails: **1 failed**.\n- empty first: the empty check passes, then ana is registered: **0 failed**.\n\nSame code, different result depending only on order: a classic flaky suite, because some runners and parallel workers change the order.\n\nIsolated (`setUp` calls `REGISTRY.clear()` before each test): **0 failed** in both orders. Each test now starts from a known state. Better still would be to avoid module-level state, for example by passing a registry object into `register`, so each test creates its own.",
+     "code": {
+      "lang": "python",
+      "src": "import unittest\n\nREGISTRY = []                          # module-level state shared by tests\n\ndef register(name):\n    if name in REGISTRY:\n        raise ValueError(f\"{name} already registered\")\n    REGISTRY.append(name)\n\nclass Shared(unittest.TestCase):\n    def test_register_ana(self):\n        register(\"ana\")\n        self.assertIn(\"ana\", REGISTRY)\n    def test_registry_starts_empty(self):\n        self.assertEqual(REGISTRY, [])\n\nclass Isolated(Shared):\n    def setUp(self):\n        REGISTRY.clear()               # every test starts from a known state\n\ndef run(case, order):\n    REGISTRY.clear()\n    suite = unittest.TestSuite(case(name) for name in order)\n    r = unittest.TestResult()\n    suite.run(r)\n    return f\"{len(r.failures) + len(r.errors)} failed\"\n\nfor case in (Shared, Isolated):\n    a = run(case, [\"test_register_ana\", \"test_registry_starts_empty\"])\n    b = run(case, [\"test_registry_starts_empty\", \"test_register_ana\"])\n    print(f\"{case.__name__:<8} ana first: {a} | empty first: {b}\")\n",
+      "output": "Shared   ana first: 1 failed | empty first: 0 failed\nIsolated ana first: 0 failed | empty first: 0 failed"
+     }
+    },
+    {
+     "title": "How flakiness and retries add up",
+     "level": "exam",
+     "problem": "Each flaky test fails spuriously on 1% of runs. How often is a suite with 5, 20 or 50 such tests red for no reason? Separately, a real intermittent bug makes one test fail on 30% of runs. How often is it reported if the build retries a failing test once or twice?",
+     "solution": "Suite red for no reason = 1 - 0.99^n:\n\n| Flaky tests | Calculation | Red for no reason |\n|---|---|---|\n| 5 | 1 - 0.99^5 | 4.9% |\n| 20 | 1 - 0.99^20 | 18.2% |\n| 50 | 1 - 0.99^50 | 39.5% |\n\nWith 50 flaky tests, two builds in five fail for nothing, and people stop believing red.\n\nRetries hide real bugs too: the build reports the bug only if **every** attempt fails. No retry: 30%. One retry: 0.3^2 = **9%**. Two retries: 0.3^3 = **2.7%**. So automatic retries turn a bug that shows up in almost a third of runs into one almost never reported. Retries should be logged and treated as a signal, not a solution.",
+     "code": {
+      "lang": "python",
+      "src": "p = 0.01                                   # each flaky test fails spuriously 1% of runs\nfor n_flaky in (5, 20, 50):\n    clean = (1 - p) ** n_flaky\n    print(f\"{n_flaky:>2} flaky tests: suite red for no reason on {1 - clean:.1%} of runs\")\nq = 0.30                                   # a real bug that makes one test fail 30% of the time\nprint(f\"a real bug failing 30% of runs is reported (every attempt red) on {q:.0%} of runs with no retry,\",\n      f\"{q ** 2:.0%} with one retry, {q ** 3:.1%} with two\")\n",
+      "output": " 5 flaky tests: suite red for no reason on 4.9% of runs\n20 flaky tests: suite red for no reason on 18.2% of runs\n50 flaky tests: suite red for no reason on 39.5% of runs\na real bug failing 30% of runs is reported (every attempt red) on 30% of runs with no retry, 9% with one retry, 2.7% with two"
+     }
+    },
+    {
+     "title": "Tests that fail on Saturdays and after 23:00",
+     "level": "tricky",
+     "problem": "`is_weekend()` reads today's date, and a report assigns each order to a day by converting a UTC timestamp. A test asserting `is_weekend() is False` fails every weekend; a test of the order day passes in one office and fails in another. Make both deterministic.",
+     "solution": "Both functions have a **hidden input**: the calendar, and the time zone.\n\n1. `is_weekend(day=None)` falls back to `date.today()`. Tests pass the day: Monday 2026-12-14 gives False, Saturday 2026-12-19 gives True, on any day of the week.\n2. 23:30 UTC on 14 December is still the 14th in UTC and at UTC-8 (15:30), but it is **00:00+ on the 15th** at UTC+5:30 (05:00). A test that uses the machine's local zone passes or fails depending on where CI runs.\n\nFixes: inject the date or a clock object; make the time zone an explicit parameter or configuration; and add test cases on both sides of midnight and in more than one zone, which also documents the business rule (which day does an order belong to?).",
+     "code": {
+      "lang": "python",
+      "src": "from datetime import date, datetime, timedelta, timezone\n\ndef is_weekend(day=None):\n    day = day or date.today()          # hidden input: the real calendar\n    return day.weekday() >= 5\n\ndef order_day(ts_utc, tz_hours):\n    return (ts_utc + timedelta(hours=tz_hours)).date()\n\n# deterministic tests inject the day instead of reading the clock\nprint(\"Mon 2026-12-14:\", is_weekend(date(2026, 12, 14)), \"| Sat 2026-12-19:\", is_weekend(date(2026, 12, 19)))\n\nts = datetime(2026, 12, 14, 23, 30, tzinfo=timezone.utc)\nprint(\"23:30 UTC is on\", order_day(ts, 0), \"in UTC,\", order_day(ts, 5.5), \"at UTC+5:30,\", order_day(ts, -8), \"at UTC-8\")\n",
+      "output": "Mon 2026-12-14: False | Sat 2026-12-19: True\n23:30 UTC is on 2026-12-14 in UTC, 2026-12-15 at UTC+5:30, 2026-12-14 at UTC-8"
+     }
+    }
+   ],
+   "exam_angle": "Expect a definition (a test with non-deterministic results on unchanged code) and a list of causes: shared state and order dependence, time, randomness, concurrency, external services, environment. Scenario questions describe a symptom (\"passes alone, fails in the suite\", \"fails only at midnight\", \"fails only in CI\") and ask for the likely cause and fix. Know test isolation rules (own setup, no order dependence, controlled clock and randomness, conditions instead of sleeps) and the process responses (quarantine, fix, track). Traps: \"re-run until green\" and \"add a sleep\" as solutions, and the probability argument that many slightly flaky tests make almost every run red.",
+   "practice": [
+    {
+     "q": "A test passes when run alone but fails in the full suite. Name the most likely cause and two ways to find the culprit test.",
+     "hint": "Something earlier leaves state behind.",
+     "solution": "Most likely **shared state** left by an earlier test (a global, a database row, a file, an environment variable, a patched function not restored). Find the culprit by bisecting the test list: run the failing test after the first half of preceding tests, then the second half, narrowing down (some runners have plugins that do this). Or run tests in random order with a recorded seed and replay failing orders. Then fix the polluting test's cleanup, or make the victim set up its own state."
+    },
+    {
+     "q": "Rewrite this test so it is deterministic:\n\n```python\ndef test_token_expires():\n    t = make_token(valid_seconds=1)\n    time.sleep(1.1)\n    assert t.is_expired()\n```",
+     "hint": "Inject the clock.",
+     "solution": "```python\ndef test_token_expires_after_its_lifetime():\n    clock = FakeClock(start=1000.0)\n    t = make_token(valid_seconds=1, clock=clock)\n    clock.advance(1.0)\n    assert not t.is_expired()      # exactly at the limit (decide the rule)\n    clock.advance(0.001)\n    assert t.is_expired()\n```\nNo real waiting, no dependence on machine speed, and the boundary is tested exactly. `make_token` must read time from the injected clock."
+    },
+    {
+     "q": "Your team proposes retrying every failing test up to three times automatically. Give one benefit and two risks, and a better policy.",
+     "hint": "Retries hide information.",
+     "solution": "Benefit: builds stop failing on rare infrastructure hiccups, so work is not blocked. Risks: (1) intermittent **real** bugs (races, timeouts) are hidden, since they are reported only when all attempts fail; (2) flaky tests are never fixed, and suite time grows. Better: allow at most one retry, record every retry as a flaky event, quarantine tests above a flake threshold with an owner and deadline, and alert on any test whose failure rate rises."
+    },
+    {
+     "q": "List four environment settings that commonly differ between a laptop and CI and can make tests flaky, with one way to neutralise each.",
+     "hint": "Time, language, files, resources.",
+     "solution": "(1) **Time zone**: set a fixed zone for tests (for example `TZ=UTC`) or pass zones explicitly. (2) **Locale** (decimal separator, sorting): set it explicitly or format and sort independently of locale. (3) **File-system case sensitivity and paths**: use exact file name casing and path-joining functions. (4) **CPU count and speed**: avoid timing assumptions and sleeps, and do not rely on a particular degree of parallelism; wait for conditions."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is a flaky test and why is it so harmful?",
+     "a": "A flaky test passes and fails on the same code without any change, because it depends on something it does not control: shared state, timing, the clock, randomness, the network or the environment. It is harmful beyond its own result because it destroys trust in the suite. People re-run until green, then start ignoring red builds, and a real failure gets dismissed as \"probably flaky\". It also wastes time in re-runs and investigation. With many slightly flaky tests, most builds fail for nothing: fifty tests at 1% each make about 40% of runs red. So I treat flakiness as a defect to fix, not noise to tolerate."
+    },
+    {
+     "level": "intermediate",
+     "q": "Walk me through how you would fix a test that fails about once in twenty runs in CI.",
+     "a": "First I reproduce it: run it in a loop, alone and within the suite, locally and in CI, recording seeds and order, until I can measure the rate. The pattern points to the cause: fails only in the suite suggests shared state; only in CI suggests environment or resources; at certain times suggests the clock. Then I remove the hidden input: reset or isolate state, inject the clock or randomness, replace sleeps with condition waits, stub the network. Meanwhile I quarantine it so it stops blocking others. Finally I verify by running it a few hundred times; one green run proves nothing at a 5% failure rate."
+    },
+    {
+     "level": "senior",
+     "q": "How would you run a flaky-test programme for an organisation with thousands of tests?",
+     "a": "Make flakiness **visible and owned**. CI records every test result with its commit, so a test that both passed and failed on the same commit is automatically flagged, and retries are counted, not hidden. A dashboard ranks tests by flake rate and cost. Tests above a threshold are quarantined automatically, with a ticket to the owning team and a deadline; quarantine has a size budget so it cannot become a graveyard. Platform work removes common causes: hermetic test environments, random test order, fake clocks and network stubs in the standard fixtures. Teams' flake rates are reviewed like other reliability metrics."
+    }
+   ],
+   "remember": [
+    "Flaky means different results on the same code: a hidden input is uncontrolled.",
+    "Each test builds its own state and passes alone and in any order.",
+    "Inject clocks and randomness; wait for conditions, never fixed sleeps.",
+    "1 - 0.99^50 = 39.5%: small flake rates add up to constant red.",
+    "Quarantine, fix, then return; retries hide real intermittent bugs."
+   ]
+  },
+  "mutation-property-testing": {
+   "first_principles": "Example-based tests check the cases their authors thought of, and coverage only says which code those cases ran. Two questions remain unanswered: would the tests notice if the code were wrong, and are there inputs nobody thought of? **Mutation testing** answers the first by brute force: make many small deliberate bugs (mutants) one at a time, run the tests against each, and count how many the tests catch. Surviving mutants point at weak assertions or missing cases. **Property-based testing** answers the second: instead of examples, state rules that must hold for all inputs, let a generator produce hundreds of random inputs, and shrink any failure to a minimal example. Both find bugs that hand-written examples miss. Both cost compute time, and both demand thought: equivalent mutants cannot be killed, and properties must express real requirements.",
+   "intuition": "Mutation testing is a **fire drill for your test suite**: you start small, controlled fires (flip `>=` to `>`) and check whether the alarms go off. An alarm that never rings during drills will not ring in a real fire. Property-based testing is hiring a **tireless, mischievous tester** who knows only the rules (\"output sorted, same elements\") and throws hundreds of odd inputs at the code, then, when something breaks, patiently trims the input down to the smallest one that still breaks it.",
+   "steps": [
+    "**Mutants and mutation operators.** A mutation tool creates **mutants**, copies of the code with one small change from a list of **operators**: relational (`>=` to `>`), arithmetic (`+` to `-`), constant (`0` to `1`), boolean (`and` to `or`), removing a statement, negating a condition. Each mutant is a plausible typo-sized bug.",
+    "**Killed, survived, score.** The tool runs the test suite against each mutant. If any test fails, the mutant is **killed**; if all pass, it **survived**. **Mutation score** = killed / total (often excluding equivalent mutants). A survivor shows a specific weakness: no test checks that behaviour precisely, often a missing boundary value.",
+    "**Equivalent mutants and cost.** Some mutants behave identically to the original for every valid input and can never be killed; they also reveal dead or redundant code. Because the suite runs once per mutant, mutation testing is expensive: use it on critical modules, on changed code only, or in nightly jobs.",
+    "**Properties instead of examples.** A **property** is a statement true for all valid inputs: sorting returns an ordered list with the same elements; decoding an encoding returns the original (**round trip**); a de-duplicated list has no repeats and keeps first occurrences. Good properties come from requirements and mathematical laws, not from copying the implementation.",
+    "**Generation and shrinking.** The framework generates many inputs from strategies (integers in a range, lists of strings, nested structures), including edge cases such as empty and extreme values. When a property fails, it **shrinks** the input by removing or simplifying parts while the failure persists, reporting a minimal counterexample that is easy to debug. Seeds make runs reproducible.",
+    "**Combine with examples.** Keep readable example tests for documented cases and found bugs; add properties for pure functions, parsers, serialisers, data transformations and anything with clear laws; run mutation testing to find where assertions are weak. Neither technique proves correctness; they search harder for faults."
+   ],
+   "examples": [
+    {
+     "title": "A mutation run by hand",
+     "level": "basic",
+     "problem": "`shipping(total)` returns 0 if `total >= 50`, otherwise `5 + total // 100`. Create five mutants and run a weak suite (totals 10 and 80) and a strong suite (adding 50 and 49). Which mutants survive, and what do survivors tell you?",
+     "solution": "Mutants: `>=` to `>`, `>=` to `<=`, `return 0` to `return 1`, `5 +` to `5 -`, `// 100` to `// 10`.\n\n**Weak suite** (10 gives 5, 80 gives 0): kills `<=`, `return 1` and `// 10` (10 // 10 = 1 makes 6). Survivors: `>` (no test at exactly 50) and `5 -`. Score 3/5.\n\n**Strong suite** adds 50 (must be 0) and 49 (must be 5): the `>` mutant now returns 5 for 50 and is killed. Score 4/5.\n\nThe last survivor, `5 -`, is an **equivalent mutant** for valid inputs: below 50, `total // 100` is always 0, so `5 + 0` and `5 - 0` are identical. It cannot be killed; instead it exposes that the term is dead code and can be deleted. Survivors therefore point at two different fixes: a missing boundary test, and unnecessary code.",
+     "code": {
+      "lang": "python",
+      "src": "SOURCE = \"\"\"\ndef shipping(total):\n    if total >= 50:\n        return 0\n    return 5 + total // 100\n\"\"\"\nMUTATIONS = [(\">=\", \">\"), (\">=\", \"<=\"), (\"return 0\", \"return 1\"), (\"5 +\", \"5 -\"), (\"// 100\", \"// 10\")]\n\ndef load(src):\n    ns = {}\n    exec(src, ns)\n    return ns[\"shipping\"]\n\ndef weak_tests(f):\n    return f(10) == 5 and f(80) == 0\n\ndef strong_tests(f):\n    return f(10) == 5 and f(80) == 0 and f(50) == 0 and f(49) == 5\n\nfor name, tests in ((\"weak\", weak_tests), (\"strong\", strong_tests)):\n    assert tests(load(SOURCE))\n    survivors = []\n    for old, new in MUTATIONS:\n        mutant = load(SOURCE.replace(old, new, 1))\n        if tests(mutant):\n            survivors.append(f\"{old!r}->{new!r}\")\n    killed = len(MUTATIONS) - len(survivors)\n    print(f\"{name}: killed {killed}/{len(MUTATIONS)}, survivors {survivors}\")\n",
+      "output": "weak: killed 3/5, survivors [\"'>='->'>'\", \"'5 +'->'5 -'\"]\nstrong: killed 4/5, survivors [\"'5 +'->'5 -'\"]"
+     }
+    },
+    {
+     "title": "Generate, falsify, shrink",
+     "level": "exam",
+     "problem": "`dedupe` should keep the first occurrence of each value, in order, but keeps the last. Write the property, generate random lists from a seeded generator until it fails, then shrink the counterexample.",
+     "solution": "Property: `dedupe(xs)` equals the list of first occurrences of `xs` in order. A small linear congruential generator with seed 7 produces random lists of length 0 to 7 with values 0 to 4, so the run is reproducible.\n\n- Trials 1 and 2 pass (for example, lists without repeats).\n- Trial 3, `[1, 2, 0, 2, 0, 0, 1]`, falsifies it.\n\nShrinking repeatedly removes one element while the property still fails, until no single removal keeps the failure:\n\n`[0, 2, 0]`: `dedupe` gives `[2, 0]` (keeping the **last** 0), but first occurrences are `[0, 2]`.\n\nThree elements explain the bug at a glance, while the original seven needed study. The condition `x not in xs[i + 1:]` checks for **later** duplicates; it should check earlier ones (`xs[:i]`) or track a `seen` set.",
+     "code": {
+      "lang": "python",
+      "src": "class LCG:                                         # tiny deterministic generator\n    def __init__(self, seed):\n        self.x = seed\n    def next(self, n):\n        self.x = (1103515245 * self.x + 12345) % 2**31\n        return self.x % n\n\ndef dedupe(xs):                                    # keep first occurrences, in order\n    out = []\n    for i, x in enumerate(xs):\n        if x not in xs[i + 1:]:                    # bug: keeps the LAST occurrence instead\n            out.append(x)\n    return out\n\ndef holds(xs):\n    out = dedupe(xs)\n    first_order = [x for i, x in enumerate(xs) if x not in xs[:i]]\n    return out == first_order                      # property: same as \"first occurrences in order\"\n\nrng = LCG(7)\nfor trial in range(1, 201):\n    xs = [rng.next(5) for _ in range(rng.next(8))]\n    if not holds(xs):\n        print(\"trial\", trial, \"falsified by\", xs)\n        break\n\ndef shrink(xs):                                    # remove elements while the property still fails\n    changed = True\n    while changed:\n        changed = False\n        for i in range(len(xs)):\n            smaller = xs[:i] + xs[i + 1:]\n            if not holds(smaller):\n                xs, changed = smaller, True\n                break\n    return xs\n\nsmall = shrink(xs)\nprint(\"shrunk to\", small, \"-> dedupe gives\", dedupe(small), \"expected\", [x for i, x in enumerate(small) if x not in small[:i]])\n",
+      "output": "trial 3 falsified by [1, 2, 0, 2, 0, 0, 1]\nshrunk to [0, 2, 0] -> dedupe gives [2, 0] expected [0, 2]"
+     }
+    },
+    {
+     "title": "Weak properties let a bug through",
+     "level": "tricky",
+     "problem": "`my_sort` returns `sorted(set(xs))`, which silently drops duplicates. Check four properties on 200 generated lists: ordered output, sorting twice equals once, same length, same multiset of elements. Which properties catch the bug?",
+     "solution": "- **Ordered**: holds on all 200 lists, because `sorted(set(...))` is ordered.\n- **Idempotent** (sorting the output again changes nothing): holds on all 200.\n- **Same length**: falsified by `[4, 9, 4, 7, 8, 5, 4, 9, 6, 9, 6]` (11 elements in, 6 out).\n- **Same elements as a multiset** (`Counter` equality): falsified by the same list.\n\nTwo plausible-sounding properties were satisfied by a broken function: \"ordered\" alone is satisfied even by returning an empty list. A sort is fully specified by **ordered plus permutation of the input**; anything less leaves room for bugs. Choosing properties is specification work: list everything the output must satisfy, and test the combination.",
+     "code": {
+      "lang": "python",
+      "src": "from collections import Counter\n\nclass LCG:\n    def __init__(self, seed):\n        self.x = seed\n    def next(self, n):\n        self.x = (1103515245 * self.x + 12345) % 2**31\n        return self.x % n\n\ndef my_sort(xs):\n    return sorted(set(xs))                 # bug: silently drops duplicates\n\nproperties = {\n    \"output is ordered\":       lambda xs, ys: all(a <= b for a, b in zip(ys, ys[1:])),\n    \"sorting twice = once\":    lambda xs, ys: my_sort(ys) == ys,\n    \"same length\":             lambda xs, ys: len(ys) == len(xs),\n    \"same elements (multiset)\": lambda xs, ys: Counter(ys) == Counter(xs),\n}\nrng = LCG(3)\ninputs = [[rng.next(10) for _ in range(rng.next(12))] for _ in range(200)]\nfor name, prop in properties.items():\n    bad = next((xs for xs in inputs if not prop(xs, my_sort(xs))), None)\n    print(f\"{name:<25} {'holds on all 200' if bad is None else 'falsified by ' + str(bad)}\")\n",
+      "output": "output is ordered         holds on all 200\nsorting twice = once      holds on all 200\nsame length               falsified by [4, 9, 4, 7, 8, 5, 4, 9, 6, 9, 6]\nsame elements (multiset)  falsified by [4, 9, 4, 7, 8, 5, 4, 9, 6, 9, 6]"
+     }
+    }
+   ],
+   "exam_angle": "Expect definitions: mutant, mutation operator, killed and surviving mutants, mutation score (killed / total, or killed / non-equivalent), equivalent mutant; property, generator, shrinking, counterexample. Calculation items: \"40 mutants, 30 killed, 4 equivalent: score?\" (30/36 = 83% when equivalents are excluded, 30/40 = 75% otherwise). Conceptual questions: why mutation testing measures test quality better than coverage (a covered but unasserted line lets mutants survive), why it is expensive (one suite run per mutant), and which functions suit property tests (pure functions, round trips, invariants). Traps: claiming either technique proves correctness, and writing properties that merely restate the implementation.",
+   "practice": [
+    {
+     "q": "A tool created 120 mutants; 84 were killed, 20 survived and 16 were shown to be equivalent. Compute the mutation score with and without excluding equivalent mutants.",
+     "hint": "Equivalent mutants can never be killed.",
+     "solution": "Including all: 84 / 120 = **70%**. Excluding equivalents: 84 / (120 - 16) = 84 / 104 = **80.8%**. The second better reflects test strength; the 20 real survivors are the work list."
+    },
+    {
+     "q": "For `is_adult(age): return age >= 18`, a suite tests ages 10 and 30. Name one mutant that survives and the test that kills it.",
+     "hint": "Change the relational operator.",
+     "solution": "Mutant `age > 18` returns the same as the original for 10 (False) and 30 (True), so it survives. A test at the boundary, `is_adult(18) is True`, kills it (the mutant returns False). The mutant `age >= 19` is killed by the same test."
+    },
+    {
+     "q": "Write three properties for a function `encode_url_param(s)` with an inverse `decode_url_param`.",
+     "hint": "Round trip, allowed characters, identity on safe input.",
+     "solution": "(1) **Round trip**: `decode(encode(s)) == s` for any string, including spaces, `&`, `=`, `%` and non-ASCII. (2) **Safe output**: `encode(s)` contains only unreserved characters and `%XX` escapes. (3) **Identity on safe input**: if `s` consists only of letters, digits and `-._~`, then `encode(s) == s`. Optionally: encoding is deterministic, and its length is at least the input length in bytes."
+    },
+    {
+     "q": "A property-based test of a JSON parser fails on a 3 KB randomly generated document. What does shrinking do, and why does it matter?",
+     "hint": "Smallest input that still fails.",
+     "solution": "Shrinking repeatedly simplifies the failing input (removing keys, shortening strings, replacing numbers with smaller ones) and keeps each simplification only if the property still fails, until no further simplification fails. The result might be `{\"a\": \"\\ud800\"}`, a lone surrogate in a string, instead of 3 KB of noise. A minimal counterexample makes the cause obvious and becomes a readable regression example test."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "What is mutation testing and what does it tell you that coverage does not?",
+     "a": "Mutation testing makes small deliberate changes to the code, such as `>=` to `>` or `+` to `-`, one at a time, and runs the test suite against each changed version. If a test fails, the mutant is killed; if all pass, it survived. The mutation score shows how good the tests are at **detecting** faults, not just at running code. Coverage can be 100% with tests that assert little; those tests let mutants survive. Each survivor points to a precise gap, often a missing boundary test. The costs are runtime, one suite run per mutant, and equivalent mutants that can never be killed, so I use it on critical code."
+    },
+    {
+     "level": "intermediate",
+     "q": "When is property-based testing a good fit, and how do you come up with good properties?",
+     "a": "It fits code with clear laws and a large input space: parsers and serialisers (round trip), data transformations, sorting and collections, numeric routines, state machines and anything pure. Sources of properties: **inverses** (decode of encode), **invariants** (total preserved, no duplicates), **equivalence with a simple reference implementation** (a slow obvious version), **idempotence** (applying twice equals once) and **metamorphic relations** (scaling the input scales the output). I avoid properties that restate the implementation, and I combine several, since one weak property, like \"output is ordered\", can be satisfied by a broken function. Failing seeds and shrunk examples become example tests."
+    },
+    {
+     "level": "senior",
+     "q": "How would you introduce mutation testing into a large codebase without overwhelming the build?",
+     "a": "Incrementally and targeted. I would run it first on a few critical modules, such as pricing or authorisation, to calibrate, then run it in CI only on **changed lines** in a pull request, which keeps runtime small and feedback relevant. A full run happens nightly or weekly with results on a dashboard. I would not set a global score target; instead, reviewers look at surviving mutants in the diff and either add tests or mark them equivalent. Fast, deterministic unit tests are a prerequisite, so flaky or slow suites need fixing first, otherwise every mutant run inherits their problems."
+    }
+   ],
+   "remember": [
+    "Mutation testing asks: would my tests notice if the code were wrong?",
+    "Killed is good; a survivor marks a weak assertion or missing case.",
+    "Equivalent mutants cannot be killed; they often reveal dead code.",
+    "Property tests state rules for all inputs, generate cases and shrink failures.",
+    "Pick strong properties: a sort must be ordered and a permutation."
+   ]
+  },
+  "debugging-method": {
+   "first_principles": "Tests tell you **that** something is wrong; debugging finds **why**. Without a method, debugging turns into guessing: change a line, rerun, change another, and after an hour the symptom may be gone without anyone knowing why, ready to return. A method turns the search into a sequence of steps that always makes progress: **reproduce** the failure on demand, **isolate** the cause by shrinking the search space, **fix** the cause rather than the symptom and protect the fix with a test, and **log** what was learned so the next failure is faster to understand. In a team setting the method also connects debugging to testing: every bug ends as a regression test, and observability added during the hunt stays in the code. The cost is patience at the start, which saves hours later.",
+   "intuition": "Debugging is **detective work with a confession at the end**. The crime scene (the symptom) is rarely where the culprit acted. A detective first makes sure the crime can be re-enacted (reproduce), then narrows the suspects by checking alibis at the halfway point of the timeline (isolate: was the data still right at step 3?), then gets a confession that explains every clue (the cause, not a convenient scapegoat). The case file (test plus log) means the same culprit is caught instantly next time.",
+   "steps": [
+    "**Reproduce.** Write down the exact input, steps and environment, and the expected versus actual result. Make the failure happen on demand, ideally as an automated failing test. Shrink it to a minimal case. If it is intermittent, measure the failure rate and pin hidden inputs (seed, clock, order) until it is reliable.",
+    "**Read the evidence.** Read the error message and stack trace carefully: the deepest frame in your own code and the values involved. Check what changed recently: code, configuration, data, dependencies. Many bugs are found here, before any experiment.",
+    "**Isolate by halving.** Split the search space and test the middle. In a pipeline, check the data after the middle stage; in history, use `git bisect`; in data, run on half the records. Each check halves the suspects, so even large spaces need only about log2(n) checks. Simplify the case further whenever possible.",
+    "**Form and test hypotheses.** State a specific cause, predict what you will see if it is true, and run one experiment that changes one thing: print a value, use a debugger, toggle a flag. Keep notes of what was ruled out.",
+    "**Fix the cause, not the symptom.** A symptom patch (clamping a negative value to zero, catching and ignoring an exception, adding a sleep) hides the fault and lets bad data spread. Fix the decision that was wrong. Add a regression test that fails before the fix and passes after, and run the whole suite to catch collateral damage.",
+    "**Log and share.** Write a commit message that explains cause and fix. Add logging or assertions at the place where the bug was hard to see, so the next occurrence is diagnosable. For significant incidents, a short blameless write-up of what happened, why, and what prevents recurrence turns one person's debugging into team knowledge."
+   ],
+   "examples": [
+    {
+     "title": "Reproduce, isolate, fix, log: a missing day",
+     "level": "basic",
+     "problem": "A November sales report shows 65 instead of 100. Orders: 1 Nov 09:00 (40), 15 Nov 12:30 (25), 30 Nov 10:00 (35), 1 Dec 00:10 (99). The filter is `\"2026-11-01\" <= ts <= \"2026-11-30\"` on ISO timestamp strings. Walk the method.",
+     "solution": "1. **Reproduce**: expected 40 + 25 + 35 = 100; got **65**. The gap is exactly 35, the 30 November order: a strong clue.\n2. **Isolate**: print which timestamps the filter keeps: only 1 and 15 November. The 30 November order is dropped.\n3. **Hypothesis**: string comparison. `\"2026-11-30T10:00\" <= \"2026-11-30\"` is **False**: the strings are equal for 10 characters, and the longer one sorts after its own prefix. So every order on the last day after midnight is excluded.\n4. **Fix the cause**: use a half-open range with an exclusive end at the start of the next month, `start <= ts < \"2026-12-01\"`. This includes all of 30 November and excludes 1 December. Result: **100**.\n5. **Protect and log**: the `assert` becomes a regression test with orders on both sides of the month end; the commit message explains the prefix-comparison trap.",
+     "code": {
+      "lang": "python",
+      "src": "orders = [(\"2026-11-01T09:00\", 40), (\"2026-11-15T12:30\", 25),\n          (\"2026-11-30T10:00\", 35), (\"2026-12-01T00:10\", 99)]\n\ndef november_total(rows, start=\"2026-11-01\", end=\"2026-11-30\"):\n    return sum(amount for ts, amount in rows if start <= ts <= end)\n\n# 1. reproduce: expected 40 + 25 + 35 = 100\nprint(\"reproduce: got\", november_total(orders), \"expected\", 40 + 25 + 35)\n# 2. isolate: which rows does the filter keep?\nkept = [ts for ts, _ in orders if \"2026-11-01\" <= ts <= \"2026-11-30\"]\nprint(\"isolate: kept\", kept)\nprint(\"why:\", repr(\"2026-11-30T10:00\" <= \"2026-11-30\"), \"- a longer string with the same prefix sorts after it\")\n# 3. fix the cause: an exclusive end at the start of the next month\ndef november_total_fixed(rows, start=\"2026-11-01\", end=\"2026-12-01\"):\n    return sum(amount for ts, amount in rows if start <= ts < end)\nassert november_total_fixed(orders) == 100          # the regression test\nprint(\"fixed:\", november_total_fixed(orders))\n",
+      "output": "reproduce: got 65 expected 100\nisolate: kept ['2026-11-01T09:00', '2026-11-15T12:30']\nwhy: False - a longer string with the same prefix sorts after it\nfixed: 100"
+     }
+    },
+    {
+     "title": "Bisecting the data instead of the code",
+     "level": "exam",
+     "problem": "A parser fails somewhere in 1,000 records. Record 613 looks suspicious (`\"item613;7 \"` with a trailing space). Find the bad record by halving the data, and count the parser runs.",
+     "solution": "Keep the invariant \"the bad record is in `records[lo:hi]`\", starting with 0 and 1,000. Each step parses the lower half `records[lo:mid]`: if it fails, the culprit is there (hi = mid), otherwise it is in the upper half (lo = mid).\n\n1,000 to 500 to 250 to ... to 1 needs ceil(log2 1000) = **10** runs, and finds index **777**, `\"item777;seven\"`.\n\nThe suspicious-looking record 613 was a **red herring**: `int(\"7 \")` is 7, because `int` accepts surrounding whitespace. Testing it first on a hunch would have wasted time; halving finds the culprit mechanically, without needing a good guess. (This assumes exactly one bad record; with several, halving finds one, you fix or skip it and repeat.)",
+     "code": {
+      "lang": "python",
+      "src": "def parse(record):\n    name, qty = record.split(\";\")\n    return name, int(qty)\n\nrecords = [f\"item{i};{i % 7}\" for i in range(1000)]\nrecords[613] = \"item613;7 \"            # looks suspicious, but int() accepts surrounding spaces\nrecords[777] = \"item777;seven\"         # the real culprit\n\ndef fails(chunk):\n    try:\n        for r in chunk:\n            parse(r)\n        return False\n    except ValueError:\n        return True\n\nlo, hi, runs = 0, len(records), 0\nwhile hi - lo > 1:                      # invariant: the bad record is in records[lo:hi]\n    mid = (lo + hi) // 2\n    runs += 1\n    if fails(records[lo:mid]):\n        hi = mid\n    else:\n        lo = mid\nprint(\"bad record index:\", lo, repr(records[lo]), \"| parse runs:\", runs)\nprint(\"int('7 ') works:\", int(\"7 \"), \"| so record 613's space was a red herring\")\n",
+      "output": "bad record index: 777 'item777;seven' | parse runs: 10\nint('7 ') works: 7 | so record 613's space was a red herring"
+     }
+    },
+    {
+     "title": "A symptom patch versus a cause fix",
+     "level": "tricky",
+     "problem": "Stock of 10 receives orders of 3, 4 and 5, and the dashboard shows -2. A developer patches the display with `max(stock, 0)`. Compare that with fixing the cause.",
+     "solution": "- **Original**: 10 - 3 - 4 - 5 = **-2**. The symptom: negative stock.\n- **Symptom patch**: `max(-2, 0)` shows **0**. The dashboard looks healthy, but 12 items were sold from a stock of 10: two customers paid for goods that do not exist, and the evidence is now hidden. Future reports will disagree with the warehouse, far from this line.\n- **Cause fix**: refuse an order that exceeds the remaining stock. After 3 and 4, stock is 3; the order of 5 raises \"order of 5 exceeds stock 3\", so the business can back-order or cancel it explicitly.\n\nThe diagnostic question is \"what decision was wrong?\" Here it was accepting an order without checking stock, not displaying a negative number. The regression test asserts the rejection; logging the rejection with order details completes the method.",
+     "code": {
+      "lang": "python",
+      "src": "def stock_after(stock, orders):\n    for qty in orders:\n        stock -= qty\n    return stock\n\ndef stock_after_patched(stock, orders):       # symptom patch: hide negative stock\n    return max(stock_after(stock, orders), 0)\n\ndef stock_after_fixed(stock, orders):         # cause fix: refuse orders that exceed stock\n    for qty in orders:\n        if qty > stock:\n            raise ValueError(f\"order of {qty} exceeds stock {stock}\")\n        stock -= qty\n    return stock\n\norders = [3, 4, 5]\nprint(\"original:\", stock_after(10, orders))\nprint(\"patched display:\", stock_after_patched(10, orders), \"- looks fine, but 12 items were sold from 10\")\ntry:\n    stock_after_fixed(10, orders)\nexcept ValueError as e:\n    print(\"fixed:\", e)\n",
+      "output": "original: -2\npatched display: 0 - looks fine, but 12 items were sold from 10\nfixed: order of 5 exceeds stock 3"
+     }
+    }
+   ],
+   "exam_angle": "Expect the steps in order (reproduce, isolate, fix, verify with a test, record) and scenario questions about what to do first (reproduce, read the error and stack trace) or what is wrong in a story (random changes, fixing the symptom, no regression test, debugging a bug that cannot be reproduced). Know the isolation techniques by name: reading stack traces (most recent call last in Python, first in Java), bisection over code, data or history (`git bisect`), simplification to a minimal case, debugger and logging. Calculation items: the number of halving steps, ceil(log2 n). Distinguish debugging (finding the cause) from testing (revealing that a failure exists), and know why a fix is not finished without a test.",
+   "practice": [
+    {
+     "q": "Put these in the right order and name the missing step: fix the code; add a test that fails; read the stack trace; make the bug happen on demand; run the full suite.",
+     "hint": "Reproduce comes first; the test belongs before the fix.",
+     "solution": "1. Make the bug happen on demand (reproduce). 2. Read the stack trace (and isolate the cause by halving or hypotheses). 3. Add a test that fails. 4. Fix the code. 5. Run the full suite. Missing: **log or record** what was learned (commit message, logging at the blind spot, notes)."
+    },
+    {
+     "q": "A six-step data pipeline produces a wrong total. Explain how to find the faulty step with at most three checks.",
+     "hint": "Check the middle.",
+     "solution": "Check the data after step 3. If it is wrong, the fault is in steps 1 to 3; otherwise in 4 to 6. Then check the middle of the remaining three (after step 1 or after step 4): wrong means that first step is faulty; right leaves two steps, and one more check decides. ceil(log2 6) = **3** checks at most."
+    },
+    {
+     "q": "A colleague fixed a crash by wrapping the failing call in `try: ... except Exception: pass`. The crash is gone. Why is the bug not fixed, and what should they do?",
+     "hint": "Symptom versus cause.",
+     "solution": "The exception was a **symptom**; swallowing it hides the failure while the bad state (missing data, wrong value) continues and causes damage or a harder-to-trace failure later. They should reproduce the crash, read the stack trace to find which value or condition was wrong, fix that cause, add a regression test, and only catch exceptions they can handle meaningfully, logging them with context."
+    },
+    {
+     "q": "A bug cannot be reproduced locally; it happens about twice a week in production. Describe how you would still follow the method.",
+     "hint": "Make production tell you more.",
+     "solution": "Reproduce indirectly: gather every occurrence's logs, inputs and environment, and look for what they share (time, data shape, version, load). Add targeted logging or assertions around the suspected area, with identifiers, so the next occurrence captures the state. Try to recreate the shared conditions locally (same data shape, configuration, concurrency, time zone). Form hypotheses from the evidence and test them in a staging environment. When it is finally reproducible, write the failing test, fix, and keep the new logging."
+    }
+   ],
+   "interview": [
+    {
+     "level": "basic",
+     "q": "Describe your general approach when a test or a user reports a bug.",
+     "a": "**Reproduce** first: exact input, steps and environment, ideally as a failing automated test, shrunk to a minimal case. Then **isolate**: read the error and stack trace, check what changed recently, and halve the search space, such as the middle of a pipeline, half the data or `git bisect` over history, testing one hypothesis at a time. Then **fix the cause**, not the symptom, and confirm with the failing test turning green and the full suite still passing. Finally **record** it: a clear commit message, and logging or assertions where the bug was hard to see. The test ensures it never silently returns."
+    },
+    {
+     "level": "intermediate",
+     "q": "How do you tell whether a proposed fix addresses the cause or only the symptom?",
+     "a": "I ask whether the fix explains **every** observation and changes the decision that was wrong. Symptom patches have tell-tale shapes: clamping values, catching and ignoring exceptions, adding sleeps or retries, special-casing one input. For a cause fix, I can state the mechanism (\"string comparison excluded timestamps on the last day\"), predict other inputs that were affected, and write tests for them that also pass. If the bug disappears but I cannot explain why, or related symptoms remain elsewhere, I keep digging. Sometimes a symptom mitigation is right as a temporary measure in an incident, but then I track the real fix explicitly."
+    },
+    {
+     "level": "senior",
+     "q": "After a serious production bug is fixed, what do you do so the team learns from it?",
+     "a": "I run a short **blameless review**: a timeline, the technical cause, why it was not caught earlier (missing test level, weak assertion, gap in monitoring) and why it took as long as it did to diagnose. Actions target the system, not people: a regression test, a new test type where the gap was structural (for example an integration test for that seam), better logs or alerts at the blind spot, and sometimes a design change that makes the error impossible. I share the write-up widely and track the actions to completion, and I look across incidents for repeated patterns, which are worth more than any single fix."
+    }
+   ],
+   "remember": [
+    "Reproduce, isolate, fix, log: in that order.",
+    "Halve the search space: pipeline midpoint, half the data, git bisect.",
+    "Fix the decision that was wrong, not the number that looked wrong.",
+    "No fix is done without a test that failed before and passes after.",
+    "Leave logging where the bug was hard to see."
+   ]
   }
  }
 }

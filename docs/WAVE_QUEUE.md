@@ -70,3 +70,6 @@ Done: g24 prog.poly+net.transport (loopback timing examples; C++17). Launched: r
 Done: g25 net.physical+os.sync. Launched: reviewer os (7 skills).
 INTEGRATION TODO: verify_runs/verify_guru pass code that crashes after printing (output recorded truncated). Strengthen: fail on non-zero exit or Traceback in stderr, then re-run all guru/qbank2 gates.
 Done: qbank2 dsa (100). Launched: reviewer aptitude quant+logical -> docs/audit/aptitude-review.md.
+PUSHED 6824d86 (11:40, WIP, CI content gates --partial). Done since: aptitude verbal 90; g28 dsa.graphs+swe.sdlc; g27 dsa.trees+os.memory. Held new launches (owner: credits running out). Still to launch later: reviewers dsa/prog/net/auto guru, qbank2 reviewers, coding review.
+Done: g29 auto.debug+swe.testing (git bisect skip-order depends on git version).
+Done: g26 net.app+auto.data. Guru remaining: g18 concurrency+index, g31 oop+sorting, g32 heap+routing.

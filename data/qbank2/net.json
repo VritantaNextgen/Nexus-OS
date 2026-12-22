@@ -824,7 +824,7 @@
    "The infrared illuminators interfere with the twisted-pair signalling, corrupting frames until the link resets",
    "Cooler evening air raises the copper's resistance enough to make the link renegotiate its speed, so the cameras reboot",
    "The switch ages the cameras out of its MAC table at night because they send less traffic, so links drop",
-   "At night the camera draws more than 802.3af gives (about 12.95 W at the device), so the port cuts power; use 802.3at/bt"
+   "At night the camera draws more than 802.3af gives (12.95 W at the device), so the port cuts power; use 802.3at/bt"
   ],
   "correct_index": 3,
   "explanation": "802.3af guarantees 15.4 W at the switch port and 12.95 W at the powered device after cable loss. By day the camera stays under that, but with infrared illuminators (and sometimes heaters) it approaches 18 W; the switch sees overcurrent and removes power, so the camera reboots. 802.3at (25.5 W at the device) or 802.3bt ports, or a suitable injector, fix it. Infrared light does not couple into twisted copper, cooling lowers copper resistance slightly rather than raising it, and MAC aging affects forwarding, not power.",
@@ -888,6 +888,376 @@
   ],
   "correct_index": 3,
   "explanation": "A PON shares one optical line terminal port and one feeder fibre among many homes through unpowered splitters, cutting cost and field maintenance; downstream traffic is broadcast (and encrypted per home) and upstream uses time slots. A 1:32 split costs about 15 dB, so it shortens reach rather than amplifying. Standard PONs share time slots on common wavelengths, and dedicated fibres are not capacity-limited: their drawback is cost.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-046",
+  "domain": "net",
+  "subtopic": "net.addressing",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "IPv6 has no broadcast. Which mechanism replaces ARP for finding a neighbour's link-layer address on the same link?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "An ICMPv6 Neighbor Solicitation sent to the target's solicited-node multicast group",
+   "An ARP request broadcast to ff:ff:ff:ff:ff:ff, carried exactly as it is in IPv4",
+   "A DHCPv6 query to the local router, which keeps a table of every host's MAC address",
+   "Reading the MAC address straight out of the low 64 bits of the neighbour's IPv6 address"
+  ],
+  "correct_index": 0,
+  "explanation": "Neighbor Discovery sends an ICMPv6 Neighbor Solicitation to ff02::1:ffXX:XXXX, built from the last 24 bits of the target address, so normally only the target (and few others) process it; the Neighbor Advertisement carries the link-layer address. IPv6 has no broadcast and does not use ARP. DHCPv6 assigns addresses but is not a resolution service. Interface IDs built with EUI-64 do embed a MAC, but random and privacy interface IDs are common, so the MAC cannot be read from an arbitrary address.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-047",
+  "domain": "net",
+  "subtopic": "net.addressing",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "During DHCP, why does a client broadcast its DHCPREQUEST even after it has received an offer from a particular server?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "So every server that made an offer learns which one was accepted, and the others can release their addresses",
+   "Because the client has no MAC address yet and therefore cannot receive any unicast frames from the server",
+   "Because routers forward only broadcast frames, so a unicast request could never reach a DHCP server on another subnet",
+   "Because every other host must check the requested address for duplicates before the request can be granted"
+  ],
+  "correct_index": 0,
+  "explanation": "Several servers may have answered the Discover. Broadcasting the Request, with the chosen server's identifier inside, tells that server to commit the lease (DHCPACK) and the others to return their offered addresses to the pool. The client has a MAC address all along; it lacks only an IP address. Routers do not forward broadcasts, which is why a DHCP relay agent is needed across subnets. Duplicate detection, if done, happens afterwards (for example with an ARP probe by the client).",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-048",
+  "domain": "net",
+  "subtopic": "net.addressing",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "This script divides 10.20.0.0/22 into /25 subnets and picks one of them. What does it print?",
+  "code_snippet": "import ipaddress\n\nblock = ipaddress.ip_network(\"10.20.0.0/22\")\nsubnets = list(block.subnets(new_prefix=25))\ns = subnets[5]\nprint(len(subnets), s, s.broadcast_address)",
+  "code_lang": "python",
+  "options": [
+   "8 10.20.2.0/25 10.20.2.127",
+   "4 10.20.2.128/25 10.20.2.255",
+   "8 10.20.2.128/25 10.20.2.255",
+   "8 10.20.5.0/25 10.20.5.127"
+  ],
+  "correct_index": 2,
+  "explanation": "A /22 holds 2^(25-22) = 8 subnets of /25, each 128 addresses: 10.20.0.0, 10.20.0.128, 10.20.1.0, 10.20.1.128, 10.20.2.0, 10.20.2.128 and so on. subnets[5] is the sixth, 10.20.2.128/25, whose broadcast is 10.20.2.255. 10.20.2.0/25 is subnets[4], an off-by-one from counting from 1. Four is the number of /24s in the block, and 10.20.5.0 treats every /25 as a whole third-octet value.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "8 10.20.2.128/25 10.20.2.255\n"
+  }
+ },
+ {
+  "id": "net-s-049",
+  "domain": "net",
+  "subtopic": "net.addressing",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "From 172.16.8.0/22, subnets are allocated largest first for LANs of 300, 120 and 60 hosts and then one point-to-point link. Which subnet does the 60-host LAN receive?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "172.16.10.64/26",
+   "172.16.10.128/26",
+   "172.16.9.0/26",
+   "172.16.10.128/25"
+  ],
+  "correct_index": 1,
+  "explanation": "300 hosts need a /23 (510 usable): 172.16.8.0/23 takes 172.16.8.0 to 172.16.9.255. 120 hosts need a /25 (126 usable): 172.16.10.0/25. 60 hosts need a /26 (62 usable): the next free aligned block is 172.16.10.128/26, which leaves 172.16.10.192/30 for the link. 172.16.9.0 lies inside the /23 already given out, 172.16.10.64/26 overlaps the 120-host /25, and a /25 would waste 64 addresses.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-050",
+  "domain": "net",
+  "subtopic": "net.addressing",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A host is configured as 192.168.37.200/21. Which of these addresses can be its default gateway?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "192.168.40.1",
+   "192.168.31.254",
+   "192.168.39.254",
+   "192.168.39.255"
+  ],
+  "correct_index": 2,
+  "explanation": "A /21 covers eight values of the third octet aligned on a multiple of 8: 37 falls in 32-39, so the subnet runs from 192.168.32.0 to 192.168.39.255. A gateway must be a usable address in that range, and 192.168.39.254 is. 192.168.40.1 and 192.168.31.254 belong to the neighbouring /21 blocks, and 192.168.39.255 is this subnet's broadcast address.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-051",
+  "domain": "net",
+  "subtopic": "net.addressing",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A printer at 192.168.1.200 was given mask 255.255.255.128 and gateway 192.168.1.1; everything else on its VLAN uses /24. Hosts at 192.168.1.130-254 can print, but hosts at 192.168.1.2-127 and on other subnets cannot. Why?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The printer treats .0-.127 as off-link, and its gateway .1 is outside its /25, so it cannot send its replies",
+   "The /25 mask splits the VLAN into two broadcast domains, so ARP requests from .2-.127 never reach the printer",
+   "Hosts below .128 consider the printer off-link and send to the gateway, which refuses to route back into the VLAN",
+   "With a /25 mask, 192.168.1.200 becomes a broadcast address, so the printer ignores all of its unicast traffic"
+  ],
+  "correct_index": 0,
+  "explanation": "The printer's own subnet is 192.168.1.128/25 (.128 to .255). Requests from .2-.127 do arrive: those hosts use /24, see the printer as on-link and ARP for it, and the switch floods the ARP to every port of the VLAN. But the printer sees the sender as remote and must send its reply via the gateway, and 192.168.1.1 is not inside its /25, so the reply cannot be sent. Remote subnets fail the same way. The mask is host configuration and does not change what the switch floods, and the broadcast of 192.168.1.128/25 is .255, not .200.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-052",
+  "domain": "net",
+  "subtopic": "net.addressing",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A capacity-planning helper prints the output below, and a reviewer objects to the /31 and /32 lines. What is the correct fix?",
+  "code_snippet": "def usable_hosts(prefix):\n    return 2 ** (32 - prefix) - 2\n\nfor p in (29, 30, 31, 32):\n    print(f\"/{p}: {usable_hosts(p)}\")",
+  "code_lang": "python",
+  "options": [
+   "Use 2 ** (31 - prefix) instead, because the first bit of every IPv4 address is reserved for the address class",
+   "Return max(0, ...) instead, so that /32 reports 0, which is the right count for a host route with no hosts",
+   "Special-case tiny prefixes: a /31 point-to-point link has 2 usable addresses and a /32 has 1",
+   "Subtract 1 instead of 2 everywhere, because modern IPv4 reserves only the broadcast address of a subnet"
+  ],
+  "correct_index": 2,
+  "explanation": "The -2 rule removes the network and broadcast addresses, which only makes sense when the subnet has room for both. /31 prefixes on point-to-point links are standardised to use both addresses as hosts, and a /32 identifies exactly one interface (loopbacks, host routes), so the counts are 2 and 1. Clamping to 0 hides the problem, subtracting 1 would overstate every normal subnet (a /24 has 254 usable hosts, not 255), and classful bits play no part in a prefix length.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "/29: 6\n/30: 2\n/31: 0\n/32: -1\n"
+  }
+ },
+ {
+  "id": "net-s-053",
+  "domain": "net",
+  "subtopic": "net.addressing",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A web server at 10.0.0.20 is published through the office router with a port forward from 203.0.113.5:443. Customers on the internet reach it, but staff inside the office who browse to https://203.0.113.5 time out. What is happening?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The office firewall blocks outbound port 443, so staff cannot reach any external HTTPS site at all from inside the office",
+   "The server's certificate names the public host, so internal clients reject the bare IP address and give up silently",
+   "Hosts with private addresses cannot open connections to public addresses unless they go through a VPN tunnel",
+   "The router does not hairpin: inside traffic to its public address is not translated back in; enable NAT loopback"
+  ],
+  "correct_index": 3,
+  "explanation": "The port forward is applied to packets arriving on the WAN interface. A LAN client's packet to 203.0.113.5 arrives on the LAN side, so without hairpin NAT it is not translated; and if only the destination were rewritten, the server would reply directly to the 10.0.0.x client, which drops a reply that does not come from 203.0.113.5. Hairpin NAT (translating destination and source) or split-horizon DNS returning 10.0.0.20 inside both fix it. A certificate problem would show a warning, not a timeout, and staff reach other HTTPS sites fine.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-054",
+  "domain": "net",
+  "subtopic": "net.addressing",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "Six regions each need up to 50 /24 subnets from 10.0.0.0/8, and the core should carry exactly one route per region. Which allocation should the address plan use?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Give each region an aligned /19, since 50 /24 subnets fit into one /19 block",
+   "Hand out /24s one at a time across all regions as requested, and summarise later",
+   "Give each region its own aligned /18, such as 10.0.0.0/18 and 10.0.64.0/18",
+   "Give each region 50 consecutive /24s starting where the previous region's ended"
+  ],
+  "correct_index": 2,
+  "explanation": "A single summary needs a power-of-two block on a matching boundary. 50 /24s need at least 64, which is a /18, and an aligned /18 starts at a multiple of 64 in the third octet. A /19 holds only 32 /24s. Handing out /24s as requested interleaves the regions, and a run of 50 /24s from an arbitrary start is not one prefix: describing it takes several routes, or a summary that also attracts other regions' space.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-055",
+  "domain": "net",
+  "subtopic": "net.addressing",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A mobile operator runs an IPv6-only access network to save IPv4 addresses, yet subscribers must still reach websites that have only IPv4 addresses. Which mechanism fits best?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "Dual stack on every handset, giving each subscriber a public IPv4 address as well",
+   "A 6to4 tunnel on each handset that wraps every IPv6 packet inside an IPv4 packet",
+   "Static routes in the core for every IPv4 prefix in the global routing table",
+   "NAT64 with DNS64: synthesised IPv6 addresses for IPv4-only names, translated at the edge"
+  ],
+  "correct_index": 3,
+  "explanation": "DNS64 answers AAAA queries for IPv4-only names with an address built from the IPv4 address inside a translation prefix (such as 64:ff9b::/96), and a stateful NAT64 gateway translates those flows to IPv4, sharing a few public addresses among many subscribers. Dual stack needs exactly the IPv4 addresses the operator lacks. 6to4 carries IPv6 over IPv4, the reverse problem, and needs public IPv4 on the client. No routing table can make an IPv6-only host speak IPv4.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-056",
+  "domain": "net",
+  "subtopic": "net.switching",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "In spanning tree, which port on a LAN segment becomes the designated port for that segment?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The port with the highest MAC address on the segment, because higher addresses win elections",
+   "The port that first received a BPDU after the link came up, regardless of path cost or IDs",
+   "The port offering the lowest root path cost, with ties broken by bridge ID and then port ID",
+   "Every port of every switch adjacent to the root bridge, regardless of the costs they advertise"
+  ],
+  "correct_index": 2,
+  "explanation": "Each segment gets exactly one designated port: the one advertising the best path to the root, meaning lowest root path cost, then lowest sending bridge ID, then lowest port ID. Lower values win throughout spanning tree, never higher ones. Arrival order of BPDUs plays no part, so the outcome is deterministic. Ports on the root bridge itself are designated (cost 0), but its neighbours' ports may be root or blocked ports.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-057",
+  "domain": "net",
+  "subtopic": "net.switching",
+  "bloom_level": "recall",
+  "type": "mcq",
+  "stem": "Why does classic Ethernet require every frame to be at least 64 bytes long?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The 32-bit CRC cannot protect frames shorter than 64 bytes, so shorter frames would go unchecked",
+   "Switches cannot learn source MAC addresses from frames shorter than 64 bytes, so they would flood",
+   "The preamble occupies 64 bytes, and a frame's payload must be at least as long as its preamble",
+   "In half-duplex CSMA/CD the sender must still be transmitting when a collision from the far end returns"
+  ],
+  "correct_index": 3,
+  "explanation": "64 bytes = 512 bit times, the slot time, which covers the worst-case round trip across a maximum-diameter 10 Mb/s collision domain. A shorter frame could finish before the collision signal returned, and the sender would wrongly assume success. The minimum survives for compatibility, with short payloads padded to 46 bytes. A CRC works on any length, switches learn from any valid frame, and the preamble is 8 bytes including the start delimiter.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-058",
+  "domain": "net",
+  "subtopic": "net.switching",
+  "bloom_level": "application",
+  "type": "code_trace",
+  "stem": "A 4-link aggregation bundle picks the member link with (source MAC XOR destination MAC) mod 4, using the last byte of each address. Five servers talk to one gateway. What does this model print?",
+  "code_snippet": "# A 4-link bundle picks a member link with (src MAC ^ dst MAC) % 4, using the last byte of each MAC\nGATEWAY = 0x10\nhosts = [0x21, 0x25, 0x29, 0x2D, 0x31]\n\nlinks = [(h ^ GATEWAY) % 4 for h in hosts]\nprint(links, len(set(links)))",
+  "code_lang": "python",
+  "options": [
+   "[1, 1, 1, 1, 1] 1",
+   "[1, 2, 3, 0, 1] 4",
+   "[1, 1, 1, 1, 1] 5",
+   "[0, 1, 2, 3, 0] 4"
+  ],
+  "correct_index": 0,
+  "explanation": "0x21 ^ 0x10 = 0x31, and the others give 0x35, 0x39, 0x3D and 0x21; all are 1 modulo 4, because the servers' last bytes differ only in bit 2 and above, which mod 4 throws away. Every flow lands on link 1, so the bundle delivers one link's bandwidth and the set holds a single member. The tempting [1, 2, 3, 0, 1] assumes the addresses spread evenly, but the hash sees only the low two bits. Hashing on IP addresses and ports spreads such traffic far better.",
+  "remediation_sim_id": "packet-router",
+  "run": {
+   "stdout": "[1, 1, 1, 1, 1] 1\n"
+  }
+ },
+ {
+  "id": "net-s-059",
+  "domain": "net",
+  "subtopic": "net.switching",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "Switch S3 links directly to the root bridge over 100 Mb/s (path cost 19) and to switch S2 over 1 Gb/s (cost 4); S2 links to the root over 1 Gb/s (cost 4). With these classic costs, which is S3's root port and its root path cost?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The port toward the root, with root path cost 19",
+   "The port toward S2, with root path cost 4",
+   "The port toward S2, with root path cost 8",
+   "Both ports, sharing load at costs 8 and 19"
+  ],
+  "correct_index": 2,
+  "explanation": "Root path cost is the sum of port costs along the path: via S2 it is 4 + 4 = 8, directly it is 19, so the port toward S2 becomes the root port. Being one hop from the root does not matter; only cost does. A cost of 4 counts only S3's own link and forgets S2's link to the root. Spanning tree keeps exactly one root port per non-root switch, so the direct 100 Mb/s link is blocked at S3's end rather than sharing load.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-060",
+  "domain": "net",
+  "subtopic": "net.switching",
+  "bloom_level": "application",
+  "type": "mcq",
+  "stem": "A router has two interfaces. One connects to switch SW1 (one VLAN), which has 6 PCs plus a hub carrying 4 more PCs on another of its ports. The other router interface connects to switch SW2 (one VLAN) with 5 PCs. How many broadcast domains and collision domains are there?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "2 broadcast domains and 17 collision domains",
+   "2 broadcast domains and 14 collision domains",
+   "1 broadcast domain and 14 collision domains",
+   "3 broadcast domains and 14 collision domains"
+  ],
+  "correct_index": 1,
+  "explanation": "Routers bound broadcast domains, one per interface here, so 2. Switches bound collision domains per port: SW1 has 6 PC links, 1 link to the router and 1 port to the hub, and everything on the hub (4 PCs plus SW1's port) shares one collision domain because a hub repeats every bit to every port. SW2 has 5 PC links plus the router link. Total 8 + 6 = 14. Seventeen counts each hub port as separate, as if the hub were a switch, and a hub does not create a broadcast domain either.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-061",
+  "domain": "net",
+  "subtopic": "net.switching",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "A trunk joins SW1 (native VLAN 1) and SW2 (native VLAN 99). Since it came up, hosts in VLAN 99 on SW2 receive addresses from the VLAN 1 DHCP scope, and both switches log native VLAN mismatch messages. What is happening?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "VLAN 99 exceeds the highest VLAN ID a trunk can carry, so SW2 strips its tags and falls back to placing the frames in VLAN 1",
+   "Untagged native-VLAN frames from SW1 land in VLAN 99 on SW2, merging the VLANs; set the same native VLAN on both ends",
+   "The trunk is carrying too many VLANs at once, so the DHCP server's broadcasts overflow into every VLAN on the far switch",
+   "SW1 rewrites the tags of VLAN 1 frames to 99 because each trunk end translates tags into its neighbour's native VLAN ID"
+  ],
+  "correct_index": 1,
+  "explanation": "Native-VLAN frames cross a trunk without a tag, and the receiver places untagged frames into its own native VLAN. SW1 sends VLAN 1 traffic, including the DHCP server's offers, untagged; SW2 puts it into VLAN 99, so the two VLANs leak into each other in both directions. VLAN IDs run to 4094, trunks carry many VLANs routinely, and switches do not translate tags to the neighbour's native VLAN: the problem is precisely that no tag is present.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-062",
+  "domain": "net",
+  "subtopic": "net.switching",
+  "bloom_level": "debugging",
+  "type": "scenario_debug",
+  "stem": "Inter-VLAN routing uses one router port with subinterfaces on an 802.1Q trunk that carries VLANs 10 and 20. VLAN 10 hosts reach other subnets, but VLAN 20 hosts cannot ping their gateway 10.0.20.1, and the router shows no ARP entries for 10.0.20.0/24. The subinterface holding 10.0.20.1 is configured for VLAN 30. What is the fault?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "The switch port facing the router must be an access port in VLAN 20 rather than a trunk port",
+   "One physical port cannot run two active subinterfaces at once, so VLAN 20 needs a separate router port of its own",
+   "VLAN 20 hosts must use the VLAN 10 gateway, because only the first subinterface is able to route",
+   "That subinterface expects tag 30, so it never sees VLAN 20 frames; set its encapsulation to VLAN 20"
+  ],
+  "correct_index": 3,
+  "explanation": "Each subinterface accepts and sends only frames carrying its configured tag. The hosts' ARP requests for 10.0.20.1 arrive tagged 20, no subinterface owns tag 20, and the one holding 10.0.20.1 waits for tag 30, which the trunk does not even carry; hence no ARP entries. Router-on-a-stick needs a trunk, running several subinterfaces on one port is the whole idea, and hosts must use a gateway in their own subnet.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-063",
+  "domain": "net",
+  "subtopic": "net.switching",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A leaf switch has 48 server ports at 25 Gb/s and 100 Gb/s uplinks to the spine. With 6 uplinks, what is the oversubscription ratio, and how many uplinks would make the leaf non-blocking?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "4:1 now; 24 uplinks for 1:1",
+   "2:1 now; 8 uplinks for 1:1",
+   "1:2 now; already non-blocking",
+   "2:1 now; 12 uplinks for 1:1"
+  ],
+  "correct_index": 3,
+  "explanation": "Server-facing capacity is 48 x 25 = 1200 Gb/s and uplink capacity is 6 x 100 = 600 Gb/s, so the ratio is 2:1. Non-blocking needs 1200 / 100 = 12 uplinks (and spine ports to match). Eight uplinks would still leave 1.5:1, 1:2 inverts the ratio, and 4:1 halves the uplink count. Many fabrics accept 2:1 or 3:1 because servers rarely all send at line rate at once.",
+  "remediation_sim_id": "packet-router"
+ },
+ {
+  "id": "net-s-064",
+  "domain": "net",
+  "subtopic": "net.switching",
+  "bloom_level": "architecture",
+  "type": "mcq",
+  "stem": "A cloud provider needs isolated layer-2 segments for 20,000 tenants across a routed data-centre fabric. Why use VXLAN rather than plain 802.1Q VLANs?",
+  "code_snippet": null,
+  "code_lang": null,
+  "options": [
+   "802.1Q tags are not supported on links faster than 10 Gb/s, while VXLAN works at any speed",
+   "VXLAN encrypts every tenant's frames end to end, which plain 802.1Q VLANs are unable to do",
+   "VXLAN shrinks each frame by dropping the Ethernet header, so no underlay MTU change is needed",
+   "Its 24-bit segment ID allows about 16 million segments, carried over the routed IP underlay"
+  ],
+  "correct_index": 3,
+  "explanation": "The 12-bit 802.1Q VLAN ID allows only 4094 usable VLANs, far short of 20,000, and VLANs must be stretched across a layer-2 domain with spanning tree. VXLAN's 24-bit network identifier gives 16,777,216 segments and tunnels frames in UDP over IP, so the fabric stays routed with equal-cost multipath. VXLAN by itself provides no encryption and adds about 50 bytes of headers, so the underlay MTU usually has to grow; VLAN tags work at any speed.",
   "remediation_sim_id": "packet-router"
  }
 ]
