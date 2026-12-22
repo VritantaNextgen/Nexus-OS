@@ -92,6 +92,14 @@
 - A game's on-screen event list kept the previous run's events.
 - The map showed two suns once the painted sky loaded.
 
+## 14–22 Dec: Guru's path, tests, interview prep, book reader
+- **Guru's path** for all 1,229 topics in 64 skills; more than 3,100 code examples run and matched (`verify_guru.py`).
+- **Tests hub**: 6 placement, 24 sectional, 64 skill tests, 22 coding rounds (`make_tests.py`, `verify_tests.py`). 800 new held-out questions (`verify_qbank2.py`).
+- **Interview prep**: 250 coding problems with 3,414 hidden tests (`verify_coding.py`), aptitude 500 (`verify_aptitude.py`), mock interview.
+- **Book reader** (`41-reader.js`): chapter or island, full screen, pages or scroll.
+- **Review coverage**: the keys of all 800 sectional questions and the new aptitude sections were re-solved independently, with no wrong key found. Guru's path was read by a reviewer only for parts of the security, database, software-engineering and operating-systems islands (42 fixes, listed in `docs/audit/guru-findings.tsv`); the rest is checked by running its code, not by a second reader.
+- **Not tested**: the Python judge against the real Pyodide download, and full screen on physical phones.
+
 ## Next
 1. Redraw the lesson captions using what the chapters now teach (the learner reports in `docs/audit/learner-*.md`).
 2. FSRS scheduling alongside Leitner.

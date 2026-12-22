@@ -1674,6 +1674,195 @@ with sync_playwright() as p:
         tp.keyboard.press("Escape")
         tctx.close()
     # ---- end TESTS ----
+    # ---- READER (site/app/41-reader.js): a chapter or an island as a full-screen book. ----
+    RG = json.load(open(os.path.join(DIST, "data", "guides", "os.json"), encoding="utf-8"))["os.sched"]["topics"]
+    R_LAST = """(()=>{const v=document.querySelector('#reader .rd-view'),f=v.firstElementChild;return [...f.querySelectorAll('pre,.gtable')].filter(e=>e.getClientRects().length>1).length})()"""
+    R_SIDE = "(()=>{const s=document.querySelector('#reader .rd-scroll');return document.documentElement.scrollWidth>innerWidth||!!s&&s.scrollWidth>s.clientWidth+1})()"
+    R_PNO = "document.querySelector('#reader .rd-pno').textContent"
+    R_SEC = """(()=>{const R=document.querySelector('#reader');return (R.querySelector('.rd-view>.rd-flow>.rd-sec')||{}).dataset?.i})()"""
+    for rw, rh, dark in ((320, 640, False), (390, 844, True), (1280, 820, False), (1280, 820, True)):
+        rphone = rw < 600
+        rtag = f"[reader {rw}{' dark' if dark else ''}]"
+        rctx = b.new_context(viewport={"width": rw, "height": rh}, reduced_motion="reduce", has_touch=rphone, is_mobile=rphone,
+                             color_scheme="dark" if dark else "light", service_workers="block")
+        rp = rctx.new_page()
+        rp.on("pageerror", lambda e, t=rtag: errs.append(f"{t} pageerror {e}"))
+        rp.on("console", lambda m, t=rtag: errs.append(f"{t} {m.text}") if m.type == "error" and "Failed to load resource" not in m.text and "fonts.g" not in m.text else None)
+
+        def bar(sel):  # the top bar hides while reading: bring it back, then tap
+            rp.evaluate(f"document.querySelector('#reader .rd-top [data-rd={sel}]').focus()")
+            rp.click(f"#reader .rd-top [data-rd={sel}]")
+
+        def jump(i):
+            bar("toc")
+            rp.click(f"#reader .rd-tocp [data-i='{i}']")
+            rp.wait_for_timeout(300)
+
+        rp.goto(f"http://127.0.0.1:{port}/index.html#skill-os-sched", wait_until="networkidle")
+        rp.wait_for_selector("#guideBox .rd-entry a", timeout=8000)
+        check(f"{rtag} skill room offers Read as a book and Read from here on each topic", "Read as a book" in rp.locator("#guideBox .rd-entry").inner_text() and rp.locator("#guideBox .gread a").count() == len(RG))
+        rp.locator("#guideBox .rd-entry a").click()
+        rp.wait_for_selector("#reader .rd-cover h2", timeout=8000)
+        layout = "pages" if rw >= 900 else "scroll"
+        check(f"{rtag} opens on the cover in the {layout} layout, HUD and dock hidden", rp.get_attribute("#reader", "data-layout") == layout and not rp.locator("#hud").is_visible() and not rp.locator("#dock").is_visible())
+        check(f"{rtag} paper follows the theme", rp.get_attribute("#reader", "data-paper") == ("night" if dark else "paper"))
+        check(f"{rtag} every control is a named button", rp.evaluate("[...document.querySelectorAll('#reader .rd-ib')].every(b=>b.getAttribute('aria-label'))"))
+        fs = rp.locator("#reader [data-rd=fs]")
+        check(f"{rtag} full screen button is there", fs.count() == 1)
+        bar("fs")
+        rp.wait_for_timeout(300)
+        if rp.evaluate("!!document.fullscreenElement"):
+            bar("close")
+            rp.wait_for_timeout(300)
+            check(f"{rtag} close leaves full screen first", not rp.evaluate("!!document.fullscreenElement") and rp.locator("#reader").count() == 1)
+        check(f"{rtag} full screen is harmless", rp.locator("#reader .rd-cover").count() >= 1)
+        bar("nextt")
+        check(f"{rtag} contents lists every topic", rp.locator("#reader .rd-toc-sec .rd-tl li").count() == len(RG))
+        rp.locator("#reader .rd-toc-sec [data-i='3']").click()
+        rp.wait_for_timeout(400)
+        h = rp.evaluate("document.activeElement.tagName+' '+document.activeElement.textContent")
+        check(f"{rtag} contents jumps to the topic and focuses its heading", h == "H2 " + RG[1]["title"], h)
+        if layout == "pages":
+            rp.wait_for_function("document.querySelector('#reader .rd-pno').dataset.exact==='1'", timeout=90000)
+            p0 = rp.evaluate(R_PNO)
+            rp.keyboard.press("ArrowRight")
+            p1 = rp.evaluate(R_PNO)
+            rp.keyboard.press("ArrowLeft")
+            check(f"{rtag} arrow keys turn pages", p0 != p1 and rp.evaluate(R_PNO) == p0, f"{p0} / {p1}")
+            rp.keyboard.press("PageDown")
+            a = rp.evaluate(R_PNO)
+            rp.keyboard.press("Space")
+            check(f"{rtag} PageDown and Space turn pages", a != p0 and rp.evaluate(R_PNO) != a)
+            a = rp.evaluate(R_PNO)
+            rp.mouse.click(rw - 12, rh / 2)
+            c = rp.evaluate(R_PNO)
+            rp.mouse.click(12, rh / 2)
+            check(f"{rtag} clicking the page edges turns", c != a and rp.evaluate(R_PNO) == a, f"{a} / {c}")
+            split = 0
+            for _ in range(8):
+                split += rp.evaluate(R_LAST)
+                rp.keyboard.press("ArrowRight")
+            check(f"{rtag} no code block or table is split across pages", split == 0, str(split))
+            bar("layout")
+            rp.wait_for_timeout(500)
+            check(f"{rtag} the layout toggle switches to scrolling", rp.get_attribute("#reader", "data-layout") == "scroll")
+            bar("layout")
+            rp.wait_for_timeout(300)
+        else:
+            y0 = rp.evaluate("document.querySelector('#reader .rd-scroll').scrollTop")
+            rp.keyboard.press("PageDown")
+            rp.wait_for_timeout(300)
+            check(f"{rtag} PageDown scrolls", rp.evaluate("document.querySelector('#reader .rd-scroll').scrollTop") > y0)
+            bar("layout")
+            rp.wait_for_timeout(500)
+            rp.wait_for_function("document.querySelector('#reader .rd-pno').dataset.exact==='1'", timeout=90000)  # estimates still move
+            a = rp.evaluate(R_PNO)
+            swipe = """(dx)=>{const m=document.querySelector('#reader .rd-main'),t=x=>new Touch({identifier:1,target:m,clientX:x,clientY:300});
+              m.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,touches:[t(200)]}));m.dispatchEvent(new TouchEvent('touchend',{bubbles:true,changedTouches:[t(200+dx)]}))}"""
+            rp.evaluate(swipe, -120)
+            c = rp.evaluate(R_PNO)
+            rp.evaluate(swipe, 120)
+            check(f"{rtag} swiping turns pages", c != a and rp.evaluate(R_PNO) == a, f"{a} / {c}")
+            bar("layout")
+            rp.wait_for_timeout(500)
+        # settings
+        bar("aa")
+        rp.click("#reader .rd-aap [data-k=size][data-v='3']")
+        rp.click("#reader .rd-aap [data-k=lh][data-v='2']")
+        rp.click("#reader .rd-aap [data-k=font][data-v=sans]")
+        rp.click("#reader .rd-aap [data-k=theme][data-v=sepia]")
+        rp.click("#reader .rd-aap [data-k=focus][data-v='1']")
+        rp.wait_for_timeout(300)
+        inside = rp.evaluate("(()=>{const r=document.querySelector('#reader .rd-aap').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight})()")
+        check(f"{rtag} the Aa panel fits the screen", inside)
+        rp.keyboard.press("Escape")
+        check(f"{rtag} Esc closes the panel, not the book", rp.locator("#reader .rd-aap").is_hidden() and rp.locator("#reader").count() == 1)
+        check(f"{rtag} focus line marks one block", rp.locator("#reader .rd-main .rd-cur").count() == 1)
+        check(f"{rtag} no sideways scroll", not rp.evaluate(R_SIDE))
+        # resume
+        jump(5)
+        rp.keyboard.press("PageDown")
+        rp.wait_for_timeout(900)
+        pos = (state(rp).get("reader") or {}).get("pos", {}).get("os.sched") or {}
+        check(f"{rtag} the place is saved", pos.get("t") == RG[3]["id"] and state(rp)["reader"]["last"] == "os.sched", str(pos))
+        rp.reload(wait_until="networkidle")
+        rp.wait_for_selector("#reader .rd-th h2", state="attached", timeout=8000)
+        rp.wait_for_timeout(500)
+        check(f"{rtag} a reload resumes at the same topic with the same settings", RG[3]["title"] in rp.evaluate("(()=>{const R=document.querySelector('#reader');const i=R.querySelector('.rd-view>.rd-flow>.rd-sec');return (i||R.querySelector('.rd-scroll>[data-i=\\'5\\']')).innerText})()")
+              and rp.get_attribute("#reader", "data-font") == "sans" and rp.get_attribute("#reader", "data-paper") == "sepia" and rp.evaluate("document.querySelector('#reader .rd-where').textContent.startsWith('Topic 4 of')"))
+        bar("aa")
+        rp.click("#reader .rd-aap [data-k=focus][data-v='0']")
+        rp.keyboard.press("Escape")
+        # read marking: walk to the end of a topic
+        jump(8)
+        for _ in range(30):
+            if RG[6]["id"] in (state(rp).get("guide") or {}).get("os.sched", []):
+                break
+            rp.keyboard.press("PageDown")
+            rp.wait_for_timeout(120)
+        check(f"{rtag} reaching the end of a topic marks it read", RG[6]["id"] in (state(rp).get("guide") or {}).get("os.sched", []))
+        # guru path and quick check inside the reader
+        jump(2)
+        sec = "#reader .rd-main .rd-sec[data-i='2']" if rp.get_attribute("#reader", "data-layout") == "scroll" else "#reader .rd-view:not(.rd-measure) .rd-sec"
+        check(f"{rtag} the topic carries the Guru's path with every step shown", rp.locator(f"{sec} .rd-guru .gusteps>li").count() >= 2 and rp.locator(f"{sec} .rd-guru .gusteps>li[hidden]").count() == 0)
+        rp.evaluate(f"""(()=>{{const s=document.querySelector("{sec}");s.querySelector('.gcheck [data-ga]').click();s.querySelector('[data-gureveal]').click();s.querySelector('[data-gudone]').click()}})()""")
+        st = state(rp)
+        check(f"{rtag} quick check, reveal and Mark done work and are shared with the guide", rp.locator(f"{sec} .gcheck .right").count() == 1 and rp.locator(f"{sec} .guans:not([hidden])").count() == 1
+              and (st.get("guru") or {}).get("p", {}).get(f"os.sched/{RG[0]['id']}/0") == 1)
+        rp.evaluate(f"""document.querySelector("{sec} [data-try]")?.click()""")
+        rp.wait_for_timeout(600)
+        check(f"{rtag} Try it opens a playground inside the reader", rp.locator("#reader .rd-lab").is_visible() and rp.locator("#reader .rd-labhost *").count() > 1)
+        rp.keyboard.press("Escape")
+        # closing page
+        jump(0)
+        bar("toc")
+        rp.keyboard.press("Escape")
+        end = len(RG) + 2
+        jump(end - 1)
+        bar("nextt")
+        rp.wait_for_timeout(500)
+        endsel = "#reader .rd-main .rd-view:not(.rd-measure) .rd-end-sec, #reader .rd-scroll .rd-end-sec"
+        ep = rp.locator(endsel).first
+        check(f"{rtag} the chapter ends with its summary, the skill test, the next chapter and the way back", ep.locator(".rd-sums li").count() == len(RG) and ep.locator("[data-rd=test]").count() == 1
+              and ep.locator("a[href^='#read-']").count() == 1 and ep.locator("a[href='#skill-os-sched']").count() == 1)
+        nxt = ep.locator("a[href^='#read-']").get_attribute("href")
+        ep.locator("a[href^='#read-']").evaluate("e=>e.click()")
+        rp.wait_for_function(f"location.hash==='{nxt}' && !!document.querySelector('#reader .rd-cover h2')", timeout=8000)
+        check(f"{rtag} Next chapter opens it in the reader", True)
+        rp.keyboard.press("Escape")
+        rp.wait_for_timeout(600)
+        check(f"{rtag} Esc closes the book and the app is back", rp.locator("#reader").count() == 0 and rp.locator("#hud").is_visible() and not rp.evaluate("document.querySelector('#hud').inert"))
+        route(rp, "#atlas")
+        check(f"{rtag} the home offers Continue reading", rp.locator("#today .rd-cont").count() == 1 and rp.locator("#today .rd-cont").is_visible())
+        route(rp, "#read-os-sched-" + RG[2]["id"])
+        rp.wait_for_function("(document.querySelector('#reader .rd-where')||{}).textContent?.startsWith('Topic 3 of')", timeout=8000)
+        check(f"{rtag} a topic link opens at that topic", True)
+        route(rp, "#island-os")
+        check(f"{rtag} the island offers its book", rp.locator("#isle a[href='#read-island-os']").count() == 1)
+        route(rp, "#read-island-os")
+        rp.wait_for_selector("#reader .rd-cover h2", timeout=8000)
+        bar("toc")
+        check(f"{rtag} the island book has all eight chapters", rp.locator("#reader .rd-tocp .rd-tl").count() == 8)
+        rp.keyboard.press("Escape")
+        rp.evaluate("window.print=()=>{window.__p=[document.body.classList.contains('rdprint'),document.querySelectorAll('#rdPrint .rd-topic-sec').length,document.querySelectorAll('#rdPrint .guans[hidden]').length,document.querySelectorAll('#rdPrint .rd-pl').length];dispatchEvent(new Event('afterprint'))}")
+        route(rp, "#read-os-sched")
+        rp.wait_for_function("!!document.querySelector('#reader .rd-title')", timeout=8000)
+        bar("aa")
+        rp.click("#reader .rd-aap [data-rd=print]")
+        pr = rp.evaluate("window.__p")
+        check(f"{rtag} Print lays out contents and every topic with answers shown, then cleans up", pr == [True, len(RG), 0, len(RG)] and rp.locator("#rdPrint").count() == 0, str(pr))
+        route(rp, "#skill-os-sched")
+        check(f"{rtag} leaving by address closes the book", rp.locator("#reader").count() == 0)
+        route(rp, "#atlas")
+        rp.keyboard.press("Control+k")
+        rp.fill("#palQ", "read cpu scheduling")
+        rp.wait_for_timeout(200)
+        check(f"{rtag} search offers the chapter as a book", "as a book" in rp.locator("#palList").inner_text())
+        rp.keyboard.press("Enter")
+        rp.wait_for_selector("#reader", timeout=8000)
+        check(f"{rtag} and opens the reader", rp.evaluate("location.hash").startswith("#read-"))
+        rctx.close()
+    # ---- end READER ----
     b.close()
 srv.shutdown()
 for e in errs:

@@ -173,6 +173,22 @@ with sync_playwright() as p:
         sane(pg, label)
         ctx.close()
 
+    # ---- READER: a broken saved reading place (41-reader.js) ----
+    broken_reader = json.dumps({"v": 1, "pts": {}, "reader": {"pos": {"os.sched": {"s": "os.sched", "t": "no-such-topic", "k": "topic", "b": 99999, "f": 7},
+                                                              "nope": 5, "dsa.complexity": {"s": "dsa.complexity", "t": "gone", "k": "topic", "b": 3, "f": 0.5}}, "last": "os.sched"}})
+    for label, raw in (("broken reading place", broken_reader), ("reader save of the wrong type", json.dumps({"v": 1, "pts": {}, "reader": "x"}))):
+        ctx, pg = page_for(b, 390, 844, raw=raw)
+        settle(pg, "#read-os-sched")
+        pg.wait_for_selector("#reader .rd-cover h2", timeout=8000)
+        check(f"{label}: the book opens on its cover", pg.locator("#reader .rd-cover h2").count() == 1)
+        pg.evaluate("location.hash='#read-dsa-complexity'")
+        pg.wait_for_function("(document.querySelector('#reader .rd-title')||{}).textContent && document.querySelector('#reader .rd-cover h2') && !document.querySelector('#reader .rd-cover h2').textContent.includes('CPU')", timeout=8000)
+        check(f"{label}: a saved topic that no longer exists falls back to the cover", pg.locator("#reader .rd-where").inner_text() == "Cover")
+        r = pg.evaluate(f"JSON.parse(localStorage.getItem('{KEY}')).reader")
+        check(f"{label}: the save is repaired", isinstance(r, dict) and "os.sched" not in r["pos"] and "nope" not in r["pos"], str(r))
+        sane(pg, label)
+        ctx.close()
+
     # 6. data files fail to load
     ctx, pg = page_for(b, 1280, 800, block="**/data/*.json")
     settle(pg, "#skill-dsa-complexity")

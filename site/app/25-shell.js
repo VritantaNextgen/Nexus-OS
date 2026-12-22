@@ -31,6 +31,7 @@ function parseRoute(){
   if((m=/^sim-([a-z0-9-]+)$/.exec(h))&&SIMDEF[m[1]])return SIMDEF[m[1]].id==='kernel-command'?{v:'workshop',kernel:true}:SIMDEF[m[1]].status==='playable'?{v:'sim',id:m[1]}:{v:'workshop'};
   if((m=/^lab-([a-z0-9-]+)$/.exec(h)))return{v:'lab',id:m[1]};
   if((m=/^notes-(.+)$/.exec(h))&&SLUG2[m[1]])return{v:'notes',id:SLUG2[m[1]]};if((m=/^flows-([a-z]+)$/.exec(h))&&DOM[m[1]])return{v:'notes',d:m[1]};
+  {const rd=typeof readerParse==='function'?readerParse(h):null;if(rd)return rd} // #read-… (41-reader.js)
   if(h==='stories')return{v:'story',d:null};if((m=/^story-([a-z]+)(?:-(\d+))?$/.exec(h))&&DOM[m[1]])return{v:'story',d:m[1],p:m[2]!=null?+m[2]:null};if((m=/^present-(.+)$/.exec(h))&&SLUG2[m[1]])return{v:'present',id:SLUG2[m[1]]};
   if(h==='review')return{v:'journal',review:true};
   if(h==='design')return{v:'design'};if((m=/^design-(case|game)-([a-z0-9-]+)$/.exec(h)))return{v:'design',k:m[1],id:m[2]};if((m=/^design-([a-z0-9-]+)$/.exec(h)))return{v:'design',k:'topic',id:m[1]};
@@ -41,7 +42,9 @@ function parseRoute(){
   return{v:'atlas'};
 }
 function applyRoute(){
-  const r=parseRoute(),prev=ROUTE;ROUTE=r.v;document.body.dataset.view=r.v;
+  const r=parseRoute(),prev=ROUTE;
+  if(typeof readerRoute==='function'&&readerRoute(r))return; // the reader lies over whatever view was open
+  ROUTE=r.v;document.body.dataset.view=r.v;
   document.querySelectorAll('.view').forEach(v=>{const on=v.id==='v-'+r.v;v.classList.toggle('open',on);v.inert=!on;v.setAttribute('aria-hidden',String(!on))});
   const ip=$('#ipanel');ip.classList.toggle('open',r.v==='island');ip.inert=r.v!=='island';
   if(r.v==='island'){S.sel=r.d;renderIsland();renderTree();ip.scrollTop=0}
@@ -99,7 +102,7 @@ function renderToday(){
   const el=$('#today'),g=todayGoals(),next=NODE[nextSkill()],done=g.filter(x=>x.ok).length,min=el.classList.contains('min');
   el.innerHTML=`<button type="button" class="tday-h" data-t="toggle" aria-expanded="${!min}" aria-label="Today's path: ${done} of 3 done. ${min?'Show':'Hide'} the steps"><span class="ring" style="--p:${done/3*100}%"><b>${done}/3</b></span><span class="tday-t"><b>Today's path</b><small>${done===3?'All done. See you tomorrow.':'Three small steps a day keep your streak (days in a row) going.'}</small></span><svg class="tday-c" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 <ul>${g.map(x=>`<li class="${x.ok?'ok':''}"><button type="button" data-t="g-${x.k}"><span class="tg">${esc(x.t)}${x.ok?'<span class="sr"> (done)</span>':''}</span><span class="tn">${esc(x.n)}</span></button></li>`).join('')}</ul>
-<button type="button" class="btn tday-go" data-t="go" title="Continue: ${esc(next.t)}"><span>Continue: ${esc(next.s)}</span></button>`;
+${typeof readerChip==='function'?readerChip():''}<button type="button" class="btn tday-go" data-t="go" title="Continue: ${esc(next.t)}"><span>Continue: ${esc(next.s)}</span></button>`;
   $('#hudCont').textContent=`Continue: ${next.s}`;
 }
 function goNext(tab){const id=nextSkill();if(tab){S.node=id;RTAB=tab}go('skill-'+slugOf(id));if(tab)setTimeout(()=>{const d=$('#detail');d&&d.scrollIntoView({block:'start',behavior:REDUCED?'auto':'smooth'})},REDUCED?60:520)}

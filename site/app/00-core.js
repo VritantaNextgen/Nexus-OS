@@ -23,7 +23,7 @@ const SHORT={prog:'Programming',dsa:'Algorithms',db:'Databases',os:'OS',net:'Net
 /* ---------- state ---------- */
 const SAMPLE_LV={'prog.types':4,'prog.control':4,'prog.pointers':3,'prog.heap':2,'prog.oop':3,'dsa.complexity':3,'dsa.linear':2,'db.model':4,'db.algebra':2,'os.process':3,'os.sched':2,'os.threads':1,'net.layers':3,'net.addressing':2,'net.cpu':2,'sec.principles':3,'sec.crypto':1,'swe.sdlc':3,'swe.web':2,'auto.scripting':3,'auto.data':1};
 const W0=[{id:'P1',arr:0,burst:8,pri:3},{id:'P2',arr:1,burst:4,pri:1},{id:'P3',arr:2,burst:9,pri:4},{id:'P4',arr:3,burst:5,pri:2},{id:'P5',arr:4,burst:2,pri:5}];
-function fresh(sample){const pts={};N.forEach(n=>pts[n.id]=sample?(SAMPLE_LV[n.id]||0)*2:0);return{v:1,sample,pts,xp:sample?2120:0,streak:sample?6:0,last:sample?addDays(today(),-1):'',seen:{},box:{},due:{},won:{},exams:{},exlive:null,guide:{},lab:{},design:{read:{},drill:{},cases:{}},story:{},hi:0,lessons:{},notes:{},cnt:{answers:0,tutor:0,sweeps:0,videos:0,simwins:0,runs:0},sims:{},code:{},day:{date:'',lessons:0,answers:0,reviews:0,play0:-1,rv:0},ach:{},broke:{},seeded:!sample,sel:'os',node:'os.sched',k:{algo:'SRTF',q:3,mode:'sandbox',c:0,procs:W0.map(p=>({...p}))},path:{track:'full',weeks:16,solved:{},proj:{}},tests:{},tlive:null,upd:0}}
+function fresh(sample){const pts={};N.forEach(n=>pts[n.id]=sample?(SAMPLE_LV[n.id]||0)*2:0);return{v:1,sample,pts,xp:sample?2120:0,streak:sample?6:0,last:sample?addDays(today(),-1):'',seen:{},box:{},due:{},won:{},exams:{},exlive:null,guide:{},lab:{},design:{read:{},drill:{},cases:{}},story:{},hi:0,lessons:{},notes:{},cnt:{answers:0,tutor:0,sweeps:0,videos:0,simwins:0,runs:0},sims:{},code:{},day:{date:'',lessons:0,answers:0,reviews:0,play0:-1,rv:0},ach:{},broke:{},seeded:!sample,sel:'os',node:'os.sched',k:{algo:'SRTF',q:3,mode:'sandbox',c:0,procs:W0.map(p=>({...p}))},path:{track:'full',weeks:16,solved:{},proj:{}},tests:{},tlive:null,reader:{pos:{},last:''},upd:0}}
 const KEY='nexus-paper-world-v1';
 let S=null;try{S=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){S=null}
 if(!S||S.v!==1)S=fresh(false); // a new learner starts with a clean world
@@ -48,6 +48,7 @@ function migrate(){const f=fresh(false);if(!S||typeof S!=='object'||Array.isArra
   if(!['FCFS','SJF','SRTF','RR','Priority'].includes(k.algo))k.algo=f.k.algo;
   if(!Number.isInteger(k.q)||k.q<1||k.q>20)k.q=f.k.q;if(!['sandbox','challenge'].includes(k.mode))k.mode=f.k.mode;if(!Number.isInteger(k.c)||k.c<0)k.c=0;
   {const p=S.path;if(!['full','placement','design'].includes(p.track))p.track='full';if(![8,16,24].includes(p.weeks))p.weeks=16;['solved','proj'].forEach(k=>{if(!p[k]||typeof p[k]!=='object'||Array.isArray(p[k]))p[k]={};for(const i in p[k])if(p[k][i]!==1)delete p[k][i]})} // study path (48-path.js)
+  if(typeof readerMigrate==='function')readerMigrate(); // the book reader's saved places (41-reader.js)
   if(typeof testsMigrate==='function')testsMigrate(); // test papers' results and the paper in progress (49-tests.js)
   for(const id in S.due)if(typeof S.due[id]!=='string')delete S.due[id];
   for(const id in S.box)if(!Number.isInteger(S.box[id])||S.box[id]<1||S.box[id]>5)delete S.box[id]}

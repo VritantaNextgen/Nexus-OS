@@ -4,6 +4,7 @@ function palIndex(){
   const items=[];
   [['atlas','Atlas','See the whole world'],['journal','Journal','Progress, reviews, achievements and mock exams'],['review','Review queue','Answer the questions that are due'],['workshop','Workshop','Simulations, including Kernel Command'],['lab','Algorithm Lab','Step through every algorithm with its pseudocode'],['design','System Design Studio','Chapters, case studies, diagrams and games for designing large systems'],['research','Research shelf','The newest papers for each island'],['library','Free library','Docs, books, standards and open data']].forEach(([r,t,s])=>items.push({k:'Go to',t,s,r}));
   CURR.sims.filter(x=>x.status==='playable').forEach(x=>items.push({k:'Game',t:x.name,s:`${DOM[x.domain].name}: ${x.pitch}`,r:'sim-'+x.id,c:DOM[x.domain].color}));
+  if(typeof readerPalItems==='function')readerPalItems(items); // 41-reader.js
   if(typeof dzPalItems==='function')dzPalItems(items);
   if(typeof pathPalItems==='function')pathPalItems(items); // 48-path.js
   if(typeof testsPalItems==='function')testsPalItems(items); // 49-tests.js
@@ -21,7 +22,7 @@ function palIndex(){
 function palSearch(q){
   const toks=q.toLowerCase().split(/\s+/).filter(Boolean);
   if(!toks.length)return PAL.filter(i=>i.k==='Go to'||i.k==='Island').slice(0,14);
-  const rank={Skill:0,Algorithm:1,Topic:1,Design:1,'Case study':1,Island:2,Game:3,'Go to':4,Lecture:5,Chapter:5,GitHub:6,Git:7,Paper:8};
+  const rank={Skill:0,Book:3,Algorithm:1,Topic:1,Design:1,'Case study':1,Island:2,Game:3,'Go to':4,Lecture:5,Chapter:5,GitHub:6,Git:7,Paper:8};
   // an exact title wins, then a title that starts with the whole query (shorter first), then the first word; the kind breaks ties
   const ql=toks.join(' ');
   return PAL.map(i=>{if(!toks.every(t=>i.h.includes(t)))return null;const tl=i.t.toLowerCase(),nl=(i.n||'').toLowerCase();
